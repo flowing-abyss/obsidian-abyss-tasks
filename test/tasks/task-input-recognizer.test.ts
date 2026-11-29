@@ -596,7 +596,92 @@ describe('recurrence exclusion respects identifier boundaries', () => {
   });
 });
 
+describe('dotted clocks in ordinary task input', () => {
+  it.each([
+    ['Завтра в 10.00 спортивный зал.', 'в 10.00', '10:00', 'спортивный зал.'],
+    ['👟 Gym tomorrow at 9.30 pm', 'at 9.30 pm', '21:30', '👟 Gym'],
+    ['Call tomorrow at 9.30 p.m.', 'at 9.30 p.m.', '21:30', 'Call'],
+    ['Завтра в 9.30 вечера позвонить', 'в 9.30 вечера', '21:30', 'позвонить'],
+    ['Завтра в 9.30 вечером позвонить', 'в 9.30 вечером', '21:30', 'позвонить'],
+    ['Gym tomorrow at\u00a08.05AM', 'at\u00a08.05AM', '08:05', 'Gym'],
+    ['В 00.05 завтра отправить отчёт', 'В 00.05', '00:05', 'отправить отчёт'],
+    ['Tomorrow at 23.59 call', 'at 23.59', '23:59', 'call'],
+    ['Завтра в 10:00 прогулка по Москве', 'в 10:00', '10:00', 'прогулка по Москве'],
+  ])('extracts the original time span in %s', (raw, span, time, title) => {
+    const result = project(createTaskInputState(raw));
+    expect(result.initial.due).toEqual({ type: 'set', value: '2026-10-14' });
+    expect(result.initial.time).toEqual({ type: 'set', value: time });
+    expect(result.markdownBody).toBe(title);
+    const clock = result.candidates.find((item) => item.time !== undefined);
+    expect(clock?.timeRanges.map(({ from, to }) => raw.slice(from, to))).toEqual([span]);
+  });
+  it.each([
+    'Обновить версию до 2.10.3',
+    'Buy at 10.00 USD',
+    'Buy at 10.00 dollars',
+    'Записать цену в 10.50 евро',
+    'Объявить цену в 5.50 долларов',
+    'Price tickets at 10.50 each',
+    'Buy at 10.50 CHF',
+    'Поставить размер в 10.50 мм',
+    'Hold at 2.50 kg',
+    'Keep it at 10.00%',
+    'Цена в 10.00 рублей',
+    'Купить за 10.00 ₽',
+    'Check format 10.00',
+    'Call at 10.001',
+    'Call at 10.00.1',
+    'Call at 25.00',
+    'Позвонить в 10.61',
+    'Call at 10.00–11.30',
+    'Call at 10.00 — 11.30',
+    'Позвонить завтра в 10.00 или 11.30',
+    'Call tomorrow at 9.30 pm or 10.00 pm',
+    'Call at 10.00 and 11.30',
+    'Позвонить не в 10.00',
+    'Созвон примерно в 10.00',
+    'Созвон в 10.00 МСК',
+    'Позвонить в 10.00 по Москве',
+    'Позвонить в 12.30 ночи',
+    'Call at 9.30 in the evening',
+    'Call at 10.00 UTC',
+    'Заметка `в 10.00`',
+  ])('preserves numeric content and unsupported expressions in %s', (raw) => {
+    const result = project(createTaskInputState(raw));
+    expect(result.initial.time).toBeUndefined();
+    expect(result.markdownBody).toBe(raw);
+  });
+  it('respects a protected time cue even when the digits are outside it', () => {
+    const text = 'Call at 10.00';
+    const candidates = recognizer.recognize({
+      text,
+      reference,
+      protectedRanges: [{ from: 5, to: 7 }],
+    });
+    expect(candidates.every((item) => item.time === undefined)).toBe(true);
+  });
+  it('keeps the city in a task with only a date', () => {
+    const result = project(createTaskInputState('Завтра прогулка по Москве'));
+    expect(result.initial.due).toEqual({ type: 'set', value: '2026-10-14' });
+    expect(result.markdownBody).toBe('прогулка по Москве');
+  });
+  it.each([
+    ['Встреча на 10.12', '2026-12-10'],
+    ['Встреча в 10.12.2026', '2026-12-10'],
+  ])('retains dotted dates in %s', (raw, date) => {
+    const result = project(createTaskInputState(raw));
+    expect(result.initial.due).toEqual({ type: 'set', value: date });
+    expect(result.initial.time).toBeUndefined();
+    expect(result.markdownBody).toBe('Встреча');
+  });
+});
+
 describe('atomic minute-plus-meridiem clocks', () => {
+  it('keeps words after an explicit meridiem', () => {
+    const result = project(createTaskInputState('Meet 10:00 pm among friends'));
+    expect(result.initial.time).toEqual({ type: 'set', value: '22:00' });
+    expect(result.markdownBody).toBe('Meet among friends');
+  });
   it.each([
     ['10:00 pm', '22:00'],
     ['10:00PM', '22:00'],

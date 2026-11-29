@@ -23,10 +23,50 @@ import type { LocalDate } from '../../domain/types';
 import { localDate, localTime } from '../../domain/validation';
 
 const CLOCK = /\d{1,2}(?::\d{2}(?::\d{2})?(?:[^\S\r\n]*[ap]m)?|\s?[ap]m)/giu;
+const CUED_DOTTED_CLOCK = /(?:^|\s)(?:at|в)[^\S\r\n]+\d{1,2}\.\d{2}(?!\d|\.[\p{L}\p{N}_])/giu;
+const MERIDIEM = /^[^\S\r\n]*[ap](?:m|\.m\.?)/iu;
+const RUSSIAN_CLOCK_PERIOD =
+  /^[^\S\r\n]+(?:утра|утром|дня|дн[её]м|вечера|вечером|ночи|ночью)(?!\p{L})/iu;
+const CURRENCY_NAMES = new Intl.DisplayNames('en', { type: 'currency', fallback: 'none' });
+const AMOUNT_UNITS = new Set([
+  ...'usd eur gbp rub cad aud dollar dollars euro euros pound pounds percent each apiece per'.split(
+    ' ',
+  ),
+  ...'руб рубль рубля рублей евро доллар доллара долларов фунт фунта фунтов процент процента процентов'.split(
+    ' ',
+  ),
+  ...'mm cm km m mg kg g ml cl dl l oz lb lbs ft mph kmh psi hz khz mhz v mv kv w kw'.split(' '),
+  ...'мм см км м мг кг г мл л дюйм дюйма дюймов фут фута футов гц кгц мгц квт вт'.split(' '),
+]);
 // Range detection preserves short hyphenated endpoints before signed title masking.
 const RANGE_NUMERIC_OFFSET = /[+-]\d{2}:?\d{2}\d*/gu;
 const NUMERIC_OFFSET = /[+-]\d+(?::\d+|[.,]\d+)?/gu;
 const NUMERIC = /\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?/gu;
+
+function hasAmountUnit(tail: string): boolean {
+  const unit = /^[^\S\r\n]*([\p{Sc}%‰°]|\p{L}+)/u.exec(tail)?.[1];
+  if (unit === undefined) return false;
+  return (
+    /^[\p{Sc}%‰°]$/u.test(unit) ||
+    AMOUNT_UNITS.has(unit.toLowerCase()) ||
+    (/^[A-Z]{3}$/u.test(unit) && CURRENCY_NAMES.of(unit) !== undefined)
+  );
+}
+
+function normalizeDottedClocks(text: string, barriers: readonly TaskInputRange[]): string {
+  if (!text.includes('.')) return text;
+  // Change only the separator in Chrono's input so every range still indexes the authored text.
+  return text.replace(CUED_DOTTED_CLOCK, (match, offset: number) => {
+    const to = offset + match.length;
+    const range = { from: to - match.trimStart().length, to };
+    if (
+      barriers.some((barrier) => inputRangesOverlap(range, barrier)) ||
+      hasAmountUnit(text.slice(to))
+    )
+      return match;
+    return match.replace('.', ':');
+  });
+}
 function validatedDate(year: number, month: number, day: number): LocalDate | undefined {
   try {
     return localDate(
@@ -50,7 +90,7 @@ function nearestDate(
 }
 function ownedCue(text: string, range: TaskInputRange): TaskInputRange {
   const preceding = text.slice(0, range.from);
-  const cue = /(?:^|\s)(?:on|at|на|к|до|в) $/iu.exec(preceding);
+  const cue = /(?:^|\s)(?:(?:on|на|к|до) |(?:at|в)[^\S\r\n]+)$/iu.exec(preceding);
   return cue === null ? range : { from: range.from - cue[0].trimStart().length, to: range.to };
 }
 function sameRanges(a: readonly TaskInputRange[], b: readonly TaskInputRange[]): boolean {
@@ -137,7 +177,9 @@ function invalidClockToken(text: string): boolean {
 }
 function timeExclusion(text: string): TaskInputCandidate['reason'] | undefined {
   if (invalidClockToken(text)) return 'invalid-time';
-  if (/(?:about|around|approximately|примерно|около)\s+(?:at\s+)?\d/iu.test(text))
+  if (/\d{1,2}:\d{2}\s+(?:in the (?:morning|afternoon|evening)|at night)\b/iu.test(text))
+    return 'vague-time';
+  if (/(?:about|around|approximately|примерно|около)\s+(?:(?:at|в)\s+)?\d/iu.test(text))
     return 'vague-time';
   if (
     /\b(?:in|within)\s+\d+\s+(?:hours?|minutes?)\b/iu.test(text) ||
@@ -180,14 +222,49 @@ function exclusion(text: string): TaskInputCandidate['reason'] | undefined {
   )
     return 'recurrence';
   if (
-    /(?:^|\s)(?:не|not|never|no)\s+(?:завтра|сегодня|послезавтра|tomorrow|today|next|on|at)/iu.test(
+    /(?:^|\s)(?:не|not|never|no)\s+(?:завтра|сегодня|послезавтра|tomorrow|today|next|on|at|в\s+\d{1,2}:\d{2})/iu.test(
       text,
     )
   )
     return 'negation';
-  if (/\b(?:UTC|GMT|CET|CEST|PST|PDT|EST|EDT|JST|MSK)\b/iu.test(text) || hasNumericTimezone(text))
+  if (
+    /\b(?:UTC|GMT|CET|CEST|PST|PDT|EST|EDT|JST|MSK)\b/iu.test(text) ||
+    /(?:^|\s)мск(?!\p{L})/iu.test(text) ||
+    hasMoscowClockZone(text) ||
+    hasNumericTimezone(text)
+  )
     return 'timezone';
+  if (hasLinkedClocks(text)) return 'range';
   return timeExclusion(maskInputRanges(text, nonTimezoneNumericRanges(text)));
+}
+
+function hasMoscowClockZone(text: string): boolean {
+  if (!/моск/iu.test(text)) return false;
+  for (const clock of text.matchAll(CLOCK)) {
+    const tail = text.slice(clock.index + clock[0].length);
+    if (
+      /^\s+по\s+(?:москве|московскому\s+времени)(?!\p{L})/iu.test(
+        tail.slice(clockPeriodLength(tail)),
+      )
+    )
+      return true;
+  }
+  return false;
+}
+
+// A connector can give the second clock its meaning even when it has no cue of its own.
+function hasLinkedClocks(text: string): boolean {
+  if (!text.includes(':')) return false;
+  let previous: RegExpExecArray | undefined;
+  for (const clock of text.matchAll(/\d{1,2}[:.]\d{2}/gu)) {
+    if (previous !== undefined && (previous[0].includes(':') || clock[0].includes(':'))) {
+      const gap = text.slice(previous.index + previous[0].length, clock.index);
+      const connector = gap.slice(clockPeriodLength(gap)).trim();
+      if (/^(?:[-–—]|to|until|до|or|или|and|и)(?:\s*(?:at|в))?$/iu.test(connector)) return true;
+    }
+    previous = clock;
+  }
+  return false;
 }
 function excludeExpressions(context: Recognition): void {
   const masked = maskInputRanges(context.text, context.barriers);
@@ -214,12 +291,16 @@ function excludeRanges(context: Recognition): void {
     context.barriers.push(range);
   }
 }
+function clockPeriodLength(tail: string): number {
+  return (MERIDIEM.exec(tail) ?? RUSSIAN_CLOCK_PERIOD.exec(tail))?.[0].length ?? 0;
+}
 function exactClock(source: string): boolean {
   const withoutCue = source.replace(/^(?:at|в)\s+/iu, '');
-  return (
-    /^(?:[01]?\d|2[0-3]):[0-5]\d$/u.test(withoutCue) ||
-    /^(?:0?[1-9]|1[0-2])(?::[0-5]\d)?[^\S\r\n]*[ap]m$/iu.test(withoutCue)
-  );
+  if (/^(?:[01]?\d|2[0-3]):[0-5]\d$/u.test(withoutCue)) return true;
+  const clock = /^(?:1[0-2]|0?[1-9])(?::[0-5]\d)?/u.exec(withoutCue);
+  if (clock === null) return false;
+  const tail = withoutCue.slice(clock[0].length);
+  return tail.length > 0 && clockPeriodLength(tail) === tail.length;
 }
 function clockWordEdge(text: string, range: TaskInputRange): boolean {
   return (
@@ -232,8 +313,9 @@ function recognizedClock(context: Recognition, range: TaskInputRange): TaskInput
   if (clockWordEdge(context.text, range))
     return candidate(range, { status: 'unsupported', reason: 'content' });
   const source = context.text.slice(range.from, range.to);
-  const value = parseLocales(source, context.reference).find((result) =>
-    result.start.isCertain('hour'),
+  const value = parseLocales(source, context.reference).find(
+    (result) =>
+      result.start.isCertain('hour') && result.index + result.text.length === source.length,
   );
   const hour = value?.start.get('hour'),
     minute = value?.start.get('minute');
@@ -249,7 +331,10 @@ function recognizeClocks(context: Recognition): TaskInputCandidate[] {
     ]),
     clocks: TaskInputCandidate[] = [];
   for (const match of masked.matchAll(CLOCK)) {
-    const end = match.index + match[0].length;
+    const numericEnd = match.index + match[0].length;
+    const end = /\d$/u.test(match[0])
+      ? numericEnd + clockPeriodLength(masked.slice(numericEnd))
+      : numericEnd;
     // Capture unsupported identifier/path suffixes before validating the whole clock atom.
     const extension = /^[\p{L}\p{N}_/+-]+(?:[.:][\p{L}\p{N}_/+-]+)*/u.exec(context.text.slice(end));
     const range = ownedCue(context.text, {
@@ -541,10 +626,11 @@ function pairingTransparent(request: TaskInputRecognizerRequest): readonly TaskI
 /** Offline locale adapter. Library objects never cross the application port. */
 export class ChronoTaskInputRecognizer implements TaskInputRecognizer {
   recognize(request: TaskInputRecognizerRequest): readonly TaskInputCandidate[] {
+    const barriers = inputTextBarriers(request.text, request.protectedRanges);
     const context: Recognition = {
-      text: request.text,
+      text: normalizeDottedClocks(request.text, barriers),
       reference: request.reference,
-      barriers: inputTextBarriers(request.text, request.protectedRanges),
+      barriers,
       excluded: [],
       pairingTransparent: pairingTransparent(request),
     };
