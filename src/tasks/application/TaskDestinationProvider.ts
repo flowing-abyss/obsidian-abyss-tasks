@@ -8,7 +8,7 @@ interface TaskDestinationCommitResolution {
   readonly resolution: TaskDestinationResolution;
   readonly effects: 'unchanged' | 'committed' | 'unknown';
 }
-export interface PreparedTaskNoteGuard {
+interface PreparedTaskNoteGuard {
   current(): boolean;
   readonly acceptsRendered: (content: string) => boolean;
   readonly acceptOwned: (file: object, content: string) => Promise<boolean>;
