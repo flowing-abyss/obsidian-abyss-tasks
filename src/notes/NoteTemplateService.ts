@@ -29,7 +29,7 @@ interface TemplateCreationGuard {
   finalCheck(): void;
   attempting(): void;
   created(file: TFile): void | Promise<void>;
-  rendering(): void;
+  rendering(file: TFile): void;
   applied(): void;
   checkContent(content: string): void;
   checkLive(file: TFile, content: string): void;
@@ -177,6 +177,7 @@ function notePath(filePath: string): string {
 }
 
 interface StaticPlanBasis {
+  readonly deferredTemplate?: TemplateFirstPlan;
   readonly path: string;
   readonly original: TFile | null;
   readonly content: string;
@@ -198,6 +199,7 @@ export type StaticNotePlan =
   | {
       readonly type: 'ready';
       readonly content: string;
+      readonly runsTemplate?: true;
       sharesBasis(other: StaticNotePlan): boolean;
       refresh(
         current?: { readonly file: object; readonly content: string },
@@ -205,7 +207,12 @@ export type StaticNotePlan =
       ): Promise<StaticNotePlan | undefined>;
       validate(): Promise<boolean>;
       check(file: object, live: string): boolean;
-      provision(validate: () => Promise<boolean>): Promise<{
+      provision(
+        validate: () => Promise<boolean>,
+        current: () => boolean,
+        acceptsRendered: (content: string) => boolean,
+        acceptOwned: (file: object, content: string) => Promise<boolean>,
+      ): Promise<{
         readonly path?: string;
         readonly effects: 'unchanged' | 'committed' | 'unknown';
       }>;
@@ -223,6 +230,12 @@ export class NoteTemplateService {
   ): Promise<TemplateFirstPlan> {
     notePath(path);
     const basis = await this.captureTemplateFirstBasis(path, explicitTemplatePath, title);
+    return this.templateFirstPlan(path, basis);
+  }
+  private async templateFirstPlan(
+    path: string,
+    basis: TemplateFirstBasis,
+  ): Promise<TemplateFirstPlan> {
     const plan: TemplateFirstPlan = {
       path,
       templatePath: basis.template?.path,
@@ -255,7 +268,10 @@ export class NoteTemplateService {
     plan: TemplateFirstPlan,
     validate: () => void,
     checkContent: (content: string) => void,
-    acceptBlank: (file: TFile) => Promise<void>,
+    lifecycle: {
+      acceptBlank?: (file: TFile) => Promise<void>;
+      beforeProvision?: () => Promise<void>;
+    },
   ): Promise<{
     readonly file: TFile;
     readonly content: string;
@@ -279,6 +295,7 @@ export class NoteTemplateService {
           throw new StaleStaticNoteError();
       };
       const check = async (file?: TFile): Promise<void> => {
+        if (file === undefined) await lifecycle.beforeProvision?.();
         validate();
         if (
           !this.templateFirstDestinationCurrent(plan.path, file) ||
@@ -309,7 +326,7 @@ export class NoteTemplateService {
             effects,
             validate,
             checkContent,
-            acceptBlank,
+            ...lifecycle,
             check,
             finalCheck,
           }),
@@ -328,11 +345,19 @@ export class NoteTemplateService {
     effects: TemplateFirstEffects;
     readonly validate: () => void;
     readonly checkContent: (content: string) => void;
-    readonly acceptBlank: (file: TFile) => Promise<void>;
+    readonly acceptBlank?: (file: TFile) => Promise<void>;
     readonly check: (file?: TFile) => Promise<void>;
     readonly finalCheck: () => void;
   }): TemplateCreationGuard {
     const { plan, basis, effects, validate, checkContent, acceptBlank, check } = context;
+    const checkFile = (file: TFile): void => {
+      validate();
+      if (
+        !this.templateFirstDestinationCurrent(plan.path, file) ||
+        !this.templateFirstNativeBasisCurrent(plan, basis)
+      )
+        throw new StaleStaticNoteError();
+    };
     return {
       adapter: basis.policy.adapter,
       check,
@@ -343,9 +368,10 @@ export class NoteTemplateService {
       created: async (file) => {
         effects.noteEffects = 'committed';
         effects.phase = 'template';
-        await acceptBlank(file);
+        await acceptBlank?.(file);
       },
-      rendering: () => {
+      rendering: (file) => {
+        checkFile(file);
         effects.templateEffects = 'unknown';
       },
       applied: () => {
@@ -353,12 +379,7 @@ export class NoteTemplateService {
       },
       checkContent,
       checkLive: (file, content) => {
-        validate();
-        if (
-          !this.templateFirstDestinationCurrent(plan.path, file) ||
-          !this.templateFirstNativeBasisCurrent(plan, basis)
-        )
-          throw new StaleStaticNoteError();
+        checkFile(file);
         checkContent(content);
       },
     };
@@ -424,7 +445,16 @@ export class NoteTemplateService {
     templatePath: string,
     title: string,
   ): Promise<StaticNotePlan> {
-    const basis = await this.captureStaticPlan(filePath, templatePath, title);
+    return this.planTaskNote(filePath, templatePath, title);
+  }
+
+  async planTaskNote(
+    filePath: string,
+    templatePath: string,
+    title: string,
+    execution?: 'configured-templater',
+  ): Promise<StaticNotePlan> {
+    const basis = await this.captureStaticPlan(filePath, templatePath, title, execution);
     if (basis === undefined) return { type: 'unsupported-template' };
     if (
       !this.staticTemplateCurrent(basis) ||
@@ -453,6 +483,9 @@ export class NoteTemplateService {
     const plan: StaticNotePlan = {
       type: 'ready',
       content: state.owned?.content ?? basis.content,
+      ...(basis.deferredTemplate !== undefined && state.owned === undefined
+        ? { runsTemplate: true as const }
+        : {}),
       sharesBasis: (other) => {
         const peer = this.staticPlanBases.get(other);
         return (
@@ -462,6 +495,8 @@ export class NoteTemplateService {
           peer.templatePath === basis.templatePath &&
           peer.template === basis.template &&
           peer.raw === basis.raw &&
+          this.staticTemplateCurrent(peer) &&
+          this.staticTemplateCurrent(basis) &&
           sameNoteFileStamp(peer.stamp, basis.stamp)
         );
       },
@@ -469,12 +504,13 @@ export class NoteTemplateService {
         this.refreshStaticPlan(basis, state, { current, allowCreated, validate }),
       validate,
       check,
-      provision: (validateOuter) =>
-        this.provisionStaticPlan(
-          basis,
-          state,
-          async () => (await validateOuter()) && (await validate()),
-        ),
+      provision: (validateOuter, current, acceptsRendered, acceptOwned) =>
+        this.provisionStaticPlan(basis, state, {
+          validate: async () => (await validateOuter()) && (await validate()),
+          current,
+          acceptsRendered,
+          acceptOwned,
+        }),
     };
     this.staticPlanBases.set(plan, basis);
     return plan;
@@ -522,6 +558,7 @@ export class NoteTemplateService {
     filePath: string,
     templatePath: string,
     title: string,
+    execution?: 'configured-templater',
   ): Promise<StaticPlanBasis | undefined> {
     const path = notePath(filePath);
     const original = this.app.vault.getAbstractFileByPath(path);
@@ -539,23 +576,32 @@ export class NoteTemplateService {
     const template = this.resolveTemplate(templatePath);
     const stamp = template === undefined ? undefined : { ...template.stat };
     const raw = template === undefined ? undefined : await readVaultText(this.app.vault, template);
-    if (raw?.includes('<%') === true) return undefined;
+    const basis = { path, original, content: '', templatePath, template, raw, stamp };
+    if (raw?.includes('<%') === true) return this.deferredTaskBasis(basis, title, execution);
     TemplaterAdapter.fromApp(this.app, true);
     return {
-      path,
-      original,
+      ...basis,
       content: raw === undefined ? '' : renderCoreTemplate(raw, title),
-      templatePath,
-      template,
-      raw,
-      stamp,
     };
+  }
+
+  private async deferredTaskBasis(
+    basis: StaticPlanBasis,
+    title: string,
+    execution?: 'configured-templater',
+  ): Promise<StaticPlanBasis | undefined> {
+    if (execution !== 'configured-templater') return undefined;
+    const policy = TemplaterAdapter.prepare(this.app, basis.path, false);
+    if (policy.adapter === undefined) return undefined;
+    const deferredTemplate = await this.templateFirstPlan(basis.path, { ...basis, title, policy });
+    return { ...basis, deferredTemplate };
   }
 
   private staticTemplateCurrent(basis: StaticPlanBasis): boolean {
     return (
       basis.original !== null ||
-      (this.resolveTemplate(basis.templatePath) === basis.template &&
+      ((basis.deferredTemplate?.current() ?? true) &&
+        this.resolveTemplate(basis.templatePath) === basis.template &&
         sameNoteFileStamp(basis.stamp, basis.template?.stat))
     );
   }
@@ -572,14 +618,45 @@ export class NoteTemplateService {
   private async provisionStaticPlan(
     basis: StaticPlanBasis,
     state: StaticPlanState,
-    validate: () => Promise<boolean>,
+    guard: {
+      validate(): Promise<boolean>;
+      current(): boolean;
+      acceptsRendered(content: string): boolean;
+      acceptOwned(file: object, content: string): Promise<boolean>;
+    },
   ): Promise<StaticPlanResult> {
     const verify = async (): Promise<void> => {
-      if (!(await validate())) throw new StaleStaticNoteError();
+      if (!(await guard.validate())) throw new StaleStaticNoteError();
     };
     try {
       await verify();
       if (state.owned !== undefined) return { path: basis.path, effects: state.effects };
+      if (basis.deferredTemplate !== undefined) {
+        const owned = await this.createTemplateFirstNote(
+          basis.deferredTemplate,
+          () => {
+            if (!guard.current()) throw new StaleStaticNoteError();
+          },
+          (content) => {
+            if (!guard.acceptsRendered(content)) throw new StaleStaticNoteError();
+          },
+          {
+            beforeProvision: verify,
+            acceptBlank: async (file) => {
+              state.effects = 'committed';
+              if (!guard.current() || !(await guard.acceptOwned(file, '')))
+                throw new StaleStaticNoteError();
+            },
+          },
+        );
+        if (
+          !(await guard.acceptOwned(owned.file, owned.content)) ||
+          !guard.acceptsRendered(owned.content)
+        )
+          return { effects: state.effects };
+        this.acceptStaticPlan(state, owned);
+        return { path: basis.path, effects: state.effects };
+      }
       await this.ensureFolders(basis.path, {
         check: verify,
         attempting: () => {
@@ -615,6 +692,13 @@ export class NoteTemplateService {
   }
 
   private rejectStaticPlan(state: StaticPlanState, cause: unknown): void {
+    if (cause instanceof TemplateFirstFailure) {
+      state.effects =
+        cause.effects.noteEffects === 'unchanged'
+          ? cause.effects.destinationEffects
+          : cause.effects.noteEffects;
+      return;
+    }
     if (!(cause instanceof StaticNoteFailure)) return;
     if (cause.owned !== undefined) state.owned = cause.owned;
     state.effects = cause.effects === 'partial' ? 'committed' : cause.effects;
@@ -712,6 +796,7 @@ export class NoteTemplateService {
     const basis = this.staticPlanBases.get(request.plan);
     if (
       basis?.original !== null ||
+      basis.deferredTemplate !== undefined ||
       basis.path !== request.path ||
       notePath(request.path) !== request.path
     )
@@ -1040,7 +1125,7 @@ export class NoteTemplateService {
     const path = file.path;
     let content: string;
     await guard?.check(file);
-    guard?.rendering();
+    guard?.rendering(file);
     if (session !== undefined) {
       content = await session.render(template, file);
     } else {

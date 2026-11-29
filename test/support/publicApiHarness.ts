@@ -19,7 +19,11 @@ import { TaskMarkdownCodec } from '../../src/tasks/infrastructure/markdown/TaskM
 import { CanonicalNoteTaskProtection } from '../../src/tasks/infrastructure/obsidian/NoteTaskProtection';
 import { ObsidianTaskDestinationProvider } from '../../src/tasks/infrastructure/obsidian/ObsidianTaskDestinationProvider';
 import { ObsidianTaskRepository } from '../../src/tasks/infrastructure/obsidian/ObsidianTaskRepository';
-import { runTaskFileMutation } from '../../src/tasks/infrastructure/obsidian/taskFileMutationQueue';
+import {
+  runTaskFileMutation,
+  runTaskTemplateProvision,
+  taskTemplateProvisioning,
+} from '../../src/tasks/infrastructure/obsidian/taskFileMutationQueue';
 import { createMiniSearchTaskEngine } from '../../src/tasks/infrastructure/search/MiniSearchTaskEngine';
 import { TaskSearchRuntime } from '../../src/tasks/infrastructure/search/TaskSearchRuntime';
 import { TaskSearchService } from '../../src/tasks/infrastructure/search/TaskSearchService';
@@ -50,6 +54,7 @@ export async function publicApiHarness(
   options: {
     readonly initialize?: boolean;
     readonly provision?: boolean;
+    readonly taskTemplatePath?: string;
     readonly policyAvailable?: boolean;
     readonly capturedToday?: string;
     readonly index?: Partial<TaskIndexOptions>;
@@ -87,13 +92,14 @@ export async function publicApiHarness(
       ? new ObsidianTaskDestinationProvider(
           () => ({
             taskFilePath: 'a.md',
-            taskTemplatePath: '',
+            taskTemplatePath: options.taskTemplatePath ?? '',
             capturedToday: options.capturedToday ?? '2026-08-01',
             insertion: { type: 'append' },
           }),
           (path, template, title) => templates.ensureNote(path, template, title),
           () => false,
           {
+            provisionTemplate: (path, work) => runTaskTemplateProvision(app, path, work),
             canonicalize: (path) => path,
             readNote: (path) => {
               const sources = index.projectSources(),
@@ -106,7 +112,8 @@ export async function publicApiHarness(
                 ? { file, content: source.value.content }
                 : undefined;
             },
-            planNote: (path, template, title) => templates.planStaticNote(path, template, title),
+            planNote: (path, template, title, execution) =>
+              templates.planTaskNote(path, template, title, execution),
           },
         )
       : undefined;
@@ -141,6 +148,7 @@ export async function publicApiHarness(
     serialize: (path, work) => runTaskFileMutation(app, path, work),
   });
   const provider = new TaskApiProvider({
+    taskTemplateProvisioning: (path) => taskTemplateProvisioning(app, path),
     notes: noteService,
     search,
     reads,

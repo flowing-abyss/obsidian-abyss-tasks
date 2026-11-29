@@ -49,6 +49,7 @@ export interface TaskApiContext {
   readonly cursors: TaskCursorRegistry;
   observation(value: TaskReadObservation): ObservationV1;
   check(signal?: ApiAbortSignalV1): ApiResultV1<never> | undefined;
+  checkWritePath(...paths: ReadonlyArray<string | undefined>): ApiResultV1<never> | undefined;
   internal(operation: string): ApiResultV1<never>;
 }
 interface ClientRecord {
@@ -67,6 +68,7 @@ interface Publication {
   }>;
 }
 interface ProviderOptions {
+  readonly taskTemplateProvisioning?: (path: string) => boolean;
   readonly notes?: NoteApplicationApi;
   readonly creationPolicy?: () => TaskCreationPolicyV1;
   readonly search?: TaskSearchApi;
@@ -322,6 +324,12 @@ function clientContext(owner: ProviderOwner, client: ClientRecord): TaskApiConte
     cursors: owner.cursors,
     observation: (value) => observation(owner, value),
     internal: (operation) => internal(owner, operation),
+    checkWritePath: (...paths) =>
+      paths.some(
+        (path) => path !== undefined && owner.options.taskTemplateProvisioning?.(path) === true,
+      )
+        ? readError('conflict', 'DESTINATION_BUSY', 'The destination template is still running.')
+        : undefined,
     check: (signal) => {
       const failure = checkProvider(owner);
       if (failure !== undefined) return failure;
@@ -385,6 +393,7 @@ function clientTasks(
   owner: ProviderOwner,
   client: ClientRecord,
   mutation: Omit<Parameters<typeof createTaskApiMutations>[0], 'mutations'>,
+  templateExecution?: 'configured-templater',
 ): TasksApiV1['tasks'] {
   const context = mutation.api;
   const content =
@@ -393,6 +402,7 @@ function clientTasks(
       : new TaskContentApi({
           ...mutation,
           ports: owner.options.content,
+          ...(templateExecution === undefined ? {} : { templateExecution }),
           now: owner.options.now,
           ...(owner.projects === undefined ? {} : { projects: owner.projects }),
         });
@@ -437,6 +447,7 @@ function getApi(
   owner: ProviderOwner,
   version: number,
   input: { consumerId: string },
+  templateExecution?: 'configured-templater',
 ): ApiResultV1<TasksApiV1> {
   try {
     const validation = validateApiRequest(version, input);
@@ -469,7 +480,7 @@ function getApi(
       dispose: () => {
         closeClient(owner, client);
       },
-      tasks: clientTasks(owner, client, mutation),
+      tasks: clientTasks(owner, client, mutation, templateExecution),
       ...(owner.projects === undefined
         ? {}
         : {
@@ -491,7 +502,11 @@ function getApi(
 }
 /** One optional, epoch-local facade. Mutable ownership remains constructor-local. */
 export class TaskApiProvider implements TasksApiProviderV1 {
-  readonly getApi: (version: number, options: { consumerId: string }) => ApiResultV1<TasksApiV1>;
+  readonly getApi: (
+    version: number,
+    options: { consumerId: string },
+    templateExecution?: 'configured-templater',
+  ) => ApiResultV1<TasksApiV1>;
   readonly dispose: () => void;
   readonly commandTaskTarget: (
     ref: TaskNodeRef,
@@ -521,7 +536,8 @@ export class TaskApiProvider implements TasksApiProviderV1 {
       closed: false,
       diagnostics: 0,
     };
-    this.getApi = (version, input) => getApi(owner, version, input);
+    this.getApi = (version, input, templateExecution) =>
+      getApi(owner, version, input, templateExecution);
     this.commandTaskTarget = (ref) => {
       if (checkProvider(owner) !== undefined) return undefined;
       activate(owner);

@@ -8,6 +8,28 @@ export class NoteSourceChangedError extends Error {
   }
 }
 
+/** A create or metadata event may supersede index acquisition without changing the owned bytes. */
+export async function reconcileOwnedNote(
+  vault: Vault,
+  path: string,
+  file: TFile,
+  checks: { current(): boolean; reconcile(): Promise<boolean> },
+): Promise<boolean> {
+  const stamp = { ...file.stat };
+  const valid = (): boolean =>
+    checks.current() &&
+    file.path === path &&
+    vault.getAbstractFileByPath(path) === file &&
+    sameNoteFileStamp(stamp, file.stat);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (!valid()) return false;
+    const accepted = await checks.reconcile();
+    if (!valid()) return false;
+    if (accepted) return true;
+  }
+  return false;
+}
+
 /** The source owner still rechecks its original file, stamp and policy after this await. */
 export async function readVaultText(
   vault: Vault,

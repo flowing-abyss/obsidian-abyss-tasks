@@ -337,6 +337,9 @@ export type TaskPreparedCreateRoot =
       refresh(options?: {
         readonly createdDestinationAnchor?: TaskSnapshot;
       }): Promise<TaskPreparedCreateRoot>;
+      acceptsRenderedContent(live: string): boolean;
+      templateCurrent(): boolean;
+      acceptOwnedNote(file: object, content: string, current: () => boolean): Promise<boolean>;
       validateBeforeProvision(
         check?: PreparedTaskCreateGuard['check'],
         plannedContent?: string,

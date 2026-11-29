@@ -385,7 +385,7 @@ export function commandTools(ctx: CommandToolContext): ToolSet {
     create_task: adapter(
       createTaskSchema,
       owner.task(),
-      `Prepare one NEW tree; explicit create-and-save needs interpret(intent=immediate) first. Requested dates/times: tree.initial; omit unrequested fields. Example: ${creationGrammar}. Omit destination/intent unless specified; intent=inbox only for requested Inbox.`,
+      `Prepare one new root per call. For separate activities call create_task for each; use children only for subtasks of that activity. Set complete only on the last call. Explicit create-and-save needs interpret(intent=immediate) first. Requested dates/times: tree.initial; omit unrequested fields. Example: ${creationGrammar}. Omit destination/intent unless specified; intent=inbox only for requested Inbox.`,
     ),
     change_task: adapter(
       changeTaskSchema,

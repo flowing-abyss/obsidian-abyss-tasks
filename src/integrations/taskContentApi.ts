@@ -77,6 +77,7 @@ export interface TaskContentPorts {
   readonly statuses: () => readonly TaskStatusRule[];
 }
 export interface ContentContext {
+  readonly templateExecution?: 'configured-templater';
   readonly api: TaskApiContext;
   readonly ports: TaskContentPorts;
   readonly requests: TaskRequestRegistry;
@@ -1121,6 +1122,9 @@ export class TaskContentApi {
       native = await this.ctx_abyssPrivate.ports.creates.prepareCreateTree({
         destination,
         tree,
+        ...(this.ctx_abyssPrivate.templateExecution === undefined
+          ? {}
+          : { templateExecution: this.ctx_abyssPrivate.templateExecution }),
         ...(input.intent === undefined ? {} : { intent: input.intent }),
       });
     if (native.type !== 'ready') return commandResultError(native.result);
@@ -1333,6 +1337,25 @@ export class TaskContentApi {
       return false;
     }
   }
+  private writableVersion_abyssPrivate(
+    method: 'tasks.apply' | 'tasks.create',
+    input: ApplyTaskContentV1,
+  ): ApiResultV1<Version> {
+    const ctx = this.ctx_abyssPrivate;
+    const found = this.lookup_abyssPrivate(input.plan, input.expectedPlanRevision);
+    if (!found.ok) return found;
+    const v = found.value;
+    if (v.family.consumed || v.superseded) return contentFailure('PLAN_CONSUMED');
+    if ((method === 'tasks.create') !== (v.kind === 'create'))
+      return readError('validation', 'INVALID_ARGUMENT', 'Wrong content mutation method.');
+    const busy =
+      v.kind === 'hierarchy'
+        ? ctx.api.checkWritePath(
+            ...this.roots_abyssPrivate(v, true).map((root) => root.ref.filePath),
+          )
+        : ctx.api.checkWritePath(v.destination?.path ?? v.before?.ref.filePath);
+    return busy ?? found;
+  }
   private admit_abyssPrivate(
     method: 'tasks.apply' | 'tasks.create',
     input: ApplyTaskContentV1,
@@ -1340,15 +1363,11 @@ export class TaskContentApi {
     ? T
     : never {
     const ctx = this.ctx_abyssPrivate;
-
     const failed = ctx.api.check();
     if (failed !== undefined) return failed;
-    const found = this.lookup_abyssPrivate(input.plan, input.expectedPlanRevision);
+    const found = this.writableVersion_abyssPrivate(method, input);
     if (!found.ok) return found;
     const v = found.value;
-    if (v.family.consumed || v.superseded) return contentFailure('PLAN_CONSUMED');
-    if ((method === 'tasks.create') !== (v.kind === 'create'))
-      return readError('validation', 'INVALID_ARGUMENT', 'Wrong content mutation method.');
     const reservation = ctx.api.identities.reserveNext();
     if (!reservation.ok) return reservation;
     const pinned =

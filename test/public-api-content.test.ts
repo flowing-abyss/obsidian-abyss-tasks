@@ -2,8 +2,113 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { ApiResultV1 } from '../api';
 import { TaskTreeReader } from '../src/integrations/taskTreeApi';
 import { deferred, metadataChangedEmitter } from './helpers';
+import { installTemplater } from './support/installTemplater';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';
 const owners: PublicApiHarness[] = [];
+it('returns a conflict when the running template awaits a task or note write to its own destination', async () => {
+  const h = await publicApiHarness(
+    { 'template.md': '<% dynamic %>', 'other.md': '' },
+    { provision: true, taskTemplatePath: 'template.md' },
+  );
+  owners.push(h);
+  const external = h.client('daily-template');
+  const command = ok(h.provider.getApi(1, { consumerId: 'capture' }, 'configured-templater'));
+  const expiresAt = Date.UTC(2026, 7, 1, 12) + 60000;
+  const notes = required(external.notes);
+  const note = ok(
+    await notes.prepare({ kind: 'create', path: 'a.md', title: 'Daily', text: 'Other prose' }),
+  );
+  const write = async (path: string, requestId = path) => {
+    const plan = ok(
+      await required(external.tasks.prepare)({
+        kind: 'create',
+        destination: { type: 'note', path, insertion: { type: 'append' } },
+        tree: { markdownTitle: 'Template task' },
+      }),
+    );
+    return required(external.tasks.create)({
+      plan: plan.target,
+      expectedPlanRevision: plan.revision,
+      requestId,
+      expiresAt,
+    });
+  };
+  const results: unknown[] = [];
+  installTemplater(h.app, async () => {
+    results.push(await write('other.md'), await write('a.md'));
+    const nestedNote = await notes.create({
+      plan: note.target,
+      expectedPlanRevision: note.revision,
+      requestId: 'note',
+      expiresAt,
+    });
+    results.push(nestedNote);
+    return '# Daily\n';
+  });
+  const plan = ok(
+    await required(command.tasks.prepare)({
+      kind: 'create',
+      destination: { type: 'configured-default' },
+      tree: { markdownTitle: 'Capture' },
+    }),
+  );
+  const outcome = await required(command.tasks.create)({
+    plan: plan.target,
+    expectedPlanRevision: plan.revision,
+    requestId: 'capture',
+    expiresAt,
+  });
+  expect(outcome.ok).toBe(true);
+  const busy = { ok: false, error: { code: 'DESTINATION_BUSY' }, effects: 'unchanged' };
+  expect(results).toMatchObject([{ ok: true }, busy, busy]);
+  expect(await h.read('other.md')).toContain('Template task');
+  expect(await h.read('a.md')).toContain('# Daily\n- [ ] Capture');
+  expect(await h.read('a.md')).not.toContain('Template task');
+  expect((await write('a.md', 'after-template')).ok).toBe(true);
+});
+it('requires the command client opt-in and reports partial creation when Templater fails', async () => {
+  const h = await publicApiHarness(
+    { 'template.md': '<% dynamic %>' },
+    { provision: true, taskTemplatePath: 'template.md' },
+  );
+  owners.push(h);
+  const renderer = installTemplater(h.app, async () => {
+    throw new Error('Render failed');
+  });
+  const capture = {
+    kind: 'create' as const,
+    destination: { type: 'configured-default' as const },
+    tree: { markdownTitle: 'Capture' },
+  };
+  const ordinary = h.client('command-mode:ordinary');
+  const rejected = await required(ordinary.tasks.prepare)(capture);
+  expect(rejected.ok).toBe(false);
+  if (!rejected.ok) expect(rejected.error.message).toContain('unsupported-template');
+  const client = ok(
+    h.provider.getApi(1, { consumerId: 'command-mode:session' }, 'configured-templater'),
+  );
+  const plan = ok(await required(client.tasks.prepare)(capture));
+  expect(h.app.vault.getFileByPath('a.md')).toBeNull();
+  expect(renderer.start).not.toHaveBeenCalled();
+  const write = {
+    plan: plan.target,
+    expectedPlanRevision: plan.revision,
+    requestId: 'daily-capture',
+    expiresAt: Date.UTC(2026, 7, 1, 12) + 60000,
+  };
+  const create = required(client.tasks.create);
+  const first = await create(write);
+  expect(first).toMatchObject({
+    ok: false,
+    effects: 'partial',
+    receipt: { destinationEffects: 'committed', recovery: 'reconcile' },
+  });
+  expect((await create(write)).receipt).toMatchObject({
+    destinationEffects: 'committed',
+    recovery: 'reconcile',
+  });
+  expect(renderer.parse).toHaveBeenCalledTimes(1);
+});
 it('returns canonical recurrence issues while retaining the prior valid task plan', async () => {
   const original = '- [ ] Зал ⏳ 2026-11-11 ⏰ 10:00 [unknown:: keep]\n';
   const h = await publicApiHarness({ 'a.md': original });

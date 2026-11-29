@@ -1765,7 +1765,10 @@ export class TaskApplicationService
       JSON.stringify(this.statusCatalog_abyssPrivate.all()) === catalog;
     try {
       const project = creationProject(input.destination);
-      const plan = await this.sealedDestinationPlan_abyssPrivate(input.destination);
+      const plan = await this.sealedDestinationPlan_abyssPrivate(
+        input.destination,
+        input.templateExecution,
+      );
       const failure = creationPlanFailure(plan);
       if (failure !== undefined) return failure;
       if (plan === undefined) return { type: 'invalid', result: destinationUnavailableResult() };
@@ -1840,13 +1843,14 @@ export class TaskApplicationService
 
   private async sealedDestinationPlan_abyssPrivate(
     destination: TaskCreatePreparationDestination,
+    templateExecution?: 'configured-templater',
   ): Promise<TaskDestinationPlan | undefined> {
     const selected = await this.destinationPlan_abyssPrivate(
       destination.type === 'project'
         ? { type: 'explicit', destination: destination.destination }
         : destination,
     );
-    const plan = (await selected?.seal?.()) ?? selected;
+    const plan = (await selected?.seal?.(templateExecution)) ?? selected;
     const needsProvision = creationNeedsProvision(destination);
     if (!needsProvision || plan?.preparedFailure !== undefined) return plan;
     return plan?.prepareGuarded === undefined ? undefined : plan;
@@ -1900,7 +1904,7 @@ export class TaskApplicationService
         type: 'invalid',
         result: this.terminalRepositoryResult_abyssPrivate(prepared.result),
       };
-    const { plan, guard, settings, reading } = context;
+    const { plan, settings, reading } = context;
     let attempt: Promise<TaskCreateCommitResult> | undefined;
     const result: TaskCreatePreparation = {
       type: 'ready',
@@ -1959,7 +1963,7 @@ export class TaskApplicationService
       refresh: (options) => this.refreshCreatePreparation_abyssPrivate(prepared, context, options),
       commit: async () => {
         context.family.attempted = true;
-        attempt ??= this.commitCreatePreparation_abyssPrivate(prepared, plan, guard);
+        attempt ??= this.commitCreatePreparation_abyssPrivate(prepared, context);
         return structuredClone(await attempt);
       },
     };
@@ -2021,9 +2025,9 @@ export class TaskApplicationService
 
   private async commitCreatePreparation_abyssPrivate(
     prepared: Extract<TaskPreparedCreateRoot, { type: 'ready' }>,
-    plan: TaskDestinationPlan,
-    guard: PreparedTaskCreateGuard,
+    context: CreatePreparationContext,
   ): Promise<TaskCreateCommitResult> {
+    const { plan, guard } = context;
     let effects: TaskCreateCommitResult['destinationEffects'] = 'unchanged';
     try {
       const validate = async (): Promise<boolean> =>
@@ -2035,7 +2039,11 @@ export class TaskApplicationService
       if (!(await validate()))
         return { result: destinationUnavailableResult(), destinationEffects: effects };
       if (plan.prepareGuarded !== undefined) {
-        const provision = await plan.prepareGuarded(validate);
+        const provision = await plan.prepareGuarded(validate, {
+          current: () => context.current() && prepared.templateCurrent(),
+          acceptsRendered: (content) => prepared.acceptsRenderedContent(content),
+          acceptOwned: (file, content) => prepared.acceptOwnedNote(file, content, context.current),
+        });
         effects = provision.effects;
         if (
           provision.resolution.type !== 'resolved' ||

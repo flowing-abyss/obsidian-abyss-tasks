@@ -1,7 +1,7 @@
 import { TFile, type App } from 'obsidian';
 import { sameNoteFileStamp } from '../../../markdown/noteFileStamp';
 import { compileNotePathPattern } from '../../../markdown/notePathPattern';
-import { readVaultText } from '../../../markdown/readVaultText';
+import { readVaultText, reconcileOwnedNote } from '../../../markdown/readVaultText';
 import { rebaseMarkdownSourceReferences } from '../../../markdown/sourceReferences';
 import type { TaskQueryApi } from '../../application/TaskApplicationApi';
 import type { TaskDiagnosticSink } from '../../application/TaskDependencyService';
@@ -1030,6 +1030,38 @@ export class ObsidianTaskRepository implements TaskRepository {
       : { type: 'invalid', result: this.destinationUnavailable_abyssPrivate() };
   }
 
+  private preparedInsertion_abyssPrivate(
+    live: string,
+    block: string,
+    { destination, basis }: PreparedCreateContext,
+  ): string | undefined {
+    const inserted = this.editor_abyssPrivate.insertRootBlock(live, block, destination.insertion);
+    return inserted !== undefined &&
+      basis.sources.prospective(destination.filePath, inserted.content).type === 'ok'
+      ? inserted.content
+      : undefined;
+  }
+
+  private async validateInsertion_abyssPrivate(
+    context: PreparedCreateContext,
+    block: string,
+    check?: PreparedTaskCreateGuard['check'],
+    plannedContent?: string,
+  ): Promise<boolean> {
+    const { basis, destination } = context;
+    if (
+      !(await this.validatePreparedCreateBasis_abyssPrivate(basis, destination)) ||
+      !basis.acquisition.current()
+    )
+      return false;
+    const live = basis.accepted?.content ?? plannedContent ?? '';
+    const content = this.preparedInsertion_abyssPrivate(live, block, context);
+    return (
+      content !== undefined &&
+      (basis.file === null || check === undefined || check(basis.file, live, content))
+    );
+  }
+
   private wrapPreparedCreate_abyssPrivate(
     prepared: TaskPreparedRootEdit,
     context: PreparedCreateContext,
@@ -1039,6 +1071,9 @@ export class ObsidianTaskRepository implements TaskRepository {
     if (after === null) return { type: 'invalid', result: invalidTaskTarget('target') };
     const { destination, basis, family, phase: initial } = context;
     const { sources, accepted, file } = basis;
+    const block = after.source.originalBlock;
+    const preparedCurrent = (): boolean =>
+      this.preparedCreateCurrent_abyssPrivate(basis) && prepared.sourceCopiesAvailable();
     let attempt: Promise<TaskRepositoryResult> | undefined;
     return {
       type: 'ready',
@@ -1060,24 +1095,18 @@ export class ObsidianTaskRepository implements TaskRepository {
           ...context,
           phase: false,
         }),
-      validateBeforeProvision: async (check, plannedContent) => {
-        if (
-          !(await this.validatePreparedCreateBasis_abyssPrivate(basis, destination)) ||
-          !basis.acquisition.current()
-        )
-          return false;
-        const live = accepted?.content ?? plannedContent ?? '';
-        const inserted = this.editor_abyssPrivate.insertRootBlock(
-          live,
-          after.source.originalBlock,
-          destination.insertion,
-        );
-        return (
-          inserted !== undefined &&
-          sources.prospective(destination.filePath, inserted.content).type === 'ok' &&
-          (file === null || check === undefined || check(file, live, inserted.content))
-        );
-      },
+      templateCurrent: preparedCurrent,
+      acceptsRenderedContent: (live) =>
+        this.preparedInsertion_abyssPrivate(live, block, context) !== undefined,
+      acceptOwnedNote: (native, content, current) =>
+        this.acceptPreparedNote_abyssPrivate(
+          context,
+          native,
+          content,
+          () => current() && preparedCurrent(),
+        ),
+      validateBeforeProvision: (check, plannedContent) =>
+        this.validateInsertion_abyssPrivate(context, block, check, plannedContent),
       append: (command) =>
         command.type === 'delete'
           ? { type: 'invalid', result: invalidTaskTarget('target') }
@@ -1091,11 +1120,10 @@ export class ObsidianTaskRepository implements TaskRepository {
         attempt ??= Promise.resolve().then(async () => {
           const native = this.app_abyssPrivate.vault.getAbstractFileByPath(destination.filePath);
           if (!(native instanceof TFile)) return this.destinationUnavailable_abyssPrivate();
-          return this.createInFile_abyssPrivate(native, destination, after.source.originalBlock, {
+          return this.createInFile_abyssPrivate(native, destination, block, {
             validateBeforeProvision: () => guard.validateBeforeProvision(),
             check: (identity, live, content) =>
-              prepared.sourceCopiesAvailable() &&
-              this.preparedCreateCurrent_abyssPrivate(basis) &&
+              preparedCurrent() &&
               guard.check(identity, live, content) &&
               (accepted === undefined
                 ? sources.prospective(destination.filePath, content).type === 'ok'
@@ -1109,6 +1137,19 @@ export class ObsidianTaskRepository implements TaskRepository {
         return structuredClone(await attempt);
       },
     };
+  }
+
+  private async acceptPreparedNote_abyssPrivate(
+    { basis, destination }: PreparedCreateContext,
+    file: object,
+    content: string,
+    current: () => boolean,
+  ): Promise<boolean> {
+    if (basis.file !== null || !(file instanceof TFile)) return false;
+    return reconcileOwnedNote(this.app_abyssPrivate.vault, destination.filePath, file, {
+      current,
+      reconcile: () => basis.sources.reconcile(destination.filePath, file, content),
+    });
   }
 
   private async refreshPreparedCreate_abyssPrivate(

@@ -367,6 +367,8 @@ export class NoteApi {
             const failure = this.options.api.check();
             if (failure !== undefined) return failure;
             const plan = this.plan(normalized, method === 'notes.create' ? 'create' : 'edit');
+            const busy = this.options.api.checkWritePath(plan.prepared.path);
+            if (busy !== undefined) return busy;
             const reservation = this.options.registry.reserve();
             return {
               ok: true,

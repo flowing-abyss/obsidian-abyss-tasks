@@ -1,5 +1,6 @@
 import { NoteTemplateService } from '../../src/notes/NoteTemplateService';
 import { ObsidianTaskDestinationProvider } from '../../src/tasks/infrastructure/obsidian/ObsidianTaskDestinationProvider';
+import { runTaskTemplateProvision } from '../../src/tasks/infrastructure/obsidian/taskFileMutationQueue';
 import { taskEditPreparationHarness } from './taskEditPreparationHarness';
 
 export async function taskCreatePreparationHarness(
@@ -21,6 +22,7 @@ export async function taskCreatePreparationHarness(
         (path, template, title) => notes.ensureNote(path, template, title),
         () => false,
         {
+          provisionTemplate: (path, work) => runTaskTemplateProvision(app, path, work),
           canonicalize: (path) => path,
           readNote: (path) => {
             const sources = index.projectSources();
@@ -33,7 +35,8 @@ export async function taskCreatePreparationHarness(
               ? { file, content: source.value.content }
               : undefined;
           },
-          planNote: (path, template, title) => notes.planStaticNote(path, template, title),
+          planNote: (path, template, title, execution) =>
+            notes.planTaskNote(path, template, title, execution),
         },
       );
     },

@@ -8,8 +8,13 @@ interface TaskDestinationCommitResolution {
   readonly resolution: TaskDestinationResolution;
   readonly effects: 'unchanged' | 'committed' | 'unknown';
 }
+export interface PreparedTaskNoteGuard {
+  current(): boolean;
+  readonly acceptsRendered: (content: string) => boolean;
+  readonly acceptOwned: (file: object, content: string) => Promise<boolean>;
+}
 export interface TaskDestinationPlan {
-  seal?(): Promise<TaskDestinationPlan>;
+  seal?(templateExecution?: 'configured-templater'): Promise<TaskDestinationPlan>;
   refreshPrepared?(options?: {
     readonly createdDestinationAnchor?: TaskSnapshot;
   }): Promise<TaskDestinationPlan | undefined>;
@@ -18,7 +23,10 @@ export interface TaskDestinationPlan {
   readonly plannedContent?: string;
   validatePrepared?(): Promise<boolean>;
   checkPrepared?(file: object, live: string): boolean;
-  prepareGuarded?(validate: () => Promise<boolean>): Promise<TaskDestinationCommitResolution>;
+  prepareGuarded?(
+    validate: () => Promise<boolean>,
+    guard: PreparedTaskNoteGuard,
+  ): Promise<TaskDestinationCommitResolution>;
   readonly destination: TaskDestination;
   prepare(): Promise<TaskDestinationResolution>;
   validate?(destination: TaskDestination): Promise<boolean>;

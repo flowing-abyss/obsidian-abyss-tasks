@@ -2363,6 +2363,33 @@ const researchPageReadOnlyRu: EvalCase = {
   ],
 };
 
+const dailyTwoActivitiesRu: EvalCase = {
+  ...action(0),
+  id: 'daily_two_activities_ru',
+  turns: [
+    turn('Завтра в 10.00 спортивный зал, а послезавтра встреча с другом.', [
+      tree('Спортивный зал', {
+        markdownTitle: {
+          oneOf: [
+            'Спортивный зал',
+            'спортивный зал',
+            'Сходить в спортивный зал',
+            'Пойти в спортивный зал',
+          ],
+        },
+        dates: { scheduled: '2026-11-11' },
+        time: '10:00',
+      }),
+      tree('Встреча с другом', {
+        markdownTitle: {
+          oneOf: ['Встреча с другом', 'встреча с другом', 'Встретиться с другом'],
+        },
+        dates: { scheduled: '2026-11-12' },
+      }),
+    ]),
+  ],
+};
+
 export const corpus = [
   canonicalControl,
   ...reproductions,
@@ -2382,6 +2409,7 @@ export const corpus = [
   researchPageReadOnlyRu,
   native9FeedbackCase,
   ...r10QualificationCases,
+  dailyTwoActivitiesRu,
   ...followupCases,
   ...freshQualificationCases,
   freshSourceCommentCase,

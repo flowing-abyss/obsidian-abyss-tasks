@@ -26,7 +26,7 @@ import {
   type ProjectMutationInput,
   type ProjectOperation,
 } from './projectValidation';
-import { currentNode } from './taskApiMutations';
+import { currentWritableNode } from './taskApiMutations';
 import { lifecycleError, readFailure } from './taskApiReads';
 import { validateReadOptions } from './validation';
 import { apiError, freezeValue } from './values';
@@ -203,7 +203,7 @@ function prepareTask(
   let run: ProjectTaskExecution;
   let sameNoteTarget: string | undefined;
   if ('taskTarget' in input) {
-    const source = currentNode(ctx.api, {
+    const source = currentWritableNode(ctx.api, {
       target: input.taskTarget,
       expectedRevision: input.expectedTaskRevision,
     });
@@ -258,6 +258,8 @@ function prepare(
   }
   const proof = ctx.projects.acquire(input.target, input.expectedRevision);
   if (!proof.ok) return proof;
+  const busy = ctx.api.checkWritePath(proof.value.path);
+  if (busy !== undefined) return busy;
   const pin = ctx.projects.pin(input.target);
   if (!pin.ok) return pin;
   releases.push(pin.value);

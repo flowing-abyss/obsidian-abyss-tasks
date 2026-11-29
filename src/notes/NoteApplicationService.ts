@@ -2,7 +2,7 @@ import type { App, TFile } from 'obsidian';
 import type { DefaultNoteDestinationV1 } from '../../api';
 import { frontmatterRange } from '../markdown/frontmatterRange';
 import { sameNoteFileStamp, type NoteFileStamp } from '../markdown/noteFileStamp';
-import { readVaultText } from '../markdown/readVaultText';
+import { readVaultText, reconcileOwnedNote } from '../markdown/readVaultText';
 import type { NoteHostAdapter } from './NoteHostAdapter';
 import type { AcceptedNoteSource, NoteSourceReadApi, TaskReadObservation } from './NoteSourceApi';
 import {
@@ -562,12 +562,9 @@ export class NoteApplicationService implements NoteApplicationApi {
       check();
       if (!(await plan.validate())) throw new NoteFailure('REVISION_CONFLICT');
       checkContent('');
-      initialized = await this.templates.createTemplateFirstNote(
-        plan,
-        check,
-        checkContent,
-        (file) => this.reconcileOwnedCreation(plan.path, file, '', check),
-      );
+      initialized = await this.templates.createTemplateFirstNote(plan, check, checkContent, {
+        acceptBlank: (file) => this.reconcileOwnedCreation(plan.path, file, '', check),
+      });
       phase = 'readback';
       const source = await this.initializedSource(plan, initialized, check);
       checkContent(source.content);
@@ -602,25 +599,14 @@ export class NoteApplicationService implements NoteApplicationApi {
     content: string,
     check: () => void,
   ): Promise<void> {
-    const stamp = { ...file.stat };
-    const current = (): void => {
-      check();
-      if (
-        file.path !== path ||
-        this.app.vault.getAbstractFileByPath(path) !== file ||
-        !sameNoteFileStamp(stamp, file.stat)
-      )
-        throw new NoteFailure('READBACK_UNAVAILABLE');
-    };
-    // A native create/metadata acquisition can supersede a read without changing bytes.
-    // Retry only reconciliation under the same file/stamp; provisioning and templates never replay.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      current();
-      const accepted = await this.sources.reconcile(path, file, content);
-      current();
-      if (accepted) return;
-    }
-    throw new NoteFailure('READBACK_UNAVAILABLE');
+    const accepted = await reconcileOwnedNote(this.app.vault, path, file, {
+      reconcile: () => this.sources.reconcile(path, file, content),
+      current: () => {
+        check();
+        return true;
+      },
+    });
+    if (!accepted) throw new NoteFailure('READBACK_UNAVAILABLE');
   }
   private async appendInitialized(
     source: AcceptedNoteSource,

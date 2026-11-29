@@ -136,6 +136,7 @@ async function bounded(content: string, maxTargets: number, line = 0) {
   });
   h.reads.activateOccurrences();
   const context: TaskApiContext = {
+    checkWritePath: () => undefined,
     reads: h.reads,
     identities,
     cursors: new TaskCursorRegistry({ epoch, now }),

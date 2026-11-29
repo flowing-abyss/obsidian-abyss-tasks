@@ -323,6 +323,13 @@ export function currentNode(
     return { ok: false, error: rejection('revision-changed') };
   return { ok: true, value: { node: node.value, observation: node.observation } };
 }
+export function currentWritableNode(
+  api: TaskApiContext,
+  input: Pick<StatusMutationV1, 'target' | 'expectedRevision'>,
+): ReturnType<typeof currentNode> {
+  const node = currentNode(api, input);
+  return node.ok ? (api.checkWritePath(node.value.node.address.filePath) ?? node) : node;
+}
 function statusAdmission(
   context: TaskApiContext,
   method: Method,
@@ -349,7 +356,7 @@ function admit(
   input: StatusMutationV1 | SetTaskStatusV1,
 ): ApiResultV1<AdmissionTicket> {
   const { api } = context;
-  const node = currentNode(api, input);
+  const node = currentWritableNode(api, input);
   if (!node.ok) return node;
   const symbol = 'symbol' in input ? input.symbol : undefined;
   const status = statusAdmission(api, method, node.value.node, symbol);

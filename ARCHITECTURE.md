@@ -107,6 +107,13 @@ With Continuous voice enabled, ordinary Q submits one transcript through this cr
 and closes after a successful write. In Command Mode, speech goes to the command queue and
 the listening surface resumes after a save starts a fresh session.
 [NoteTemplateService](src/notes/NoteTemplateService.ts) prepares a required note at execution.
+For Command Mode captures to a missing default task file, the preview retains the configured
+template and destination. Saving runs the configured executable template through Templater.
+The task repository verifies the new file and its content after Templater finishes its hooks,
+then inserts the reviewed task block. Other tasks from the proposal reuse the file after
+verifying the first write. During template provisioning, public API writes to that file return
+a conflict so a template can finish without waiting on its own write queue. The public task
+API keeps static provisioning.
 After creation, the view can reveal the accepted task. If the write outcome is unknown, the
 user needs to inspect the destination before retrying.
 [Capture controller](src/ui/taskCapture/TaskCaptureController.ts) · [Capture tests](test/task-capture-controller.test.ts)

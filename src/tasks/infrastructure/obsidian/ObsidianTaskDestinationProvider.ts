@@ -32,6 +32,7 @@ export type TaskNotePreparation =
   | {
       readonly type: 'ready';
       readonly content: string;
+      readonly runsTemplate?: true;
       sharesBasis?(other: TaskNotePreparation): boolean;
       refresh?(
         current?: { readonly file: object; readonly content: string },
@@ -39,7 +40,12 @@ export type TaskNotePreparation =
       ): Promise<TaskNotePreparation | undefined>;
       validate(): Promise<boolean>;
       check(file: object, live: string): boolean;
-      provision(validate: () => Promise<boolean>): Promise<{
+      provision(
+        validate: () => Promise<boolean>,
+        configurationCurrent: () => boolean,
+        acceptsRendered: (content: string) => boolean,
+        acceptOwned: (file: object, content: string) => Promise<boolean>,
+      ): Promise<{
         readonly path?: string;
         readonly effects: 'unchanged' | 'committed' | 'unknown';
       }>;
@@ -55,6 +61,7 @@ interface SealedDestinationInput {
   templatePath: string;
   title: string;
   options: DestinationPlanOptions;
+  templateExecution?: 'configured-templater';
 }
 
 export class ObsidianTaskDestinationProvider implements TaskDestinationProvider {
@@ -71,6 +78,7 @@ export class ObsidianTaskDestinationProvider implements TaskDestinationProvider 
       | ((filePath: string) => string)
       | {
           canonicalize(filePath: string): string;
+          provisionTemplate<T>(path: string, work: () => Promise<T>): Promise<T>;
           readNote?(
             filePath: string,
           ): { readonly file: object; readonly content: string } | undefined;
@@ -78,6 +86,7 @@ export class ObsidianTaskDestinationProvider implements TaskDestinationProvider 
             filePath: string,
             templatePath: string,
             title: string,
+            templateExecution?: 'configured-templater',
           ): Promise<TaskNotePreparation>;
         } = (filePath) => filePath,
   ) {}
@@ -144,7 +153,19 @@ export class ObsidianTaskDestinationProvider implements TaskDestinationProvider 
       ...(typeof this.paths === 'function'
         ? {}
         : {
-            seal: async () => this.sealedPlan({ destination, templatePath, title, options }, plan),
+            seal: async (templateExecution?: 'configured-templater') =>
+              this.sealedPlan(
+                {
+                  destination,
+                  templatePath,
+                  title,
+                  options,
+                  ...(options.configuration === undefined || templateExecution === undefined
+                    ? {}
+                    : { templateExecution }),
+                },
+                plan,
+              ),
           }),
       validate: async (prepared) =>
         options.allowExcluded || !(await this.isExcludedDestination(prepared.filePath)),
@@ -193,10 +214,12 @@ export class ObsidianTaskDestinationProvider implements TaskDestinationProvider 
     legacy: TaskDestinationPlan,
     retainedNote?: TaskNotePreparation,
   ): Promise<TaskDestinationPlan> {
-    if (typeof this.paths === 'function') return legacy;
+    const paths = this.paths;
+    if (typeof paths === 'function') return legacy;
     const { destination, templatePath, title, options } = input;
     const note =
-      retainedNote ?? (await this.paths.planNote(destination.filePath, templatePath, title));
+      retainedNote ??
+      (await paths.planNote(destination.filePath, templatePath, title, input.templateExecution));
     if (note.type === 'unsupported-template') return { ...legacy, preparedFailure: note.type };
     const configurationCurrent = (): boolean => this.preparedConfigurationCurrent(input);
     const validate = async (): Promise<boolean> =>
@@ -233,14 +256,22 @@ export class ObsidianTaskDestinationProvider implements TaskDestinationProvider 
       plannedContent: note.content,
       validatePrepared: validate,
       checkPrepared: (file, live) => configurationCurrent() && note.check(file, live),
-      prepareGuarded: async (validateOuter) => {
+      prepareGuarded: async (validateOuter, guard) => {
         if (!(await validateOuter()) || !(await validate()))
           return { resolution: { type: 'unavailable' }, effects: 'unchanged' };
         if (options.provisionDestination === false)
           return { resolution: { type: 'resolved', destination }, effects: 'unchanged' };
-        const result = await note.provision(
-          async () => (await validateOuter()) && (await validate()),
-        );
+        const provision = (): ReturnType<typeof note.provision> =>
+          note.provision(
+            async () => (await validateOuter()) && (await validate()),
+            () => configurationCurrent() && guard.current(),
+            guard.acceptsRendered,
+            guard.acceptOwned,
+          );
+        const result =
+          note.runsTemplate === true
+            ? await paths.provisionTemplate(destination.filePath, provision)
+            : await provision();
         return {
           resolution:
             result.path === destination.filePath

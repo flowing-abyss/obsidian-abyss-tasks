@@ -116,7 +116,11 @@ import { nativeTaskIndentUnit } from './tasks/infrastructure/obsidian/nativeTask
 import { CanonicalNoteTaskProtection } from './tasks/infrastructure/obsidian/NoteTaskProtection';
 import { ObsidianTaskDestinationProvider } from './tasks/infrastructure/obsidian/ObsidianTaskDestinationProvider';
 import { ObsidianTaskRepository } from './tasks/infrastructure/obsidian/ObsidianTaskRepository';
-import { runTaskFileMutation } from './tasks/infrastructure/obsidian/taskFileMutationQueue';
+import {
+  runTaskFileMutation,
+  runTaskTemplateProvision,
+  taskTemplateProvisioning,
+} from './tasks/infrastructure/obsidian/taskFileMutationQueue';
 import {
   BrowserTaskSearchBackend,
   createBrowserSearchScheduler,
@@ -306,6 +310,7 @@ export default class TaskCalendarPlugin extends Plugin {
       (filePath, templatePath, title) => noteTemplates.ensureNote(filePath, templatePath, title),
       (filePath) => this.isExcludedDestination(filePath),
       {
+        provisionTemplate: (path, work) => runTaskTemplateProvision(this.app, path, work),
         canonicalize: (filePath) => this.canonicalTaskDestinationPath(filePath),
         readNote: (path) => {
           const sources = this.taskIndex.projectSources();
@@ -318,8 +323,8 @@ export default class TaskCalendarPlugin extends Plugin {
             ? { file, content: source.value.content }
             : undefined;
         },
-        planNote: (filePath, templatePath, title) =>
-          noteTemplates.planStaticNote(filePath, templatePath, title),
+        planNote: (filePath, templatePath, title, execution) =>
+          noteTemplates.planTaskNote(filePath, templatePath, title, execution),
       },
     );
   }
@@ -413,7 +418,11 @@ export default class TaskCalendarPlugin extends Plugin {
   ): CommandSession {
     const id = (): string => crypto.randomUUID();
     if (this.taskApiProvider === undefined) throw new Error('Task API is unavailable.');
-    const result = this.taskApiProvider.getApi(1, { consumerId: `command-mode:${id()}` });
+    const result = this.taskApiProvider.getApi(
+      1,
+      { consumerId: `command-mode:${id()}` },
+      'configured-templater',
+    );
     if (!result.ok) throw new Error(result.error.message);
     const session: CommandSession = new CommandSession({
       api: result.value,
@@ -631,6 +640,7 @@ export default class TaskCalendarPlugin extends Plugin {
     const settings = (): CalendarSettings['projects'] => this.settings.projects;
     const reads = createProjectIntegrationReads(sources, settings);
     this.taskApiProvider = new TaskApiProvider({
+      taskTemplateProvisioning: (path) => taskTemplateProvisioning(this.app, path),
       notes: new NoteApplicationService(this.app, sources, {
         yield: (signal) => scheduler.yield(signal),
         capture: () => this.taskIndex.integrationReads().capture(),
