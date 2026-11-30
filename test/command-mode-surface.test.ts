@@ -154,6 +154,28 @@ it('grows the shared composer for retained multiline text and width changes with
   expect(cancelFrame).toHaveBeenCalledWith(7);
 });
 
+it('shrinks ordinary quick capture after submitting a wrapped task', async () => {
+  const h = await setup();
+  h.memory.active = false;
+  h.allowOrdinaryWrites();
+  const { input } = await h.mountCoordinator();
+  const title = 'A task that wraps across several lines. '.repeat(10).trim();
+  Object.defineProperty(input, 'scrollHeight', {
+    get: () => (input.value === title ? 240 : 0),
+  });
+  input.value = title;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(input.rows).toBeGreaterThan(1);
+  input.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+  );
+  await flushMicrotasks(0);
+  expect(await h.read('a.md')).toContain(title);
+  expect(input.isConnected).toBe(true);
+  expect(input.value).toBe('');
+  expect(input.rows).toBe(1);
+});
+
 it('keeps duplicate note basenames compact and visibly attributes each exact nested path', async () => {
   const paths = ['Long/Nested/First/Research.md', 'Other/Deeper/Research.md'];
   const h = await setup(Object.fromEntries(paths.map((path) => [path, 'Body'])));

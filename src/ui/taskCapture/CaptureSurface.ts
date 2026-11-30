@@ -19,6 +19,7 @@ export interface CaptureExtension {
   active(): boolean;
   input(text: string): void;
   edited?(): void;
+  sizeInput?(): void;
   submit(): void;
   pendingInput?(): boolean;
   prepareOrdinarySubmit?(): void;
@@ -492,10 +493,15 @@ export class CaptureSurface {
     if (this.metadataRow_abyssPrivate === undefined) this.destination_abyssPrivate.hidden = false;
     return false;
   }
+  private syncDraft_abyssPrivate(draft: string): void {
+    if (this.input.value === draft) return;
+    this.input.value = draft;
+    this.extension_abyssPrivate?.sizeInput?.();
+  }
   private render_abyssPrivate(snapshot: CaptureSnapshot): void {
     if (this.destroyed_abyssPrivate) return;
     if (this.renderCommand_abyssPrivate()) return;
-    if (this.input.value !== snapshot.draft) this.input.value = snapshot.draft;
+    this.syncDraft_abyssPrivate(snapshot.draft);
     this.input.readOnly = snapshot.readonly;
     this.input.setAttribute('aria-busy', String(snapshot.ariaBusy));
 

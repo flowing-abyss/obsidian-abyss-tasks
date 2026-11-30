@@ -822,7 +822,7 @@ export class CommandModeSurface implements CaptureExtension {
       },
     );
   }
-  private sizeInput(): void {
+  sizeInput(): void {
     const input = this.capture.input;
     if (!this.live || input.tagName !== 'TEXTAREA') return;
     const textarea = input as HTMLTextAreaElement;
