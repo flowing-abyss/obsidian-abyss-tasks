@@ -379,6 +379,7 @@ export class CommandModeSurface implements CaptureExtension {
     this.options.memory.presentation ??= new Map();
     this.tree ??= new CommandTree(this.treeHost, {
       ...this.options,
+      projectTaskHost: (id) => this.projects.taskHost(id),
       owner,
       component: this.component,
       presentation: this.options.memory.presentation,

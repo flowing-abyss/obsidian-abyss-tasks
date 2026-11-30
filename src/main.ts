@@ -666,6 +666,10 @@ export default class TaskCalendarPlugin extends Plugin {
           reads,
           sources,
           new CanonicalNoteTaskProtection(this.app, this.taskIndex, authority),
+          {
+            provisionTemplate: (path, work) => runTaskTemplateProvision(this.app, path, work),
+            observation: () => this.taskIndex.integrationReads().capture(),
+          },
         ),
         tasks: createProjectTaskCommands(reads, sources, tasks, settings),
       },

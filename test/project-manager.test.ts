@@ -1,8 +1,12 @@
 import { parseYaml, TFile } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseMarkdownFrontmatter } from '../src/markdown/readFrontmatter';
 import { CreatedNoteTemplateError, NoteTemplateService } from '../src/notes/NoteTemplateService';
 import { joinSerializedFrontmatter, ProjectManager } from '../src/projects/ProjectManager';
-import { ProjectCreationError } from '../src/projects/projectCreation';
+import {
+  ProjectCreationError,
+  projectCreationFailureNotice,
+} from '../src/projects/projectCreation';
 import { ProjectEditValidationError } from '../src/projects/projectEditError';
 import { ProjectEditHistory } from '../src/projects/projectEditHistory';
 import type { ProjectField } from '../src/projects/projectFields';
@@ -18,6 +22,8 @@ import {
   methodOf,
   useRealMoment,
 } from './helpers';
+
+import { installTemplater } from './support/installTemplater';
 
 useRealMoment();
 
@@ -666,6 +672,80 @@ describe('ProjectManager.moveTaskToProject', () => {
 });
 
 describe('ProjectManager.create', () => {
+  it('adds the configured membership tag to a template-free project', async () => {
+    const app = await createAppWithFiles({});
+    const settings = clone();
+    settings.projects.membershipQuery = '#client/Проект';
+    const manager = new ProjectManager(app, settings, new NoteTemplateService(app), {} as never);
+
+    const file = expectDefined(await manager.create('New'));
+    expect(parseMarkdownFrontmatter(await app.vault.read(file))).toMatchObject({
+      value: { tags: ['client/Проект'], status: 'wip' },
+    });
+    expect(await app.vault.read(file)).toContain('# Tasks');
+  });
+
+  it('uses an ignored project template after Templater has finished rendering', async () => {
+    const app = await createAppWithFiles({ 'templates/project.md': '<% "---" %>' });
+    const settings = clone();
+    settings.projects.templatePath = 'templates/project.md';
+    settings.projects.membershipQuery = '#project';
+    settings.taskIgnoreQuery = 'templates/';
+    const templater = installTemplater(
+      app,
+      async () => '---\ntags: [project]\n---\n# Tasks\n- [ ] Keep\n',
+    );
+    const manager = new ProjectManager(app, settings, new NoteTemplateService(app), {} as never);
+
+    const file = expectDefined(await manager.create('Rendered'));
+    expect(templater.parse).toHaveBeenCalledOnce();
+    expect(templater.finish).toHaveBeenCalledOnce();
+    expect(parseMarkdownFrontmatter(await app.vault.read(file))).toMatchObject({
+      value: { tags: ['project'], status: 'wip' },
+    });
+    expect(await app.vault.read(file)).toContain('# Tasks\n- [ ] Keep\n');
+  });
+
+  it.each([false, true])(
+    'blocks duplicate creation after a lost vault acknowledgement (executable: %s)',
+    async (executable) => {
+      const app = await createAppWithFiles({
+        'templates/project.md': executable ? '<% "---" %>' : '# Project',
+      });
+      if (executable) installTemplater(app);
+      const settings = clone();
+      settings.projects.templatePath = 'templates/project.md';
+      const manager = new ProjectManager(app, settings, new NoteTemplateService(app), {} as never);
+      const create = app.vault.create.bind(app.vault);
+      vi.spyOn(app.vault, 'create').mockImplementationOnce(async (path, contents) => {
+        await create(path, contents);
+        throw new Error('lost acknowledgement');
+      });
+      const error: unknown = await manager
+        .create('Acknowledgement')
+        .catch((cause: unknown) => cause);
+      expect(error).toBeInstanceOf(ProjectCreationError);
+      expect(error).toMatchObject({
+        phase: 'verification',
+        createdPath: 'projects/Acknowledgement.md',
+      });
+      expect(projectCreationFailureNotice(error)).toContain(
+        'Check projects/Acknowledgement.md before creating another project.',
+      );
+      expect(app.vault.getFileByPath('projects/Acknowledgement.md')).toBeInstanceOf(TFile);
+    },
+  );
+
+  it('reports a disabled Templater before creating a note from an executable project template', async () => {
+    const app = await createAppWithFiles({ 'templates/project.md': '<% "---" %>' });
+    const settings = clone();
+    settings.projects.templatePath = 'templates/project.md';
+    const manager = new ProjectManager(app, settings, new NoteTemplateService(app), {} as never);
+
+    await expect(manager.create('Missing plugin')).rejects.toThrow(/Templater/u);
+    expect(app.vault.getFileByPath('projects/Missing plugin.md')).toBeNull();
+  });
+
   it('uses ready-to-use project defaults and writes the complete no-template skeleton', async () => {
     const app = await createAppWithFiles({});
     const settings = clone();

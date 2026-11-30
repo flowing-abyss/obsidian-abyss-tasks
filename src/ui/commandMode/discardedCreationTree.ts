@@ -2,6 +2,7 @@ import type { TaskCreateTreeV1, TaskFieldV1, TaskInitialV1, TaskTreeV1 } from '.
 import { discardedHistoryPreview } from '../../ai/commandHistoryMetadata';
 import type { CommandSessionSnapshot } from '../../ai/commandTypes';
 import type { StatusRegistry } from '../../status/StatusRegistry';
+import { normalizeTaskTagInput, sameTag } from '../../tasks';
 
 const untracked = { closedMs: 0, runningCount: 0, runningMsAtObservation: 0, brokenEntryCount: 0 };
 
@@ -38,12 +39,17 @@ function taskFields(
   'statusSymbol' | 'status' | 'priority' | 'tags' | 'onCompletion' | 'onCompletionExplicit'
 > {
   const statusSymbol = initial.statusSymbol ?? ' ';
-  const removed = new Set(initial.tags?.remove);
+  const removed = (initial.tags?.remove ?? []).flatMap((tag) => normalizeTaskTagInput(tag) ?? []);
+  const added = (initial.tags?.add ?? []).flatMap((tag) => normalizeTaskTagInput(tag) ?? []);
   return {
     statusSymbol,
     status: registry.typeForSymbol(statusSymbol),
     priority: recorded(initial.priority) ?? 'D',
-    tags: (initial.tags?.add ?? []).filter((tag) => !removed.has(tag)),
+    tags: added.filter(
+      (tag, index) =>
+        !removed.some((r) => sameTag(r, tag)) &&
+        !added.slice(0, index).some((r) => sameTag(r, tag)),
+    ),
     onCompletion: recorded(initial.onCompletion) ?? 'keep',
     onCompletionExplicit: initial.onCompletion?.type === 'set',
   };
@@ -66,38 +72,47 @@ export function discardedCreationTree(
   const entry = evidence.preparations[0];
   if (entry?.kind !== 'task' || entry.input.kind !== 'create') return;
 
-  function display(seed: TaskCreateTreeV1, target: string): TaskTreeV1 {
-    const initial = seed.initial ?? {};
-    const children = (seed.children ?? []).map((child, index) =>
-      display(child, `${target}/${index}`),
-    );
-    const comments = (seed.comments ?? []).map(({ text }, index) => ({
-      target: `${target}/comment/${index}`,
-      parentTarget: target,
-      text,
-    }));
-    return {
-      target,
-      revision: 'discarded',
-      title: seed.markdownTitle,
-      markdownTitle: seed.markdownTitle,
-      ...planning(initial),
-      ...taskFields(initial, registry),
-      ...(seed.description === undefined ? {} : { description: seed.description }),
-      children,
-      comments,
-      entries: [
-        ...comments.map((comment) => ({ kind: 'comment' as const, target: comment.target })),
-        ...children.map((child) => ({ kind: 'child' as const, target: child.target })),
-      ],
-      activity: { observedAtMs: 0, own: untracked, subtree: untracked },
-      timeEntries: [],
-      timeEntryCount: 0,
-      childCount: children.length,
-      commentCount: comments.length,
-      complete: true,
-      truncated: false,
-    };
-  }
-  return display(entry.input.tree, 'discarded/root');
+  return commandCreationTree(entry.input.tree, 'discarded/root', 'discarded', registry);
+}
+
+/** Render-only identities for proposed tasks whose destination does not exist yet. */
+export type CommandCreationTree = TaskTreeV1 & { readonly requestedInitial?: TaskInitialV1 };
+export function commandCreationTree(
+  seed: TaskCreateTreeV1,
+  target: string,
+  revision: string,
+  registry: StatusRegistry,
+): CommandCreationTree {
+  const initial = seed.initial ?? {};
+  const children = (seed.children ?? []).map((child, index) =>
+    commandCreationTree(child, `${target}/${index}`, revision, registry),
+  );
+  const comments = (seed.comments ?? []).map(({ text }, index) => ({
+    target: `${target}/comment/${index}`,
+    parentTarget: target,
+    text,
+  }));
+  return {
+    target,
+    revision,
+    ...(seed.initial === undefined ? {} : { requestedInitial: seed.initial }),
+    title: seed.markdownTitle,
+    markdownTitle: seed.markdownTitle,
+    ...planning(initial),
+    ...taskFields(initial, registry),
+    ...(seed.description === undefined ? {} : { description: seed.description }),
+    children,
+    comments,
+    entries: [
+      ...comments.map((comment) => ({ kind: 'comment' as const, target: comment.target })),
+      ...children.map((child) => ({ kind: 'child' as const, target: child.target })),
+    ],
+    activity: { observedAtMs: 0, own: untracked, subtree: untracked },
+    timeEntries: [],
+    timeEntryCount: 0,
+    childCount: children.length,
+    commentCount: comments.length,
+    complete: true,
+    truncated: false,
+  };
 }

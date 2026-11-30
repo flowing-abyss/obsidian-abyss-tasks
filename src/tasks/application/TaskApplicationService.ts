@@ -52,7 +52,12 @@ import type {
   TaskStatusRule,
 } from '../domain/types';
 import { sameTaskNodeRef } from '../domain/types';
-import { invalidTaskResult, invalidTaskTarget, isSingleLineText } from '../domain/validation';
+import {
+  invalidTaskResult,
+  invalidTaskTarget,
+  isSingleLineText,
+  isValidTaskDescription,
+} from '../domain/validation';
 import type {
   CreateTaskCommand,
   CreateTaskCommandDestination,
@@ -430,7 +435,8 @@ function timeEntryInputIssue(command: TaskCommand): TaskCommandResult | undefine
 function descriptionInputIssue(command: TaskCommand): TaskCommandResult | undefined {
   if (
     command.type === 'set-description' &&
-    (command.text?.replace(/\r\n/gu, '').includes('\r') ?? false)
+    command.text !== null &&
+    !isValidTaskDescription(command.text)
   ) {
     return invalidTaskTarget('description');
   }

@@ -308,6 +308,8 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
   matchesInboxPolicy: ['src/integrations/taskSearchApi.ts'],
   resolveInboxCreationPolicy: ['src/ui/taskCapture/CaptureTargetResolver.ts'],
   sameTag: ['src/ui/taskCapture/CaptureMetadataRow.ts', 'src/integrations/validation.ts'],
+  isSingleLineText: ['src/ai/commandProjects.ts'],
+  isValidTaskDescription: ['src/ai/commandProjects.ts'],
   normalizeTaskTagInput: [
     'src/integrations/validation.ts',
     'src/settings/SettingsTab.ts',

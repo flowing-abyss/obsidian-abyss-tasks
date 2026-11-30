@@ -31,7 +31,7 @@ interface TemplateCreationGuard {
   created(file: TFile): void | Promise<void>;
   rendering(file: TFile): void;
   applied(): void;
-  checkContent(content: string): void;
+  prepareContent(content: string): string;
   checkLive(file: TFile, content: string): void;
 }
 export interface TemplateFirstPlan {
@@ -72,6 +72,13 @@ export interface StaticNoteRequest {
   check(content: string): void;
 }
 
+export interface ConfiguredNoteRequest extends Omit<StaticNoteRequest, 'capture'> {
+  /** A running template needs a permitted blank destination before its output is known. */
+  checkDestination(): void;
+  checkCurrent?(): void;
+  acceptOwned?(file: TFile, content: string): Promise<void>;
+}
+
 export interface PreparedStaticNoteRequest {
   readonly path: string;
   readonly plan: StaticNotePlan;
@@ -96,7 +103,11 @@ export class StaticNoteFailure extends Error {
     super('Static note creation failed.');
   }
 }
-export class ExecutableTemplateError extends Error {}
+export class ExecutableTemplateError extends Error {
+  constructor() {
+    super('Enable Templater to use this executable template, or choose a Markdown template.');
+  }
+}
 export class StaleStaticNoteError extends Error {}
 
 interface FolderGuard {
@@ -128,7 +139,7 @@ class InvalidNotePathError extends Error {
   }
 }
 
-class MissingNoteTemplateError extends Error {
+export class MissingNoteTemplateError extends Error {
   constructor(readonly templatePath: string) {
     super(`Could not find the selected note template: ${templatePath}`);
     this.name = 'MissingNoteTemplateError';
@@ -271,6 +282,7 @@ export class NoteTemplateService {
     lifecycle: {
       acceptBlank?: (file: TFile) => Promise<void>;
       beforeProvision?: () => Promise<void>;
+      prepareContent?: (content: string) => string;
     },
   ): Promise<{
     readonly file: TFile;
@@ -345,6 +357,7 @@ export class NoteTemplateService {
     effects: TemplateFirstEffects;
     readonly validate: () => void;
     readonly checkContent: (content: string) => void;
+    readonly prepareContent?: (content: string) => string;
     readonly acceptBlank?: (file: TFile) => Promise<void>;
     readonly check: (file?: TFile) => Promise<void>;
     readonly finalCheck: () => void;
@@ -377,7 +390,11 @@ export class NoteTemplateService {
       applied: () => {
         effects.templateEffects = 'committed';
       },
-      checkContent,
+      prepareContent: (content) => {
+        const prepared = context.prepareContent?.(content) ?? content;
+        checkContent(prepared);
+        return prepared;
+      },
       checkLive: (file, content) => {
         checkFile(file);
         checkContent(content);
@@ -731,9 +748,64 @@ export class NoteTemplateService {
     if (this.app.vault.getAbstractFileByPath(path) !== null) {
       throw new Error(`A note already exists at ${path}.`);
     }
-    const template = this.resolveTemplate(templatePath.trim());
-    await this.ensureFolders(path);
-    return await this.createPreparedNote(path, template, templatePath.trim(), { title });
+    const note = await this.createConfiguredNote({
+      path,
+      title,
+      templatePath: templatePath.trim(),
+      prepare: (body) => body ?? '',
+      // The dashboard reports membership after creation and accepts authored template content.
+      check: () => {},
+      checkDestination: () => {},
+    });
+    return note.file;
+  }
+
+  /** Uses only the template selected in local settings, independent of task-index access to it. */
+  async createConfiguredNote(
+    request: ConfiguredNoteRequest,
+  ): Promise<{ file: TFile; content: string }> {
+    const { path, templatePath, title } = request;
+    const plan = await this.planTaskNote(path, templatePath, title, 'configured-templater');
+    if (plan.type === 'unsupported-template') throw new ExecutableTemplateError();
+    const basis = this.staticPlanBases.get(plan);
+    if (basis?.original !== null || basis.path !== path) throw new StaleStaticNoteError();
+    if (basis.deferredTemplate === undefined) {
+      const content = request.prepare(basis.template === undefined ? undefined : plan.content);
+      return this.createStaticNote({
+        path,
+        plan,
+        content,
+        validate: () => plan.validate(),
+        check: request.check,
+      });
+    }
+    const owned = await this.createTemplateFirstNote(
+      basis.deferredTemplate,
+      () => {
+        request.checkCurrent?.();
+        if (!this.staticTemplateCurrent(basis)) throw new StaleStaticNoteError();
+      },
+      request.check,
+      {
+        prepareContent: request.prepare,
+        beforeProvision: async () => {
+          request.checkDestination();
+        },
+        acceptBlank: async (file) => {
+          await request.acceptOwned?.(file, '');
+          request.checkDestination();
+        },
+      },
+    );
+    try {
+      await request.acceptOwned?.(owned.file, owned.content);
+      request.check(owned.content);
+      // A finish hook may add content, or change an assignment after the guarded template write.
+      if (request.prepare(owned.content) !== owned.content) throw new StaleStaticNoteError();
+    } catch (cause) {
+      throw new TemplateFirstFailure(owned.effects, cause);
+    }
+    return owned;
   }
 
   /** Creates final, prevalidated content without running template code or opening an existing note. */
@@ -1133,7 +1205,7 @@ export class NoteTemplateService {
       content = renderCoreTemplate(raw, title);
     }
     await guard?.check(file);
-    guard?.checkContent(content);
+    if (guard !== undefined) content = guard.prepareContent(content);
     const written = await this.app.vault.process(file, (source) => {
       guard?.checkLive(file, content);
       if (

@@ -1,5 +1,5 @@
 import { record } from './commandReferenceShapes';
-import { flatPatchKeys, isTaskOperationType } from './commandSchemas';
+import { flatPatchKeys, isTaskOperationType, projectTasksSchema } from './commandSchemas';
 import { CommandFailure } from './commandTypes';
 const mutations = new Set(['task', 'note', 'project', 'status', 'link', 'cleanup']);
 const refinements = new Set(['edit', 'append', 'batch', 'refresh', 'hierarchy']);
@@ -203,6 +203,12 @@ function projectFields(
   if (input['name'] !== undefined) fields.push('name');
   return fields;
 }
+function projectTaskKeys(base: string, tasks: unknown): string[] {
+  if (tasks === undefined) return [];
+  const accepted = projectTasksSchema.safeParse(tasks);
+  const role = JSON.stringify([base, 'tasks']);
+  return accepted.success ? [role, JSON.stringify([base, 'tasks', accepted.data])] : [role];
+}
 function subjectKeys(
   name: string,
   input: Record<string, unknown>,
@@ -212,13 +218,16 @@ function subjectKeys(
     name === 'project' && input['kind'] === undefined ? { ...input, kind: 'update' } : input;
   if (unidentifiedProject(name, normalized, identity)) return [];
   const base = subjectKey(normalized, identity);
-  if (name !== 'project' || !['update', 'refine-create'].includes(String(normalized['kind'])))
-    return [base];
+  if (name !== 'project') return [base];
+  const tasks = projectTaskKeys(base, normalized['tasks']);
+  if (normalized['kind'] === 'create') return [base, ...tasks];
+  if (!['update', 'refine-create'].includes(String(normalized['kind']))) return [base];
   const fields = projectFields(input, identity);
   if (fields.length === 0 && input['fields'] !== undefined) return [];
-  return [...new Set(fields.length === 0 ? [''] : fields)].map((field) =>
+  const fieldKeys = [...new Set(fields.length === 0 ? [''] : fields)].map((field) =>
     JSON.stringify([base, field]),
   );
+  return [...fieldKeys, ...tasks];
 }
 /** A successful operation on B cannot erase an unresolved failure on A. Transient, read-only evidence. */
 export class CommandPendingOperations {

@@ -1,6 +1,7 @@
 import type { Component } from 'obsidian';
-import type { ContentPlanV1, TaskTreeV1 } from '../../../api';
+import type { ContentPlanV1, TaskInitialV1, TaskTreeV1 } from '../../../api';
 import { discardedHistoryPreview } from '../../ai/commandHistoryMetadata';
+import { commandMessage } from '../../ai/commandMessages';
 import type { CommandSessionSnapshot } from '../../ai/commandTypes';
 import {
   durationMinutes,
@@ -21,6 +22,8 @@ import {
 import { decorateTaskTextDifference } from '../taskTextDifference';
 import type { CommandTreeOptions } from './CommandTree';
 export interface CommandTaskBinding {
+  readonly displayOnly: boolean;
+  readonly requestedInitial?: TaskInitialV1;
   readonly tree: TaskTreeV1;
   readonly plan?: ContentPlanV1;
   readonly removed: boolean;
@@ -29,6 +32,7 @@ interface Header {
   readonly marker: HTMLElement;
   readonly metadata: TaskMetadataDisplayMount;
   readonly removed: TaskMetadataDisplayMount;
+  instructions?: HTMLElement;
 }
 function planning(tree: TaskTreeV1): TaskPlanning {
   return {
@@ -71,6 +75,29 @@ function removedMetadata(
     tags: before.tags.filter((tag) => !binding.tree.tags.includes(tag)),
   };
 }
+function creationInstructions(binding: CommandTaskBinding): string[] {
+  const labels: string[] = [];
+  const initial = binding.requestedInitial;
+  if (binding.tree.onCompletionExplicit)
+    labels.push(
+      binding.tree.onCompletion === 'delete'
+        ? commandMessage('Delete on completion')
+        : commandMessage('Keep on completion'),
+    );
+  if (initial === undefined) return labels;
+  const removed = initial.tags?.remove ?? [];
+  if (removed.length > 0)
+    labels.push(commandMessage('Remove tags {tags}', { tags: removed.join(', ') }));
+  const cleared = Object.entries(initial)
+    .filter(
+      ([, value]: [string, unknown]) =>
+        typeof value === 'object' && value !== null && 'type' in value && value.type === 'clear',
+    )
+    .map(([field]) => field);
+  if (cleared.length > 0)
+    labels.push(commandMessage('Clear {fields}', { fields: cleared.join(', ') }));
+  return labels;
+}
 export class CommandTreeHeader {
   private readonly headers = new WeakMap<HTMLElement, Header>();
   constructor(
@@ -109,7 +136,7 @@ export class CommandTreeHeader {
       const marker = renderStatusMarker(host, {
         task,
         registry: this.options.registry,
-        interactive: discardedHistoryPreview(input.state) === undefined,
+        interactive: !binding.displayOnly && discardedHistoryPreview(input.state) === undefined,
         onLeftClick: () => {
           this.status(input.key);
         },
@@ -137,7 +164,18 @@ export class CommandTreeHeader {
       (input.comparison !== undefined && input.comparison.statusSymbol !== task.statusSymbol)
         ? 'changed'
         : '';
+    this.instructions(host, header, binding);
     this.markChanges(header, input, binding.tree);
+  }
+  private instructions(host: HTMLElement, header: Header, binding: CommandTaskBinding): void {
+    const text = creationInstructions(binding).join(' · ');
+    if (text.length === 0) {
+      header.instructions?.remove();
+      delete header.instructions;
+      return;
+    }
+    header.instructions ??= host.createSpan({ cls: 'abyss-command-scope-label' });
+    header.instructions.textContent = text;
   }
   private metadataValue(tree: TaskTreeV1): TaskMetadataDisplay {
     return {
@@ -208,6 +246,7 @@ export class CommandTreeHeader {
     if (
       binding === undefined ||
       binding.removed ||
+      binding.displayOnly ||
       !this.options.isCurrent() ||
       discardedHistoryPreview(this.options.owner.snapshot()) !== undefined
     )

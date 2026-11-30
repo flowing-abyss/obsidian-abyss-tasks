@@ -17,7 +17,7 @@ import {
   savedContentStatusMessage,
   writeJournalFailureMessage,
 } from './commandMessages';
-import { projectMoveWithDescendantFocus } from './commandProjects';
+import { projectMoveWithDescendantFocus, projectTaskNodes } from './commandProjects';
 import { canonicalCommandPlan, commandRead } from './commandReads';
 import {
   discardedCommandEvidence,
@@ -26,6 +26,7 @@ import {
 } from './commandRecovery';
 import {
   commandPlanViews,
+  projectTasksSchema,
   reconcileCommandLink,
   sameReviewedContent,
   validatePlanOutput,
@@ -57,7 +58,7 @@ import {
   type CommandTransitionDisposition,
   type CommandTurnOutcome,
 } from './commandTypes';
-import { executeCommandWrites } from './commandWrites';
+import { executeCommandWrites, type CommandWriteRemainder } from './commandWrites';
 import { providerFailure } from './providers/providerFailure';
 
 function statusNodes(tree: TaskTreeV1 | null): TaskTreeV1[] {
@@ -87,6 +88,9 @@ function nodeValues(
   for (const child of tree.children) nodeValues(child, result);
   return result;
 }
+function changeOperations(change: CommandChange): number {
+  return 1 + (change.kind === 'project-create' ? projectTaskNodes(change.tasks).length : 0);
+}
 function affectedNodes(changes: readonly CommandChange[]): number {
   const keys = new Set<string>(),
     plans = new Map<string, Extract<CommandChange, { kind: 'task' }>['plan']>();
@@ -104,7 +108,12 @@ function affectedNodes(changes: readonly CommandChange[]): number {
 function collectSimpleChanges(change: CommandChange, keys: Set<string>): void {
   if (change.kind === 'status') keys.add(`task:${change.target}`);
   if (change.kind === 'project') keys.add(`project:${change.before.target}`);
-  if (change.kind === 'project-create') keys.add(`project:${change.id}`);
+  if (change.kind === 'project-create') {
+    keys.add(`project:${change.id}`);
+    projectTaskNodes(change.tasks).forEach((_, index) =>
+      keys.add(`project-task:${change.id}:${index}`),
+    );
+  }
   if (change.kind === 'project-move')
     for (const target of nodeValues(change.before).keys()) keys.add(`task:${target}`);
 }
@@ -186,6 +195,15 @@ function collectChangedNodes(
     if (before.get(target) !== after.get(target)) keys.add(`task:${target}`);
 }
 function validateChange(change: CommandChange): void {
+  if (
+    change.kind === 'project-create' &&
+    change.tasks !== undefined &&
+    !projectTasksSchema.safeParse(change.tasks).success
+  )
+    throw new CommandFailure(
+      'PROJECT_TASKS',
+      commandMessage('Review the task fields and keep each project draft within 19 task nodes.'),
+    );
   if (change.kind === 'task' || change.kind === 'cleanup' || change.kind === 'link') {
     validatePlanOutput(change.plan);
     if (
@@ -1309,7 +1327,7 @@ export class CommandSession {
   }
   stage(
     change: CommandChange,
-    operations = 1,
+    operations = changeOperations(change),
     preparations: ReadonlyArray<Extract<CommandPreparation, { kind: 'task' }>> = [],
   ): void {
     this.requireStageable_abyssPrivate();
@@ -1716,14 +1734,17 @@ export class CommandSession {
     proposal: CommandSessionSnapshot['proposal'],
     clear: boolean,
     inputRevision: number | undefined,
-    remainder?: readonly CommandChange[],
+    remaining: CommandWriteRemainder,
   ): Promise<void> {
     const completed: CommandSessionSnapshot = {
       ...this.snapshot(),
       ...(clear
-        ? this.completedProposal_abyssPrivate(proposal, inputRevision, remainder ?? [])
+        ? this.completedProposal_abyssPrivate(proposal, inputRevision, remaining.changes)
         : {}),
-      status: this.completedStatus_abyssPrivate(clear, remainder ?? []),
+      status:
+        remaining.message === undefined
+          ? this.completedStatus_abyssPrivate(clear, remaining.changes)
+          : { kind: 'ready', message: remaining.message },
     };
     await this.options_abyssPrivate.journal.save(completed);
     if (clear && inputRevision === this.inputRevision_abyssPrivate)
@@ -1758,7 +1779,11 @@ export class CommandSession {
     changes: readonly CommandChange[],
   ): Partial<CommandSessionSnapshot> {
     return {
-      proposal: { revision: proposal.revision + 1, operations: changes.length, changes },
+      proposal: {
+        revision: proposal.revision + 1,
+        operations: changes.reduce((total, change) => total + changeOperations(change), 0),
+        changes,
+      },
       trees: changes.flatMap((change) =>
         change.kind === 'task' ? commandPlanViews(change.plan) : [],
       ),
@@ -1793,9 +1818,10 @@ export class CommandSession {
     this.writing_abyssPrivate = true;
     this.status('writing', commandMessage('Saving…'));
     try {
-      await executeCommandWrites({
+      const unsaved = await executeCommandWrites({
         api: this.options_abyssPrivate.api,
         proposal,
+        fullProposal: clear && selection === undefined,
         now: this.options_abyssPrivate.now,
         id: this.options_abyssPrivate.id,
         cancelled: () => admission.signal.aborted,
@@ -1830,17 +1856,19 @@ export class CommandSession {
           this.observeNote(note);
         },
       });
-      const remainder =
-        selection === undefined
-          ? undefined
-          : await rebaseCommandRemainder(
-              this.options_abyssPrivate.api,
-              selection,
-              this.state_abyssPrivate.journal.slice(journalStart),
-              this.options_abyssPrivate.now,
-            );
-      await this.completeWrite_abyssPrivate(proposal, clear, inputRevision, remainder);
-      return true;
+      const remaining = unsaved ?? {
+        changes:
+          selection === undefined
+            ? []
+            : await rebaseCommandRemainder(
+                this.options_abyssPrivate.api,
+                selection,
+                this.state_abyssPrivate.journal.slice(journalStart),
+                this.options_abyssPrivate.now,
+              ),
+      };
+      await this.completeWrite_abyssPrivate(proposal, clear, inputRevision, remaining);
+      return unsaved === undefined;
     } catch (cause) {
       this.failedWrite_abyssPrivate(cause, journalStart);
       return false;

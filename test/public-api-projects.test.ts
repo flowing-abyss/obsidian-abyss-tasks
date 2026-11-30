@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { ApiResultV1, ProjectMutationResultV1, TasksApiV1 } from '../api';
 import { CommandAgent } from '../src/ai/CommandAgent';
 import { canonicalCommandPlan } from '../src/ai/commandReads';
-import { projectCommandSnapshot } from '../src/ai/commandRecovery';
+import { hasUnresolvedCommandWrites, projectCommandSnapshot } from '../src/ai/commandRecovery';
 import { CommandSession } from '../src/ai/CommandSession';
 import type { CommandSessionSnapshot } from '../src/ai/commandTypes';
 import TaskCalendarPlugin from '../src/main';
@@ -17,6 +17,7 @@ import {
   metadataChangedEmitter,
   useRealMoment,
 } from './helpers';
+import { installTemplater } from './support/installTemplater';
 import { publicApiHarness } from './support/publicApiHarness';
 import { scriptedWriteReview } from './support/scriptedWriteReview';
 
@@ -1238,6 +1239,160 @@ it('retains requested project values on a changed schema with truthful unchanged
   }
 });
 
+async function prepareExistingProjectTask(
+  api: TasksApiV1,
+  existing: { target: string; revision: string },
+) {
+  return value(
+    await expectDefined(api.tasks.prepare)({
+      kind: 'create',
+      destination: { type: 'project', ...basis(existing) },
+      tree: { markdownTitle: 'Independent task' },
+    }),
+  );
+}
+
+it('saves an independent task once and retains the failed project with its own requested task', async () => {
+  const body = 'Project template\n';
+  const { app, plugin, first } = await setup({ 'Template.md': body });
+  try {
+    plugin.settings.projects.templatePath = 'Template.md';
+    await plugin.saveSettings();
+    const { session, saved } = projectCommandSession(first);
+    const projects = expectDefined(first.projects);
+    const existing = expectDefined(value(await projects.list()).items[0]);
+    const createProject = {
+      kind: 'project-create',
+      id: 'new',
+      name: 'Pending',
+      tasks: [{ markdownTitle: 'Project kickoff' }],
+      schema: value(await projects.schema()),
+    } as const;
+    const task = await prepareExistingProjectTask(first, existing);
+    session.stage(createProject);
+    session.stage({ kind: 'task', plan: task });
+
+    vi.spyOn(app.metadataCache, 'getFirstLinkpathDest').mockReturnValueOnce(null);
+    expect(await session.confirm()).toBe(false);
+    const written = await app.vault.adapter.read(empty);
+    expect(written.match(/^- \[ \] Independent task$/gmu)).toHaveLength(1);
+    expect(app.vault.getFileByPath('projects/Pending.md')).toBeNull();
+    const retained = session.snapshot();
+    expect(retained.journal).toMatchObject([
+      { change: { kind: 'project-create' }, state: 'settled', effects: 'unchanged' },
+      { change: { kind: 'task' }, state: 'settled', effects: 'committed' },
+    ]);
+    expect(retained.proposal.changes).toEqual([createProject]);
+    expect(retained.proposal.operations).toBe(2);
+    expect(retained.blocked).toBe(false);
+    expect(retained.status.message).toContain('Pending');
+    expect(retained.status.message).toMatch(/saved/i);
+    const snapshot = expectDefined(saved[saved.length - 1]);
+    expect(hasUnresolvedCommandWrites(snapshot)).toBe(false);
+    expect(snapshot).toMatchObject({ proposal: retained.proposal, status: retained.status });
+
+    expect(await session.confirm()).toBe(true);
+    const created = await app.vault.adapter.read('projects/Pending.md');
+    expect(created).toContain(body);
+    expect(created.match(/^- \[ \] Project kickoff$/gmu)).toHaveLength(1);
+    expect(await app.vault.adapter.read(empty)).toBe(written);
+    expect(session.snapshot().proposal.changes).toEqual([]);
+    expect(session.snapshot().journal.map((entry) => entry.change.kind)).toEqual([
+      'project-create',
+      'task',
+      'project-create',
+      'task',
+    ]);
+  } finally {
+    plugin.onunload();
+  }
+});
+
+it('can review a restored project after a missing template rejected the original save', async () => {
+  const { app, plugin, first } = await setup();
+  try {
+    plugin.settings.projects.templatePath = 'Missing.md';
+    await plugin.saveSettings();
+    const draft = projectCommandSession(first);
+    const input = { kind: 'create', name: 'Move', tasks: [{ markdownTitle: 'Order boxes' }] };
+    draft.turn(input);
+    await draft.session.submit('Prepare project Move with task Order boxes');
+    const persisted: CommandSessionSnapshot[] = [];
+    const live = plugin.createCommandSession({
+      save: async (s) => {
+        persisted.push(s);
+      },
+    });
+    expect(live.restore(draft.session.snapshot(), false)).toBe(true);
+    expect(await live.confirm()).toBe(false);
+    const recorded = projectCommandSnapshot(expectDefined(persisted[persisted.length - 1]));
+    expect(recorded.journal).toMatchObject([
+      {
+        state: 'settled',
+        error: 'PROJECT_TEMPLATE_MISSING',
+        effects: 'unchanged',
+        receipt: { outcome: 'failed', effects: 'unchanged', recovery: 'reread' },
+      },
+    ]);
+    live.dispose();
+
+    plugin.settings.projects.templatePath = '';
+    await plugin.saveSettings();
+    const reopened = projectCommandSession(first);
+    expect(reopened.session.restore(recorded)).toBe(true);
+    expect(reopened.session.snapshot()).toMatchObject({ blocked: false, recovery: 'historical' });
+    expect(await reopened.session.confirm()).toBe(false);
+    expect(app.vault.getFileByPath('projects/Move.md')).toBeNull();
+    expect(reopened.session.beginReview()).toBe(true);
+    reopened.turn(input);
+    await reopened.session.submit('Review project Move and its task with the current settings');
+    expect(await reopened.session.confirm()).toBe(true);
+    expect(await app.vault.adapter.read('projects/Move.md')).toContain('- [ ] Order boxes');
+  } finally {
+    plugin.onunload();
+  }
+});
+
+it('holds the independent task when the failed project receipt cannot be persisted', async () => {
+  const { app, plugin, first } = await setup();
+  try {
+    plugin.settings.projects.templatePath = 'Missing.md';
+    await plugin.saveSettings();
+    const projects = expectDefined(first.projects);
+    const session = new CommandSession({
+      api: first,
+      journal: {
+        save: async (snapshot) => {
+          if (snapshot.journal.some((entry) => entry.state === 'settled'))
+            throw new Error('Storage full');
+        },
+      },
+      agent: { run: async () => {} },
+      now: () => Date.now(),
+      id: () => crypto.randomUUID(),
+    });
+    session.stage({
+      kind: 'project-create',
+      id: 'p',
+      name: 'Pending',
+      schema: value(await projects.schema()),
+    });
+    const existing = expectDefined(value(await projects.list()).items[0]);
+    session.stage({ kind: 'task', plan: await prepareExistingProjectTask(first, existing) });
+    expect(await session.confirm()).toBe(false);
+    expect(session.snapshot().status.kind).toBe('error');
+    expect(session.snapshot().proposal.changes.map((change) => change.kind)).toEqual([
+      'project-create',
+      'task',
+    ]);
+    expect(session.snapshot().journal).toMatchObject([{ state: 'settled', effects: 'unchanged' }]);
+    expect(await app.vault.adapter.read(empty)).toBe('');
+    expect(app.vault.getFileByPath('projects/Pending.md')).toBeNull();
+  } finally {
+    plugin.onunload();
+  }
+});
+
 it('never duplicates project creation after an admitted result is lost', async () => {
   const { app, plugin, first } = await setup();
   try {
@@ -1253,6 +1408,8 @@ it('never duplicates project creation after an admitted result is lost', async (
     });
     turn({ kind: 'create', name: 'Exactly once' });
     await session.submit('Prepare a project');
+    const existing = expectDefined(value(await projects.list()).items[0]);
+    session.stage({ kind: 'task', plan: await prepareExistingProjectTask(first, existing) });
     expect(await session.confirm()).toBe(false);
     expect(await session.confirm()).toBe(false);
     expect(create).toHaveBeenCalledTimes(1);
@@ -1260,6 +1417,8 @@ it('never duplicates project creation after an admitted result is lost', async (
     expect(session.snapshot().journal[0]?.effects).toBe('unknown');
     expect(session.snapshot().status.kind).toBe('error');
     expect(accepted).toMatchObject({ ok: true });
+    expect(await app.vault.adapter.read(empty)).toBe('');
+    expect(session.snapshot().journal).toHaveLength(1);
     expect(
       app.vault.getMarkdownFiles().filter((f) => f.path.includes('Exactly once')),
     ).toHaveLength(1);
@@ -1621,3 +1780,96 @@ it.each(['historical', 'blocked', 'uncertain'] as const)(
     }
   },
 );
+
+it('saves a reviewed project with its ignored template and rejects nested writes to that destination', async () => {
+  const { app, plugin, first } = await setup({ 'templates/Launch.md': '<% dynamic %>' });
+  try {
+    plugin.settings.taskIgnoreQuery = 'templates/';
+    plugin.settings.projects.templatePath = 'templates/Launch.md';
+    await plugin.saveSettings();
+    const projects = expectDefined(first.projects);
+    const notes = expectDefined(first.notes);
+    const pending = value(
+      await notes.prepare({
+        kind: 'create',
+        path: 'projects/Launch.md',
+        title: 'Nested',
+        text: 'Nested write',
+      }),
+    );
+    const other = value(
+      await projects.get(expectDefined(value(await projects.list()).items[0]).target),
+    );
+    const nested: unknown[] = [];
+    const renderer = installTemplater(app, async () => {
+      nested.push(
+        await notes.create({
+          plan: pending.target,
+          expectedPlanRevision: pending.revision,
+          ...request('nested'),
+        }),
+      );
+      nested.push(
+        await projects.update({
+          ...basis(other),
+          fields: [{ fieldId: 'property:budget', value: 7 }],
+          ...request('other'),
+        }),
+      );
+      return '# Templated project\n- [ ] Starter\n';
+    });
+    const ordinary = value(plugin.getApi(1, { consumerId: 'command-mode:ordinary' }));
+    expect(
+      await expectDefined(ordinary.projects).create({ name: 'Public', ...request('public') }),
+    ).toMatchObject({
+      ok: false,
+      effects: 'unchanged',
+    });
+    const draft = projectCommandSession(first);
+    draft.turn({ kind: 'create', name: 'Launch' });
+    await draft.session.submit('Create project Launch');
+    expect(app.vault.getFileByPath('projects/Launch.md')).toBeNull();
+    const live = plugin.createCommandSession({ save: async () => {} });
+    expect(live.restore(draft.session.snapshot(), false)).toBe(true);
+    expect(await live.confirm()).toBe(true);
+    expect(
+      await app.vault.read(
+        expectDefined(app.vault.getFileByPath('projects/Launch.md') ?? undefined),
+      ),
+    ).toContain('# Templated project\n- [ ] Starter');
+    expect(renderer.parse).toHaveBeenCalledTimes(1);
+    expect(nested).toMatchObject([
+      { ok: false, error: { code: 'DESTINATION_BUSY' }, effects: 'unchanged' },
+      { ok: true },
+    ]);
+    live.dispose();
+  } finally {
+    plugin.onunload();
+  }
+});
+
+it('keeps the project template failure and partial write visible to the confirming command session', async () => {
+  const { app, plugin, first } = await setup({ 'templates/Project.md': '<% script %>' });
+  try {
+    plugin.settings.projects.templatePath = 'templates/Project.md';
+    const renderer = installTemplater(app, async () => {
+      throw new Error('Templater render failed');
+    });
+    const draft = projectCommandSession(first);
+    draft.turn({ kind: 'create', name: 'Launch' });
+    await draft.session.submit('Create project Launch');
+    const live = plugin.createCommandSession({ save: async () => {} });
+    expect(live.restore(draft.session.snapshot(), false)).toBe(true);
+    expect(await live.confirm()).toBe(false);
+    expect(live.snapshot().status.message).toMatch(/template.*inspect|inspect.*template/iu);
+    const rejected = expectDefined(projectCommandSnapshot(live.snapshot()).journal[0]);
+    expect(rejected.error).toBe('PROJECT_TEMPLATE_FAILED');
+    expect(rejected.errorMessage).toMatch(/template.*inspect/iu);
+    expect(live.snapshot().blocked).toBe(true);
+    expect(renderer.parse).toHaveBeenCalledTimes(1);
+    expect(app.vault.getFileByPath('projects/Launch.md')).not.toBeNull();
+    live.dispose();
+  } finally {
+    plugin.onunload();
+  }
+});

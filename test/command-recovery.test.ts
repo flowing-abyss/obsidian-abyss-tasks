@@ -111,6 +111,58 @@ it('refuses malformed required domain values and cyclic or deep values', () => {
   expect(() => projectCommandSnapshot({ ...emptySnapshot(), provider: deep })).toThrow();
 });
 
+it('requires matching settled no-write evidence before clearing a project reread receipt', () => {
+  const change = {
+    kind: 'project-create',
+    id: 'draft',
+    name: 'Move',
+    schema: {
+      providerEpoch: 'epoch',
+      generation: 1,
+      revision: 1,
+      scopeRevision: 1,
+      semanticsRevision: 1,
+      statuses: [],
+      fields: [],
+    },
+  } as const;
+  const receipt = {
+    providerEpoch: 'epoch',
+    requestId: 'request',
+    expiresAt: 100,
+    acceptedAt: 10,
+    outcome: 'failed',
+    effects: 'unchanged',
+    recovery: 'reread',
+  } as const;
+  const entry = {
+    id: 'entry',
+    change,
+    proposalRevision: 1,
+    request: { requestId: 'request', expiresAt: 100 },
+    state: 'settled',
+    effects: 'unchanged',
+    error: 'PROJECT_TEMPLATE_MISSING',
+    receipt,
+  } as const;
+  const snapshot = {
+    ...emptySnapshot(),
+    proposal: { revision: 1, operations: 1, changes: [change] },
+  };
+  for (const invalid of [
+    { ...entry, state: 'admitted' as const },
+    { ...entry, effects: 'partial' as const },
+    { ...entry, effects: 'unknown' as const },
+    { ...entry, receipt: { ...receipt, effects: 'partial' } },
+    { ...entry, receipt: { ...receipt, requestId: 'other' } },
+    { ...entry, receipt: { ...receipt, expiresAt: 200 } },
+    { ...entry, receipt: { ...receipt, providerEpoch: 'other' } },
+    { ...entry, receipt: { ...receipt, project: { target: 'created', revision: 'revision' } } },
+  ]) {
+    expect(hasUnresolvedCommandWrites({ ...snapshot, journal: [invalid] })).toBe(true);
+  }
+});
+
 it('retains every project/note/status DTO field and chooses receipt schemas by operation kind', () => {
   const observation = {
     providerEpoch: 'epoch',

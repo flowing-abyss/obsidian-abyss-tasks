@@ -12,6 +12,7 @@ import {
   type TaskDisplayField,
   type TaskDisplayNode,
   type TaskTreeDisplayMount,
+  type TaskTreeDisplayOptions,
 } from '../taskTreeDisplay';
 import {
   commandCommentDisplay,
@@ -24,7 +25,11 @@ import type { CommandNotePaint } from './CommandNotes';
 import type { CommandProjectFields } from './CommandProjects';
 import { CommandTreeHeader, type CommandTaskBinding } from './CommandTreeHeader';
 import { CommandTreeReader } from './CommandTreeReader';
-import { discardedCreationTree } from './discardedCreationTree';
+import {
+  commandCreationTree,
+  discardedCreationTree,
+  type CommandCreationTree,
+} from './discardedCreationTree';
 /** Paint evidence only: one latest proposal per owner-retained session, never serialized. */
 export type CommandPresentationMemory = Map<
   string,
@@ -45,6 +50,7 @@ export interface CommandTreeOptions {
   readonly registry: StatusRegistry;
   readonly component: Component;
   readonly presentation: CommandPresentationMemory;
+  readonly projectTaskHost: (id: string) => HTMLElement | undefined;
   readonly isCurrent: () => boolean;
   readonly failure: (message: string) => void;
   readonly allowLink: (href: string, sourcePath: string) => boolean;
@@ -54,6 +60,7 @@ export interface CommandTreeOptions {
   readonly showSource?: (path: string) => boolean;
 }
 interface Projection {
+  readonly displayOnly?: boolean;
   readonly baseline: ReadonlyMap<string, TaskTreeV1>;
   readonly retainedHierarchy?: ReadonlySet<string>;
   readonly plan?: ContentPlanV1;
@@ -129,6 +136,7 @@ function fieldChange(
 }
 export class CommandTree {
   private readonly mount: TaskTreeDisplayMount;
+  private readonly projectMounts = new Map<HTMLElement, TaskTreeDisplayMount>();
   private readonly scope: HTMLElement;
   private readonly headers: CommandTreeHeader;
   private state: CommandSessionSnapshot;
@@ -167,7 +175,10 @@ export class CommandTree {
   }
   private touched = new Set<string>();
   get settled(): TaskTreeDisplayMount['settled'] {
-    return this.mount.settled;
+    return Promise.all([
+      this.mount.settled,
+      ...[...this.projectMounts.values()].map((mount) => mount.settled),
+    ]).then((results) => results.find((result) => result.type !== 'ready') ?? results[0]);
   }
   get hasTasks(): boolean {
     return this.bindings.size > 0;
@@ -204,6 +215,7 @@ export class CommandTree {
       covered = new Set<string>();
     this.bindings.clear();
     const roots = this.proposalRoots({ current, committed, covered });
+    this.updateProjectTasks({ current, committed, baseline: new Map(), displayOnly: true });
     const creation = discardedCreationTree(state, this.options.registry);
     if (creation !== undefined)
       roots.push(
@@ -216,7 +228,10 @@ export class CommandTree {
       : commandMessage('Incomplete saved tree. Review current source to see the rest.');
     this.previous = current;
     this.retainPresentation();
-    this.mount.update({
+    this.mount.update(this.displayOptions(roots));
+  }
+  private displayOptions(roots: TaskDisplayNode[]): TaskTreeDisplayOptions {
+    return {
       owner: this.options.component,
       roots,
       motion: true,
@@ -224,7 +239,44 @@ export class CommandTree {
       onRenderFailure: () => {
         this.options.failure(commandMessage('Could not render the task text.'));
       },
-    });
+    };
+  }
+  private updateProjectTasks(projection: Projection): void {
+    const hosts = new Set<HTMLElement>();
+    for (const change of this.state.proposal.changes) {
+      if (
+        change.kind !== 'project-create' ||
+        change.tasks === undefined ||
+        change.tasks.length === 0
+      )
+        continue;
+      const host = this.options.projectTaskHost(change.id);
+      if (host === undefined) continue;
+      hosts.add(host);
+      const roots = change.tasks.map((seed, index) => {
+        const tree = commandCreationTree(
+          seed,
+          `${change.id}/${index}`,
+          String(this.state.proposal.revision),
+          this.options.registry,
+        );
+        return this.project(tree, projection, false);
+      });
+      const options = this.displayOptions(roots);
+      this.updateProjectMount(host, options);
+      host.hidden = false;
+    }
+    for (const [host, mount] of this.projectMounts) {
+      if (hosts.has(host)) continue;
+      mount.destroy();
+      this.projectMounts.delete(host);
+      host.hidden = true;
+    }
+  }
+  private updateProjectMount(host: HTMLElement, options: TaskTreeDisplayOptions): void {
+    const mount = this.projectMounts.get(host);
+    if (mount === undefined) this.projectMounts.set(host, mountTaskTreeDisplay(host, options));
+    else mount.update(options);
   }
   private restoredFields(
     target: string,
@@ -421,7 +473,7 @@ export class CommandTree {
     };
   }
   private project(
-    tree: TaskTreeV1,
+    tree: CommandCreationTree,
     projection: Projection,
     removed: boolean,
     depth = 0,
@@ -442,6 +494,8 @@ export class CommandTree {
     if (fields.sessionChanged || removed || this.pendingStatus(tree)) this.touched.add(tree.target);
     this.bindings.set(key, {
       tree,
+      displayOnly: projection.displayOnly === true,
+      ...(tree.requestedInitial === undefined ? {} : { requestedInitial: tree.requestedInitial }),
       ...(projection.plan === undefined ? {} : { plan: projection.plan }),
       removed,
     });
@@ -596,7 +650,7 @@ export class CommandTree {
   }
   private focus(key: string): void {
     const binding = this.bindings.get(key);
-    if (binding === undefined || binding.removed) return;
+    if (binding === undefined || binding.removed || binding.displayOnly) return;
     runAsyncAction(
       this.options.owner.focus({
         kind: 'task',
@@ -639,6 +693,8 @@ export class CommandTree {
   destroy(): void {
     this.live = false;
     this.mount.destroy();
+    for (const mount of this.projectMounts.values()) mount.destroy();
+    this.projectMounts.clear();
     this.scope.remove();
     this.bindings.clear();
   }

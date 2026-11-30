@@ -12056,6 +12056,60 @@ it.each(['changed', 'error', 'historical'])(
     expect(await h.read('a.md')).toBe('');
   },
 );
+it('charges a full project tree replacement only for changed or removed nodes', async () => {
+  const h = await setup({ 'a.md': '' }, {}, projectApiFixture);
+  const tasks = Array.from({ length: 19 }, (_, index) => ({ markdownTitle: `Task ${index}` }));
+  const refine = (next: typeof tasks) => () =>
+    call('project', {
+      kind: 'refine-create',
+      proposal: latestToolValue(h, 'project')['proposal'],
+      tasks: next,
+    });
+  const renamed = [...tasks.slice(0, -1), { markdownTitle: 'Renamed' }];
+  h.script(
+    () => call('expand', { capabilities: ['project'] }),
+    () => call('project', { kind: 'create', name: 'Holiday', tasks }),
+    refine(renamed),
+    refine(renamed.slice(0, -1)),
+    finish(),
+  );
+  await h.session.submit('Create Holiday with these roots, rename the final one and then drop it.');
+  expect(h.session.snapshot().proposal.changes).toMatchObject([
+    { kind: 'project-create', tasks: renamed.slice(0, -1) },
+  ]);
+  expect(h.session.snapshot().proposal.operations).toBe(24);
+});
+
+it('reviews complete task trees under their unsaved project and retains them across metadata refinements', async () => {
+  const h = await setup({ 'a.md': '' }, {}, projectApiFixture);
+  const tasks = [
+    { markdownTitle: 'Draft budget', initial: { due: { type: 'set', value: '2026-12-05' } } },
+    { markdownTitle: 'Book venue', children: [{ markdownTitle: 'Confirm address' }] },
+  ];
+  h.script(
+    () => call('expand', { capabilities: ['project'] }),
+    () => call('project', { kind: 'create', name: 'Event', tasks }),
+    () =>
+      call('project', {
+        kind: 'refine-create',
+        proposal: latestToolValue(h, 'project')['proposal'],
+        name: 'Summer event',
+      }),
+    finish(),
+  );
+  await h.session.submit(
+    'Create Event with tasks Draft budget and Book venue. Call the project Summer event.',
+  );
+  const snapshot = h.session.snapshot();
+  expect(snapshot.proposal.changes).toMatchObject([
+    { kind: 'project-create', name: 'Summer event', tasks },
+  ]);
+  expect(snapshot.journal).toEqual([]);
+  expect(commandWriteSubjects(snapshot).displayed).toMatchObject([
+    { owner: { project: 'Summer event' }, prepared: { tasks } },
+  ]);
+});
+
 it('keeps field-specific unsupported evidence current when the capability catalog changes', async () => {
   let writable = false;
   const h = await setup({ 'a.md': '' }, {}, (api) => {

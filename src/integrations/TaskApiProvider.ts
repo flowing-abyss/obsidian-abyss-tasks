@@ -489,6 +489,7 @@ function getApi(
                 .api,
               ...createProjectApiMutations({
                 ...mutation,
+                ...(templateExecution === undefined ? {} : { templateExecution }),
                 projects: owner.projects.registry,
                 ports: owner.projects.ports,
               }),

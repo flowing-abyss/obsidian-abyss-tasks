@@ -11,6 +11,7 @@ import type {
 } from '../../api';
 import { inlineCodeRanges } from '../markdown/inlineCode';
 import { buildLinkRaw, parseSourceReferences } from '../markdown/links';
+import { projectTaskNodes, validProjectTask } from './commandProjects';
 import {
   CommandFailure,
   type CommandChange,
@@ -634,6 +635,14 @@ const projectFields = {
   fields: z.array(assignment).min(1).max(50).optional(),
   statusId: z.string().nullable().optional(),
 };
+// Match the twenty-operation budget for one project and all its requested task nodes.
+export const projectTasksSchema = z
+  .array(seed)
+  .max(19)
+  .refine((trees) => {
+    const nodes = projectTaskNodes(trees);
+    return nodes.length <= 19 && nodes.every(validProjectTask);
+  }, 'Use valid task fields and up to 19 task nodes across the project.');
 export const projectStageSchema = z.union([
   z.strictObject({
     kind: z.literal('update').optional(),
@@ -644,12 +653,14 @@ export const projectStageSchema = z.union([
   z.strictObject({
     kind: z.literal('create'),
     name: z.string().trim().min(1).max(1000),
+    tasks: projectTasksSchema.optional(),
     ...projectFields,
   }),
   z.strictObject({
     kind: z.literal('refine-create'),
     proposal: handle,
     name: z.string().trim().min(1).max(1000).optional(),
+    tasks: projectTasksSchema.optional(),
     ...projectFields,
   }),
   z.strictObject({

@@ -32,8 +32,10 @@ import { modelToolSchema } from './commandModelSchema';
 import type { CommandPendingOperations } from './CommandPendingOperations';
 import {
   projectMoveWithDescendantFocus,
+  projectTaskEdits,
   sameCommandProjectSchema,
   validateCommandProject,
+  validateProjectTaskStatuses,
 } from './commandProjects';
 import { sourceLineConstraint, sourceLineGuidance } from './commandPrompt';
 import { canonicalCommandPlan, canonicalCommandTree, commandRead } from './commandReads';
@@ -101,6 +103,14 @@ const linkSchema = z.union([
   z.strictObject({ ...linkFields, taskPlan: z.string(), taskRevision: z.string() }),
   z.strictObject({ ...linkFields, expectedRevision: z.string() }),
 ]);
+function mergedProjectFields(
+  current: Extract<CommandChange, { kind: 'project-create' }>['fields'],
+  next: Extract<CommandChange, { kind: 'project-create' }>['fields'],
+): Pick<Extract<CommandChange, { kind: 'project-create' }>, 'fields'> {
+  const fields = new Map((current ?? []).map((field) => [field.fieldId, field]));
+  for (const field of next ?? []) fields.set(field.fieldId, field);
+  return fields.size === 0 ? {} : { fields: [...fields.values()] };
+}
 function omitKind<T extends { kind: string }>(input: T): Omit<T, 'kind'> {
   const result = { ...input };
   Reflect.deleteProperty(result, 'kind');
@@ -2003,7 +2013,7 @@ class CommandToolOwner {
   project(): Tool {
     return tool({
       description:
-        'Preview create/refine-create/update/move-task. project-schema supplies field/status IDs; values scalar/null. Create: name; refine-create: proposal. move-task moves saved root with subtree; selection never moves. Resolve descendant-focus conflict by selecting root without saving/leaving.',
+        'Preview create/refine-create/update/move-task. project-schema supplies field/status IDs; values scalar/null. Create: name and optional tasks, an ordered array of create_task trees (markdownTitle, initial, children, description, comments). refine-create: proposal; omit tasks to retain, supply the full replacement trees to edit. move-task moves saved root with subtree; selection never moves. Resolve descendant-focus conflict by selecting root without saving/leaving.',
       inputSchema: modelSchema(projectStageSchema),
       execute: (input, { toolCallId }) =>
         this.execute_abyssPrivate('project', toolCallId, () =>
@@ -2051,14 +2061,22 @@ class CommandToolOwner {
       );
     return existing;
   }
+  private creationTasks_abyssPrivate(
+    tasks: Extract<CommandChange, { kind: 'project-create' }>['tasks'],
+  ): Pick<Extract<CommandChange, { kind: 'project-create' }>, 'tasks'> {
+    return tasks === undefined ? {} : { tasks };
+  }
   private async createProject_abyssPrivate(
     input: Extract<z.infer<typeof projectStageSchema>, { kind: 'create' | 'refine-create' }>,
   ): Promise<unknown> {
     const api = required(this.ctx_abyssPrivate.api.projects);
     const schema = await this.readPublic_abyssPrivate(() => api.schema());
     const existing = this.pendingProjectCreation_abyssPrivate(input, schema);
-    const fields = new Map((existing?.fields ?? []).map((f) => [f.fieldId, f]));
-    for (const field of input.fields ?? []) fields.set(field.fieldId, field);
+    const tasks = this.creationTasks_abyssPrivate(input.tasks ?? existing?.tasks);
+    await validateProjectTaskStatuses(tasks.tasks, () =>
+      this.readPublic_abyssPrivate(() => this.ctx_abyssPrivate.api.tasks.statuses()),
+    );
+    const fields = mergedProjectFields(existing?.fields, input.fields);
     const change = {
       kind: 'project-create' as const,
       id:
@@ -2066,13 +2084,14 @@ class CommandToolOwner {
           ? existing.id
           : `project-draft:${this.ctx_abyssPrivate.session.snapshot().id}:${this.ctx_abyssPrivate.session.snapshot().proposal.revision + 1}`,
       name: this.creationName_abyssPrivate(input.name, existing),
+      ...tasks,
       schema,
-      ...(fields.size === 0 ? {} : { fields: [...fields.values()] }),
+      ...fields,
       ...this.creationStatus_abyssPrivate(input.statusId, existing?.statusId),
     };
     validateCommandProject(schema, change);
     this.ctx_abyssPrivate.signal.throwIfAborted();
-    this.ctx_abyssPrivate.session.stage(change);
+    this.ctx_abyssPrivate.session.stage(change, 1 + projectTaskEdits(existing?.tasks, input.tasks));
     this.acceptPreparation_abyssPrivate();
     this.entityEvidence_abyssPrivate(input.kind === 'create' ? 'create' : 'change', 'project', {
       ...change,

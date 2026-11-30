@@ -7,6 +7,7 @@ import type {
   ProjectDtoV1,
   ProjectFieldAssignmentV1,
   ProjectSchemaV1,
+  TaskCreateTreeV1,
   TaskPatchV1,
   TasksApiV1,
   TaskTreePageV1,
@@ -46,6 +47,7 @@ export type CommandChange =
       readonly kind: 'project-create';
       readonly id: string;
       readonly name: string;
+      readonly tasks?: readonly TaskCreateTreeV1[];
       readonly schema: ProjectSchemaV1;
       readonly fields?: readonly ProjectFieldAssignmentV1[];
       readonly statusId?: string | null;
@@ -116,6 +118,7 @@ export interface CommandJournalEntry {
   readonly effects?: EffectStateV1;
   readonly receipt?: unknown;
   readonly error?: string;
+  readonly errorMessage?: string;
 }
 interface CommandExchange {
   readonly role: 'user' | 'agent';

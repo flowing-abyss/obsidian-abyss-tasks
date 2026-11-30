@@ -908,7 +908,13 @@ function projectChanges(snapshot: CommandSessionSnapshot) {
   return snapshot.proposal.changes.flatMap<unknown>((change) => {
     if (change.kind === 'project-create')
       return [
-        { kind: change.kind, name: change.name, fields: change.fields, statusId: change.statusId },
+        {
+          kind: change.kind,
+          name: change.name,
+          fields: change.fields,
+          statusId: change.statusId,
+          tasks: change.tasks,
+        },
       ];
     if (change.kind === 'project')
       return [

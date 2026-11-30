@@ -62,6 +62,18 @@ const russian = {
   'Changes saved. Press Q to continue.': 'Изменения сохранены. Нажмите Q, чтобы продолжить.',
   'Command ready. Press Q to review.': 'Результат готов. Нажмите Q, чтобы посмотреть.',
   'Saved.': 'Сохранено.',
+  'The new note would not match the Projects membership query. Check the project template and creation folder in Projects settings.':
+    'Новая заметка не соответствует запросу отбора проектов. Проверьте шаблон и папку для новых проектов в настройках.',
+  'The project destination is excluded by the task source settings.':
+    'Место создания проекта исключено настройками источников задач.',
+  'The configured project template could not be found. Choose an existing template in Projects settings.':
+    'Шаблон проекта не найден. Выберите существующий шаблон в настройках проектов.',
+  'The configured project template requires a compatible, enabled Templater plugin.':
+    'Для шаблона проекта нужен включённый плагин Templater совместимой версии.',
+  'The configured project template did not finish. Inspect the created note and the Templater console before retrying.':
+    'Не удалось завершить обработку шаблона проекта. Перед повторной попыткой проверьте созданную заметку и консоль Templater.',
+  'Other changes saved.': 'Остальные изменения сохранены.',
+  'Project “{name}” remains pending. {detail}': 'Проект «{name}» остался в черновике. {detail}',
   'Saving…': 'Сохраняю…',
   'Working…': 'Думаю…',
   'Ready.': 'Готово.',
@@ -239,6 +251,18 @@ const russian = {
   'New note · Complete preview': 'Новая заметка · Полный предпросмотр',
   'Changed sections · Complete preview': 'Изменённые разделы · Полный предпросмотр',
   'Changed section': 'Изменённый раздел',
+  'Project “{name}” was created. Review its tasks. {detail}':
+    'Проект «{name}» создан. Проверьте его задачи. {detail}',
+  'Choose a configured task status.': 'Выберите доступный статус задачи.',
+  'Delete on completion': 'Удалить при выполнении',
+  'Keep on completion': 'Сохранить при выполнении',
+  'Remove tags {tags}': 'Убрать теги {tags}',
+  'Clear {fields}': 'Очистить {fields}',
+  'New tasks': 'Новые задачи',
+  'Review the task fields and keep each project draft within 19 task nodes.':
+    'Проверьте поля задач. В черновик проекта можно добавить до 19 задач с учётом подзадач.',
+  'The new project’s task destination could not be verified.':
+    'Не удалось подтвердить место для задач в новом проекте.',
   'New project': 'Новый проект',
   'Move to': 'Переместить в',
   'Unsupported status': 'Неподдерживаемый статус',

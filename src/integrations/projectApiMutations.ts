@@ -38,6 +38,7 @@ export interface ProjectPorts {
 }
 interface Context {
   readonly api: TaskApiContext;
+  readonly templateExecution?: 'configured-templater';
   readonly ports: ProjectPorts;
   readonly projects: ProjectReadRegistry;
   readonly requests: TaskRequestRegistry;
@@ -60,6 +61,36 @@ interface Facts {
 type Work = () => Promise<Facts>;
 
 function errorFor(reason: ProjectWriteReason): ApiErrorV1 {
+  if (reason === 'membership')
+    return apiError(
+      'validation',
+      'PROJECT_MEMBERSHIP_MISMATCH',
+      'The new note would not match the Projects membership query. Check the project template and creation folder in Projects settings.',
+    );
+  if (reason === 'destination-excluded')
+    return apiError(
+      'unavailable',
+      'PROJECT_DESTINATION_EXCLUDED',
+      'The project destination is excluded by the task source settings.',
+    );
+  if (reason === 'template-missing')
+    return apiError(
+      'unavailable',
+      'PROJECT_TEMPLATE_MISSING',
+      'The configured project template could not be found. Choose an existing template in Projects settings.',
+    );
+  if (reason === 'template-unavailable')
+    return apiError(
+      'unsupported',
+      'PROJECT_TEMPLATE_UNAVAILABLE',
+      'The configured project template requires a compatible, enabled Templater plugin.',
+    );
+  if (reason === 'template-failed')
+    return apiError(
+      'io',
+      'PROJECT_TEMPLATE_FAILED',
+      'The configured project template did not finish. Inspect the created note and the Templater console before retrying.',
+    );
   if (reason === 'invalid')
     return apiError('validation', 'INVALID_ARGUMENT', 'Invalid project change.');
   if (reason === 'unsupported')
@@ -249,7 +280,7 @@ function prepare(
     return {
       ok: true,
       value: async () => {
-        const result = await ctx.ports.writes.create(input);
+        const result = await ctx.ports.writes.create(input, ctx.templateExecution);
         // Convert reserved capacity into an issued project in this synchronous turn.
         slot.value();
         return writeFacts(ctx, result);

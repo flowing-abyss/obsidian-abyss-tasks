@@ -86,6 +86,7 @@ interface ProjectRow {
 
   readonly host: HTMLElement;
   readonly title: HTMLElement;
+  tasks?: HTMLElement;
   readonly status: HTMLElement;
   readonly dates: Map<string, ProjectDate>;
 }
@@ -277,6 +278,15 @@ export class CommandProjects {
       if (presentation !== undefined) projects.set(presentation.key, presentation);
     }
     return projects;
+  }
+  taskHost(project: string): HTMLElement | undefined {
+    const row = this.rows.get(project);
+    if (row === undefined) return;
+    row.tasks ??= row.host.createDiv({
+      cls: 'abyss-command-tree abyss-command-project-tasks',
+      attr: { 'aria-label': commandMessage('New tasks') },
+    });
+    return row.tasks;
   }
   private row(key: string): ProjectRow {
     const existing = this.rows.get(key);

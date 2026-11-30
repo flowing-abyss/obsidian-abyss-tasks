@@ -80,6 +80,23 @@ it.each(['task', 'note'])(
     expect(work.unresolved).toBe(false);
   },
 );
+it.each([
+  { kind: 'create', name: 'Project' },
+  { kind: 'refine-create', proposal: 'draft' },
+])('retains rejected project task work until the same task trees are actually staged', (owner) => {
+  const pending = new CommandPendingOperations((value) => value);
+  const tasks = [
+    { markdownTitle: 'First', initial: { due: { type: 'set', value: '2027-01-02' } } },
+  ];
+  pending.reject('project', { ...owner, tasks, extra: true });
+  pending.resolve('project', owner);
+  expect(pending.unresolved).toBe(true);
+  pending.resolve('project', { ...owner, tasks: [{ markdownTitle: 'First' }] });
+  expect(pending.unresolved).toBe(true);
+  pending.resolve('project', { ...owner, tasks });
+  expect(pending.unresolved).toBe(false);
+});
+
 it('keeps distinct appended note paragraphs unresolved and normalizes project names', () => {
   const work = new CommandPendingOperations((value) => value);
   const request = (text: string) => ({

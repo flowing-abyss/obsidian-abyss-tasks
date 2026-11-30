@@ -12358,6 +12358,11 @@ button.abyss-calendar-date[aria-pressed='true'] {
   font-size: var(--font-ui-small);
 }
 
+.abyss-command-projects .abyss-command-project-tasks {
+  flex-basis: 100%;
+  min-inline-size: 0;
+}
+
 .abyss-command-projects .abyss-project-description {
   margin: 0;
 }

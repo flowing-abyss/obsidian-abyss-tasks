@@ -35,6 +35,37 @@ it('keeps interpretation independent of task preparation and rejects bundled wor
   );
 });
 
+it('validates every project task tree and rejects malformed metadata and over-budget descendants before save', () => {
+  const create = { kind: 'create', name: 'Launch' };
+  const task = {
+    markdownTitle: 'One',
+    initial: { scheduled: { type: 'set', value: '2026-12-05' } },
+    comments: [{ text: 'Review.' }],
+  };
+  expect(
+    projectStageSchema.safeParse({ ...create, tasks: [task, { markdownTitle: 'Two' }] }).success,
+  ).toBe(true);
+  const invalid = [
+    { markdownTitle: '   ' },
+    { markdownTitle: 'One\n- [ ] Hidden' },
+    { markdownTitle: 'One', initial: { due: { type: 'set', value: '2026-02-31' } } },
+    { markdownTitle: 'One', children: Array<unknown>(19).fill(task) },
+    { markdownTitle: 'One', path: 'wrong.md' },
+    { markdownTitle: 'One', description: 'Bad\rline' },
+    { markdownTitle: 'One', comments: [{ text: '   ' }] },
+  ];
+  for (const child of invalid)
+    expect(
+      projectStageSchema.safeParse({
+        ...create,
+        tasks: [{ markdownTitle: 'Root', children: [child] }],
+      }).success,
+    ).toBe(false);
+  expect(
+    projectStageSchema.safeParse({ target: 'p', expectedRevision: 'r', tasks: [task] }).success,
+  ).toBe(false);
+});
+
 it('preserves branch operands, nested operations and canonical validation', async () => {
   const schema = modelToolSchema(taskArgumentsSchema);
   const advertised = await schema.jsonSchema;

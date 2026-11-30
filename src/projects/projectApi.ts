@@ -35,13 +35,21 @@ export interface ProjectIntegrationReads {
   canDiscloseSource(path: string): boolean;
   matchesFile(proof: ProjectReadSummary, file: object): boolean;
   guard(proof: ProjectReadSummary, live: string, candidate: string): TaskReadResult<true>;
-  prospective(path: string, candidate: string): TaskReadResult<true>;
+  prospective(path: string, candidate: string): TaskReadResult<boolean>;
 }
 
 export type ProjectAssignments = Pick<CreateProjectV1, 'statusId' | 'fields'>;
 export type ProjectCreation = Pick<CreateProjectV1, 'name'> & ProjectAssignments;
 export type ProjectWriteReason =
-  Extract<TaskReadResult<true>, { type: 'error' }>['reason'] | 'invalid' | 'unsupported' | 'io';
+  | Extract<TaskReadResult<true>, { type: 'error' }>['reason']
+  | 'invalid'
+  | 'unsupported'
+  | 'io'
+  | 'membership'
+  | 'destination-excluded'
+  | 'template-missing'
+  | 'template-unavailable'
+  | 'template-failed';
 export type ProjectWriteResult =
   | {
       readonly outcome: 'changed' | 'noop';
@@ -55,7 +63,10 @@ export type ProjectWriteResult =
       readonly project?: ProjectReadSummary;
     };
 export interface ProjectIntegrationWrites {
-  create(input: ProjectCreation): Promise<ProjectWriteResult>;
+  create(
+    input: ProjectCreation,
+    templateExecution?: 'configured-templater',
+  ): Promise<ProjectWriteResult>;
   update(proof: ProjectReadSummary, input: ProjectAssignments): Promise<ProjectWriteResult>;
 }
 

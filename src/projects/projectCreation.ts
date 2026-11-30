@@ -1,7 +1,15 @@
+import { normalizeTag } from '../markdown/tagSyntax';
 import type { ProjectsSettings } from '../settings/types';
 
 export function defaultProjectCreationStatus(settings: ProjectsSettings): string | undefined {
   return settings.defaultStatusId.length > 0 ? settings.defaultStatusId : settings.statuses[0]?.id;
+}
+
+/** Blank projects can satisfy a single tag query without guessing at compound membership rules. */
+export function seedProjectMembership(body: string, membershipQuery: string): string {
+  const query = membershipQuery.trim();
+  if (!query.startsWith('#') || normalizeTag(query) !== query) return body;
+  return `---\ntags: [${JSON.stringify(query.slice(1))}]\n---\n${body}`;
 }
 
 export interface ProjectCreateOptions {
@@ -14,7 +22,7 @@ export interface ProjectCreateRequest {
   readonly recoveryPath?: string;
 }
 
-export type ProjectCreationPhase = 'template' | 'status';
+export type ProjectCreationPhase = 'template' | 'status' | 'verification';
 
 export class ProjectCreationError extends Error {
   readonly createdPath: string;
@@ -63,15 +71,20 @@ export function withFailureCause(sentence: string, error: unknown): string {
   return cause.length > 0 ? `${sentence} ${cause.trim()}` : sentence;
 }
 
-const PARTIAL_CREATE_STEPS: Readonly<Record<ProjectCreationPhase, string>> = {
+const PARTIAL_CREATE_STEPS: Readonly<
+  Record<Exclude<ProjectCreationPhase, 'verification'>, string>
+> = {
   status: 'set its status',
   template: 'apply its template',
 };
 
 /** One Notice sentence for a failed project create, naming the created note when one exists. */
 export function projectCreationFailureNotice(error: unknown): string {
-  const sentence = isProjectCreationError(error)
-    ? `Created ${error.createdPath}, but could not ${PARTIAL_CREATE_STEPS[error.phase]}.`
-    : 'Could not create the project.';
+  if (!isProjectCreationError(error))
+    return withFailureCause('Could not create the project.', error);
+  const sentence =
+    error.phase === 'verification'
+      ? `Could not confirm creation. Check ${error.createdPath} before creating another project.`
+      : `Created ${error.createdPath}, but could not ${PARTIAL_CREATE_STEPS[error.phase]}.`;
   return withFailureCause(sentence, error);
 }

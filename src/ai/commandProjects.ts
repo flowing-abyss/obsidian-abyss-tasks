@@ -1,6 +1,22 @@
-import type { ProjectDtoV1, ProjectFieldAssignmentV1, ProjectSchemaV1 } from '../../api';
+import type {
+  ProjectDtoV1,
+  ProjectFieldAssignmentV1,
+  ProjectSchemaV1,
+  StatusCatalogV1,
+  TaskCreateTreeV1,
+} from '../../api';
 import { parseProjectDate } from '../projects/projectDateValue';
 import { fieldCompatible } from '../projects/projectMetadataPolicy';
+import {
+  durationMinutes,
+  isSingleLineText,
+  isValidTaskDescription,
+  localDate,
+  localTime,
+  normalizeCommentText,
+  normalizeTaskTagInput,
+  parseRecurrenceRule,
+} from '../tasks';
 import { CommandFailure, type CommandChange, type CommandFocus } from './commandTypes';
 
 export function projectMoveWithDescendantFocus(
@@ -86,4 +102,75 @@ export function sameCommandProjectSchema(
     JSON.stringify([before.fields, before.statuses, before.defaultStatusId]) ===
       JSON.stringify([current.fields, current.statuses, current.defaultStatusId])
   );
+}
+
+export function projectTaskNodes(trees: readonly TaskCreateTreeV1[] = []): TaskCreateTreeV1[] {
+  return trees.flatMap((node) => [node, ...projectTaskNodes(node.children)]);
+}
+
+export function projectTaskEdits(
+  prior: readonly TaskCreateTreeV1[] | undefined,
+  next: readonly TaskCreateTreeV1[] | undefined,
+): number {
+  if (next === undefined) return 0;
+  const before = projectTaskNodes(prior),
+    after = projectTaskNodes(next);
+  const same = after.filter(
+    (node, index) => JSON.stringify(node) === JSON.stringify(before[index]),
+  );
+  return Math.max(before.length, after.length) - same.length;
+}
+
+function validTaskPlanning(initial: NonNullable<TaskCreateTreeV1['initial']>): boolean {
+  const date = (field: typeof initial.due): string | undefined =>
+    field?.type === 'set' ? localDate(field.value) : undefined;
+  try {
+    date(initial.scheduled);
+    const start = date(initial.start),
+      due = date(initial.due);
+    if (initial.time?.type === 'set') localTime(initial.time.value);
+    if (initial.durationMinutes?.type === 'set') durationMinutes(initial.durationMinutes.value);
+    return start === undefined || due === undefined || start <= due;
+  } catch {
+    return false;
+  }
+}
+
+function validTaskText(node: TaskCreateTreeV1): boolean {
+  return (
+    isSingleLineText(node.markdownTitle) &&
+    node.markdownTitle.trim().length > 0 &&
+    !node.markdownTitle.includes('\0') &&
+    isValidTaskDescription(node.description ?? '') &&
+    (node.comments ?? []).every((comment) => normalizeCommentText(comment.text).type === 'ready')
+  );
+}
+
+function validDraftTags(tags: NonNullable<TaskCreateTreeV1['initial']>['tags']): boolean {
+  const values = [...(tags?.add ?? []), ...(tags?.remove ?? [])];
+  return values.every((tag) => tag.length <= 512 && normalizeTaskTagInput(tag)?.length === 1);
+}
+
+export function validProjectTask(node: TaskCreateTreeV1): boolean {
+  if (!validTaskText(node)) return false;
+  const initial = node.initial ?? {};
+  return (
+    validTaskPlanning(initial) &&
+    validDraftTags(initial.tags) &&
+    (initial.recurrence?.type !== 'set' ||
+      parseRecurrenceRule(initial.recurrence.value).type !== 'invalid')
+  );
+}
+
+export async function validateProjectTaskStatuses(
+  trees: readonly TaskCreateTreeV1[] | undefined,
+  read: () => Promise<StatusCatalogV1>,
+): Promise<void> {
+  const symbols = projectTaskNodes(trees).flatMap((node) =>
+    node.initial?.statusSymbol === undefined ? [] : [node.initial.statusSymbol],
+  );
+  if (symbols.length === 0) return;
+  const catalog = await read();
+  if (symbols.some((symbol) => !catalog.items.some((status) => status.symbol === symbol)))
+    throw new CommandFailure('UNSUPPORTED_STATUS', 'Choose a configured task status.');
 }

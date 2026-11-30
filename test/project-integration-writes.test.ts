@@ -5,7 +5,15 @@ import { ProjectManager } from '../src/projects/ProjectManager';
 import { createProjectIntegrationReads } from '../src/projects/projectIntegration';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import { CanonicalNoteTaskProtection } from '../src/tasks/infrastructure/obsidian/NoteTaskProtection';
-import { expectDefined, useRealMoment } from './helpers';
+import { runTaskTemplateProvision } from '../src/tasks/infrastructure/obsidian/taskFileMutationQueue';
+import {
+  deferred,
+  expectDefined,
+  flushMicrotasks,
+  metadataChangedEmitter,
+  useRealMoment,
+} from './helpers';
+import { installTemplater } from './support/installTemplater';
 import { publicApiHarness } from './support/publicApiHarness';
 
 useRealMoment();
@@ -15,6 +23,7 @@ const original = '---\nstatus: Old\nkeep: other\n---\n#project\n';
 async function harness(files: Record<string, string> = { [path]: original }) {
   const h = await publicApiHarness(files, {
     index: {
+      excludePath: (path) => path.startsWith('Ignored/'),
       excludeSource: (source) => source.tags.includes('#private'),
     },
   });
@@ -42,6 +51,10 @@ async function harness(files: Record<string, string> = { [path]: original }) {
     reads,
     sources,
     new CanonicalNoteTaskProtection(h.app, h.index, h.authority),
+    {
+      provisionTemplate: (path, work) => runTaskTemplateProvision(h.app, path, work),
+      observation: () => h.reads.capture(),
+    },
   );
   function proof() {
     const result = reads.summary(path);
@@ -698,6 +711,278 @@ it('keeps the second duplicate root and pending child plan after frontmatter ins
     expect(await h.read(path)).toContain(
       '- [ ] Same\n  - [ ] Child\n- [ ] Same\n  - [ ] Only second',
     );
+  } finally {
+    h.dispose();
+  }
+});
+
+it('uses a configured Markdown template outside task scope only for the command client', async () => {
+  const h = await harness({ 'Ignored/Project.md': '#project\n# {{title}}\n- [ ] Seed\n' });
+  try {
+    h.projects.templatePath = 'Ignored/Project.md';
+    expect(await h.writes.create({ name: 'Public' })).toMatchObject({
+      outcome: 'failed',
+      effects: 'unchanged',
+    });
+    expect(
+      await h.writes.create({ name: 'Command', fields: [budget] }, 'configured-templater'),
+    ).toMatchObject({
+      outcome: 'changed',
+      effects: 'committed',
+      project: { path: 'Projects/Command.md' },
+    });
+    expect(await h.read('Projects/Command.md')).toBe(
+      '---\nstatus: Active\nBudget: 0\n---\n#project\n# Command\n- [ ] Seed\n',
+    );
+  } finally {
+    h.dispose();
+  }
+});
+
+it('confirms an owned project when a metadata event supersedes the final read of the same bytes', async () => {
+  const h = await harness({ 'Ignored/Project.md': '#project\n- [ ] Seed\n' });
+  const target = 'Projects/New.md';
+  const content = '---\nstatus: Active\n---\n#project\n- [ ] Seed\n';
+  const pending = deferred<string>();
+  try {
+    h.projects.templatePath = 'Ignored/Project.md';
+    const vault = h.app.vault;
+    const cachedRead = vault.cachedRead.bind(vault);
+    vi.spyOn(vault, 'cachedRead').mockImplementation((file) =>
+      file.path === target ? pending.promise : cachedRead(file),
+    );
+    const read = vault.read.bind(vault);
+    let notified = false;
+    let metadataWaiting = false;
+    vi.spyOn(vault, 'read').mockImplementation(async (file) => {
+      if (file.path === target) {
+        if (!notified) {
+          notified = true;
+          metadataChangedEmitter(h.app)(file, content, {});
+        } else if (!metadataWaiting) {
+          metadataWaiting = true;
+          return pending.promise;
+        }
+      }
+      return read(file);
+    });
+
+    expect(await h.writes.create({ name: 'New' }, 'configured-templater')).toMatchObject({
+      outcome: 'changed',
+      project: { path: target, stats: { total: 1 } },
+    });
+    expect(await h.read(target)).toBe(content);
+  } finally {
+    pending.resolve(content);
+    await flushMicrotasks();
+    h.dispose();
+  }
+});
+
+it('withholds the project reference when its status binding changes during final readback', async () => {
+  const h = await harness();
+  try {
+    const read = h.app.vault.read.bind(h.app.vault);
+    vi.spyOn(h.app.vault, 'read').mockImplementation(async (file) => {
+      if (file.path === 'Projects/New.md') h.projects.statusProperty = 'stage';
+      return read(file);
+    });
+    expect(await h.writes.create({ name: 'New' }, 'configured-templater')).toMatchObject({
+      outcome: 'failed',
+      effects: 'committed',
+    });
+    expect(await h.read('Projects/New.md')).toContain('status: Active');
+  } finally {
+    h.dispose();
+  }
+});
+
+it('runs a configured executable template once and reads the finished note before confirming its project', async () => {
+  const h = await harness({ 'Ignored/Project.md': '<% executable %>' });
+  try {
+    h.projects.templatePath = 'Ignored/Project.md';
+    h.projects.membershipQuery = 'Projects/ AND (#project OR #client)';
+    const renderer = installTemplater(h.app, async (file) => `#project\n# ${file.basename}\n`);
+    renderer.finish.mockImplementation(async () => {
+      const file = expectDefined(h.app.vault.getFileByPath('Projects/Command.md') ?? undefined);
+      await h.app.vault.process(file, (live) => `${live}- [ ] From hook\n`);
+    });
+    expect(
+      await h.writes.create({ name: 'Command', fields: [budget] }, 'configured-templater'),
+    ).toMatchObject({
+      outcome: 'changed',
+      project: { path: 'Projects/Command.md', stats: { total: 1 } },
+    });
+    expect(await h.read('Projects/Command.md')).toContain(
+      'Budget: 0\n---\n#project\n# Command\n- [ ] From hook\n',
+    );
+    expect(renderer.parse).toHaveBeenCalledTimes(1);
+  } finally {
+    h.dispose();
+  }
+});
+
+it.each([
+  ['render', ''],
+  ['edited destination', 'other writer'],
+  ['replaced destination', 'replacement'],
+  ['nonmember', ''],
+  ['excluded content', ''],
+])('records partial creation and preserves the live file after %s', async (race, live) => {
+  const h = await harness({ 'Ignored/Project.md': '<% script %>' });
+  try {
+    h.projects.templatePath = 'Ignored/Project.md';
+    installTemplater(h.app, async (file) => {
+      if (race === 'render') throw new Error('Failed to run');
+      if (race === 'edited destination') await h.app.vault.modify(file, 'other writer');
+      if (race === 'replaced destination') {
+        await h.app.vault.rename(file, 'moved.md');
+        await h.app.vault.create('Projects/New.md', 'replacement');
+      }
+      if (race === 'nonmember') return 'body';
+      return race === 'excluded content' ? '#private #project' : '#project';
+    });
+    expect(await h.writes.create({ name: 'New' }, 'configured-templater')).toMatchObject({
+      outcome: 'failed',
+      effects: 'partial',
+      ...(race === 'nonmember' ? { reason: 'membership' } : {}),
+    });
+    expect(await h.read('Projects/New.md')).toBe(live);
+  } finally {
+    h.dispose();
+  }
+});
+
+it.each([
+  ['excluded destination', 'Ignored/Exec.md', 'destination-excluded'],
+  ['nonmember', 'Ignored/Static.md', 'membership'],
+  ['missing template', 'missing.md', 'template-missing'],
+  ['unavailable Templater', 'Ignored/Exec.md', 'template-unavailable'],
+])('reports %s before provisioning a project folder', async (kind, templatePath, reason) => {
+  const h = await harness({ 'Ignored/Static.md': 'body', 'Ignored/Exec.md': '<% dynamic %>' });
+  try {
+    h.projects.templatePath = templatePath;
+    if (kind === 'excluded destination') {
+      h.projects.createFolder = 'Ignored/New';
+      installTemplater(h.app);
+    }
+    expect(await h.writes.create({ name: 'New' }, 'configured-templater')).toMatchObject({
+      outcome: 'failed',
+      effects: 'unchanged',
+      reason,
+    });
+    expect(h.app.vault.getAbstractFileByPath(h.projects.createFolder)).toBeNull();
+  } finally {
+    h.dispose();
+  }
+});
+
+it.each([
+  ['a folder outside the membership query', 'ClientProjects/ AND #project'],
+  ['an empty membership query', '   '],
+  ['invalid membership syntax', '#project AND ('],
+])('does not start Templater for %s', async (_scenario, query) => {
+  const h = await harness({ 'Ignored/Project.md': '<% script %>' });
+  try {
+    h.projects.templatePath = 'Ignored/Project.md';
+    h.projects.membershipQuery = query;
+    const renderer = installTemplater(h.app, async () => '#project');
+    expect(await h.writes.create({ name: 'New' }, 'configured-templater')).toMatchObject({
+      outcome: 'failed',
+      effects: 'unchanged',
+      reason: 'membership',
+    });
+    expect(h.app.vault.getAbstractFileByPath('Projects')).toBeNull();
+    expect(renderer.parse).not.toHaveBeenCalled();
+  } finally {
+    h.dispose();
+  }
+});
+
+it('validates the requested status before running an executable project template', async () => {
+  const h = await harness({ 'Ignored/Project.md': '<% script %>' });
+  try {
+    h.projects.templatePath = 'Ignored/Project.md';
+    installTemplater(h.app);
+    expect(
+      await h.writes.create({ name: 'New', statusId: 'missing' }, 'configured-templater'),
+    ).toMatchObject({
+      outcome: 'failed',
+      effects: 'unchanged',
+      reason: 'invalid',
+    });
+    expect(h.app.vault.getAbstractFileByPath('Projects')).toBeNull();
+  } finally {
+    h.dispose();
+  }
+});
+
+it('seeds tag membership on template-free command creation and leaves public creation explicit', async () => {
+  const h = await harness();
+  try {
+    h.projects.membershipQuery = '#team/project';
+    expect(await h.writes.create({ name: 'Public' })).toMatchObject({
+      outcome: 'failed',
+      effects: 'unchanged',
+      reason: 'membership',
+    });
+    expect(await h.writes.create({ name: 'Command' }, 'configured-templater')).toMatchObject({
+      outcome: 'changed',
+      project: { path: 'Projects/Command.md' },
+    });
+    expect(h.reads.get('Projects/Command.md')).toMatchObject({
+      type: 'ok',
+      value: { tags: ['#team/project'], status: { id: 'active' } },
+    });
+  } finally {
+    h.dispose();
+  }
+});
+
+it.each(['template replacement', 'scope change', 'setting change'])(
+  'stops before writing rendered bytes after a %s during Templater execution',
+  async (race) => {
+    const template = 'Ignored/Project.md';
+    const h = await harness({ [template]: '<% script %>' });
+    try {
+      h.projects.templatePath = template;
+      installTemplater(h.app, async () => {
+        if (race === 'setting change') h.projects.createFolder = 'Elsewhere';
+        if (race === 'scope change') await h.index.refreshSourceExclusion(() => false);
+        if (race === 'template replacement') {
+          const file = expectDefined(h.app.vault.getFileByPath(template) ?? undefined);
+          await h.app.vault.rename(file, 'Old.md');
+          await h.app.vault.create(template, '<% script %>');
+        }
+        return '#project\nRendered';
+      });
+      expect(await h.writes.create({ name: 'Project' }, 'configured-templater')).toMatchObject({
+        outcome: 'failed',
+        effects: 'partial',
+      });
+      expect(await h.read('Projects/Project.md')).toBe('');
+    } finally {
+      h.dispose();
+    }
+  },
+);
+
+it('preserves post-hook metadata when it contradicts the reviewed assignment and withholds project success', async () => {
+  const h = await harness({ 'Ignored/Project.md': '<% dynamic %>' });
+  try {
+    h.projects.templatePath = 'Ignored/Project.md';
+    const renderer = installTemplater(h.app, async () => '#project\n');
+    renderer.finish.mockImplementation(async () => {
+      const file = expectDefined(h.app.vault.getFileByPath('Projects/New.md') ?? undefined);
+      await h.app.vault.process(file, (live) => live.replace('Budget: 0', 'Budget: 9'));
+    });
+    expect(
+      await h.writes.create({ name: 'New', fields: [budget] }, 'configured-templater'),
+    ).toMatchObject({
+      outcome: 'failed',
+      effects: 'partial',
+    });
+    expect(await h.read('Projects/New.md')).toContain('Budget: 9');
   } finally {
     h.dispose();
   }

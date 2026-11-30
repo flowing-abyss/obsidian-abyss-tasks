@@ -2,6 +2,7 @@ import { setIcon, setTooltip } from 'obsidian';
 import type { TaskTreeV1 } from '../../../api';
 import { commandDisplayProposal } from '../../ai/commandHistoryMetadata';
 import { commandMessage } from '../../ai/commandMessages';
+import { projectTaskNodes } from '../../ai/commandProjects';
 import type { HistoricalCommandSession } from '../../ai/commandRecovery';
 import type { CommandSessionOwner } from '../../ai/CommandSessionOwner';
 import type { CommandChange } from '../../ai/commandTypes';
@@ -32,7 +33,7 @@ function changeSubjects(change: CommandChange): string[] {
         tree === null ? [] : taskTitles(tree),
       );
     case 'project-create':
-      return [change.name];
+      return [change.name, ...projectTaskNodes(change.tasks).map((node) => node.markdownTitle)];
     case 'project':
       return [change.before.name];
     case 'project-move':

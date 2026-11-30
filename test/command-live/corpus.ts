@@ -2363,6 +2363,52 @@ const researchPageReadOnlyRu: EvalCase = {
   ],
 };
 
+const dictatedProjectTasks: EvalCase = {
+  id: 'dictated-new-project-tasks-ru',
+  family: 'project-creation',
+  split: 'development',
+  profile: 'project',
+  files: files(''),
+  turns: [
+    {
+      text: 'Создай проект «Переезд» и добавь в него две задачи: «Заказать коробки» со сроком 4 декабря 2026 года и «Забрать ключи». К первой задаче добавь подзадачу «Уточнить размеры». Покажи черновик.',
+      expect: {
+        status: 'ready',
+        projectChanges: [
+          {
+            kind: 'project-create',
+            name: 'Переезд',
+            tasks: [
+              {
+                markdownTitle: 'Заказать коробки',
+                initial: { due: { type: 'set', value: '2026-12-04' } },
+                children: [{ markdownTitle: 'Уточнить размеры' }],
+              },
+              { markdownTitle: 'Забрать ключи' },
+            ],
+          },
+        ],
+        proposalKinds: ['project-create'],
+        createdFiles: [],
+        writeCount: 0,
+      },
+    },
+    {
+      text: '',
+      expect: {
+        status: 'saved',
+        proposalKinds: [],
+        createdFiles: ['projects/Переезд.md'],
+        files: files('', {
+          'projects/Переезд.md':
+            '---\nstatus: wip\n---\n- [ ] Заказать коробки 📅 2026-12-04\n\t- [ ] Уточнить размеры\n- [ ] Забрать ключи\n# Tasks\n',
+        }),
+        writeCount: 3,
+      },
+    },
+  ],
+};
+
 const dailyTwoActivitiesRu: EvalCase = {
   ...action(0),
   id: 'daily_two_activities_ru',
@@ -2410,6 +2456,7 @@ export const corpus = [
   native9FeedbackCase,
   ...r10QualificationCases,
   dailyTwoActivitiesRu,
+  dictatedProjectTasks,
   ...followupCases,
   ...freshQualificationCases,
   freshSourceCommentCase,

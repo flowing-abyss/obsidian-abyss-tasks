@@ -112,7 +112,14 @@ export type {
   TaskTextTarget,
   TimeEntryRef,
 } from './domain/types';
-export { durationMinutes, formatDurationMinutes, localDate, localTime } from './domain/validation';
+export {
+  durationMinutes,
+  formatDurationMinutes,
+  isSingleLineText,
+  isValidTaskDescription,
+  localDate,
+  localTime,
+} from './domain/validation';
 
 export { clampDurationToDay } from './domain/taskDuration';
 

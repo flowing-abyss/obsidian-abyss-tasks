@@ -206,6 +206,13 @@ using the [canonical Markdown grammar](src/tasks/domain/taskLineSourceModel.ts).
 in coverage alongside totals.
 [Project write tests](test/project-integration-writes.test.ts) · [Statistics source tests](test/tasks/task-statistics-source.test.ts)
 
+When a project is created from the dashboard or Command mode, NoteTemplateService reads the
+project template selected in settings, including a template stored in an ignored task folder.
+Command mode checks the destination against task-source policy and the project membership query.
+For an executable template, it checks the rendered note after Templater finishes. A template-free
+project gets the configured task section and, for a single-tag membership query, that tag.
+External v1 clients keep the static template and indexed-source checks described in the API guide.
+
 ## Public client and Command mode
 
 External plugins open a versioned client with `getApi(1, { consumerId })`. Command mode uses the
@@ -255,6 +262,13 @@ save new work immediately has a separate check on the completed proposal. After 
 agent save, the panel archives the verified journal and opens a fresh session when the
 proposal is empty and the composer has received no further edits. Compound commands
 continue in the same session.
+
+A new-project proposal can include task trees. Confirmation creates the project first and
+verifies the project returned in its receipt. The task writer uses that project's actual target
+and revision for the reviewed trees, including when a name collision changes the filename.
+If project creation wrote nothing, a full save can still commit independent tasks addressed
+to existing projects. The failed project and its own tasks stay in the proposal. Partial or
+unverified writes go through journal recovery.
 
 The [write coordinator](src/ai/commandWrites.ts) records admitted work in the journal before
 dispatch. Stop prevents the next batch operation. A request already dispatched may still

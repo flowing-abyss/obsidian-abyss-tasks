@@ -125,23 +125,29 @@ class ProjectReads implements ProjectIntegrationReads {
       return { type: 'error', reason: 'stale' };
     const staged = this.source.candidate(proof, live, candidate);
     if (staged.type === 'error') return staged;
-    return this.checkMembership(proof.path, staged);
-  }
-  prospective(path: string, candidate: string): TaskReadResult<true> {
-    const staged = this.source.prospective(path, candidate);
-    return staged.type === 'error' ? staged : this.checkMembership(path, staged);
-  }
-  private checkMembership(
-    path: string,
-    staged: Extract<ReturnType<ProjectSourceReadApi['prospective']>, { type: 'ok' }>,
-  ): TaskReadResult<true> {
-    return this.matches(
-      path,
-      staged.value.tags.map((tag) => tag.toLowerCase()),
-      staged.value.frontmatter,
-    )
+    return this.matchesMetadata(proof.path, staged.value)
       ? { type: 'ok', value: true, observation: staged.observation }
       : { type: 'error', reason: 'unavailable' };
+  }
+  prospective(path: string, candidate: string): TaskReadResult<boolean> {
+    const staged = this.source.prospective(path, candidate);
+    return staged.type === 'error'
+      ? staged
+      : {
+          type: 'ok',
+          value: this.matchesMetadata(path, staged.value),
+          observation: staged.observation,
+        };
+  }
+  private matchesMetadata(
+    path: string,
+    metadata: Extract<ReturnType<ProjectSourceReadApi['prospective']>, { type: 'ok' }>['value'],
+  ): boolean {
+    return this.matches(
+      path,
+      metadata.tags.map((tag) => tag.toLowerCase()),
+      metadata.frontmatter,
+    );
   }
 }
 export function createProjectIntegrationReads(

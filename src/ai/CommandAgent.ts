@@ -273,7 +273,7 @@ function schemaRepairMessage(name: string, input: ArgumentObject, error: unknown
   if (name === 'finish')
     return `${common}Use ${finishGrammar}; blockers need issued evidence. Requested selection: exact typed targets/revisions/bases; otherwise omit. Prepared work needs no save question.`;
   if (name === 'project')
-    return `${common}Read project-schema; use fields:[{fieldId,value}] and target/expectedRevision, not task date patches.`;
+    return `${common}Read project-schema. New project: create with name and optional tasks. Saved project: target/expectedRevision and fields:[{fieldId,value}].`;
   if (name === 'note')
     return `${common}input: create/title/text (path if requested), edit/target/expectedRevision/operation, or refine/plan/expectedPlanRevision/operation. Keep content/frozen path. replace-body: new-note plans only.`;
   return `${common}Match intended branch; preserve exact values/references.`;

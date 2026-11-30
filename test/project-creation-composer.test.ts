@@ -93,6 +93,24 @@ describe('ProjectCreationComposer', () => {
     });
   });
 
+  it('keeps the attempted path visible and prevents retry after an unacknowledged create', async () => {
+    const error = new ProjectCreationError('Unconfirmed', {
+      createdPath: 'Projects/New.md',
+      phase: 'verification',
+      cause: new Error('Host failure'),
+    });
+    const h = harness(vi.fn().mockRejectedValue(error));
+    h.composer.open({ anchor: h.anchor });
+    submit(h.host, 'New');
+    await flushMicrotasks();
+    expect(h.host.querySelector('.abyss-project-creation-error')?.textContent).toContain(
+      'Check Projects/New.md before creating another project.',
+    );
+    expect(
+      h.host.querySelector<HTMLButtonElement>('.abyss-project-creation-submit')?.disabled,
+    ).toBe(true);
+  });
+
   it('offers the owned note instead of allowing a duplicate after template failure', async () => {
     const create = vi.fn().mockRejectedValue(
       new ProjectCreationError('template failed', {

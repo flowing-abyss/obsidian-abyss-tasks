@@ -256,7 +256,11 @@ function describeChange(change: CommandChange, snapshot: CommandSessionSnapshot)
       return {
         kind: change.kind,
         owner: { project: change.name },
-        prepared: { fields: change.fields, status: change.statusId },
+        prepared: {
+          fields: change.fields,
+          status: change.statusId,
+          ...(change.tasks === undefined ? {} : { tasks: change.tasks }),
+        },
       };
     case 'project':
       return {

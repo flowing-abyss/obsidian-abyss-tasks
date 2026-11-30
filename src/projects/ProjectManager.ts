@@ -12,24 +12,28 @@ import {
 import { frontmatterRange } from '../markdown/frontmatterRange';
 import { sameNoteFileStamp } from '../markdown/noteFileStamp';
 import { parseMarkdownFrontmatter } from '../markdown/readFrontmatter';
-import { readVaultText } from '../markdown/readVaultText';
+import { readVaultText, reconcileOwnedNote } from '../markdown/readVaultText';
 import type { NoteTaskProtection, NoteTaskStage } from '../notes/noteApi';
 import type { AcceptedNoteSource } from '../notes/NoteSourceApi';
 import {
   CreatedNoteTemplateError,
   ExecutableTemplateError,
+  MissingNoteTemplateError,
   StaleStaticNoteError,
   StaticNoteFailure,
+  TemplateFirstFailure,
+  type ConfiguredNoteRequest,
   type NoteTemplateService,
 } from '../notes/NoteTemplateService';
 import { UnsupportedTemplaterError } from '../notes/TemplaterAdapter';
-import { evaluateQuery } from '../query/evaluateQuery';
+import { compileQueryPathProof, evaluateQuery, validateQuerySyntax } from '../query/evaluateQuery';
 import type { CalendarSettings, ProjectStatus } from '../settings/types';
 import { normalizeTag, transformMarkdownTags } from '../tags/markdownTagRename';
 import type {
   ProjectSourceReadApi,
   TaskApplicationApi,
   TaskCommandResult,
+  TaskReadObservation,
   TaskReadResult,
   TaskRef,
 } from '../tasks';
@@ -49,6 +53,7 @@ import type {
 import {
   defaultProjectCreationStatus,
   ProjectCreationError,
+  seedProjectMembership,
   type ProjectCreateOptions,
 } from './projectCreation';
 import { parseProjectDate, validDate, validDatetime } from './projectDateValue';
@@ -87,12 +92,15 @@ interface NormalizedPropertyValue {
 export interface ProjectNoteCreator {
   createNoteFromTemplate(filePath: string, templatePath: string, title: string): Promise<TFile>;
   createStaticNote?: NoteTemplateService['createStaticNote'];
+  createConfiguredNote?: NoteTemplateService['createConfiguredNote'];
 }
 
 interface WriteContext {
   readonly reads: ProjectIntegrationReads;
   readonly sources: ProjectSourceReadApi;
   readonly protection: NoteTaskProtection;
+  readonly observation: () => TaskReadObservation;
+  readonly provisionTemplate: <T>(path: string, work: () => Promise<T>) => Promise<T>;
 }
 class ProjectGuardFailure extends Error {
   constructor(readonly reason: ProjectWriteReason) {
@@ -105,11 +113,58 @@ function checked<T>(result: TaskReadResult<T>): T {
 }
 function failureReason(cause: unknown): ProjectWriteReason {
   if (cause instanceof ProjectGuardFailure) return cause.reason;
+  if (cause instanceof MissingNoteTemplateError) return 'template-missing';
   if (cause instanceof ExecutableTemplateError || cause instanceof UnsupportedTemplaterError)
     return 'unsupported';
   if (cause instanceof StaleStaticNoteError) return 'stale';
   return isProjectEditValidationError(cause) ? 'invalid' : 'io';
 }
+function projectDestinationScope(
+  result: TaskReadResult<boolean>,
+  requireMembership: boolean,
+): number {
+  if (result.type === 'error')
+    throw new ProjectGuardFailure(
+      result.reason === 'unavailable' ? 'destination-excluded' : result.reason,
+    );
+  if (requireMembership && !result.value) throw new ProjectGuardFailure('membership');
+  return result.observation.scopeRevision;
+}
+function failedTemplateCreation(failure: TemplateFirstFailure): ProjectWriteResult {
+  const { noteEffects, destinationEffects, phase } = failure.effects;
+  const observed = noteEffects === 'unchanged' ? destinationEffects : noteEffects;
+  const effects = observed === 'committed' ? 'partial' : observed;
+  const reason = failureReason(failure.cause);
+  return {
+    outcome: 'failed',
+    effects,
+    reason: phase === 'template' && reason === 'io' ? 'template-failed' : reason,
+  };
+}
+function nativeTemplateFailure(path: string, cause: unknown): unknown {
+  if (cause instanceof CreatedNoteTemplateError)
+    return new ProjectCreationError(cause.message, {
+      createdPath: cause.createdPath,
+      phase: 'template',
+      cause: cause.cause,
+    });
+  if (!(cause instanceof TemplateFirstFailure || cause instanceof StaticNoteFailure)) return cause;
+  const effect = cause instanceof TemplateFirstFailure ? cause.effects.noteEffects : cause.effects;
+  if (effect === 'unknown')
+    return new ProjectCreationError(`Could not confirm creation of ${path}.`, {
+      createdPath: path,
+      phase: 'verification',
+      cause: cause.cause,
+    });
+  if (effect === 'committed' || (cause instanceof StaticNoteFailure && cause.owned !== undefined))
+    return new ProjectCreationError(`Could not finish preparing ${path}.`, {
+      createdPath: path,
+      phase: 'template',
+      cause: cause.cause,
+    });
+  return cause.cause;
+}
+
 function invalidAssignment(): never {
   throw new ProjectGuardFailure('invalid');
 }
@@ -178,6 +233,18 @@ function validateProjectAssignment(
   if (value !== null && !fieldCompatible(field, value)) invalidAssignment();
 }
 
+function acceptedProject(
+  ctx: WriteContext,
+  path: string,
+  file: TFile,
+  content: string,
+): ProjectReadSummary | undefined {
+  const accepted = checked(ctx.sources.get(path));
+  if (accepted?.content !== content) return undefined;
+  const proof = checked(ctx.reads.summary(path));
+  return proof !== undefined && ctx.reads.matchesFile(proof, file) ? proof : undefined;
+}
+
 async function reconcileProject(
   ctx: WriteContext,
   path: string,
@@ -186,13 +253,56 @@ async function reconcileProject(
 ): Promise<ProjectReadSummary | undefined> {
   try {
     if (!(await ctx.sources.reconcile(path, file, content))) return undefined;
-    const accepted = checked(ctx.sources.get(path));
-    if (accepted?.content !== content) return undefined;
-    const proof = checked(ctx.reads.summary(path));
-    return proof !== undefined && ctx.reads.matchesFile(proof, file) ? proof : undefined;
+    return acceptedProject(ctx, path, file, content);
   } catch {
     return undefined;
   }
+}
+
+interface ProjectCreationReadback {
+  current(): boolean;
+  readonly acceptOwned: (file: TFile, content: string) => Promise<void>;
+  project(file: TFile, content: string): Promise<ProjectReadSummary | undefined>;
+}
+
+function projectCreationReadback(
+  ctx: WriteContext,
+  path: string,
+  semantics: object,
+): ProjectCreationReadback {
+  const basis = ctx.observation();
+  const current = (): boolean => {
+    const observation = ctx.observation();
+    return (
+      ctx.reads.semantics() === semantics &&
+      observation.lifecycle === 'ready' &&
+      observation.scopeRevision === basis.scopeRevision &&
+      observation.semanticsRevision === basis.semanticsRevision
+    );
+  };
+  let lastAccepted: { file: TFile; content: string } | undefined;
+  const acceptOwned = async (file: TFile, content: string): Promise<void> => {
+    const accepted = await reconcileOwnedNote(file.vault, path, file, {
+      current,
+      reconcile: () => ctx.sources.reconcile(path, file, content),
+    });
+    if (!accepted) staleProject();
+    lastAccepted = { file, content };
+  };
+  return {
+    current,
+    acceptOwned,
+    project: async (file, content) => {
+      try {
+        // Executable templates already reconciled the final bytes after their finish hooks.
+        if (lastAccepted?.file !== file || lastAccepted.content !== content)
+          await acceptOwned(file, content);
+        return current() ? acceptedProject(ctx, path, file, content) : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+  };
 }
 
 function stageProjectMetadata(
@@ -664,15 +774,19 @@ export class ProjectManager {
     reads: ProjectIntegrationReads,
     sources: ProjectSourceReadApi,
     protection: NoteTaskProtection,
+    templates: Pick<WriteContext, 'provisionTemplate' | 'observation'>,
   ): ProjectIntegrationWrites {
-    const ctx = { reads, sources, protection };
+    const ctx = { reads, sources, protection, ...templates };
     return {
       update: (proof, input) =>
         coordinateMetadataOperation(this.app, () =>
           this.updateIntegrationProject(ctx, proof, input),
         ),
-      create: (input) => {
+      create: (input, execution) => {
         const semantics = reads.semantics();
+        // A configured template can await other project operations. Hold only its destination lock.
+        if (execution !== undefined)
+          return this.createIntegrationProject(ctx, semantics, input, execution);
         return coordinateMetadataOperation(this.app, () =>
           this.createIntegrationProject(ctx, semantics, input),
         );
@@ -774,45 +888,111 @@ export class ProjectManager {
     ctx: WriteContext,
     semantics: object,
     input: ProjectCreation,
+    execution?: 'configured-templater',
   ): Promise<ProjectWriteResult> {
-    let path = '';
+    let readback: ProjectCreationReadback | undefined;
     try {
       if (semantics !== ctx.reads.semantics()) staleProject();
-      const { projects } = this.settings;
       const clean = cleanProjectName(input.name);
       if (clean.length === 0) invalidAssignment();
-      path = this.integrationCreatePath(clean);
-      const statusId =
-        input.statusId === undefined ? defaultProjectCreationStatus(projects) : input.statusId;
-      let scopeRevision: number | undefined;
-      if (this.noteCreator.createStaticNote === undefined)
-        throw new ProjectGuardFailure('unsupported');
-      const owned = await this.noteCreator.createStaticNote({
+      const path = this.integrationCreatePath(clean);
+      readback = projectCreationReadback(ctx, path, semantics);
+      const request = this.projectCreationRequest(ctx, input, {
         path,
-        title: clean,
-        templatePath: projects.templatePath.trim(),
-        capture: (file) => this.captureStaticTemplate(ctx.sources, file),
-        prepare: (body) =>
-          this.applyProjectAssignments(
-            { ...input, ...(statusId === undefined ? {} : { statusId }) },
-            body ?? `${projects.taskInsertionSection}\n`,
-          ),
-        check: (content) => {
-          if (ctx.reads.semantics() !== semantics || this.integrationCreatePath(clean) !== path)
-            staleProject();
-          const staged = ctx.reads.prospective(path, content);
-          if (staged.type === 'error') throw new ProjectGuardFailure(staged.reason);
-          scopeRevision ??= staged.observation.scopeRevision;
-          if (scopeRevision !== staged.observation.scopeRevision) staleProject();
-        },
+        clean,
+        readback,
+        execution,
       });
-      const project = await reconcileProject(ctx, path, owned.file, owned.content);
+      const owned = await this.provisionIntegrationProject(ctx, request, execution);
+      const project = await readback.project(owned.file, owned.content);
       return project === undefined
         ? { outcome: 'failed', effects: 'committed', reason: 'unavailable' }
         : { outcome: 'changed', effects: 'committed', project };
     } catch (cause) {
-      return this.failedIntegrationCreate(ctx, path, cause);
+      return this.failedIntegrationCreate(cause, readback);
     }
+  }
+
+  private projectCreationRequest(
+    ctx: WriteContext,
+    input: ProjectCreation,
+    basis: {
+      path: string;
+      clean: string;
+      readback: ProjectCreationReadback;
+      execution: 'configured-templater' | undefined;
+    },
+  ): ConfiguredNoteRequest {
+    const { path, clean, readback, execution } = basis;
+    const { projects } = this.settings;
+    const statusId =
+      input.statusId === undefined ? defaultProjectCreationStatus(projects) : input.statusId;
+    const assignments = { ...input, ...(statusId === undefined ? {} : { statusId }) };
+    const query = projects.membershipQuery.trim();
+    const invalidQuery =
+      execution !== undefined &&
+      (query.length === 0 || validateQuerySyntax(query).type === 'invalid');
+    if (invalidQuery || compileQueryPathProof(`NOT (${query})`)(path))
+      throw new ProjectGuardFailure('membership');
+    // Validate the requested assignments independently of any values supplied by the template.
+    this.applyProjectAssignments(assignments, '');
+    const section = `${projects.taskInsertionSection}\n`;
+    const skeleton =
+      execution === undefined ? section : seedProjectMembership(section, projects.membershipQuery);
+    const { scopeRevision } = ctx.observation();
+    const checkCurrent = (): void => {
+      if (!readback.current()) staleProject();
+      // After creating a blank for Templater, NoteTemplateService checks exact file identity.
+      if (execution === undefined || this.app.vault.getAbstractFileByPath(path) === null) {
+        if (this.integrationCreatePath(clean) !== path) staleProject();
+      }
+    };
+    const check = (content: string, requireMembership: boolean): void => {
+      checkCurrent();
+      const current = projectDestinationScope(
+        ctx.reads.prospective(path, content),
+        requireMembership,
+      );
+      if (scopeRevision !== current) staleProject();
+    };
+    return {
+      path,
+      title: clean,
+      templatePath: projects.templatePath.trim(),
+      prepare: (body) => this.applyProjectAssignments(assignments, body ?? skeleton),
+      check: (content) => {
+        check(content, true);
+      },
+      checkDestination: () => {
+        check('', false);
+      },
+      checkCurrent,
+      acceptOwned: readback.acceptOwned,
+    };
+  }
+
+  private async provisionIntegrationProject(
+    ctx: WriteContext,
+    request: ConfiguredNoteRequest,
+    execution: 'configured-templater' | undefined,
+  ): Promise<{ file: TFile; content: string }> {
+    if (execution !== undefined) {
+      const create = this.noteCreator.createConfiguredNote?.bind(this.noteCreator);
+      if (create === undefined) throw new ProjectGuardFailure('unsupported');
+      try {
+        return await ctx.provisionTemplate(request.path, () => create(request));
+      } catch (cause) {
+        if (cause instanceof ExecutableTemplateError || cause instanceof UnsupportedTemplaterError)
+          throw new ProjectGuardFailure('template-unavailable');
+        throw cause;
+      }
+    }
+    if (this.noteCreator.createStaticNote === undefined)
+      throw new ProjectGuardFailure('unsupported');
+    return this.noteCreator.createStaticNote({
+      ...request,
+      capture: (file) => this.captureStaticTemplate(ctx.sources, file),
+    });
   }
 
   private integrationCreatePath(clean: string): string {
@@ -822,16 +1002,16 @@ export class ProjectManager {
   }
 
   private async failedIntegrationCreate(
-    ctx: WriteContext,
-    path: string,
     cause: unknown,
+    readback: ProjectCreationReadback | undefined,
   ): Promise<ProjectWriteResult> {
+    if (cause instanceof TemplateFirstFailure) return failedTemplateCreation(cause);
     if (!(cause instanceof StaticNoteFailure))
       return { outcome: 'failed', effects: 'unchanged', reason: failureReason(cause) };
     const project =
       cause.owned === undefined
         ? undefined
-        : await reconcileProject(ctx, path, cause.owned.file, cause.owned.content);
+        : await readback?.project(cause.owned.file, cause.owned.content);
     return {
       outcome: 'failed',
       effects: cause.effects,
@@ -1518,26 +1698,15 @@ export class ProjectManager {
 
   private async createProjectFile(path: string, cleanName: string): Promise<TFile> {
     let file: TFile | undefined;
+    const { templatePath, taskInsertionSection, membershipQuery } = this.settings.projects;
     try {
-      file = await this.noteCreator.createNoteFromTemplate(
-        path,
-        this.settings.projects.templatePath,
-        cleanName,
-      );
-      if (this.settings.projects.templatePath.trim().length === 0) {
-        await this.app.vault.process(file, (source) =>
-          source.length === 0 ? `${this.settings.projects.taskInsertionSection}\n` : source,
-        );
+      file = await this.noteCreator.createNoteFromTemplate(path, templatePath, cleanName);
+      if (templatePath.trim().length === 0) {
+        const skeleton = seedProjectMembership(`${taskInsertionSection}\n`, membershipQuery);
+        await this.app.vault.process(file, (source) => (source.length === 0 ? skeleton : source));
       }
       return file;
     } catch (cause) {
-      if (cause instanceof CreatedNoteTemplateError) {
-        throw new ProjectCreationError(cause.message, {
-          createdPath: cause.createdPath,
-          phase: 'template',
-          cause: cause.cause,
-        });
-      }
       if (file !== undefined) {
         throw new ProjectCreationError(`Could not prepare ${file.path}.`, {
           createdPath: file.path,
@@ -1545,7 +1714,7 @@ export class ProjectManager {
           cause,
         });
       }
-      throw cause;
+      throw nativeTemplateFailure(path, cause);
     }
   }
 

@@ -440,14 +440,14 @@ export class LeftPanel {
     };
   }
 
-  /** A `ProjectCreationError` means the note exists: the store rescans, and a retry is unsafe. */
+  /** Rescan after a confirmed or unacknowledged creation before offering another project. */
   private addProject_abyssPrivate(name: string): InlineAddAttempt {
     return {
       created: this.createProject_abyssPrivate(name),
       failure: (error) => {
-        const created = isProjectCreationError(error);
-        if (created) this.projectStore_abyssPrivate?.refresh();
-        return { retryable: !created, notice: projectCreationFailureNotice(error) };
+        const mayHaveCreatedNote = isProjectCreationError(error);
+        if (mayHaveCreatedNote) this.projectStore_abyssPrivate?.refresh();
+        return { retryable: !mayHaveCreatedNote, notice: projectCreationFailureNotice(error) };
       },
     };
   }

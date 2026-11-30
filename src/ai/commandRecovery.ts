@@ -11,7 +11,12 @@ import type {
   TaskTreeV1,
 } from '../../api';
 import { matchesStoredCommandMessage } from './commandMessages';
-import { notePrepareSchema, noteReadRequestSchema, prepareSchema } from './commandSchemas';
+import {
+  notePrepareSchema,
+  noteReadRequestSchema,
+  prepareSchema,
+  projectTasksSchema,
+} from './commandSchemas';
 import type {
   CommandChange,
   CommandJournalEntry,
@@ -316,6 +321,7 @@ const change: z.ZodType<CommandChange> = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('project-create'),
     id: handle,
+    tasks: projectTasksSchema.exactOptional(),
     name: text,
     schema: projectSchema,
     fields: z.array(z.object({ fieldId: handle, value: projectValue.nullable() })).exactOptional(),
@@ -469,6 +475,7 @@ const journalEntry = z
     effects: effects.exactOptional(),
     receipt: z.unknown().exactOptional(),
     error: text.exactOptional(),
+    errorMessage: text.exactOptional(),
   })
   .transform((entry) => {
     if (entry.origin === 'direct' && entry.change.kind !== 'status')
@@ -685,14 +692,42 @@ export function hasUnknownCommandResourceEffects(receipt: HistoricalCommandRecei
     ('sourceRemoval' in receipt && receipt.sourceRemoval === 'unknown')
   );
 }
-function hasUnresolvedReceipt(entry: CommandJournalEntry): boolean {
+/** A declined creation can ask for a fresh read while still proving it wrote nothing. */
+export function unchangedProjectRejection(receipt: HistoricalCommandReceipt): boolean {
+  return (
+    receipt.outcome === 'failed' &&
+    receipt.effects === 'unchanged' &&
+    (receipt.recovery === 'none' || receipt.recovery === 'reread') &&
+    !['project', 'task', 'plan', 'original', 'destinationCopy', 'sourceRemoval'].some(
+      (field) => field in receipt,
+    )
+  );
+}
+function needsReceiptRecovery(
+  entry: CommandJournalEntry,
+  receipt: HistoricalCommandReceipt,
+  proposalRevision: number,
+): boolean {
+  if (receipt.recovery === 'none') return false;
+  return !(
+    entry.proposalRevision <= proposalRevision &&
+    entry.change.kind === 'project-create' &&
+    entry.effects === 'unchanged' &&
+    entry.error !== undefined &&
+    receipt.requestId === entry.request.requestId &&
+    receipt.expiresAt === entry.request.expiresAt &&
+    receipt.providerEpoch === entry.change.schema.providerEpoch &&
+    unchangedProjectRejection(receipt)
+  );
+}
+function hasUnresolvedReceipt(entry: CommandJournalEntry, proposalRevision: number): boolean {
   if (entry.receipt === undefined) return false;
   const parsed = receiptFor(entry.change.kind).safeParse(entry.receipt);
   return (
     !parsed.success ||
     parsed.data.effects === 'unknown' ||
     parsed.data.effects === 'partial' ||
-    parsed.data.recovery !== 'none' ||
+    needsReceiptRecovery(entry, parsed.data, proposalRevision) ||
     hasUnknownCommandResourceEffects(parsed.data)
   );
 }
@@ -714,7 +749,7 @@ export function hasUnresolvedCommandWrites(value: CommandSessionSnapshot): boole
       value.proposal.changes.length > 0
     )
       return true;
-    return hasUnresolvedReceipt(entry);
+    return hasUnresolvedReceipt(entry, value.proposal.revision);
   });
 }
 /** Pending/uncertain evidence remains protected even when its session is inactive. */
@@ -734,7 +769,7 @@ export function isCompletedCommandSession(value: HistoricalCommandSnapshot): boo
         (entry.effects === 'unchanged' || entry.effects === 'committed') &&
         (entry.receipt === undefined ||
           ((entry.receipt.effects === 'unchanged' || entry.receipt.effects === 'committed') &&
-            entry.receipt.recovery === 'none' &&
+            !needsReceiptRecovery(entry, entry.receipt, value.proposal.revision) &&
             !hasUnknownCommandResourceEffects(entry.receipt))),
     )
   );

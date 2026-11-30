@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { MarkdownRenderer, Menu } from 'obsidian';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ContentPlanV1, ProjectDtoV1, TaskContentOperationV1, TasksApiV1 } from '../api';
 import { CommandAgent } from '../src/ai/CommandAgent';
 import { commandMessage, configureCommandLocale } from '../src/ai/commandMessages';
@@ -30,7 +30,14 @@ import { QuickCaptureCoordinator } from '../src/ui/taskCapture/QuickCaptureCoord
 import { TaskCaptureController } from '../src/ui/taskCapture/TaskCaptureController';
 import { describeTaskCreationResult } from '../src/ui/taskCommandResult';
 import * as textFieldPosition from '../src/ui/textFieldAnchor';
-import { createAppWithFiles, deferred, expectDefined, flushMicrotasks, methodOf } from './helpers';
+import {
+  createAppWithFiles,
+  deferred,
+  expectDefined,
+  flushMicrotasks,
+  methodOf,
+  useRealMoment,
+} from './helpers';
 import { commandSessionStorage } from './support/commandSessionStorage';
 import { captureMenus, mockReadingView } from './support/linkEditHarness';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';
@@ -2208,6 +2215,7 @@ it.each(['stale', 'unknown'])(
 async function projectSetup(
   source = '---\nEffort: 2\n---\nProject body\n',
   other: Record<string, string> = {},
+  options: { templatePath?: string; configureApi?: (api: TasksApiV1) => TasksApiV1 } = {},
 ) {
   const app = await createAppWithFiles({
     ...other,
@@ -2225,6 +2233,7 @@ async function projectSetup(
   });
   Object.assign(plugin.settings.projects, {
     membershipQuery: 'projects/',
+    templatePath: options.templatePath ?? '',
     createFolder: 'projects',
     propertyDefinitionsVersion: 1,
     propertyDefinitions: { 'property:Effort': { type: 'number' } },
@@ -2243,13 +2252,221 @@ async function projectSetup(
   const project = read.value;
   const h = await setup(
     {},
-    () => api,
+    () => options.configureApi?.(api) ?? api,
     () => Date.now(),
   );
   h.projectSettings.propertyDefinitions['property:Effort'] = { type: 'number' };
   await h.owner.focus({ kind: 'project', target: project.target, revision: project.revision });
-  return { h, project, projects, api };
+  return { h, project, projects, api, app };
 }
+
+describe('tasks in a new project', () => {
+  useRealMoment();
+  it('reviews each new project task and saves the list in order in the collision-safe project on Enter', async () => {
+    const original = '# Existing project\n';
+    const templatePath = 'templates/Template.md';
+    const template = 'Project introduction\n# Tasks\n- [ ] Template task\n';
+    const { h, projects, app } = await projectSetup(
+      original,
+      { [templatePath]: template },
+      { templatePath },
+    );
+    const schema = await projects.schema();
+    if (!schema.ok) throw new Error(schema.error.code);
+    const tasks = [
+      {
+        markdownTitle: 'First task',
+        initial: {
+          due: { type: 'set' as const, value: '2026-12-12' },
+          priority: { type: 'set' as const, value: 'B' as const },
+        },
+        description: 'Check schedule.',
+        comments: [{ text: 'Call first.' }],
+        children: [
+          {
+            markdownTitle: 'Confirm address',
+            comments: [{ text: 'Call owner.' }],
+            children: [{ markdownTitle: 'Check route' }],
+          },
+        ],
+      },
+      {
+        markdownTitle: 'Second task',
+        initial: {
+          scheduled: { type: 'set' as const, value: '2026-12-04' },
+          onCompletion: { type: 'set' as const, value: 'delete' as const },
+          tags: { add: ['Urgent', 'Holiday'], remove: ['#urgent', 'unused'] },
+        },
+      },
+      { markdownTitle: 'Third task' },
+    ];
+    h.setRun(async () => {
+      h.session.stage({
+        kind: 'project-create',
+        id: 'draft',
+        name: 'Project',
+        schema: schema.value,
+        tasks,
+      });
+    });
+    const surface = h.mount();
+    enter(surface, 'Create Project with three tasks');
+    await vi.waitFor(() => {
+      expect(h.owner.commandPending()).toBe(false);
+      const preview = expectDefined(surface.element.querySelector('.abyss-command-projects'));
+      for (const text of [
+        'First task',
+        'Second task',
+        'Third task',
+        'Check schedule.',
+        'Call first.',
+        'Confirm address',
+        'Check route',
+        'Call owner.',
+        '2026-12-12',
+        '2026-12-04',
+        'Delete on completion',
+        'unused',
+      ])
+        expect(preview.textContent).toContain(text);
+      expect(
+        [...preview.querySelectorAll('.abyss-task-tag')].map((chip) => chip.textContent),
+      ).toEqual(['#Holiday']);
+      expect(preview.querySelector('.abyss-subtask-label')?.textContent).toContain(
+        'Confirm address',
+      );
+    });
+    expect(h.session.snapshot().journal).toEqual([]);
+    expect(app.vault.getMarkdownFiles()).toHaveLength(2);
+    enter(surface, '');
+    await vi.waitFor(() => {
+      expect(
+        h.owner
+          .recent()
+          .flatMap((entry) => entry.snapshot.journal)
+          .filter((j) => j.effects === 'committed'),
+        h.session.snapshot().status.message,
+      ).toHaveLength(4);
+    });
+    const content = await app.vault.adapter.read('projects/Project 2.md');
+    expect(content).toContain('Project introduction\n# Tasks');
+    expect(content.match(/(?:First|Second|Third|Template) task/gu)).toEqual([
+      'First task',
+      'Second task',
+      'Third task',
+      'Template task',
+    ]);
+    expect(content).toContain('#Holiday');
+    expect(content).not.toMatch(/#urgent/iu);
+    expect(content).toContain('📅 2026-12-12');
+    expect(content).toContain('⏳ 2026-12-04');
+    for (const text of [
+      'Check schedule.',
+      'Call first.',
+      'Confirm address',
+      'Check route',
+      'Call owner.',
+    ])
+      expect(content).toContain(text);
+    expect(await app.vault.adapter.read('projects/Project.md')).toBe(original);
+    expect(await app.vault.adapter.read(templatePath)).toBe(template);
+  });
+
+  it.each(['different provider', 'no creation'] as const)(
+    'refuses to use a project creation receipt with %s to authorize tasks',
+    async (reason) => {
+      const { h, projects, app } = await projectSetup(
+        undefined,
+        {},
+        {
+          configureApi: (api) => {
+            const operations = expectDefined(api.projects);
+            return {
+              ...api,
+              projects: {
+                ...operations,
+                create: async (input, options) => {
+                  const result = await operations.create(input, options);
+                  if (!result.ok) return result;
+                  return {
+                    ...result,
+                    receipt: {
+                      ...result.receipt,
+                      ...(reason === 'different provider'
+                        ? { providerEpoch: 'different-epoch' }
+                        : { outcome: 'noop' as const, effects: 'unchanged' as const }),
+                    },
+                  };
+                },
+              },
+            };
+          },
+        },
+      );
+      const schema = await projects.schema();
+      if (!schema.ok) throw new Error(schema.error.code);
+      h.session.stage({
+        kind: 'project-create',
+        id: 'draft',
+        name: 'Launch',
+        schema: schema.value,
+        tasks: [{ markdownTitle: 'Dependent task' }],
+      });
+      expect(await h.session.confirm()).toBe(false);
+      expect(h.session.snapshot().journal).toMatchObject([
+        { state: 'settled', effects: 'unknown', error: 'INVALID_RECEIPT' },
+      ]);
+      expect(await app.vault.adapter.read('projects/Launch.md')).not.toContain('Dependent task');
+      expect(await h.session.confirm()).toBe(false);
+    },
+  );
+
+  it('retains the committed project and exact task receipts and prevents replay after a lost task reply', async () => {
+    let attempts = 0;
+    const { h, projects, app } = await projectSetup(
+      undefined,
+      {},
+      {
+        configureApi: (api) => ({
+          ...api,
+          tasks: {
+            ...api.tasks,
+            create: async (input, options) => {
+              const result = await expectDefined(api.tasks.create)(input, options);
+              if (++attempts === 2) throw new Error('Lost reply');
+              return result;
+            },
+          },
+        }),
+      },
+    );
+    const schema = await projects.schema();
+    if (!schema.ok) throw new Error(schema.error.code);
+    h.session.stage({
+      kind: 'project-create',
+      id: 'draft',
+      name: 'Launch',
+      schema: schema.value,
+      tasks: ['One', 'Two', 'Three'].map((markdownTitle) => ({ markdownTitle })),
+    });
+    expect(await h.session.confirm()).toBe(false);
+    expect(h.session.snapshot().blocked).toBe(true);
+    expect(h.session.snapshot().status.message).toContain('Launch');
+    expect(h.session.snapshot().journal.map((entry) => [entry.change.kind, entry.effects])).toEqual(
+      [
+        ['project-create', 'committed'],
+        ['task', 'committed'],
+        ['task', 'unknown'],
+      ],
+    );
+    const before = await app.vault.adapter.read('projects/Launch.md');
+    expect(before).toMatch(/Two[\s\S]*Three/u);
+    expect(before).not.toContain('One');
+    expect(await h.session.confirm()).toBe(false);
+    expect(await app.vault.adapter.read('projects/Launch.md')).toBe(before);
+    expect(attempts).toBe(2);
+  });
+});
 
 it('keeps the session gutter after a new project saves and remounts', async () => {
   const { h, projects } = await projectSetup();

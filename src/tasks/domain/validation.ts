@@ -59,6 +59,10 @@ export function isSingleLineText(value: string): boolean {
   return !/[\r\n]/u.test(value);
 }
 
+export function isValidTaskDescription(text: string): boolean {
+  return !text.replace(/\r\n/gu, '').includes('\r');
+}
+
 export interface TaskValidationState {
   readonly markdownTitle: string;
   readonly statusSymbol: string;

@@ -1,6 +1,7 @@
 import {
   creationFailureMessage,
   isProjectCreationError,
+  projectCreationFailureNotice,
   type ProjectCreateRequest,
 } from '../../projects/projectCreation';
 import { isRealmNode } from '../../ui/domRealm';
@@ -33,6 +34,8 @@ interface RetainedDraft {
 
 /** The draft's error line text; a failure without a message leaves the line hidden. */
 function draftErrorText(error: unknown): string | undefined {
+  if (isProjectCreationError(error) && error.phase === 'verification')
+    return projectCreationFailureNotice(error);
   const message = creationFailureMessage(error);
   return message.length > 0 ? message : undefined;
 }
