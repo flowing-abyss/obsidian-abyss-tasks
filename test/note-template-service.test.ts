@@ -1,4 +1,5 @@
 import { TFile, type App } from 'obsidian';
+import { App as MockApp } from 'obsidian-test-mocks/obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import { CreatedNoteTemplateError, NoteTemplateService } from '../src/notes/NoteTemplateService';
 import {
@@ -8,6 +9,7 @@ import {
   flushMicrotasks,
   useRealMoment,
 } from './helpers';
+import { registerTemplater } from './support/installTemplater';
 
 useRealMoment();
 
@@ -24,36 +26,24 @@ function installTemplater(
   const starts: string[] = [];
   const finishes: string[] = [];
   const pending = new Set<string>();
-  Object.defineProperty(app, 'plugins', {
-    configurable: true,
-    value: {
-      getPlugin: (id: string) =>
-        id === 'templater-obsidian'
-          ? {
-              templater: {
-                files_with_pending_templates: pending,
-                start_templater_task(path: string) {
-                  starts.push(path);
-                  this.files_with_pending_templates.add(path);
-                },
-                async end_templater_task(path: string) {
-                  finishes.push(path);
-                  this.files_with_pending_templates.delete(path);
-                },
-                create_running_config(template: TFile, target: TFile) {
-                  return { template_file: template, target_file: target, run_mode: 2 };
-                },
-                async read_and_parse_template(config: {
-                  template_file: TFile;
-                  target_file: TFile;
-                }) {
-                  return await readAndParse(config.template_file, config.target_file);
-                },
-              },
-            }
-          : null,
+  const templater = {
+    files_with_pending_templates: pending,
+    start_templater_task(path: string) {
+      starts.push(path);
+      this.files_with_pending_templates.add(path);
     },
-  });
+    async end_templater_task(path: string) {
+      finishes.push(path);
+      this.files_with_pending_templates.delete(path);
+    },
+    create_running_config(template: TFile, target: TFile) {
+      return { template_file: template, target_file: target, run_mode: 2 };
+    },
+    async read_and_parse_template(config: { template_file: TFile; target_file: TFile }) {
+      return await readAndParse(config.template_file, config.target_file);
+    },
+  };
+  registerTemplater(app, { templater });
   return { starts, finishes, pending };
 }
 
@@ -486,13 +476,20 @@ describe('NoteTemplateService', () => {
   });
 
   it('reads Templater availability when each note preparation begins', async () => {
-    const app = await createAppWithFiles({ 'templates/task.md': '<% title %>\n' });
+    const app = await createAppWithFiles({
+      'templates/task.md': '<% title %>\n',
+      'templates/plain.md': '# {{title}}\n',
+    });
     const service = new NoteTemplateService(app);
     installTemplater(app, async () => '# dynamic\n');
 
     const file = await service.ensureNote('tasks/dynamic.md', 'templates/task.md', 'Dynamic');
 
     expect(await app.vault.cachedRead(file)).toBe('# dynamic\n');
+
+    MockApp.fromOriginalType__(app).plugins.unregisterPlugin__('templater-obsidian');
+    const plain = await service.ensureNote('tasks/plain.md', 'templates/plain.md', 'Plain');
+    expect(await app.vault.cachedRead(plain)).toBe('# Plain\n');
   });
 
   it('keeps project collision ownership with createNoteFromTemplate', async () => {

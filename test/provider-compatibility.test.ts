@@ -41,6 +41,7 @@ describe.each([
   '@ai-sdk/provider-utils',
   '@ai-sdk/provider-utils/experimental-decision',
   '@ai-sdk/provider-utils/experimental-evaluation',
+  '@ai-sdk/provider-utils/experimental-extraction',
 ])('pinned converter in %s', (entry) => {
   it('refuses multiline flag expansion while preserving default and i/s semantics', () => {
     const convert = converter(entry);

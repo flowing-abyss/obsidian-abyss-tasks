@@ -1,5 +1,24 @@
-import type { App, TFile } from 'obsidian';
+import { Plugin, type App, type TFile } from 'obsidian';
+import { App as MockApp } from 'obsidian-test-mocks/obsidian';
 import { vi } from 'vitest';
+
+class TemplaterFixture extends Plugin {}
+
+export function registerTemplater(
+  app: App,
+  members: { templater: object; settings?: object },
+): void {
+  const manifest = {
+    id: 'templater-obsidian',
+    name: 'Templater',
+    author: '',
+    description: 'Templater test fixture',
+    version: '1.0.0',
+    minAppVersion: '1.0.0',
+  };
+  const plugin = Object.assign(new TemplaterFixture(app, manifest), members);
+  MockApp.fromOriginalType__(app).plugins.registerPlugin__(manifest.id, plugin);
+}
 
 export function installTemplater(
   app: App,
@@ -27,6 +46,6 @@ export function installTemplater(
       read_and_parse_template: parse,
     },
   };
-  Object.defineProperty(app, 'plugins', { configurable: true, value: { getPlugin: () => plugin } });
+  registerTemplater(app, plugin);
   return { settings, parse, start, finish };
 }

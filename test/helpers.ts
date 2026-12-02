@@ -1,4 +1,5 @@
-import { App as ObsidianApp, Platform, type CachedMetadata, type TFile } from 'obsidian';
+import { Platform, type CachedMetadata, type App as ObsidianApp, type TFile } from 'obsidian';
+import { App as MockApp } from 'obsidian-test-mocks/obsidian';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { NoteTemplateService } from '../src/notes/NoteTemplateService';
 import { moment } from '../src/obsidianMoment';
@@ -623,11 +624,7 @@ export function taskComment(overrides: TaskCommentFixtureInput = {}): TaskCommen
 
 /** Create a fresh App whose configured files have synchronously parsed metadata. */
 export function appWithFiles(files: Record<string, string>): ObsidianApp {
-  return (
-    ObsidianApp as unknown as {
-      createConfigured__: (params: { files: Record<string, string> }) => ObsidianApp;
-    }
-  ).createConfigured__({ files });
+  return MockApp.createConfigured__({ files }).asOriginalType__();
 }
 
 /** The same App for setup code that awaits it. */

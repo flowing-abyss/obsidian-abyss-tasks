@@ -107,7 +107,7 @@ interface Version {
   readonly origins: Native['continuations'];
   readonly family: Family;
   readonly originalTarget?: string | undefined;
-  readonly destination?: ContentPlanV1['destination'] | undefined;
+  readonly destination?: ContentPlanV1['destination'];
   readonly tasks: Map<string, TaskNodeRef>;
   readonly beforeTasks: Map<string, TaskNodeRef>;
   readonly beforeRevisions: Map<string, string>;

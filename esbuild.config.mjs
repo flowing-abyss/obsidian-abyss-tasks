@@ -241,15 +241,15 @@ function dependencyNotice(name, entry, licenseFile) {
   };
 }
 
-// provider-utils5.0.82 omits LICENSE from its package. Its official vercel/ai
-// monorepo uses the identical Vercel Apache notice installed with ai7.0.177.
+// provider-utils5.0.86 omits LICENSE from its package. Its official vercel/ai
+// monorepo uses the identical Vercel Apache notice installed with ai7.0.186.
 // Full Apache terms are included by OpenRouter's installed LICENSE above.
 function providerUtilsNotice() {
   const { pkg } = installedPackage('@ai-sdk/provider-utils', providerUtilsEntry);
   const shared = installedPackage('ai', fileURLToPath(import.meta.resolve('ai')));
   if (
-    pkg.version !== '5.0.82' ||
-    shared.pkg.version !== '7.0.177' ||
+    pkg.version !== '5.0.86' ||
+    shared.pkg.version !== '7.0.186' ||
     pkg.license !== 'Apache-2.0' ||
     shared.pkg.license !== 'Apache-2.0'
   )
