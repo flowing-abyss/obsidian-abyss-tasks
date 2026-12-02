@@ -9,15 +9,9 @@ strictPeerDependencies: true
 allowedDeprecatedVersions:
   eslint: '9.39.5'
 
-audit:
-  ignore:
-    # Reviewed 2026-11-04: minimatch is confined to development tooling. Its 8/9/10
-    # callers use the default optimizationLevel 1; this DoS requires level >= 2.
-    # Version 3 lacks the affected preprocessing. No production dependency uses it.
-    # A global v11 override would remove makeRe(), used by eslint-plugin-import.
-    # Reassess on dependency/glob-input changes; remove when callers support patched versions.
-    # https://github.com/advisories/GHSA-g3hv-75wg-m249
-    - GHSA-g3hv-75wg-m249
+overrides:
+  # SDL pins a Node lint plugin that still pulls in vulnerable minimatch 9.
+  '@microsoft/eslint-plugin-sdl@1.1.0>eslint-plugin-n': 17.24.0
 
 allowBuilds:
   '@parcel/watcher': false
