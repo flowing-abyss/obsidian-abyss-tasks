@@ -36,6 +36,12 @@ Click a feature name to see it in use.
 - **[Task details](assets/screenshots/task-details.png)**. Edit dates, priorities and
   tags, add subtasks and comments, and link to notes, people or external references.
   Set repeat rules for recurring work. Tasks stay in your Markdown files.
+- **[Command mode](assets/screenshots/command-mode.png)**. Connect an AI provider in
+  **Command mode** settings, then click the sparkles in quick capture. Describe what
+  you want to change and review the edits in the task tree before saving.
+- **[Voice input](assets/screenshots/voice-input.png)**. Choose a voice provider in
+  **Command mode** settings. Use the microphone in quick capture to dictate a task
+  or a command. In manual mode, you can edit the transcript before sending it.
 - **[Custom statuses](assets/screenshots/custom-statuses.png)**. Define statuses such
   as Review, Waiting or Approved, with their own checkbox symbols and icons.
 - **[Filtering and grouping](assets/screenshots/grouping.png)**. Group by priority,
