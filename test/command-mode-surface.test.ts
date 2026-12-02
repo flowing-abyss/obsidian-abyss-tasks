@@ -534,6 +534,72 @@ it('orders the four native toolbar controls and renders one canonical owner tree
       .kind,
   ).toBe('saved');
 });
+it('keeps a visible draft busy until the agent finishes refining it', async () => {
+  const h = await setup();
+  const surface = h.mount();
+  enter(surface, 'Create parent');
+  await flushMicrotasks(0);
+  const original = currentTaskChange(h.owner.snapshot()).plan;
+  const root = expectDefined(original.after);
+  const release = deferred<void>();
+  const staged = deferred<void>();
+  h.setRun(async () => {
+    await refineCommand(h, original, {
+      type: 'patch',
+      target: root.target,
+      patch: { markdownTitle: { type: 'set', value: 'Revised parent' } },
+    });
+    staged.resolve();
+    await release.promise;
+  });
+  const phase = expectDefined(surface.element.querySelector('.abyss-command-phase'));
+  enter(surface, 'Revise the parent');
+  try {
+    await staged.promise;
+    expect(surface.element.querySelector('.abyss-command-tree')?.textContent).toContain(
+      'Revised parent',
+    );
+    expect(surface.input.getAttribute('aria-busy')).toBe('true');
+    expect(surface.element.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+    expect(phase.textContent).not.toContain('Enter to save');
+    enter(surface, '');
+    expect(await h.read('a.md')).toBe('- [ ] Existing\n');
+  } finally {
+    release.resolve();
+  }
+  await vi.waitFor(() => {
+    expect(phase.textContent).toContain('Enter to save');
+    expect(surface.input.getAttribute('aria-busy')).toBe('false');
+  });
+  enter(surface, '');
+  await vi.waitFor(async () => {
+    expect(await h.read('a.md')).toContain('Revised parent');
+  });
+});
+it('keeps working after a save within a compound command', async () => {
+  const h = await setup();
+  const surface = h.mount();
+  enter(surface, 'Create parent');
+  await flushMicrotasks(0);
+  const release = deferred<void>();
+  h.setRun(async ({ session, signal }) => {
+    await h.session.confirmFromTurn(session.proposal.revision, signal);
+    await release.promise;
+  });
+  vi.useFakeTimers();
+  try {
+    enter(surface, 'Save the parent and plan the next change');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await h.read('a.md')).toContain('Parent');
+    expect(surface.element.querySelector('.abyss-command-phase > span')?.textContent).toBe(
+      'Working…',
+    );
+  } finally {
+    release.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    vi.useRealTimers();
+  }
+});
 it('hides unavailable agent and voice controls without opening the command owner in ordinary capture', async () => {
   const h = await setup();
   h.memory.active = false;
@@ -2132,7 +2198,8 @@ it('coalesces transient phase updates while questions and errors replace them im
     expect(phase.textContent).toBe('Needs your answer.');
     h.session.status('error', 'Read failed.');
     expect(phase.textContent).toBe('Read failed.');
-    h.session.status('thinking', 'Late phase');
+    h.session.status('thinking', 'Working…');
+    h.session.status('searching', 'Late phase');
     surface.destroy();
     await vi.advanceTimersByTimeAsync(200);
     expect(phase.textContent).not.toBe('Late phase');
@@ -2711,12 +2778,18 @@ it('reveals a changed project only after its native Markdown is ready', async ()
     if (args[1].includes('Long updated description')) await waiting.promise;
     return renderNativeBlocks(...args);
   });
-  h.session.stage({
-    kind: 'project',
-    before: project,
-    fields: [{ fieldId: 'description', value: 'Long updated description with [[Details]]' }],
+  const finished = deferred<void>();
+  h.setRun(async () => {
+    h.session.stage({
+      kind: 'project',
+      before: project,
+      fields: [{ fieldId: 'description', value: 'Long updated description with [[Details]]' }],
+    });
+    await finished.promise;
   });
   const surface = h.mount();
+  enter(surface, 'Update the description');
+  await flushMicrotasks(0);
   const content = expectDefined(
     surface.element.querySelector<HTMLElement>('.abyss-command-content'),
   );
@@ -2732,7 +2805,12 @@ it('reveals a changed project only after its native Markdown is ready', async ()
   waiting.resolve();
   await flushMicrotasks(0);
   expect(property.textContent).toContain('Long updated description');
-  expect(scroll).toHaveBeenCalledWith({ top: 248, behavior: 'smooth' });
+  try {
+    expect(scroll).toHaveBeenCalledWith({ top: 248, behavior: 'smooth' });
+  } finally {
+    finished.resolve();
+    await flushMicrotasks(0);
+  }
 });
 it('keeps one native project Markdown render and its credential checks outside composer edits', async () => {
   const { h, project } = await projectSetup();

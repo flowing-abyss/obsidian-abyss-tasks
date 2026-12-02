@@ -257,8 +257,12 @@ the displayed owners and before/after values. For example, “save the descripti
 pending comments and date changes in the proposal. [commandSelection](src/ai/commandSelection.ts) checks revisions and
 dependencies and prepares the approved subset through the public client. After a partial
 field save, the committed request ID anchors the refresh of that task's remaining edits.
-If that fails, the session retains the receipt and blocks a repeat save. Empty Enter follows the panel's confirmation path. An explicit instruction to
-save new work immediately has a separate check on the completed proposal. After a terminal
+If that fails, the session retains the receipt and blocks a repeat save.
+
+The panel shows each staged change as it arrives. The session owner tracks the active command
+across tool calls, so the panel can keep showing progress through intermediate previews and
+saves. Once the command finishes and the draft is ready for review, empty Enter confirms the
+displayed revision. An explicit instruction to save new work immediately has a separate check on the completed proposal. After a terminal
 agent save, the panel archives the verified journal and opens a fresh session when the
 proposal is empty and the composer has received no further edits. Compound commands
 continue in the same session.

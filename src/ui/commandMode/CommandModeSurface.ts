@@ -66,7 +66,7 @@ const contentFields = [
   'recoveryEvidence',
   'blocked',
 ] as const satisfies ReadonlyArray<keyof CommandSessionSnapshot>;
-function busy(state: CommandSessionSnapshot): boolean {
+function busyPhase(state: CommandSessionSnapshot): boolean {
   return ['thinking', 'searching', 'writing'].includes(state.status.kind);
 }
 function readyToSave(state: CommandSessionSnapshot): boolean {
@@ -175,7 +175,7 @@ export class CommandModeSurface implements CaptureExtension {
           if (!this.live || !this.active() || this.owner === undefined) return;
           const state = this.owner.snapshot();
           this.renderPrimary_abyssPrivate(state);
-          this.renderPhase_abyssPrivate(state, busy(state));
+          this.renderPhase_abyssPrivate(state, this.busy(state));
           this.scrollChanges_abyssPrivate(state);
         },
       },
@@ -533,7 +533,7 @@ export class CommandModeSurface implements CaptureExtension {
         }
         const state = this.owner.snapshot();
         this.renderPrimary_abyssPrivate(state);
-        this.renderPhase_abyssPrivate(state, busy(state));
+        this.renderPhase_abyssPrivate(state, this.busy(state));
         this.renderMicrophone_abyssPrivate();
       },
     });
@@ -603,7 +603,7 @@ export class CommandModeSurface implements CaptureExtension {
       return;
     }
     if (owner === undefined) return;
-    if (this.capture.input.value.trim() === '' && busy(owner.snapshot())) return;
+    if (this.capture.input.value.trim() === '' && this.busy(owner.snapshot())) return;
     const state = owner.snapshot();
     this.voice?.clearMessage();
     runAsyncAction(
@@ -686,6 +686,9 @@ export class CommandModeSurface implements CaptureExtension {
     this.primaryAction_abyssPrivate = action;
     this.primary.disabled = disabled;
   }
+  private busy(state: CommandSessionSnapshot): boolean {
+    return this.owner?.turnActive() === true || busyPhase(state);
+  }
   private renderPrimary_abyssPrivate(state: CommandSessionSnapshot): void {
     this.refreshChangedAvailability_abyssPrivate();
     if (this.toggle.hidden === true) {
@@ -704,7 +707,7 @@ export class CommandModeSurface implements CaptureExtension {
       this.setPrimary('send', false);
       return;
     }
-    if (busy(state)) this.setPrimary('stop', false);
+    if (this.busy(state)) this.setPrimary('stop', false);
     else if (readyToSave(state))
       this.setPrimary('save', this.noteReviewStatus_abyssPrivate(state) !== 'ready');
     else this.setPrimary('send', needsResolution(state));
@@ -752,7 +755,7 @@ export class CommandModeSurface implements CaptureExtension {
       this.sizeInput();
     }
     if (input.value !== '') this.waveform.clear();
-    const isBusy = busy(state);
+    const isBusy = this.busy(state);
     this.renderContent_abyssPrivate(state);
     this.renderPrimary_abyssPrivate(state);
     this.capture.input.setAttribute('aria-busy', String(isBusy));
@@ -798,7 +801,7 @@ export class CommandModeSurface implements CaptureExtension {
     const generation = ++this.scrollGeneration_abyssPrivate;
     const key = `${state.id}:${state.proposal.revision}:${state.exchanges.length}`;
     if (
-      busy(state) ||
+      busyPhase(state) ||
       this.options.memory.scrolledChange === key ||
       this.noteReviewStatus_abyssPrivate(state) === 'pending'
     )
@@ -842,13 +845,11 @@ export class CommandModeSurface implements CaptureExtension {
       `${state.id}:${state.exchanges.filter((entry) => entry.role === 'user').length}`,
       isBusy,
     );
-    const waiting = state.activeQuestion !== null && !isBusy && state.status.kind !== 'error';
     this.renderVoicePhase_abyssPrivate();
-    let message = phaseMessage(state.status.message);
-    if (waiting) message = commandMessage('Needs your answer.');
-    else if (state.input.trim() === '' && readyToSave(state))
-      message = this.noteReviewMessage_abyssPrivate(state);
-    if (!isBusy) {
+    const message = this.phaseMessage_abyssPrivate(state, isBusy);
+    const starting = isBusy && this.pendingPhase_abyssPrivate === '';
+    if (!isBusy || starting) {
+      this.pendingPhase_abyssPrivate = isBusy ? message : '';
       this.clearPhaseTimer_abyssPrivate();
       this.phaseLabel.textContent = message;
       return;
@@ -859,6 +860,15 @@ export class CommandModeSurface implements CaptureExtension {
       this.phaseTimer = undefined;
       if (this.live && this.active()) this.phaseLabel.textContent = this.pendingPhase_abyssPrivate;
     }, 150);
+  }
+  private phaseMessage_abyssPrivate(state: CommandSessionSnapshot, isBusy: boolean): string {
+    if (isBusy && ['ready', 'saved'].includes(state.status.kind))
+      return commandMessage(hasMaterialCommandWork(state) ? 'Updating draft…' : 'Working…');
+    if (!isBusy && state.activeQuestion !== null && state.status.kind !== 'error')
+      return commandMessage('Needs your answer.');
+    if (!isBusy && state.input.trim() === '' && readyToSave(state))
+      return this.noteReviewMessage_abyssPrivate(state);
+    return phaseMessage(state.status.message);
   }
   private renderVoicePhase_abyssPrivate(): void {
     const voice = this.voice?.status(),

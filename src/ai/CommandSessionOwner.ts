@@ -75,7 +75,7 @@ export class CommandSessionOwner {
     );
   }
   private preferenceOrigin: symbol | undefined;
-  private voiceTurn: { readonly visibility: symbol | undefined } | undefined;
+  private activeSubmission: { readonly visibility: symbol | undefined } | undefined;
   claimCapture(claim: CaptureClaim): () => void {
     this.stopCapture();
     this.captureClaim = claim;
@@ -103,7 +103,7 @@ export class CommandSessionOwner {
   followsVoicePreference(visibility: symbol): boolean {
     if (!this.surfaces.has(visibility)) return false;
     return this.captureClaim === undefined
-      ? (this.preferenceOrigin ?? this.voiceTurn?.visibility) === visibility
+      ? (this.preferenceOrigin ?? this.activeSubmission?.visibility) === visibility
       : this.captureClaim.visibility === visibility;
   }
   captureSubmission(visibility?: symbol): ReturnType<CommandSession['captureSubmission']> & {
@@ -206,6 +206,9 @@ export class CommandSessionOwner {
     else if (!this.surfaces.has(surface)) this.surfaces.set(surface, {});
     this.emit();
     return this.snapshot();
+  }
+  turnActive(): boolean {
+    return this.activeSubmission !== undefined;
   }
   commandPending(): boolean {
     return this.pendingWork > 0;
@@ -382,7 +385,7 @@ export class CommandSessionOwner {
         this.noteReview(surface?.noteReview),
         () => {
           if (!admission()) return false;
-          this.voiceTurn = turn;
+          this.activeSubmission = turn;
           return true;
         },
       );
@@ -394,7 +397,10 @@ export class CommandSessionOwner {
           ),
         );
     } finally {
-      if (this.voiceTurn === turn) this.voiceTurn = undefined;
+      if (this.activeSubmission === turn) {
+        this.activeSubmission = undefined;
+        this.emit();
+      }
     }
   }
   setVoiceMode(mode: 'manual' | 'continuous', visibility?: symbol): void {
@@ -521,6 +527,7 @@ export class CommandSessionOwner {
       this.options.notify?.(this.snapshot());
   }
   confirmAndStart(revision?: number, surface?: symbol, visibility?: symbol): Promise<boolean> {
+    if (this.turnActive()) return Promise.resolve(false);
     this.interaction++;
     const basis = this.session.snapshot(),
       input = this.session.captureInput(),

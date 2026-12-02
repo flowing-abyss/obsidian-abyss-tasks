@@ -75,6 +75,7 @@ const russian = {
   'Other changes saved.': 'Остальные изменения сохранены.',
   'Project “{name}” remains pending. {detail}': 'Проект «{name}» остался в черновике. {detail}',
   'Saving…': 'Сохраняю…',
+  'Updating draft…': 'Обновляю черновик…',
   'Working…': 'Думаю…',
   'Ready.': 'Готово.',
   'Could not complete the request.': 'Не удалось выполнить запрос.',
