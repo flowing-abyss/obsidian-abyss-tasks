@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import { CalendarSettingsTab } from '../src/settings/SettingsTab';
 import type { CalendarSettings } from '../src/settings/types';
+import { StatusRegistry } from '../src/status/StatusRegistry';
 import { defaultTaskKanbanSettings } from '../src/task-lists/taskKanbanSettings';
 import { defaultTaskTimelineSettings } from '../src/task-lists/taskTimelineSettings';
 import * as searchPolicy from '../src/tasks';
-import { editSettingControl, expectDefined, methodOf, useRealMoment } from './helpers';
+import { deferred, editSettingControl, expectDefined, methodOf, useRealMoment } from './helpers';
 
 useRealMoment();
 
@@ -122,6 +123,57 @@ describe('CalendarSettingsTab — custom statuses section', () => {
     const body = openStatusesSection(tab);
     expect(body.querySelectorAll('.abyss-status-header-preview')).toHaveLength(4);
     expect(body.querySelectorAll('.abyss-settings-card-badge')).toHaveLength(4);
+  });
+
+  it('updates the custom status summary and previews while the save is pending', async () => {
+    addIcon('test-diamond', '<path d="M12 2 22 12 12 22 2 12z" />');
+    const { tab, plugin } = makeTab({ withCustomStatus: true });
+    const registry = new StatusRegistry(plugin.settings.taskStatuses);
+    plugin.rebuildTaskStatusSemantics.mockImplementation(() => {
+      registry.replace(plugin.settings.taskStatuses);
+    });
+    const pending = deferred<void>();
+    vi.mocked(methodOf(plugin, 'saveSettings')).mockReturnValue(pending.promise);
+    document.body.append(tab.containerEl);
+    try {
+      const body = openStatusesSection(tab);
+      const card = expectDefined(body.querySelector<HTMLElement>('[data-card-id="status-custom"]'));
+      const [name, symbol] = card.querySelectorAll<HTMLInputElement>('input');
+      const nameInput = expectDefined(name);
+      nameInput.focus();
+      editSettingControl(nameInput, 'Waiting');
+
+      expect(card.querySelector('.abyss-settings-card-title')?.textContent).toBe('Waiting');
+      expect(card.querySelector('.abyss-settings-card-chevron')?.getAttribute('aria-label')).toBe(
+        'Configure Waiting',
+      );
+      expect(card.querySelector('.abyss-status-preview-title')?.textContent).toBe('Waiting');
+      expect(document.activeElement).toBe(nameInput);
+
+      editSettingControl(expectDefined(symbol), '?');
+      expect(card.querySelector('.abyss-settings-card-badge')?.textContent).toBe('?');
+      expect(registry.bySymbol('!')).toBeUndefined();
+      expect(registry.bySymbol('?')?.name).toBe('Waiting');
+
+      const icon = expectDefined(
+        card.querySelector<HTMLButtonElement>('[data-icon="test-diamond"]'),
+      );
+      icon.click();
+      for (const selector of ['.abyss-status-header-preview', '.abyss-status-preview']) {
+        expect(card.querySelector(`${selector} svg path`)?.getAttribute('d')).toBe(
+          'M12 2 22 12 12 22 2 12z',
+        );
+      }
+      expect(plugin.settings.taskStatuses.find(({ id }) => id === 'status-custom')).toMatchObject({
+        name: 'Waiting',
+        symbol: '?',
+        icon: 'test-diamond',
+      });
+    } finally {
+      pending.resolve();
+      await pending.promise;
+      tab.containerEl.remove();
+    }
   });
 
   it('keeps both header and editable-card marker previews inert', () => {

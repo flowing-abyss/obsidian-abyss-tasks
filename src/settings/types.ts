@@ -147,6 +147,7 @@ export type PropertyFilter =
   | { type: 'tag'; value: string }
   | { type: 'tag-exclude'; value: string }
   | { type: 'file'; filePath: string }
+  | { type: 'file-exclude'; filePath: string }
   | { type: 'time'; value: string }
   | { type: 'priority'; value: TaskPriority }
   | { type: 'status'; value: string }

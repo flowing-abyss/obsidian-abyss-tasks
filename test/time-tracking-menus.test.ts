@@ -512,17 +512,15 @@ function inspectorItem(el: HTMLElement, text: string): HTMLElement | undefined {
 describe('inspector context menu tracking item', () => {
   it('adds the inspected child through its own AI menu section', async () => {
     const stack = await trackingStack('- [ ] Parent\n  - [ ] Child\n');
-    const clicked = vi.fn<(ref: TaskNodeRef) => void>();
-    const { el } = mountInspector(stack, 'Child', (ref) => () => {
-      clicked(ref);
-    });
+    const clicked = vi.fn<(refs: readonly TaskNodeRef[]) => void>();
+    const { el } = mountInspector(stack, 'Child', () => clicked);
     const items = inspectorMenuItems(el);
     const add = expectDefined(items.find((x) => x.textContent === 'Add to AI context'));
     expect(add.previousElementSibling?.getAttribute('role')).toBe('separator');
     expect(add.nextElementSibling?.getAttribute('role')).toBe('separator');
     expect(add.nextElementSibling?.nextElementSibling?.textContent).toBe('Open in note');
     add.click();
-    expect(clicked).toHaveBeenCalledExactlyOnceWith(stack.index.listNodes()[1]?.target);
+    expect(clicked).toHaveBeenCalledExactlyOnceWith([stack.index.listNodes()[1]?.target]);
     expect(el.querySelector('.abyss-task-context-menu')).toBeNull();
   });
   it('separates Open in note from root edit and danger groups', async () => {

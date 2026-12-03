@@ -488,20 +488,59 @@ it('opens command mode with the clicked occurrence and keeps previously added ta
   h.memory.active = false;
   const { coordinator, host } = await h.mountCoordinator();
   coordinator.close();
-  coordinator.openOrFocus(first);
+  coordinator.openOrFocus([first]);
   await vi.waitFor(() => {
     expect(host.querySelector('.abyss-command-tree')?.textContent).toContain('Child only here');
   });
-  coordinator.openOrFocus(second);
+  coordinator.openOrFocus([second]);
   await vi.waitFor(() => {
     expect(h.owner.snapshot().focus.map((f) => f.target)).toEqual([first.target, second.target]);
   });
-  coordinator.openOrFocus(first);
+  coordinator.openOrFocus([first]);
   await flushMicrotasks(0);
   expect(h.owner.snapshot().focus).toHaveLength(2);
   expect(h.owner.snapshot().exchanges).toHaveLength(0);
   await h.external('a.md', '- [ ] Replacement\n');
   expect(h.provider.commandTaskTarget(child.target)).toBeUndefined();
+});
+it('adds a batch to existing focus, retaining distinct occurrences without submitting a turn', async () => {
+  const h = await setup({
+    'a.md': '- [ ] Existing\n- [ ] Same title\n  - [ ] Child\n- [ ] Same title\n',
+  });
+  const targets = h.index
+    .listNodes()
+    .map((node) => expectDefined(h.provider.commandTaskTarget(node.target)));
+  const existing = expectDefined(targets[0]);
+  const { coordinator } = await h.mountCoordinator();
+  coordinator.close();
+  coordinator.openOrFocus([existing]);
+  await vi.waitFor(() => {
+    expect(h.owner.snapshot().focus.map((focus) => focus.target)).toEqual([existing.target]);
+  });
+  coordinator.openOrFocus([...targets.slice(1), existing]);
+  await vi.waitFor(() => {
+    expect(h.owner.snapshot().focus.map((focus) => focus.target)).toEqual(
+      targets.map((target) => target.target),
+    );
+  });
+  expect(h.owner.snapshot().exchanges).toHaveLength(0);
+});
+it('retains the first handoff when a later batch queued during opening exceeds the focus limit', async () => {
+  const h = await setup({
+    'a.md': Array.from({ length: 6 }, (_, index) => `- [ ] Task ${index}`).join('\n'),
+  });
+  const targets = h.index
+    .listNodes()
+    .map((node) => expectDefined(h.provider.commandTaskTarget(node.target)));
+  const existing = expectDefined(targets[0]);
+  const { coordinator } = await h.mountCoordinator();
+  coordinator.close();
+  coordinator.openOrFocus([existing]);
+  coordinator.openOrFocus(targets.slice(1));
+  await vi.waitFor(() => {
+    expect(h.owner.snapshot().status.message).toBe('Choose at most five working entities.');
+  });
+  expect(h.owner.snapshot().focus.map((focus) => focus.target)).toEqual([existing.target]);
 });
 it('orders the four native toolbar controls and renders one canonical owner tree without ordinary writes', async () => {
   const h = await setup();

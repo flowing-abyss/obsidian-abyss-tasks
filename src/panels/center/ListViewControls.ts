@@ -154,8 +154,9 @@ export class ListViewControls {
   }
 
   #filterChipLabel(f: PropertyFilter): string {
-    if (f.type === 'file') {
-      return `📄 ${noteNameOfPath(f.filePath)}`;
+    if (f.type === 'file' || f.type === 'file-exclude') {
+      const label = `📄 ${noteNameOfPath(f.filePath)}`;
+      return f.type === 'file-exclude' ? `−${label}` : label;
     }
     if (f.type !== 'priority') return this.#nonPriorityFilterLabel(f);
     const level = PRIORITY_LEVELS.find((l) => l.value === f.value);
@@ -166,7 +167,7 @@ export class ListViewControls {
   }
 
   #nonPriorityFilterLabel(
-    filter: Exclude<PropertyFilter, { readonly type: 'file' } | { readonly type: 'priority' }>,
+    filter: Exclude<PropertyFilter, { type: 'file' | 'file-exclude' | 'priority' }>,
   ): string {
     if (filter.type === 'tag' || filter.type === 'tag-exclude') {
       const tag = normalizeTag(filter.value) ?? filter.value;
@@ -188,15 +189,17 @@ export class ListViewControls {
       return;
     }
     const key = this.#propertyFilterKey(filter);
-    const already = vs.filters.some((existing) => this.#propertyFilterKey(existing) === key);
-    if (already) return;
-    const next: ListViewState = { ...vs, filters: [...vs.filters, filter] };
-    this.#updateViewState(next);
+    const slot = vs.filters.findIndex((existing) => this.#propertyFilterKey(existing) === key);
+    if (vs.filters[slot]?.type === filter.type) return;
+    const filters = [...vs.filters];
+    if (slot < 0) filters.push(filter);
+    else filters[slot] = { ...filters[slot], ...filter };
+    this.#updateViewState({ ...vs, filters });
   }
 
   #propertyFilterKey(filter: PropertyFilter): string {
-    return filter.type === 'file'
-      ? `${filter.type}:${filter.filePath}`
+    return filter.type === 'file' || filter.type === 'file-exclude'
+      ? `file:${filter.filePath}`
       : `${filter.type}:${filter.value}`;
   }
 

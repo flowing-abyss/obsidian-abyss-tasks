@@ -199,24 +199,27 @@ describe('renameFileFilters', () => {
     ).toBeUndefined();
   });
 
-  it('keeps the filter order and collapses a duplicate file filter into the first', () => {
-    const oldFilter = { type: 'file', filePath: 'Notes/Old.md' } satisfies PropertyFilter;
-    const state = listState([
-      oldFilter,
-      { type: 'tag', value: '#a' },
-      { type: 'file', filePath: 'Notes/New.md' },
-      { type: 'status', value: 'x' },
-    ]);
+  it.each(['file', 'file-exclude'] as const)(
+    'renames a %s clause and collapses a path collision into the first',
+    (type) => {
+      const oldFilter = { type, filePath: 'Notes/Old.md' } satisfies PropertyFilter;
+      const state = listState([
+        oldFilter,
+        { type: 'tag', value: '#a' },
+        { type: 'file', filePath: 'Notes/New.md' },
+        { type: 'status', value: 'x' },
+      ]);
 
-    expect(renameFileFilters(state, 'Notes/Old.md', 'Notes/New.md')?.filters).toEqual([
-      { type: 'file', filePath: 'Notes/New.md' },
-      { type: 'tag', value: '#a' },
-      { type: 'status', value: 'x' },
-    ]);
-    expect(oldFilter.filePath).toBe('Notes/Old.md');
-    expect(state.filters).toHaveLength(4);
-    expect(state.filters[0]).toBe(oldFilter);
-  });
+      expect(renameFileFilters(state, 'Notes/Old.md', 'Notes/New.md')?.filters).toEqual([
+        { type, filePath: 'Notes/New.md' },
+        { type: 'tag', value: '#a' },
+        { type: 'status', value: 'x' },
+      ]);
+      expect(oldFilter.filePath).toBe('Notes/Old.md');
+      expect(state.filters).toHaveLength(4);
+      expect(state.filters[0]).toBe(oldFilter);
+    },
+  );
 
   it('keeps status groups and an unknown saved key when a rename rewrites a file filter', () => {
     const saved: ListViewState & { readonly unknownKey: string } = {

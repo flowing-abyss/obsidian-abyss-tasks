@@ -5,6 +5,7 @@ import { Notice, Platform, SecretComponent } from 'obsidian';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppState } from '../src/app/AppState';
+import * as historicalTagSyntax from '../src/markdown/tagSyntax';
 import { initializeProjectPropertyDefinitions } from '../src/projects/initializeProjectPropertyDefinitions';
 import { buildConfiguredProjectFieldCatalog } from '../src/projects/projectFields';
 import * as historicalKanban from '../src/projects/projectKanbanSettings';
@@ -30,11 +31,16 @@ import {
   removeProjectStatusViewState,
   removeTaskStatusViewState,
 } from '../src/settings/statusViewState';
+import * as historicalTagFilters from '../src/settings/tagFilters';
 import * as historicalTagViews from '../src/settings/tagViewState';
+import * as historicalReminderSettings from '../src/settings/timeTrackingReminderSettings';
+import * as historicalViewPaths from '../src/settings/viewStatePaths';
 import { rebaseSavedNotePath } from '../src/settings/viewStatePaths';
 import * as historicalStatuses from '../src/status/statusConstants';
 import { TagManager } from '../src/tags/TagManager';
+import * as historicalTaskKanban from '../src/task-lists/taskKanbanSettings';
 import { defaultTaskKanbanSettings } from '../src/task-lists/taskKanbanSettings';
+import * as historicalTaskTimeline from '../src/task-lists/taskTimelineSettings';
 import { defaultTaskTimelineSettings } from '../src/task-lists/taskTimelineSettings';
 import { PanelNavigator } from '../src/views/panelNavigation';
 import {
@@ -571,7 +577,7 @@ describe('SettingsPersistenceCoordinator migration', () => {
       schemaVersion: number;
       views: { projects: Record<string, unknown> };
     };
-    expect(saved.schemaVersion).toBe(2);
+    expect(saved.schemaVersion).toBe(3);
     expect(saved.views.projects).not.toHaveProperty('kanban');
     expect(saved.views.projects).not.toHaveProperty('timeline');
     expect(saved.views.projects).not.toHaveProperty('overviewView');
@@ -748,7 +754,7 @@ describe('SettingsPersistenceCoordinator migration', () => {
       schemaVersion: number;
       views: { projects: Record<string, unknown> };
     };
-    expect(saved.schemaVersion).toBe(2);
+    expect(saved.schemaVersion).toBe(3);
     expect(saved.views.projects).toMatchObject({ overviewView: 'kanban', kanban: {} });
   });
 
@@ -1107,7 +1113,7 @@ describe('SettingsPersistenceCoordinator migration', () => {
     const savedState = JSON.parse(port.stateText ?? '') as Record<string, unknown>;
     expect(savedState['recovery']).toEqual({ preSplitData: originalRawData });
     expect(savedState).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       views: {
         listViewStates: { today: { pluginExtra: { retained: true } } },
         projects: {
@@ -1132,7 +1138,7 @@ describe('SettingsPersistenceCoordinator migration', () => {
     expect((staticData['projects'] as Record<string, unknown>)['statusMigration']).toEqual({
       issue: 'retained-evidence',
     });
-    expect(staticData[STATIC_SAVED_VIEW_STATE_MARKER]).toBe(2);
+    expect(staticData[STATIC_SAVED_VIEW_STATE_MARKER]).toBe(3);
   });
 
   it('uses recognized state instead of stale legacy fields and retries static cleanup', async () => {
@@ -1658,7 +1664,7 @@ describe('complete known settings ownership', () => {
     expect(port.staticData).toEqual(staticBefore);
     expect(port.writes).toEqual([STATE_PATH]);
     expect(JSON.parse(port.stateText ?? '')).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       futureEnvelope: 'keep',
       views: {
         futureViews: 'keep',
@@ -2004,15 +2010,36 @@ describe('note list organization persistence', () => {
   );
 });
 
-describe('schema 2 tag filter compatibility', () => {
+it('loads a saved file exclusion with its extensions and saves it alongside an included file', async () => {
+  const exclusion = { type: 'file-exclude', filePath: 'archive/Plan.md', extension: 7 };
+  const port = memoryPort(
+    markedStatic(),
+    stateEnvelope({
+      listViewStates: {
+        inbox: { groupBy: 'none', sortBy: { field: 'date', dir: 'asc' }, filters: [exclusion] },
+      },
+    }),
+  );
+  const coordinator = new SettingsPersistenceCoordinator(port);
+  const loaded = await coordinator.loadSettings(DEFAULT_SETTINGS);
+  const state = expectDefined(loaded.settings.listViewStates?.['inbox']);
+  expect(state.filters).toEqual([exclusion]);
+  const inclusion = { type: 'file' as const, filePath: 'active/Plan.md' };
+  state.filters.push(inclusion);
+  await coordinator.saveViewState(loaded.settings);
+  const reloaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+  expect(reloaded.settings.listViewStates?.['inbox']?.filters).toEqual([exclusion, inclusion]);
+});
+
+describe('saved filter compatibility', () => {
   const view = {
     groupBy: 'priority',
     sortBy: { field: 'title', dir: 'desc', sortExtension: 3 },
     filters: [{ type: 'tag', value: '#Work', clauseExtension: 7 }],
     viewExtension: 9,
   };
-  it.each([1, 2])(
-    'reads literal schema 1 with marker %s without eager writes, then emits schema 2',
+  it.each([1, 2, 3])(
+    'reads literal schema 1 with marker %s without eager writes, then emits schema 3',
     async (marker) => {
       const port = memoryPort(
         { ...markedStatic(), savedViewStateSchemaVersion: marker },
@@ -2036,7 +2063,7 @@ describe('schema 2 tag filter compatibility', () => {
       });
       await coordinator.saveViewState(loaded.settings);
       expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
-        schemaVersion: 2,
+        schemaVersion: 3,
         envelopeExtension: { retained: true },
         views: {
           viewsExtension: 8,
@@ -2048,14 +2075,14 @@ describe('schema 2 tag filter compatibility', () => {
           },
         },
       });
-      expect(port.staticData).toMatchObject({ savedViewStateSchemaVersion: 2 });
+      expect(port.staticData).toMatchObject({ savedViewStateSchemaVersion: 3 });
       const reloaded = await new SettingsPersistenceCoordinator(port).loadSettings(
         DEFAULT_SETTINGS,
       );
       expect(reloaded.settings.listViewStates).toEqual(loaded.settings.listViewStates);
     },
   );
-  it.each([1, 2])(
+  it.each([1, 2, 3])(
     'never recaptures stale static views when state is missing with marker %s',
     async (marker) => {
       const port = memoryPort(
@@ -2085,9 +2112,9 @@ describe('schema 2 tag filter compatibility', () => {
       await coordinator.saveViewState(loaded.settings);
       const saved = JSON.parse(expectDefined(port.stateText)) as Record<string, unknown>;
       expect(saved).not.toHaveProperty('recovery.preSplitData');
-      expect(saved).toMatchObject({ schemaVersion: 2 });
+      expect(saved).toMatchObject({ schemaVersion: 3 });
       expect(saved).not.toHaveProperty('views.listViewStates.inbox');
-      expect(port.staticData).toHaveProperty('savedViewStateSchemaVersion', 2);
+      expect(port.staticData).toHaveProperty('savedViewStateSchemaVersion', 3);
       expect(port.staticData).not.toHaveProperty('listViewStates');
       expect(events).toEqual(['state', 'verify', 'static']);
       await coordinator.saveSettings(loaded.settings);
@@ -2157,7 +2184,7 @@ describe('schema 2 tag filter compatibility', () => {
       if (failure === 'write') expect(port.stateText).toBe(before);
       else
         expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
-          schemaVersion: 2,
+          schemaVersion: 3,
           envelopeExtension: 4,
           recovery: { original: 5 },
         });
@@ -2167,7 +2194,7 @@ describe('schema 2 tag filter compatibility', () => {
       expect(loaded.settings.listViewStates?.['stale']).toBeUndefined();
       await coordinator.saveViewState(loaded.settings);
       expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
-        schemaVersion: 2,
+        schemaVersion: 3,
         envelopeExtension: 4,
         recovery: { original: 5 },
       });
@@ -2209,17 +2236,31 @@ describe('schema 2 tag filter compatibility', () => {
   });
 });
 
-function frozenSchema1Coordinator(): typeof PersistenceModule {
-  const source = readFileSync(
-    `${import.meta.dirname}/fixtures/settings-persistence/06dee47-persistence-schema1.ts.txt`,
-    'utf8',
-  );
+function frozenCoordinator(schema: 1 | 2): typeof PersistenceModule {
   expect(schema1Provenance).toMatchObject({
     commit: '06dee47f35302d5a7e60ed3c00120f4767d62122',
     originPath: 'src/settings/persistence.ts',
   });
-  expect(createHash('sha256').update(source).digest('hex')).toBe(schema1Provenance.sha256);
+  const snapshot =
+    schema === 1
+      ? { filename: '06dee47-persistence-schema1.ts.txt', ...schema1Provenance }
+      : {
+          filename: 'aebc835-persistence-schema2.ts.txt',
+          // Released 2.4.3, aebc8350a5ecf2b21a56aa40c79e2c4d36d56cf3:src/settings/persistence.ts.
+          sha256: 'e64368ad03f0b62a3e50d0d11364030d5999f04f2108a1e82ca9562acdc67067',
+        };
+  const source = readFileSync(
+    `${import.meta.dirname}/fixtures/settings-persistence/${snapshot.filename}`,
+    'utf8',
+  );
+  expect(createHash('sha256').update(source).digest('hex')).toBe(snapshot.sha256);
   const bindings: Record<string, unknown> = {
+    '../markdown/tagSyntax': historicalTagSyntax,
+    '../task-lists/taskKanbanSettings': historicalTaskKanban,
+    '../task-lists/taskTimelineSettings': historicalTaskTimeline,
+    './tagFilters': historicalTagFilters,
+    './timeTrackingReminderSettings': historicalReminderSettings,
+    './viewStatePaths': historicalViewPaths,
     '../projects/projectKanbanSettings': historicalKanban,
     '../projects/projectTableSettings': historicalTable,
     '../projects/projectTimelineSettings': historicalTimeline,
@@ -2249,18 +2290,23 @@ function frozenSchema1Coordinator(): typeof PersistenceModule {
     },
     structuredClone,
   );
-  expect(exports['SAVED_VIEW_STATE_SCHEMA_VERSION']).toBe(1);
+  expect(exports['SAVED_VIEW_STATE_SCHEMA_VERSION']).toBe(schema);
   return exports as typeof PersistenceModule;
 }
 
-it.each([false, true])(
-  'literal old coordinator suspends load and both save routes without changing schema-2 bytes (partial static failure: %s)',
-  async (partial) => {
-    const old = frozenSchema1Coordinator();
+it.each([
+  { schema: 1, partial: false },
+  { schema: 1, partial: true },
+  { schema: 2, partial: false },
+  { schema: 2, partial: true },
+] as const)(
+  'schema-$schema coordinator preserves schema-3 bytes during rollback (partial static failure: $partial)',
+  async ({ schema, partial }) => {
+    const old = frozenCoordinator(schema);
     const port = memoryPort(
-      { ...markedStatic(), savedViewStateSchemaVersion: 1 },
+      { ...markedStatic(), savedViewStateSchemaVersion: schema },
       {
-        schemaVersion: 1,
+        schemaVersion: schema,
         envelopeExtension: { exact: [1, 2] },
         recovery: { retained: { value: 7 } },
         views: {
@@ -2276,10 +2322,20 @@ it.each([false, true])(
       },
     );
     const current = new SettingsPersistenceCoordinator(port);
+    const original = port.stateText;
     const { settings } = await current.loadSettings(DEFAULT_SETTINGS);
+    expect(port.writes).toEqual([]);
+    settings.taskPrefix = '#first-static-edit';
+    await current.saveSettings(settings);
+    expect(port.stateText).toBe(original);
+    expect(port.staticData).toMatchObject({ savedViewStateSchemaVersion: schema });
     expectDefined(settings.listViewStates?.['inbox']).filters.push({
       type: 'tag-exclude',
       value: '#private',
+    });
+    expectDefined(settings.listViewStates?.['inbox']).filters.push({
+      type: 'file-exclude',
+      filePath: 'Notes/Archive.md',
     });
     if (partial)
       port.saveStatic = vi
@@ -2290,11 +2346,11 @@ it.each([false, true])(
     if (partial) await expect(pending).rejects.toThrow('static failed');
     else await pending;
     const before = expectDefined(port.stateText);
-    expect(JSON.parse(before)).toMatchObject({ schemaVersion: 2 });
+    expect(JSON.parse(before)).toMatchObject({ schemaVersion: 3 });
     const historical = new old.SettingsPersistenceCoordinator(port);
     const loaded = await historical.loadSettings(DEFAULT_SETTINGS);
     expect(loaded.issues.map(({ message }) => message)).toEqual([
-      'Saved view state uses unsupported future schema 2.',
+      'Saved view state uses unsupported future schema 3.',
     ]);
     expect(loaded.settings.listViewStates).toBeUndefined();
     expect(loaded.settings.sectionCollapse).toEqual(DEFAULT_SETTINGS.sectionCollapse);
@@ -2311,7 +2367,7 @@ it.each([false, true])(
     expect(restored.settings.listViewStates).toEqual(settings.listViewStates);
     await upgraded.saveViewState(restored.settings);
     expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       envelopeExtension: { exact: [1, 2] },
       recovery: { retained: { value: 7 } },
       views: {
@@ -2322,6 +2378,7 @@ it.each([false, true])(
             filters: [
               { type: 'tag', value: '#Work', clauseExtension: 3 },
               { type: 'tag-exclude', value: '#private' },
+              { type: 'file-exclude', filePath: 'Notes/Archive.md' },
             ],
             viewExtension: 'view',
           },
@@ -2332,10 +2389,10 @@ it.each([false, true])(
   TYPESCRIPT_PROGRAM_TIMEOUT_MS,
 );
 
-it.each([1, 2])(
+it.each([1, 2, 3])(
   'preserves guarded static legacy extensions with corrupt/future schema and marker %s',
   async (marker) => {
-    for (const text of ['{broken', '{"schemaVersion":3,"views":{},"future":7}']) {
+    for (const text of ['{broken', '{"schemaVersion":4,"views":{},"future":7}']) {
       const raw = {
         ...markedStatic(),
         savedViewStateSchemaVersion: marker,
@@ -2383,11 +2440,11 @@ it('migrates literal unmarked legacy inclusions in order and retains their origi
     { type: 'priority', value: 'A' },
   ]);
   expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
-    schemaVersion: 2,
+    schemaVersion: 3,
     recovery: { preSplitData: raw },
   });
   expect(port.staticData).toMatchObject({
-    savedViewStateSchemaVersion: 2,
+    savedViewStateSchemaVersion: 3,
     staticExtension: { preserved: 3 },
   });
 });
@@ -2414,7 +2471,7 @@ it('renames active exclusion clauses with case-only collision folding and retain
   ]);
 });
 
-it('keeps marker advancement when a detached static save queues behind the schema-2 upgrade', async () => {
+it('keeps marker advancement when a detached static save queues behind the schema-3 upgrade', async () => {
   const port = memoryPort(
     { ...markedStatic(), savedViewStateSchemaVersion: 1 },
     {
@@ -2429,12 +2486,14 @@ it('keeps marker advancement when a detached static save queues behind the schem
   const staticSave = coordinator.saveSettings(settings);
   await upgrade;
   await staticSave;
-  expect(port.staticData).toMatchObject({ savedViewStateSchemaVersion: 2, taskPrefix: '#queued' });
-  expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({ schemaVersion: 2 });
+  expect(port.staticData).toMatchObject({ savedViewStateSchemaVersion: 3, taskPrefix: '#queued' });
+  expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({ schemaVersion: 3 });
 });
 
 it.each(
-  [1, 2].flatMap((marker) => ['write', 'verify', 'static'].map((failure) => ({ marker, failure }))),
+  [1, 2, 3].flatMap((marker) =>
+    ['write', 'verify', 'static'].map((failure) => ({ marker, failure })),
+  ),
 )(
   'retries missing-state recreation after $failure failure with marker $marker without recapturing stale views',
   async ({ marker, failure }) => {
@@ -2474,7 +2533,7 @@ it.each(
     const afterFailure = port.stateText;
     if (failure === 'write') expect(afterFailure).toBeUndefined();
     else {
-      expect(JSON.parse(expectDefined(afterFailure))).toMatchObject({ schemaVersion: 2 });
+      expect(JSON.parse(expectDefined(afterFailure))).toMatchObject({ schemaVersion: 3 });
       expect(JSON.parse(expectDefined(afterFailure))).not.toHaveProperty('recovery.preSplitData');
       expect(JSON.parse(expectDefined(afterFailure))).not.toHaveProperty(
         'views.listViewStates.inbox',
@@ -2491,7 +2550,7 @@ it.each(
       failure === 'static' ? ['data.json', 'data.json'] : [STATE_PATH, 'data.json', 'data.json'],
     );
     expect(port.staticData).toMatchObject({
-      savedViewStateSchemaVersion: 2,
+      savedViewStateSchemaVersion: 3,
       taskPrefix: '#queued',
     });
     expect(port.staticData).not.toHaveProperty('listViewStates');

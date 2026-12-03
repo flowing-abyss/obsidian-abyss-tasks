@@ -18,6 +18,10 @@ function harness(create = vi.fn().mockResolvedValue('Projects/New.md')) {
   const composer = new ProjectCreationComposer({
     host,
     boundary: host,
+    statuses: () => [
+      { id: 'done', label: 'Done' },
+      { id: 'planned', label: 'Planned' },
+    ],
     create,
     created,
     failed,
@@ -33,6 +37,41 @@ function submit(host: HTMLElement, name: string): void {
 }
 
 describe('ProjectCreationComposer', () => {
+  it('submits the chosen preset using its stable id', async () => {
+    const h = harness();
+    h.composer.open({ anchor: h.anchor, statusId: 'done', statusLabel: 'Done' });
+    const picker = expectDefined(
+      h.host.querySelector<HTMLSelectElement>('select[aria-label="Project status"]'),
+    );
+    expect(picker.selectedOptions[0]?.textContent).toBe('Done');
+    picker.value = 'planned';
+    picker.dispatchEvent(new Event('change'));
+    submit(h.host, 'New');
+    expect(picker.disabled).toBe(true);
+    await flushMicrotasks();
+    expect(h.create).toHaveBeenCalledWith({ name: 'New', statusId: 'planned' });
+    expect(h.created).toHaveBeenCalledWith('Projects/New.md', 'planned');
+  });
+
+  it('retains the chosen status with its name draft when reopened from the same context', () => {
+    const h = harness();
+    const context = { anchor: h.anchor, statusId: 'done', statusLabel: 'Done' };
+    h.composer.open(context);
+    const picker = expectDefined(h.host.querySelector<HTMLSelectElement>('select'));
+    picker.value = 'planned';
+    picker.dispatchEvent(new Event('change'));
+    expectDefined(h.host.querySelector<HTMLInputElement>('.abyss-project-creation-name')).value =
+      'Draft';
+    expectDefined(
+      h.host.querySelector<HTMLButtonElement>('.abyss-project-creation-cancel'),
+    ).click();
+    h.composer.open(context);
+    expect(h.host.querySelector('select')?.value).toBe('planned');
+    expect(h.host.querySelector<HTMLInputElement>('.abyss-project-creation-name')?.value).toBe(
+      'Draft',
+    );
+  });
+
   it('captures contextual status and blocks duplicate submissions while pending', async () => {
     let resolve: ((path: string) => void) | undefined;
     const create = vi.fn(
@@ -126,9 +165,9 @@ describe('ProjectCreationComposer', () => {
 
     const anchor = h.anchor;
     expect(
-      expectDefined(h.host.querySelector<HTMLElement>('.abyss-project-creation-status'))
-        .textContent,
-    ).toBe('Status: Done');
+      expectDefined(h.host.querySelector<HTMLSelectElement>('.abyss-project-creation-status'))
+        .value,
+    ).toBe('done');
 
     expect(
       expectDefined(h.host.querySelector<HTMLButtonElement>('.abyss-project-creation-submit'))
@@ -161,9 +200,9 @@ describe('ProjectCreationComposer', () => {
     expect(h.host.querySelector('.abyss-project-creation-name')).toBe(input);
     expect(h.anchor).toBe(anchor);
     expect(
-      expectDefined(h.host.querySelector<HTMLElement>('.abyss-project-creation-status'))
-        .textContent,
-    ).toBe('Status: Planned');
+      expectDefined(h.host.querySelector<HTMLSelectElement>('.abyss-project-creation-status'))
+        .value,
+    ).toBe('planned');
     submit(h.host, 'Different');
     await flushMicrotasks();
     expect(create).toHaveBeenLastCalledWith({ name: 'Different', statusId: 'planned' });
@@ -194,8 +233,8 @@ describe('ProjectCreationComposer', () => {
     h.composer.open({ anchor: h.anchor, statusId: 'done', statusLabel: 'Done' });
     submit(h.host, 'New');
     await flushMicrotasks();
-    expect(h.host.querySelector('.abyss-project-creation-status')?.textContent).toBe(
-      'Status: Done',
+    expect(h.host.querySelector<HTMLSelectElement>('.abyss-project-creation-status')?.value).toBe(
+      'done',
     );
 
     expectDefined(

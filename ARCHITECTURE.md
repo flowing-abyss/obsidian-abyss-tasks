@@ -57,8 +57,11 @@ updates the status catalog, the UI registry, and the index's interpretation of t
 The coordinator preserves unknown persisted fields. When migrating saved views, it verifies
 the new envelope before cleaning up the legacy values. If the stored view state is unreadable
 or newer than the supported schema, the plugin uses temporary defaults and suspends writes
-to that state. Static and view-state saves can fail separately. Exercise the actual coordinator
-with older data, an unknown extension, and a failed write.
+to that state. Schema 3 adds file exclusions to saved task lists. A view-state save upgrades schema 1
+or 2 and verifies the new file before updating the marker in static settings. An older version
+can still save static settings while schema 3 view preferences are suspended. Static and view-state
+saves can fail separately. Exercise the actual coordinator with older data, an unknown extension,
+and a failed write.
 [Persistence tests](test/settings-persistence.test.ts) · [Status settings tests](test/settings-tab-statuses.test.ts)
 
 ## Task changes

@@ -160,7 +160,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
         reorderStatuses: (items, draggedId, targetId) => {
           const reordered = this.reorderItems_abyssPrivate(items, draggedId, targetId, [
             (status) => status.id,
-            () => this.persistStatuses_abyssPrivate(),
+            () => this.plugin_abyssPrivate.saveSettings(),
             'reorder task statuses',
           ]);
           if (reordered) this.plugin_abyssPrivate.rebuildTaskStatusSemantics();
@@ -174,7 +174,14 @@ export class CalendarSettingsTab extends PluginSettingTab {
             saveViews: removed !== undefined,
           });
         },
-        persistStatuses: () => this.persistStatuses_abyssPrivate(),
+        saveStatusEdit: () => {
+          this.plugin_abyssPrivate.rebuildTaskStatusSemantics();
+          saveSettingsDraft({
+            owner: this.plugin_abyssPrivate,
+            action: 'save task status',
+            save: () => this.plugin_abyssPrivate.saveSettings(),
+          });
+        },
         setExpanded: (id, expanded) => {
           if (expanded) this.expandedCards_abyssPrivate.add(id);
           if (!expanded) this.expandedCards_abyssPrivate.delete(id);
@@ -261,7 +268,6 @@ export class CalendarSettingsTab extends PluginSettingTab {
     if (options.rebuildStatuses === true) this.plugin_abyssPrivate.rebuildTaskStatusSemantics();
     this.render_abyssPrivate(focus);
     const saveStatic = (): Promise<void> => {
-      if (options.rebuildStatuses === true) return this.persistStatuses_abyssPrivate();
       if (options.projectStatuses === true) return this.persistProjectSettings_abyssPrivate();
       return this.plugin_abyssPrivate.saveSettings();
     };
@@ -1533,11 +1539,5 @@ export class CalendarSettingsTab extends PluginSettingTab {
         save: () => this.plugin_abyssPrivate.saveSettings(),
       });
     });
-  }
-
-  /** Persists a taskStatuses mutation and rebuilds the store's registry so open panels update. */
-  private async persistStatuses_abyssPrivate(): Promise<void> {
-    await this.plugin_abyssPrivate.saveSettings();
-    this.plugin_abyssPrivate.rebuildTaskStatusSemantics();
   }
 }

@@ -912,20 +912,23 @@ describe('getFilteredTasks respects property filters', () => {
     expect(tasks[0]?.node.title).toBe('exact');
   });
 
-  it('file filter keeps only tasks from that file', () => {
+  it.each([
+    ['file', 'from a'],
+    ['file-exclude', 'from b'],
+  ] as const)('%s matches the full path of a note', (type, title) => {
     const { panel, state } = makePanel([
       task({ title: 'from a', status: 'open', source: { filePath: 'notes/a.md' } }),
-      task({ title: 'from b', status: 'open', source: { filePath: 'notes/b.md' } }),
+      task({ title: 'from b', status: 'open', source: { filePath: 'other/a.md' } }),
     ]);
     state.set('centerListViewState', {
       groupBy: 'none',
       sortBy: { field: 'date', dir: 'asc' },
-      filters: [{ type: 'file', filePath: 'notes/a.md' }],
+      filters: [{ type, filePath: 'notes/a.md' }],
     });
     state.set('selectedList', 'all-tasks' as unknown as ListSelection);
     const tasks = call<TaskNodeSnapshot[]>(panel, 'getFilteredTasks');
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]?.node.title).toBe('from a');
+    expect(tasks[0]?.node.title).toBe(title);
   });
 
   it('time filter keeps only tasks with matching time', () => {

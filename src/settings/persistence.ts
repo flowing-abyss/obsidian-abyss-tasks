@@ -34,7 +34,7 @@ import type {
 } from './types';
 import { rebaseProjectListKey, rebaseSavedNotePath, type NotePathChange } from './viewStatePaths';
 
-export const SAVED_VIEW_STATE_SCHEMA_VERSION = 2 as const;
+export const SAVED_VIEW_STATE_SCHEMA_VERSION = 3 as const;
 export const STATIC_SAVED_VIEW_STATE_MARKER = 'savedViewStateSchemaVersion' as const;
 
 interface SavedViewStatePort {
@@ -168,7 +168,8 @@ function isValidPropertyFilter(value: unknown): boolean {
   if (value['type'] === 'tag' || value['type'] === 'tag-exclude') {
     return typeof value['value'] === 'string' && normalizeTag(value['value']) === value['value'];
   }
-  if (value['type'] === 'file') return typeof value['filePath'] === 'string';
+  if (['file', 'file-exclude'].includes(value['type']))
+    return typeof value['filePath'] === 'string';
   if (value['type'] === 'priority') {
     return (
       typeof value['value'] === 'string' && ['A', 'B', 'C', 'D', 'E', 'F'].includes(value['value'])
@@ -765,6 +766,10 @@ function errorWithCause(message: string, cause: unknown): Error {
   return error;
 }
 
+function isRecognizedViewSchema(version: unknown): boolean {
+  return version === 1 || version === 2 || version === SAVED_VIEW_STATE_SCHEMA_VERSION;
+}
+
 function parseState(text: string, defaults: CalendarSettings): LoadedState {
   let parsed: unknown;
   try {
@@ -773,7 +778,7 @@ function parseState(text: string, defaults: CalendarSettings): LoadedState {
     throw errorWithCause('Could not parse saved view state.', cause);
   }
   if (!isRecord(parsed)) throw new Error('Saved view state is not a JSON object.');
-  if (parsed['schemaVersion'] !== 1 && parsed['schemaVersion'] !== 2) {
+  if (!isRecognizedViewSchema(parsed['schemaVersion'])) {
     const version = parsed['schemaVersion'];
     if (typeof version === 'number' && version > SAVED_VIEW_STATE_SCHEMA_VERSION) {
       throw new Error(`Saved view state uses unsupported future schema ${String(version)}.`);
@@ -837,10 +842,7 @@ export class SettingsPersistenceCoordinator {
       this.lastStaticSerialized = serialize(this.staticDocument(composed.settings));
       return { ...composed, issues: [state.issue] };
     }
-    if (
-      rawStatic[STATIC_SAVED_VIEW_STATE_MARKER] === 1 ||
-      rawStatic[STATIC_SAVED_VIEW_STATE_MARKER] === 2
-    ) {
+    if (isRecognizedViewSchema(rawStatic[STATIC_SAVED_VIEW_STATE_MARKER])) {
       const composed = composeSettings(rawStatic, decodeViews({}, defaults), defaults);
       composed.settings.projects.table = buildDefaultConfiguredProjectTableSettings(
         composed.settings.projects,
@@ -972,15 +974,18 @@ export class SettingsPersistenceCoordinator {
       this.stateRecovery,
     );
     this.lastStateSerialized = serialize(loaded.envelope);
-    if (loaded.envelope['schemaVersion'] === 1) {
-      // Reads alone keep schema 1 and its marker. Cleanup first needs a verified schema-2 write.
+    if (loaded.envelope['schemaVersion'] !== SAVED_VIEW_STATE_SCHEMA_VERSION) {
+      // Retain the previous marker and legacy fields until the upgraded envelope is verified.
       this.guardedLegacyStatic = detached(rawStatic);
       this.lastStaticSerialized = serialize(this.staticDocument(composed.settings));
       if (hasMovedFields(rawStatic)) await this.saveViewState(composed.settings);
     } else {
       const staticPayload = createStaticDocument(composed.settings);
       this.lastStaticSerialized = serialize(staticPayload);
-      if (rawStatic[STATIC_SAVED_VIEW_STATE_MARKER] !== 2 || hasMovedFields(rawStatic)) {
+      if (
+        rawStatic[STATIC_SAVED_VIEW_STATE_MARKER] !== SAVED_VIEW_STATE_SCHEMA_VERSION ||
+        hasMovedFields(rawStatic)
+      ) {
         this.lastStaticSerialized = undefined;
         await this.saveSettings(composed.settings);
       }

@@ -15,7 +15,7 @@ export interface CaptureTaskTarget {
   readonly revision: string;
 }
 export interface CaptureExtension {
-  addTask?(task: CaptureTaskTarget): void;
+  addTasks?(tasks: readonly CaptureTaskTarget[]): void;
   active(): boolean;
   input(text: string): void;
   edited?(): void;
@@ -434,8 +434,8 @@ export class CaptureSurface {
     return 'ready';
   }
 
-  addTask(task: CaptureTaskTarget): void {
-    this.extension_abyssPrivate?.addTask?.(task);
+  addTasks(tasks: readonly CaptureTaskTarget[]): void {
+    this.extension_abyssPrivate?.addTasks?.(tasks);
   }
 
   focus(): void {

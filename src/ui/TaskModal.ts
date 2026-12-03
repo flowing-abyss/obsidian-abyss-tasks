@@ -217,7 +217,7 @@ export class TaskModal {
     const scope = host.scope;
     this.innerPanel_abyssPrivate = new RightPanel({
       recurrenceInput: this.recurrenceInput_abyssPrivate,
-      aiContext: (target) => this.aiHandoff_abyssPrivate(target, openingState),
+      aiContext: () => this.aiHandoff_abyssPrivate(openingState),
       localSearchScope: { parent: scope, keymap: this.app_abyssPrivate.keymap },
       state: this.innerState_abyssPrivate,
       app: this.app_abyssPrivate,
@@ -252,13 +252,10 @@ export class TaskModal {
     this.bindScope_abyssPrivate(modal, scope);
   }
 
-  private aiHandoff_abyssPrivate(
-    target: TaskNodeRef,
-    openingState: AppState,
-  ): (() => void) | undefined {
-    const add = this.aiContext_abyssPrivate?.(target);
+  private aiHandoff_abyssPrivate(openingState: AppState): ReturnType<TaskContextAction> {
+    const add = this.aiContext_abyssPrivate?.();
     if (add === undefined) return undefined;
-    return () => {
+    return (targets) => {
       if (this.innerState_abyssPrivate !== openingState) return;
       const drafts = this.innerPanel_abyssPrivate?.captureDraftHandoff();
       if (drafts !== undefined && (isDirtyDraftBundle(drafts.live) || drafts.detached.length > 0)) {
@@ -266,7 +263,7 @@ export class TaskModal {
         return;
       }
       this.close();
-      add();
+      add(targets);
     };
   }
 

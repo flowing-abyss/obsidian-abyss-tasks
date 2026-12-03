@@ -559,6 +559,11 @@ export class ProjectsTableView {
     this.creationComposer_abyssPrivate = new ProjectCreationComposer({
       host: this.root_abyssPrivate,
       boundary: this.root_abyssPrivate,
+      statuses: () =>
+        this.context_abyssPrivate.settings.projects.statuses.map((status) => ({
+          id: status.id,
+          label: projectStatusDisplayName(status),
+        })),
       create: (request) => this.startProjectCreation_abyssPrivate(request),
       created: (path, statusId) => {
         this.enqueueCreatedProject_abyssPrivate(path, statusId);

@@ -268,7 +268,7 @@ describe('TaskCalendarPlugin saveSettings', () => {
     expect(saved['listViewStates']).toBeUndefined();
     expect(saved['sectionCollapse']).toBeUndefined();
     expect((saved['projects'] as Record<string, unknown>)['table']).toBeUndefined();
-    expect(saved[STATIC_SAVED_VIEW_STATE_MARKER]).toBe(2);
+    expect(saved[STATIC_SAVED_VIEW_STATE_MARKER]).toBe(3);
   });
 
   it('rejects an acknowledged write with stale bytes and keeps the same draft retryable', async () => {
@@ -406,7 +406,7 @@ describe('TaskCalendarPlugin saveSettings', () => {
     await expect(plugin.loadSettings()).rejects.toThrow('Saved settings could not be confirmed.');
     const verifiedState = expectDefined(plugin.stateFiles__.get(STATE_PATH));
     expect(JSON.parse(verifiedState)).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       recovery: { preSplitData: legacy },
     });
     expect(plugin.data__).toEqual(legacy);
@@ -416,7 +416,7 @@ describe('TaskCalendarPlugin saveSettings', () => {
     expect(writer).toHaveBeenCalledTimes(2);
     expect(plugin.stateFiles__.get(STATE_PATH)).toBe(verifiedState);
     expect(plugin.settings.sectionCollapse.tags).toBe(true);
-    expect(plugin.data__).toMatchObject({ savedViewStateSchemaVersion: 2, extension: { kept: 3 } });
+    expect(plugin.data__).toMatchObject({ savedViewStateSchemaVersion: 3, extension: { kept: 3 } });
     expect(plugin.data__).not.toHaveProperty('sectionCollapse');
   });
 
@@ -435,7 +435,7 @@ describe('TaskCalendarPlugin saveSettings', () => {
     await expect(plugin.saveViewState()).rejects.toThrow('Saved settings could not be confirmed.');
     const verifiedState = expectDefined(plugin.stateFiles__.get(STATE_PATH));
     expect(JSON.parse(verifiedState)).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       recovery: { older: { kept: 5 } },
     });
     expect(plugin.data__).toMatchObject({ savedViewStateSchemaVersion: 1 });
@@ -444,7 +444,7 @@ describe('TaskCalendarPlugin saveSettings', () => {
     expect(plugin.data__).toMatchObject({ savedViewStateSchemaVersion: 1, taskPrefix: '#guarded' });
     await plugin.saveViewState();
     expect(writer).toHaveBeenCalledTimes(3);
-    expect(plugin.data__).toMatchObject({ savedViewStateSchemaVersion: 2, extension: { kept: 3 } });
+    expect(plugin.data__).toMatchObject({ savedViewStateSchemaVersion: 3, extension: { kept: 3 } });
     expect(plugin.stateFiles__.get(STATE_PATH)).toBe(verifiedState);
   });
 

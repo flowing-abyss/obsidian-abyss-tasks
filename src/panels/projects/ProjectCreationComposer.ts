@@ -17,6 +17,7 @@ interface ProjectCreationComposerOpenOptions {
 interface ProjectCreationComposerOptions {
   readonly host: HTMLElement;
   readonly boundary: HTMLElement;
+  readonly statuses: () => ReadonlyArray<{ id: string; label: string }>;
   readonly create: (request: ProjectCreateRequest) => Promise<string | null>;
   readonly created: (path: string, statusId: string | undefined) => void;
   readonly failed: (error: unknown) => void;
@@ -68,20 +69,29 @@ export class ProjectCreationComposer {
         ?.focus();
       return;
     }
+    this.restoreDraftStatus_abyssPrivate(options);
     this.freshStatusId_abyssPrivate = options.statusId;
     this.freshStatusLabel_abyssPrivate = options.statusLabel;
-    if (
-      !this.submitting_abyssPrivate &&
-      this.draft_abyssPrivate.recoveryPath === undefined &&
-      this.draft_abyssPrivate.blockedPath === undefined
-    ) {
-      this.draft_abyssPrivate.statusId = this.freshStatusId_abyssPrivate;
-      this.draft_abyssPrivate.statusLabel = this.freshStatusLabel_abyssPrivate;
-      this.draft_abyssPrivate.blockedPath = undefined;
-      this.draft_abyssPrivate.error = undefined;
-    }
     this.anchor_abyssPrivate = options.anchor;
     this.render_abyssPrivate();
+  }
+
+  private restoreDraftStatus_abyssPrivate(options: ProjectCreationComposerOpenOptions): void {
+    if (
+      this.submitting_abyssPrivate ||
+      this.draft_abyssPrivate.recoveryPath !== undefined ||
+      this.draft_abyssPrivate.blockedPath !== undefined
+    )
+      return;
+    const retained =
+      this.freshStatusId_abyssPrivate === options.statusId
+        ? this.options_abyssPrivate
+            .statuses()
+            .find(({ id }) => id === this.draft_abyssPrivate.statusId)
+        : undefined;
+    this.draft_abyssPrivate.statusId = retained?.id ?? options.statusId;
+    this.draft_abyssPrivate.statusLabel = retained?.label ?? options.statusLabel;
+    this.draft_abyssPrivate.error = undefined;
   }
 
   destroy(): void {
@@ -97,15 +107,10 @@ export class ProjectCreationComposer {
       attr: { role: 'dialog', 'aria-label': 'Create project' },
     });
     this.surface_abyssPrivate = surface;
-    const title = surface.createDiv({ cls: 'abyss-project-creation-title', text: 'New project' });
+    const header = surface.createDiv({ cls: 'abyss-project-creation-header' });
+    const title = header.createDiv({ cls: 'abyss-project-creation-title', text: 'New project' });
     title.id = `abyss-project-creation-${String(Date.now())}`;
     surface.setAttribute('aria-labelledby', title.id);
-    if (this.draft_abyssPrivate.statusLabel !== undefined) {
-      surface.createDiv({
-        cls: 'abyss-project-creation-status',
-        text: `Status: ${this.draft_abyssPrivate.statusLabel}`,
-      });
-    }
     const input = surface.createEl('input', {
       cls: 'abyss-project-creation-name',
       attr: {
@@ -311,18 +316,34 @@ export class ProjectCreationComposer {
   }
 
   private patchStatus_abyssPrivate(surface: HTMLElement): void {
-    const label = this.draft_abyssPrivate.statusLabel;
-    let status = surface.querySelector<HTMLElement>('.abyss-project-creation-status');
-    if (label === undefined) {
-      status?.remove();
+    const { statusId, statusLabel, recoveryPath, blockedPath } = this.draft_abyssPrivate;
+    const header = surface.querySelector<HTMLElement>('.abyss-project-creation-header');
+    if (header === null) return;
+    let picker = header.querySelector<HTMLSelectElement>('.abyss-project-creation-status');
+    if (statusId === undefined) {
+      picker?.remove();
       return;
     }
-    if (status === null) {
-      status = surface.createDiv({ cls: 'abyss-project-creation-status' });
-      const input = surface.querySelector('.abyss-project-creation-name');
-      if (input !== null) surface.insertBefore(status, input);
+    if (picker === null) {
+      picker = header.createEl('select', {
+        cls: 'dropdown abyss-project-creation-status',
+        attr: { 'aria-label': 'Project status' },
+      });
+      for (const { id, label } of this.options_abyssPrivate.statuses()) {
+        picker.createEl('option', { value: id, text: label });
+      }
+      const select = picker;
+      select.addEventListener('change', () => {
+        this.draft_abyssPrivate.statusId = select.value;
+        this.draft_abyssPrivate.statusLabel = select.selectedOptions[0]?.text;
+      });
     }
-    status.setText(`Status: ${label}`);
+    if (!Array.from(picker.options).some((option) => option.value === statusId)) {
+      picker.createEl('option', { value: statusId, text: statusLabel ?? statusId });
+    }
+    picker.value = statusId;
+    picker.disabled =
+      this.submitting_abyssPrivate || recoveryPath !== undefined || blockedPath !== undefined;
   }
 
   private submitLabel_abyssPrivate(): string {

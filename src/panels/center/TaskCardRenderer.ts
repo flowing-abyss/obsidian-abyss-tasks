@@ -1426,7 +1426,7 @@ export class TaskCardRenderer {
         this.#listControls.addPropertyFilter({ type: 'time', value: time });
       },
     });
-    if ('source' in task) this.#renderSourceMetadata(metaRight, task);
+    if ('source' in task) this.#renderSourceMetadata(metaRight, task, options.component);
     for (const tag of tags) {
       const element = this.#renderTagMetadata(metaRight, tag, tagGroups, {
         readOnly: options.calendar?.kind === 'forecast',
@@ -1469,12 +1469,24 @@ export class TaskCardRenderer {
     return typeof list === 'object' && list.type === 'project' ? list.path : undefined;
   }
 
-  #renderSourceMetadata(host: HTMLElement, task: TaskSnapshot): void {
+  #renderSourceMetadata(host: HTMLElement, task: TaskSnapshot, component?: Component): void {
     if (task.source.filePath === this.#projectScope()) return;
-    if (shouldShowSourceNote(task, this.#settings.sourceNoteDisplay, this.#settings.taskFilePath))
-      renderSourceNoteChip(host, task, (filePath) => {
-        this.#listControls.addPropertyFilter({ type: 'file', filePath });
+    if (!shouldShowSourceNote(task, this.#settings.sourceNoteDisplay, this.#settings.taskFilePath))
+      return;
+    const chip = renderSourceNoteChip(host, task, (filePath) => {
+      this.#listControls.addPropertyFilter({ type: 'file', filePath });
+    });
+    const excludeSource = (event: MouseEvent): void => {
+      if (this.#state.get('mode') !== 'tasks') return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.#listControls.addPropertyFilter({
+        type: 'file-exclude',
+        filePath: task.source.filePath,
       });
+    };
+    if (component === undefined) chip.addEventListener('contextmenu', excludeSource);
+    else component.registerDomEvent(chip, 'contextmenu', excludeSource);
   }
 
   #renderTagMetadata(

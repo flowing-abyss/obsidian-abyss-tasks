@@ -151,6 +151,6 @@ function withoutDuplicateFileFilters(
 function namesFile(
   filter: PropertyFilter,
   path: string,
-): filter is Extract<PropertyFilter, { type: 'file' }> {
-  return filter.type === 'file' && filter.filePath === path;
+): filter is Extract<PropertyFilter, { filePath: string }> {
+  return (filter.type === 'file' || filter.type === 'file-exclude') && filter.filePath === path;
 }

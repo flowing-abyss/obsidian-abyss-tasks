@@ -787,20 +787,24 @@ export class PanelView extends ItemView {
     });
   }
 
-  private aiContext_abyssPrivate(ref: TaskNodeRef): (() => void) | undefined {
+  private aiContext_abyssPrivate(): ((refs: readonly TaskNodeRef[]) => void) | undefined {
     const command = this.command_abyssPrivate;
     if (command?.availability?.().agent !== true || command.commandTaskTarget === undefined)
       return undefined;
-    return () => {
-      if (command.availability?.().agent !== true) return;
-      const task = command.commandTaskTarget?.(ref);
-      if (task === undefined) {
-        new Notice('Task changed or is unavailable. Select it again.');
-        return;
+    return (refs) => {
+      if (command.availability?.().agent !== true || refs.length === 0) return;
+      const tasks = [];
+      for (const ref of refs) {
+        const task = command.commandTaskTarget?.(ref);
+        if (task === undefined) {
+          new Notice('Task changed or is unavailable. Select it again.');
+          return;
+        }
+        tasks.push(task);
       }
       this.compactPaneAccess_abyssPrivate.cancelPending();
       this.compactPaneAccess_abyssPrivate.close(false);
-      this.quickCapture_abyssPrivate?.openOrFocus(task);
+      this.quickCapture_abyssPrivate?.openOrFocus(tasks);
     };
   }
 
@@ -811,7 +815,7 @@ export class PanelView extends ItemView {
   ): void {
     const timeTracking = this.createTrackingSurface_abyssPrivate();
     const shared = {
-      aiContext: (ref: TaskNodeRef) => this.aiContext_abyssPrivate(ref),
+      aiContext: () => this.aiContext_abyssPrivate(),
       recurrenceInput: this.taskInputServices_abyssPrivate?.recurrence,
       state: this.state_abyssPrivate,
       app: this.app,

@@ -78,13 +78,13 @@ export class QuickCaptureCoordinator {
     return this.currentPhase === 'open' && this.controller?.snapshot().phase === 'submitting';
   }
 
-  private pendingTasks: CaptureTaskTarget[] = [];
+  private pendingTaskBatches: Array<readonly CaptureTaskTarget[]> = [];
 
-  openOrFocus(task?: CaptureTaskTarget): void {
+  openOrFocus(tasks: readonly CaptureTaskTarget[] = []): void {
     if (this.destroyed) return;
-    if (task !== undefined) {
-      if (this.surface !== null) this.surface.addTask(task);
-      else this.pendingTasks.push(task);
+    if (tasks.length > 0) {
+      if (this.surface !== null) this.surface.addTasks(tasks);
+      else this.pendingTaskBatches.push(tasks);
     }
     if (this.currentPhase === 'resolving') return;
     if (this.currentPhase === 'open') {
@@ -181,7 +181,7 @@ export class QuickCaptureCoordinator {
 
     this.controller = controller;
     this.surface = surface;
-    for (const task of this.pendingTasks.splice(0)) surface.addTask(task);
+    for (const tasks of this.pendingTaskBatches.splice(0)) surface.addTasks(tasks);
     this.currentPhase = 'open';
     this.revealIntent?.mount(surface.input);
     surface.focus();
@@ -308,7 +308,7 @@ export class QuickCaptureCoordinator {
   private releaseCurrentGeneration(restoreFocus = false): void {
     ++this.generation;
     ++this.surfaceGeneration;
-    this.pendingTasks = [];
+    this.pendingTaskBatches = [];
     this.currentPhase = 'closed';
     const surface = this.surface;
     const controller = this.controller;

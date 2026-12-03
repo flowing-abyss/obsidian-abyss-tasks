@@ -30,7 +30,7 @@ export function renderSourceNoteChip(
   container: HTMLElement,
   task: TaskSnapshot,
   onClick?: (filePath: string) => void,
-): void {
+): HTMLElement {
   const chip = renderSourceNoteContent(container, task.source.filePath);
   chip.classList.toggle('abyss-task-source-note--clickable', onClick != null);
   if (onClick != null) {
@@ -39,4 +39,5 @@ export function renderSourceNoteChip(
       onClick(task.source.filePath);
     });
   }
+  return chip;
 }

@@ -1698,11 +1698,11 @@ export class InspectorPlanningSurfaces {
   }
 
   #addAiContextMenuItem(menu: HTMLElement, contextTarget: TaskNodeRef): void {
-    const add = this.#host.aiContext?.(contextTarget);
+    const add = this.#host.aiContext?.();
     if (add !== undefined) {
       this.#createContextMenuItem(menu, 'abyss-context-item', aiContextLabel(), () => {
         this.#removeAnchoredSurface(menu);
-        add();
+        add([contextTarget]);
       });
       this.#createContextMenuSeparator(menu);
     }

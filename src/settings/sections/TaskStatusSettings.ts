@@ -10,7 +10,6 @@ import {
 } from '../../tasks';
 import { renderStatusMarker } from '../../ui/StatusMarker';
 import { handleLocalSearchKey } from '../../ui/localSearchKeys';
-import { runAsyncAction } from '../../ui/runAsyncAction';
 import type { CardListOptions } from '../settingsCard';
 import type { TaskStatusDef } from '../types';
 
@@ -70,7 +69,7 @@ interface TaskStatusSettingsHost {
     targetId: string,
   ) => boolean;
   readonly commitDraft: (action: string, removed?: TaskStatusDef) => void;
-  readonly persistStatuses: () => Promise<void>;
+  readonly saveStatusEdit: () => void;
   readonly setExpanded: (id: string, expanded: boolean) => void;
 }
 
@@ -83,7 +82,6 @@ export class TaskStatusSettings {
   readonly #localKeyCleanups = new Set<() => void>();
   readonly #segment = createSearchWordSegmenter();
   readonly #options: TaskStatusSettingsOptions;
-  readonly #statusHeaderPreviewEls = new Map<string, HTMLElement>();
   readonly #deleteTimers = new Map<HTMLButtonElement, { ownerWindow: Window; timer: number }>();
 
   constructor(options: TaskStatusSettingsOptions) {
@@ -93,7 +91,6 @@ export class TaskStatusSettings {
   resetRenderedControls(): void {
     for (const cleanup of this.#localKeyCleanups) cleanup();
     this.#localKeyCleanups.clear();
-    this.#statusHeaderPreviewEls.clear();
     for (const { ownerWindow, timer } of this.#deleteTimers.values())
       ownerWindow.clearTimeout(timer);
     this.#deleteTimers.clear();
@@ -151,8 +148,7 @@ export class TaskStatusSettings {
         badge: (s) => s.symbol,
         preview: (headerEl, s) => {
           const previewEl = headerEl.createSpan({ cls: 'abyss-status-header-preview' });
-          this.#statusHeaderPreviewEls.set(s.id, previewEl);
-          this.#renderStatusHeaderPreview(s.id);
+          this.#renderPreviewMarker(previewEl, s);
         },
         groupKey: type,
         onCrossGroupDrop: (id, targetType) => {
@@ -192,15 +188,9 @@ export class TaskStatusSettings {
     );
   }
 
-  /** Re-renders a status's collapsed-card header preview chip (e.g. after an icon edit). */
-  #renderStatusHeaderPreview(statusId: string): void {
-    const previewEl = this.#statusHeaderPreviewEls.get(statusId);
-    if (previewEl == null) return;
-    const statuses = this.#options.statuses();
-    const def = statuses.find((s) => s.id === statusId);
-    if (def == null) return;
+  #renderPreviewMarker(previewEl: HTMLElement, def: TaskStatusDef): void {
     previewEl.empty();
-    const registry = new StatusRegistry(statuses);
+    const registry = new StatusRegistry(this.#options.statuses());
     renderStatusMarker(previewEl, {
       task: { statusSymbol: def.symbol, priority: 'D' },
       registry,
@@ -212,29 +202,32 @@ export class TaskStatusSettings {
 
   #renderTaskStatusCardBody(bodyEl: HTMLElement, def: TaskStatusDef): void {
     const statuses = this.#options.statuses();
-    let updatePreview: () => void = () => {};
-    const refreshPreview = (): void => {
+    const header = bodyEl.parentElement?.querySelector<HTMLElement>('.abyss-settings-card-header');
+    const onEdit = (): void => {
+      header?.querySelector('.abyss-settings-card-title')?.setText(def.name);
+      header
+        ?.querySelector('.abyss-settings-card-chevron')
+        ?.setAttribute('aria-label', `Configure ${def.name}`);
+      header?.querySelector('.abyss-settings-card-badge')?.setText(def.symbol);
+      const marker = header?.querySelector<HTMLElement>('.abyss-status-header-preview');
+      if (marker != null) this.#renderPreviewMarker(marker, def);
       updatePreview();
+      this.#options.host.saveStatusEdit();
     };
 
-    this.#renderTaskStatusNameSetting(bodyEl, def, refreshPreview);
-    this.#renderTaskStatusSymbolSetting(bodyEl, def, statuses, refreshPreview);
-    this.#renderTaskStatusIconSetting(bodyEl, def, refreshPreview);
-    updatePreview = this.#renderTaskStatusPreview(bodyEl, def, statuses);
+    this.#renderTaskStatusNameSetting(bodyEl, def, onEdit);
+    this.#renderTaskStatusSymbolSetting(bodyEl, def, statuses, onEdit);
+    this.#renderTaskStatusIconSetting(bodyEl, def, onEdit);
+    const updatePreview = this.#renderTaskStatusPreview(bodyEl, def);
     updatePreview();
     if (!def.core) this.#renderDeleteTaskStatusSetting(bodyEl, def, statuses);
   }
 
-  #renderTaskStatusNameSetting(
-    bodyEl: HTMLElement,
-    def: TaskStatusDef,
-    updatePreview: () => void,
-  ): void {
+  #renderTaskStatusNameSetting(bodyEl: HTMLElement, def: TaskStatusDef, onEdit: () => void): void {
     new Setting(bodyEl).setName('Name').addText((t) =>
-      t.setValue(def.name).onChange(async (v) => {
+      t.setValue(def.name).onChange((v) => {
         def.name = v;
-        await this.#options.host.persistStatuses();
-        updatePreview();
+        onEdit();
       }),
     );
   }
@@ -243,7 +236,7 @@ export class TaskStatusSettings {
     bodyEl: HTMLElement,
     def: TaskStatusDef,
     statuses: TaskStatusDef[],
-    updatePreview: () => void,
+    onEdit: () => void,
   ): void {
     const symbolSetting = new Setting(bodyEl).setName('Symbol');
     let symbolErrorEl: HTMLElement | null = null;
@@ -255,7 +248,7 @@ export class TaskStatusSettings {
     symbolSetting.addText((t) => {
       t.setValue(def.symbol).setDisabled(def.core);
       if (def.core) t.inputEl.addClass('abyss-status-symbol-locked');
-      t.onChange(async (v) => {
+      t.onChange((v) => {
         if (def.core) return;
         const err = validateStatusSymbol(v, statuses, def.id);
         if (err !== null && err !== '') {
@@ -268,20 +261,15 @@ export class TaskStatusSettings {
           symbolErrorEl = null;
         }
         def.symbol = v;
-        await this.#options.host.persistStatuses();
-        updatePreview();
+        onEdit();
       });
       return t;
     });
   }
 
-  #renderTaskStatusIconSetting(
-    bodyEl: HTMLElement,
-    def: TaskStatusDef,
-    updatePreview: () => void,
-  ): void {
+  #renderTaskStatusIconSetting(bodyEl: HTMLElement, def: TaskStatusDef, onEdit: () => void): void {
     if (def.core) this.#renderLockedTaskStatusIcon(bodyEl, def);
-    else this.#renderEditableTaskStatusIcon(bodyEl, def, updatePreview);
+    else this.#renderEditableTaskStatusIcon(bodyEl, def, onEdit);
   }
 
   #renderLockedTaskStatusIcon(bodyEl: HTMLElement, def: TaskStatusDef): void {
@@ -308,11 +296,7 @@ export class TaskStatusSettings {
     return iconIds;
   }
 
-  #renderEditableTaskStatusIcon(
-    bodyEl: HTMLElement,
-    def: TaskStatusDef,
-    updatePreview: () => void,
-  ): void {
+  #renderEditableTaskStatusIcon(bodyEl: HTMLElement, def: TaskStatusDef, onEdit: () => void): void {
     const iconWrap = bodyEl.createDiv({ cls: 'abyss-status-icon-field' });
     const inputHost = iconWrap.createDiv({ cls: 'abyss-status-icon-input-host' });
     const iconIds = this.#availableStatusIconIds();
@@ -339,10 +323,8 @@ export class TaskStatusSettings {
     renderResults = (query, focusIcon) => {
       const selectIcon = (iconId: string): void => {
         def.icon = iconId;
-        runAsyncAction(this.#options.host.persistStatuses());
         renderResults(query, iconId);
-        updatePreview();
-        this.#renderStatusHeaderPreview(def.id);
+        onEdit();
       };
       this.#renderTaskStatusIconResults({
         host: resultsHost,
@@ -426,23 +408,11 @@ export class TaskStatusSettings {
     cell?.focus({ preventScroll: true });
   }
 
-  #renderTaskStatusPreview(
-    bodyEl: HTMLElement,
-    def: TaskStatusDef,
-    statuses: TaskStatusDef[],
-  ): () => void {
+  #renderTaskStatusPreview(bodyEl: HTMLElement, def: TaskStatusDef): () => void {
     const previewSetting = new Setting(bodyEl).setName('Preview');
     const previewHost = previewSetting.controlEl.createDiv({ cls: 'abyss-status-preview' });
     return () => {
-      previewHost.empty();
-      const registry = new StatusRegistry(statuses);
-      renderStatusMarker(previewHost, {
-        task: { statusSymbol: def.symbol, priority: 'D' },
-        registry,
-        interactive: false,
-        onLeftClick: () => {},
-        onContextMenu: () => {},
-      });
+      this.#renderPreviewMarker(previewHost, def);
       previewHost.createSpan({
         cls: 'abyss-status-preview-title',
         text: def.name !== '' ? def.name : 'Sample task',

@@ -21,6 +21,7 @@ import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { runAsyncAction } from '../../ui/runAsyncAction';
 import { buildStatusSubmenu } from '../../ui/statusMenu';
 import {
+  addAiContextMenuItem,
   applyPriorityFlagColor,
   createTaskContextMenu,
   getSubmenu,
@@ -293,6 +294,13 @@ export class TaskMenus {
       this.#addBulkTagItem(menu, pinnedTag, targets, card);
     }
     this.#addBulkPropertyMenuItems(menu, targets, firstSelectedTask);
+    const add = this.#options.aiContext?.();
+    if (add !== undefined)
+      addAiContextMenuItem(menu, () => {
+        this.#runTargets(targets, (tasks) => {
+          add(tasks.map(({ task }) => task.target));
+        });
+      });
     this.#addBulkActionMenuItems(menu, targets);
     this.#options.host.showTaskMenu(menu, event, card);
   }

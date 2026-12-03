@@ -73,6 +73,12 @@ function fixture(aiContext?: ConstructorParameters<typeof CenterPanel>[0]['aiCon
   const snapshots = [first, second];
   const queries = taskQueryApi({
     list: () => snapshots,
+    resolve: (ref) => {
+      const match = snapshots.find((item) => item.ref === ref);
+      return match === undefined
+        ? { type: 'not-found', ref }
+        : { type: 'exact', task: match, basis: { observed: match } };
+    },
     listNodes: () =>
       snapshots.map((root) => ({
         root,
@@ -139,15 +145,9 @@ function bulkMenu(panel: CenterPanel, card: HTMLElement): Menu {
 
 describe('task menu registration contract', () => {
   it('offers AI context in its own section for the clicked task when available', () => {
-    const selected = vi.fn<(ref: TaskNodeRef) => void>();
+    const selected = vi.fn<(refs: readonly TaskNodeRef[]) => void>();
     let enabled = true;
-    const { panel, card, first } = fixture((ref) =>
-      enabled
-        ? () => {
-            selected(ref);
-          }
-        : undefined,
-    );
+    const { panel, card, first } = fixture(() => (enabled ? selected : undefined));
     try {
       const menu = singleMenu(panel, card, first);
       const rows = sequence(menu);
@@ -157,11 +157,31 @@ describe('task menu registration contract', () => {
       ]);
       const add = expectDefined(items(menu).find((item) => item.title__ === 'Add to AI context'));
       (add as unknown as { onClick__: () => void }).onClick__();
-      expect(selected).toHaveBeenCalledExactlyOnceWith({ type: 'task', ref: first.ref });
+      expect(selected).toHaveBeenCalledExactlyOnceWith([{ type: 'task', ref: first.ref }]);
       enabled = false;
       expect(
         sequence(singleMenu(panel, card, first)).some(([label]) => label === 'Add to AI context'),
       ).toBe(false);
+    } finally {
+      panel.destroy();
+    }
+  });
+  it('hands the whole selection to command mode in a single menu action', async () => {
+    const selected = vi.fn<(targets: readonly TaskNodeRef[]) => void>();
+    const { panel, card, first, second } = fixture(() => selected);
+    try {
+      const menu = bulkMenu(panel, card);
+      const add = expectDefined(items(menu).find((item) => item.title__ === 'Add to AI context'));
+      (add as unknown as { onClick__: () => void }).onClick__();
+      await vi.waitFor(() => {
+        expect(selected).toHaveBeenCalledTimes(1);
+      });
+      expect(new Set(selected.mock.calls[0]?.[0])).toEqual(
+        new Set([
+          { type: 'task', ref: first.ref },
+          { type: 'task', ref: second.ref },
+        ]),
+      );
     } finally {
       panel.destroy();
     }

@@ -297,13 +297,18 @@ export class CommandModeSurface implements CaptureExtension {
     setTooltip(button, label);
     return button;
   }
-  addTask(task: CaptureTaskTarget): void {
+  addTasks(tasks: readonly CaptureTaskTarget[]): void {
     if (!this.active()) this.setActive(true, 'preference');
     if (!this.active()) return;
     const generation = this.modeGeneration_abyssPrivate;
     this.withOwner(
       (owner) => {
-        runAsyncAction(owner.focus({ kind: 'task', ...task }, 'add'));
+        runAsyncAction(
+          owner.focus(
+            tasks.map((task) => ({ kind: 'task', ...task })),
+            'add',
+          ),
+        );
       },
       () => this.modeGeneration_abyssPrivate === generation,
     );

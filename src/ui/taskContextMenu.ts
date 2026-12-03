@@ -18,7 +18,7 @@ import { buildStatusSubmenu } from './statusMenu';
 import type { TaskSelectionNode } from './taskSelection';
 import type { TrackingSurface } from './timeTracking/TimeBadge';
 
-export type TaskContextAction = (target: TaskNodeRef) => (() => void) | undefined;
+export type TaskContextAction = () => ((targets: readonly TaskNodeRef[]) => void) | undefined;
 export const aiContextLabel = (): string => commandMessage('Add to AI context');
 interface TaskContextMenuOptions {
   readonly aiContext?: TaskContextAction | undefined;
@@ -76,11 +76,11 @@ export function createTaskContextMenu(options: TaskContextMenuOptions): Menu {
   addPropertyMenuItems(menu, options);
   addTagFilterMenuItems(menu, [...task.tags, ...(filters?.representedTags ?? [])], filters);
 
-  const add = target === undefined ? undefined : options.aiContext?.(target);
-  if (add !== undefined)
-    menu.addItem((item) =>
-      item.setTitle(aiContextLabel()).setIcon('sparkles').setSection('ai').onClick(add),
-    );
+  const add = options.aiContext?.();
+  if (target !== undefined && add !== undefined)
+    addAiContextMenuItem(menu, () => {
+      add([target]);
+    });
 
   menu.addItem((item) =>
     item
@@ -124,6 +124,12 @@ export function createTaskContextMenu(options: TaskContextMenuOptions): Menu {
   );
 
   return menu;
+}
+
+export function addAiContextMenuItem(menu: Menu, add: () => void): void {
+  menu.addItem((item) =>
+    item.setTitle(aiContextLabel()).setIcon('sparkles').setSection('ai').onClick(add),
+  );
 }
 
 function addDuePresetMenuItems(menu: Menu, options: TaskContextMenuOptions): void {

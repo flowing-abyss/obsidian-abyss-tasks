@@ -618,12 +618,10 @@ export class CommandSessionOwner {
     this.interaction++;
     return this.transition(async () => {
       await this.session.settle();
-      if (mode === 'add' && 'kind' in target) {
-        const current = this.session.snapshot().focus;
-        const next = current.some((entry) => entry.target === target.target)
-          ? current.map((entry) => (entry.target === target.target ? target : entry))
-          : [...current, target];
-        return this.session.focus(next);
+      if (mode === 'add') {
+        const next = new Map(this.session.snapshot().focus.map((entry) => [entry.target, entry]));
+        for (const entry of 'kind' in target ? [target] : target) next.set(entry.target, entry);
+        return this.session.focus([...next.values()]);
       }
       return this.session.focus(target);
     });

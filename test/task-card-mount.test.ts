@@ -1600,6 +1600,43 @@ it('renders the contributed point date for an inverted range without an interval
   mount.destroy();
 });
 
+it.each(['tasks', 'projects', 'search', 'calendar', 'statistics'] as const)(
+  'handles source note exclusion only on Tasks cards (%s mode)',
+  (mode) => {
+    const h = renderer(true);
+    h.state.set('mode', mode);
+    h.settings.sourceNoteDisplay = 'always';
+    const filePath = 'Notes/Plan.md';
+    const mount = h.subject.mount(document.body, task({ source: { filePath } }), [], {
+      selected: false,
+      showDelete: false,
+    });
+    try {
+      const chip = expectDefined(
+        mount.element.querySelector<HTMLElement>('.abyss-task-source-note'),
+      );
+      chip.click();
+      const included = { type: 'file', filePath };
+      expect(h.state.get('centerListViewState').filters).toEqual([included]);
+      const rowMenu = vi.fn();
+      mount.element.addEventListener('contextmenu', rowMenu);
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+      chip.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(mode === 'tasks');
+      expect(rowMenu).toHaveBeenCalledTimes(mode === 'tasks' ? 0 : 1);
+      expect(h.state.get('centerListViewState').filters).toEqual([
+        mode === 'tasks' ? { type: 'file-exclude', filePath } : included,
+      ]);
+      mount.destroy();
+      h.listControls.addPropertyFilter.mockClear();
+      chip.dispatchEvent(new MouseEvent('contextmenu', { cancelable: true }));
+      expect(h.listControls.addPropertyFilter).not.toHaveBeenCalled();
+    } finally {
+      h.hostComponent.unload();
+    }
+  },
+);
+
 it('disposes inclusion and exclusion tag listeners on metadata refresh and mount retirement', () => {
   const h = renderer();
   const mount = h.subject.mount(document.body, task({ tags: ['#Work'] }), [], {

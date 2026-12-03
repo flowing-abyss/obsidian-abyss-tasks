@@ -7797,19 +7797,30 @@ button.abyss-project-table-status-pill {
   color: var(--text-normal);
 }
 
+.abyss-project-creation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  min-width: 0;
+}
+
 .abyss-project-creation-title {
+  flex-shrink: 0;
   font-size: var(--font-ui-small);
   font-weight: var(--font-semibold);
 }
 
-.abyss-project-creation-status,
-.abyss-project-creation-error {
-  color: var(--text-muted);
+.abyss-project-creation-status {
+  min-width: 0;
+  max-width: 60%;
+  text-overflow: ellipsis;
   font-size: var(--font-ui-smaller);
 }
 
 .abyss-project-creation-error {
   color: var(--text-error);
+  font-size: var(--font-ui-smaller);
 }
 
 .abyss-project-creation-error[hidden],

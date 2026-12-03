@@ -123,6 +123,7 @@ function* matchesProperty(
     return filter.type === 'tag' ? matched : !matched;
   }
   if (filter.type === 'file') return task.source.filePath === filter.filePath;
+  if (filter.type === 'file-exclude') return task.source.filePath !== filter.filePath;
   if (filter.type === 'time') return String(task.planning.time) === filter.value;
   if (filter.type === 'priority') return task.priority === filter.value;
   if (filter.type === 'status') return task.statusSymbol === filter.value;
