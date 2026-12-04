@@ -13,6 +13,7 @@ import {
   type CommandSessionSnapshot,
   type CommandSessionTransitions,
   type CommandSubmissionBasis,
+  type CommandTaskTarget,
   type CommandTransitionBasis,
   type CommandTransitionDisposition,
 } from './commandTypes';
@@ -52,6 +53,7 @@ export class CommandSessionOwner {
   private readonly session: CommandSession;
   private readonly unsubscribe: () => void;
   private readonly listeners = new Set<(state: CommandSessionSnapshot) => void>();
+  private pendingArchive: CommandSessionSnapshot | undefined;
   private cancelScheduled: (() => void) | undefined;
   private disposed = false;
   private retirement: Promise<void> | undefined;
@@ -134,6 +136,15 @@ export class CommandSessionOwner {
     this.session = options.createSession(
       { save: (state) => this.save(state) },
       {
+        retainArchivedInput: async (snapshot) => {
+          this.pendingArchive = snapshot;
+          try {
+            await this.persistArchive(snapshot);
+          } catch {
+            // The new selection has already been persisted. A flush retries the edited archive first.
+            this.emit();
+          }
+        },
         start: async (previous, next, current) => {
           this.assertLive();
           await this.save(previous);
@@ -223,6 +234,9 @@ export class CommandSessionOwner {
     }
   }
   private transition(work: () => Promise<boolean>): Promise<boolean> {
+    return this.duringCommand(() => this.queueTransition(work));
+  }
+  private queueTransition(work: () => Promise<boolean>): Promise<boolean> {
     const pending = (this.changing ?? Promise.resolve()).then(work);
     const settled = pending.then(
       () => {},
@@ -236,7 +250,7 @@ export class CommandSessionOwner {
       .catch(() => {
         this.emit();
       });
-    return this.duringCommand(() => pending);
+    return pending;
   }
   async hide(surface?: symbol): Promise<void> {
     if (this.disposed) return;
@@ -265,11 +279,19 @@ export class CommandSessionOwner {
       });
     });
   }
+  private async persistArchive(snapshot: CommandSessionSnapshot): Promise<void> {
+    await this.options.store.save(snapshot);
+    if (this.pendingArchive === snapshot) this.pendingArchive = undefined;
+  }
+  private async persistSnapshot(state: CommandSessionSnapshot): Promise<void> {
+    if (this.pendingArchive !== undefined) await this.persistArchive(this.pendingArchive);
+    if (this.options.store.activeId() === null) await this.options.store.create(state);
+    else await this.options.store.save(state);
+  }
   private async save(state: CommandSessionSnapshot): Promise<void> {
     this.assertLive();
     try {
-      if (this.options.store.activeId() === null) await this.options.store.create(state);
-      else await this.options.store.save(state);
+      await this.persistSnapshot(state);
       this.assertLive();
     } finally {
       this.emit();
@@ -614,15 +636,10 @@ export class CommandSessionOwner {
     await this.flush();
     return result;
   }
-  focus(target: CommandFocus | readonly CommandFocus[], mode?: 'add'): Promise<boolean> {
+  focus(target: CommandFocus | readonly CommandFocus[]): Promise<boolean> {
     this.interaction++;
     return this.transition(async () => {
       await this.session.settle();
-      if (mode === 'add') {
-        const next = new Map(this.session.snapshot().focus.map((entry) => [entry.target, entry]));
-        for (const entry of 'kind' in target ? [target] : target) next.set(entry.target, entry);
-        return this.session.focus([...next.values()]);
-      }
       return this.session.focus(target);
     });
   }
@@ -660,10 +677,25 @@ export class CommandSessionOwner {
   hasHistory(id: string): boolean {
     return this.options.store.hasRecord(id);
   }
-  newSession(disposition?: 'keep' | 'discard'): Promise<boolean> {
+  startTaskSession(tasks: readonly CommandTaskTarget[]): Promise<boolean> {
+    return this.queueTransition(async () => {
+      if (this.disposed) return false;
+      const selection = await this.session.prepareTaskSelection(tasks);
+      if (this.isDisposed()) return false;
+      const pages = selection();
+      this.beginSessionChange();
+      return this.duringCommand(() =>
+        this.session.newSession('keep', undefined, { taskPages: pages }),
+      );
+    });
+  }
+  private beginSessionChange(): void {
     this.interaction++;
     this.retireVoice();
     this.stopCapture();
+  }
+  newSession(disposition?: 'keep' | 'discard'): Promise<boolean> {
+    this.beginSessionChange();
     return this.transition(() => this.startSession(disposition));
   }
   private async startSession(disposition?: 'keep' | 'discard'): Promise<boolean> {
@@ -811,10 +843,7 @@ export class CommandSessionOwner {
     this.stopCapture();
     this.session.cancelTurn();
     const final = this.session.snapshot();
-    const save =
-      this.options.store.activeId() === null
-        ? this.options.store.create(final)
-        : this.options.store.save(final);
+    const save = this.persistSnapshot(final);
     this.disposed = true;
     this.acceptance++;
     this.submitted++;

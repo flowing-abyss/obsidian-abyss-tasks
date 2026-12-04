@@ -228,8 +228,9 @@ coverage matters. A lookup with incomplete coverage or more pages to read cannot
 ### Add an operation to Command mode
 
 [CommandSessionOwner](src/ai/CommandSessionOwner.ts) coordinates the session shared by panels
-and popouts. Adding a task from a menu verifies its native reference and adds it to working
-focus. Opening the composer does not submit a turn. When the user submits, the
+and popouts. Adding tasks from a context menu verifies the selected occurrences against current
+source and opens one new session with that selection. The transition keeps the previous draft
+and its pending proposal in history. Opening the composer does not submit a turn. When the user submits, the
 [agent](src/ai/CommandAgent.ts) receives the instruction, working selection, and bounded
 session context.
 

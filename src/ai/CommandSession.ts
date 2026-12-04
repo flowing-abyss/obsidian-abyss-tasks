@@ -54,6 +54,7 @@ import {
   type CommandStatusInput,
   type CommandStatusKind,
   type CommandSubmissionBasis,
+  type CommandTaskTarget,
   type CommandTransitionBasis,
   type CommandTransitionDisposition,
   type CommandTurnOutcome,
@@ -337,6 +338,13 @@ function selectedTaskFocusMatch(
     );
   return match;
 }
+function checkFocusLimit(count: number): void {
+  if (count > 5)
+    throw new CommandFailure(
+      'FOCUS_LIMIT',
+      commandMessage('Choose at most five working entities.'),
+    );
+}
 function focusError(cause: unknown): string {
   return cause instanceof CommandFailure
     ? cause.message
@@ -381,15 +389,20 @@ export class CommandSession {
   }
   private empty_abyssPrivate(
     voiceMode = this.options_abyssPrivate.defaultVoiceMode?.() ?? 'manual',
+    tasks: readonly TaskTreePageV1[] = [],
   ): CommandSessionSnapshot {
     return {
       id: this.options_abyssPrivate.id(),
       voiceMode,
       input: '',
-      focus: [],
+      focus: tasks.map(({ tree }) => ({
+        kind: 'task',
+        target: tree.target,
+        revision: tree.revision,
+      })),
       context: this.options_abyssPrivate.context ?? '',
       trees: [],
-      entities: { tasks: [], projects: [], notes: [] },
+      entities: { tasks, projects: [], notes: [] },
       exchanges: [],
       activeQuestion: null,
       status: { kind: 'ready', message: '' },
@@ -770,11 +783,7 @@ export class CommandSession {
         now: this.options_abyssPrivate.now,
       });
     try {
-      if (requested.length > 5)
-        throw new CommandFailure(
-          'FOCUS_LIMIT',
-          commandMessage('Choose at most five working entities.'),
-        );
+      checkFocusLimit(requested.length);
       const verified: VerifiedFocus[] = [];
       for (const entry of requested)
         verified.push(await this.verifyFocus_abyssPrivate(entry, read));
@@ -1924,10 +1933,51 @@ export class CommandSession {
     );
     return false;
   }
+  /** A menu selection refers to the current note, even when the previous proposal edits that task. */
+  async prepareTaskSelection(
+    tasks: readonly CommandTaskTarget[],
+  ): Promise<() => readonly TaskTreePageV1[]> {
+    const unique = new Map(tasks.map((task) => [task.target, task]));
+    checkFocusLimit(unique.size);
+    await this.pendingWrite_abyssPrivate;
+    const journal = this.state_abyssPrivate.journal;
+    const id = this.state_abyssPrivate.id;
+    const api = this.options_abyssPrivate.api;
+    const signal = new AbortController().signal;
+    const timing = {
+      now: this.options_abyssPrivate.now,
+      deadline: this.options_abyssPrivate.now() + 5000,
+    };
+    const pages: TaskTreePageV1[] = [];
+    for (const { target, revision } of unique.values()) {
+      pages.push(
+        await commandRead(
+          api,
+          () => required(api.tasks.tree)({ target, expectedRevision: revision, limit: 50 }),
+          signal,
+          timing,
+        ),
+      );
+    }
+    return () => {
+      if (
+        this.pendingWrite_abyssPrivate !== undefined ||
+        journal !== this.state_abyssPrivate.journal ||
+        id !== this.state_abyssPrivate.id
+      ) {
+        throw new CommandFailure(
+          'STALE_FOCUS',
+          commandMessage('The selected task changed before it could be verified.'),
+        );
+      }
+      return pages;
+    };
+  }
   async newSession(
     disposition?: 'keep' | 'discard',
     signal?: AbortSignal,
     options: {
+      taskPages?: readonly TaskTreePageV1[];
       acknowledgeUncertainty?: boolean;
       current?: () => boolean;
       voiceMode?: 'continuous';
@@ -1946,7 +1996,7 @@ export class CommandSession {
       disposition,
       options.acknowledgeUncertainty,
     );
-    const next = this.empty_abyssPrivate(options.voiceMode);
+    const next = this.empty_abyssPrivate(options.voiceMode, options.taskPages);
     return this.startSession_abyssPrivate(
       archived,
       disposition === 'discard' && !this.state_abyssPrivate.blocked
@@ -1962,19 +2012,30 @@ export class CommandSession {
         this.current_abyssPrivate(archived.id) &&
         signal?.aborted !== true &&
         options.current?.() !== false,
+      options.taskPages !== undefined,
     );
   }
   private async startSession_abyssPrivate(
     archived: CommandSessionSnapshot,
     next: CommandSessionSnapshot,
     current: () => boolean,
+    retainLateInput: boolean,
   ): Promise<boolean> {
     if (!current()) return false;
+    const input = this.captureInput();
     try {
       if (this.options_abyssPrivate.transitions !== undefined)
         await this.options_abyssPrivate.transitions.start(archived, next, current);
       else await this.options_abyssPrivate.journal.save(archived);
-      return current() && this.restore(next, false);
+      if (!current()) return false;
+      // Input still visible during the storage write belongs to the displayed session.
+      const retaining =
+        retainLateInput && !input.current()
+          ? this.retainArchivedInput_abyssPrivate(archived)
+          : undefined;
+      const switched = this.restore(next, false);
+      await retaining;
+      return switched;
     } catch {
       if (current())
         this.status(
@@ -1983,6 +2044,13 @@ export class CommandSession {
         );
       return false;
     }
+  }
+  private retainArchivedInput_abyssPrivate(archived: CommandSessionSnapshot): Promise<void> {
+    const edited = { ...archived, input: this.state_abyssPrivate.input };
+    return (
+      this.options_abyssPrivate.transitions?.retainArchivedInput(edited) ??
+      this.options_abyssPrivate.journal.save(edited)
+    );
   }
   private archivedStatus_abyssPrivate(): CommandSessionSnapshot['status'] {
     const question = this.previousQuestion_abyssPrivate();

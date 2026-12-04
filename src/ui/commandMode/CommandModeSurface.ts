@@ -1,8 +1,12 @@
-import { Component, Menu, parseLinktext, setIcon, setTooltip, type App } from 'obsidian';
+import { Component, Menu, Notice, parseLinktext, setIcon, setTooltip, type App } from 'obsidian';
 import { discardedHistoryPreview } from '../../ai/commandHistoryMetadata';
 import { commandMessage } from '../../ai/commandMessages';
 import type { CommandSessionOwner } from '../../ai/CommandSessionOwner';
-import type { CommandSessionSnapshot, CommandSubmissionBasis } from '../../ai/commandTypes';
+import {
+  CommandFailure,
+  type CommandSessionSnapshot,
+  type CommandSubmissionBasis,
+} from '../../ai/commandTypes';
 import { hasMaterialCommandWork } from '../../ai/commandWriteSubjects';
 import { CommandVoiceController } from '../../ai/voice/CommandVoiceController';
 import type { CommandTranscriptionPort } from '../../ai/voice/ProviderTranscription';
@@ -119,6 +123,7 @@ export class CommandModeSurface implements CaptureExtension {
   private live = true;
   private commandActive_abyssPrivate = false;
   private modeGeneration_abyssPrivate = 0;
+  private openingTaskSessions_abyssPrivate = 0;
   private popupGeneration_abyssPrivate = 0;
   private readonly visibility = Symbol();
   private readonly initializing_abyssPrivate: boolean = true;
@@ -298,20 +303,36 @@ export class CommandModeSurface implements CaptureExtension {
     return button;
   }
   addTasks(tasks: readonly CaptureTaskTarget[]): void {
-    if (!this.active()) this.setActive(true, 'preference');
-    if (!this.active()) return;
+    if (this.options.availability?.().agent === false) return;
+    runAsyncAction(this.openTaskSession_abyssPrivate(tasks));
+  }
+  private async openTaskSession_abyssPrivate(tasks: readonly CaptureTaskTarget[]): Promise<void> {
     const generation = this.modeGeneration_abyssPrivate;
-    this.withOwner(
-      (owner) => {
-        runAsyncAction(
-          owner.focus(
-            tasks.map((task) => ({ kind: 'task', ...task })),
-            'add',
-          ),
-        );
-      },
-      () => this.modeGeneration_abyssPrivate === generation,
-    );
+    const current = (): boolean => this.live && this.modeGeneration_abyssPrivate === generation;
+    this.openingTaskSessions_abyssPrivate++;
+    this.primary.disabled = true;
+    try {
+      const owner = await (this.owner ?? this.options.owner());
+      if (!current()) return;
+      this.owner = owner;
+      await owner.startTaskSession(tasks);
+      if (current() && !this.active()) this.setActive(true, 'preference');
+    } catch (error) {
+      new Notice(
+        error instanceof CommandFailure
+          ? error.message
+          : commandMessage('Could not verify the requested selection.'),
+      );
+      if (!(error instanceof CommandFailure)) throw error;
+    } finally {
+      this.openingTaskSessions_abyssPrivate--;
+      if (this.live) this.refreshTaskSessionPrimary_abyssPrivate();
+    }
+  }
+  private refreshTaskSessionPrimary_abyssPrivate(): void {
+    if (this.active() && this.owner !== undefined)
+      this.renderPrimary_abyssPrivate(this.owner.snapshot());
+    else if (!this.active()) this.setPrimary('send', false);
   }
   active(): boolean {
     return this.commandActive_abyssPrivate;
@@ -563,10 +584,15 @@ export class CommandModeSurface implements CaptureExtension {
     if (this.owner !== undefined) this.renderMicrophone_abyssPrivate();
   }
   prepareOrdinarySubmit(): void {
+    if (this.openingTaskSessions_abyssPrivate > 0) return;
     if (this.capture.ordinaryVoiceInput().trim() !== '') this.voice?.stopIfWaitingForSpeech();
   }
   pendingInput(): boolean {
-    return this.voice?.active() === true || this.voice?.pending() === true;
+    return (
+      this.openingTaskSessions_abyssPrivate > 0 ||
+      this.voice?.active() === true ||
+      this.voice?.pending() === true
+    );
   }
   private renderMicrophone_abyssPrivate(): void {
     const mode = this.voiceMode(),
@@ -601,7 +627,7 @@ export class CommandModeSurface implements CaptureExtension {
   }
   submit(): void {
     const owner = this.owner;
-    if (!this.live) return;
+    if (!this.live || this.openingTaskSessions_abyssPrivate > 0) return;
     if (this.finishVoice_abyssPrivate()) return;
     if (!this.active()) {
       this.capture.submitOrdinary();
@@ -689,7 +715,7 @@ export class CommandModeSurface implements CaptureExtension {
       setTooltip(this.primary, labels[action]);
     }
     this.primaryAction_abyssPrivate = action;
-    this.primary.disabled = disabled;
+    this.primary.disabled = disabled || this.openingTaskSessions_abyssPrivate > 0;
   }
   private busy(state: CommandSessionSnapshot): boolean {
     return this.owner?.turnActive() === true || busyPhase(state);

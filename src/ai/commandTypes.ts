@@ -27,6 +27,10 @@ interface CommandStatus {
   readonly kind: CommandStatusKind;
   readonly message: string;
 }
+export interface CommandTaskTarget {
+  readonly target: string;
+  readonly revision: string;
+}
 export type CommandFocus =
   | {
       readonly kind: 'task';
@@ -207,6 +211,7 @@ export interface CommandJournalPort {
   save(snapshot: CommandSessionSnapshot): Promise<void>;
 }
 export interface CommandSessionTransitions {
+  retainArchivedInput(snapshot: CommandSessionSnapshot): Promise<void>;
   start(
     previous: CommandSessionSnapshot,
     next: CommandSessionSnapshot,

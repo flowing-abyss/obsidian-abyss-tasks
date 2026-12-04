@@ -1,4 +1,5 @@
 import type { App } from 'obsidian';
+import type { CommandTaskTarget as CaptureTaskTarget } from '../../ai/commandTypes';
 import { createControlName, writeText } from '../guardedDomWrites';
 import { isImeOwnedEvent } from '../ime';
 import type { InteractionOwnershipPort } from '../interactionOwnership';
@@ -7,13 +8,10 @@ import { WikiLinkSuggest } from '../WikiLinkSuggest';
 import { CaptureInteractionBoundary } from './CaptureInteractionBoundary';
 import { CaptureMetadataRow } from './CaptureMetadataRow';
 import type { CaptureSnapshot, TaskCaptureController } from './TaskCaptureController';
+export type { CommandTaskTarget as CaptureTaskTarget } from '../../ai/commandTypes';
 
 export type CapturePresentation = 'default' | 'inline';
 
-export interface CaptureTaskTarget {
-  readonly target: string;
-  readonly revision: string;
-}
 export interface CaptureExtension {
   addTasks?(tasks: readonly CaptureTaskTarget[]): void;
   active(): boolean;

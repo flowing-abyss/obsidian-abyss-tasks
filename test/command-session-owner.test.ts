@@ -486,6 +486,97 @@ async function stageCreate(h: Awaited<ReturnType<typeof setup>>, title = 'Create
   h.session().stage({ kind: 'task', plan: result.value });
   return result.value;
 }
+it('preserves the running turn and capture when a menu selection exceeds the limit', async () => {
+  const h = await setup();
+  const started = deferred<AbortSignal>();
+  const release = deferred<void>();
+  h.run(async ({ signal }) => {
+    started.resolve(signal);
+    await release.promise;
+  });
+  const turn = h.owner.submit('Keep working');
+  const signal = await started.promise;
+  let stops = 0;
+  let captureChanges = 0;
+  const retire = h.owner.claimCapture({
+    visibility: Symbol(),
+    stop: () => {
+      stops++;
+    },
+    workChanged: () => {
+      captureChanges++;
+    },
+    awaitingTranscript: () => false,
+    continuous: () => true,
+  });
+  try {
+    const tasks = Array.from({ length: 6 }, (_, index) => ({
+      target: String(index),
+      revision: 'r',
+    }));
+    const attempt = h.owner.startTaskSession(tasks);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(signal.aborted).toBe(false);
+    expect(stops).toBe(0);
+    expect(captureChanges).toBe(0);
+    await expect(attempt).rejects.toThrow('Choose at most five working entities.');
+  } finally {
+    release.resolve();
+    await turn;
+    retire();
+  }
+});
+
+it.each(['normal', 'retry', 'retire'] as const)(
+  'keeps edits made during a %s archive write with the displayed session',
+  async (mode) => {
+    const h = await setup();
+    h.owner.setInput('Previous input');
+    await h.owner.flush();
+    const id = h.owner.snapshot().id;
+    const task = expectDefined(
+      h.provider.commandTaskTarget(expectDefined(h.index.listNodes()[0]).target),
+    );
+    const persist = h.storage.write;
+    const paused = deferred<void>();
+    const release = deferred<void>();
+    let failed = false;
+    h.storage.write = async (key, text, previous) => {
+      if (key.kind === 'session' && previous === null) {
+        paused.resolve();
+        await release.promise;
+      }
+      if (mode !== 'normal' && !failed && text.includes('Updated while opening the new session')) {
+        failed = true;
+        throw new Error('Temporary archive write failure');
+      }
+      await persist(key, text, previous);
+    };
+    const handoff = h.owner.startTaskSession([task]);
+    await paused.promise;
+    h.owner.setInput('Updated while opening the new session');
+    release.resolve();
+    expect(await handoff).toBe(true);
+    expect(h.owner.snapshot().input).toBe('');
+    if (mode !== 'normal') {
+      expect(failed).toBe(true);
+      expect(h.owner.persistenceFailure()).not.toBeNull();
+      if (mode === 'retire') {
+        h.owner.dispose();
+        await h.owner.drained();
+      } else {
+        await h.tick();
+        expect(await h.owner.flush()).toBe(true);
+        expect(h.owner.persistenceFailure()).toBeNull();
+      }
+    }
+    const restored = await h.reopenOwner();
+    expect(restored.store.activeId()).toBe(h.owner.snapshot().id);
+    expect(restored.store.record(id)?.snapshot.input).toBe('Updated while opening the new session');
+  },
+);
+
 it('keeps real receipt/readback after post-write storage failure and never duplicates the applied create', async () => {
   const h = await setup();
   await stageCreate(h);

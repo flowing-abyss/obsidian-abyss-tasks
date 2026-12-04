@@ -39,6 +39,7 @@ import {
   useRealMoment,
 } from './helpers';
 import { commandSessionStorage } from './support/commandSessionStorage';
+import { notices } from './support/inspectorHarness';
 import { captureMenus, mockReadingView } from './support/linkEditHarness';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';
 import { scriptedWriteReview } from './support/scriptedWriteReview';
@@ -475,7 +476,7 @@ function enter(surface: Pick<CaptureSurface, 'input'>, text: string) {
     new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
   );
 }
-it('opens command mode with the clicked occurrence and keeps previously added tasks', async () => {
+it('opens a new command session for every menu handoff, even for the same occurrence', async () => {
   const h = await setup({
     'a.md': '- [ ] Same title\n  - [ ] Child only here\n- [ ] Same title\n',
   });
@@ -492,18 +493,23 @@ it('opens command mode with the clicked occurrence and keeps previously added ta
   await vi.waitFor(() => {
     expect(host.querySelector('.abyss-command-tree')?.textContent).toContain('Child only here');
   });
+  const firstId = h.owner.snapshot().id;
   coordinator.openOrFocus([second]);
   await vi.waitFor(() => {
-    expect(h.owner.snapshot().focus.map((f) => f.target)).toEqual([first.target, second.target]);
+    expect(h.owner.snapshot().focus.map((f) => f.target)).toEqual([second.target]);
   });
-  coordinator.openOrFocus([first]);
-  await flushMicrotasks(0);
-  expect(h.owner.snapshot().focus).toHaveLength(2);
+  const secondId = h.owner.snapshot().id;
+  expect(secondId).not.toBe(firstId);
+  coordinator.openOrFocus([second]);
+  await vi.waitFor(() => {
+    expect(h.owner.snapshot().id).not.toBe(secondId);
+  });
+  expect(h.owner.snapshot().focus.map((f) => f.target)).toEqual([second.target]);
   expect(h.owner.snapshot().exchanges).toHaveLength(0);
   await h.external('a.md', '- [ ] Replacement\n');
   expect(h.provider.commandTaskTarget(child.target)).toBeUndefined();
 });
-it('adds a batch to existing focus, retaining distinct occurrences without submitting a turn', async () => {
+it('opens a batch in its own session and resumes the previous proposal and input from history', async () => {
   const h = await setup({
     'a.md': '- [ ] Existing\n- [ ] Same title\n  - [ ] Child\n- [ ] Same title\n',
   });
@@ -511,20 +517,179 @@ it('adds a batch to existing focus, retaining distinct occurrences without submi
     .listNodes()
     .map((node) => expectDefined(h.provider.commandTaskTarget(node.target)));
   const existing = expectDefined(targets[0]);
-  const { coordinator } = await h.mountCoordinator();
-  coordinator.close();
+  const { coordinator, host, input } = await h.mountCoordinator();
   coordinator.openOrFocus([existing]);
   await vi.waitFor(() => {
     expect(h.owner.snapshot().focus.map((focus) => focus.target)).toEqual([existing.target]);
   });
-  coordinator.openOrFocus([...targets.slice(1), existing]);
+  enter({ input }, 'Create a parent with two children');
+  await vi.waitFor(() => {
+    expect(h.owner.snapshot().proposal.changes).toHaveLength(1);
+    expect(h.owner.snapshot().exchanges.length).toBeGreaterThan(0);
+  });
+  input.value = 'An unfinished instruction';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const previous = h.owner.snapshot();
+  coordinator.close();
+  const batch = targets.slice(1);
+  coordinator.openOrFocus([...batch, expectDefined(batch[0])]);
   await vi.waitFor(() => {
     expect(h.owner.snapshot().focus.map((focus) => focus.target)).toEqual(
-      targets.map((target) => target.target),
+      batch.map((target) => target.target),
     );
   });
-  expect(h.owner.snapshot().exchanges).toHaveLength(0);
+  const fresh = h.owner.snapshot();
+  expect(fresh.id).not.toBe(previous.id);
+  expect(fresh.proposal.changes).toEqual([]);
+  expect(fresh.exchanges).toEqual([]);
+  expect(fresh.input).toBe('');
+  expect(host.querySelector('[aria-label="Save proposal"]')).toBeNull();
+  expect(await h.owner.select(previous.id)).toBe(true);
+  expect(h.owner.snapshot()).toMatchObject({
+    input: 'An unfinished instruction',
+    focus: previous.focus,
+    exchanges: previous.exchanges,
+    recovery: 'live',
+  });
+  expect(h.owner.snapshot().proposal.changes).toHaveLength(1);
+  const resumedInput = expectDefined(
+    host.querySelector<HTMLTextAreaElement>('.abyss-capture-input'),
+  );
+  expect(resumedInput.value).toBe('An unfinished instruction');
+  resumedInput.value = '';
+  resumedInput.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(host.querySelector('[aria-label="Save proposal"]')).not.toBeNull();
+  expect(await h.read('a.md')).not.toContain('Parent');
 });
+it('uses the saved task revision even when the previous draft edits the same occurrence', async () => {
+  const h = await setup();
+  const task = expectDefined(
+    h.provider.commandTaskTarget(expectDefined(h.index.listNodes()[0]).target),
+  );
+  const result = await expectDefined(h.api.tasks.prepare)({
+    kind: 'edit',
+    target: task.target,
+    expectedRevision: task.revision,
+    operation: {
+      type: 'patch',
+      target: task.target,
+      patch: { markdownTitle: { type: 'set', value: 'Draft title' } },
+    },
+  });
+  if (!result.ok) throw new Error(result.error.message);
+  h.session.stage({ kind: 'task', plan: result.value });
+  const previous = h.owner.snapshot().id;
+  const { coordinator } = await h.mountCoordinator();
+  coordinator.openOrFocus([task]);
+  await vi.waitFor(() => {
+    expect(h.owner.snapshot().id).not.toBe(previous);
+  });
+  expect(h.owner.snapshot().focus).toEqual([{ kind: 'task', ...task }]);
+  expect(h.owner.snapshot().entities.tasks[0]?.tree.title).toBe('Existing');
+  expect(h.owner.snapshot().proposal.changes).toEqual([]);
+  expect(await h.read('a.md')).toBe('- [ ] Existing\n');
+});
+
+it('keeps the previous session intact when the selected batch contains a stale revision', async () => {
+  const h = await setup({ 'b.md': '- [ ] Other task\n' });
+  const tasks = h.index
+    .listNodes()
+    .map((node) => expectDefined(h.provider.commandTaskTarget(node.target)));
+  const { coordinator, input } = await h.mountCoordinator();
+  const messages: string[] = [];
+  notices(messages);
+  enter({ input }, 'Create a parent');
+  await vi.waitFor(() => {
+    expect(h.owner.snapshot().proposal.changes).toHaveLength(1);
+  });
+  await vi.waitFor(() => {
+    expect(h.owner.snapshot().status.kind).toBe('ready');
+  });
+  const previous = h.owner.snapshot();
+  await h.external('b.md', '- [ ] Updated task\n');
+  coordinator.openOrFocus(tasks);
+  await vi.waitFor(() => {
+    expect(messages).toHaveLength(1);
+  });
+  expect(h.owner.snapshot()).toMatchObject({
+    id: previous.id,
+    status: previous.status,
+    focus: previous.focus,
+    input: previous.input,
+    entities: previous.entities,
+  });
+  expect(await h.owner.confirm()).toBe(true);
+});
+
+it.each(['ordinary', 'command'] as const)(
+  'holds %s Enter, Send and blur while opening a menu session',
+  async (mode) => {
+    const h = await setup();
+    const task = expectDefined(
+      h.provider.commandTaskTarget(expectDefined(h.index.listNodes()[0]).target),
+    );
+    h.memory.active = mode === 'command';
+    h.allowOrdinaryWrites();
+    const opening = deferred<CommandSessionOwner>();
+    h.resolveOwner.mockImplementation(() => opening.promise);
+    const { coordinator, host, input } = await h.mountCoordinator();
+    const submit = vi.spyOn(h.owner, 'submit');
+    const writing = deferred<void>();
+    const resume = deferred<void>();
+    const persist = h.persisted.storage.write;
+    h.persisted.storage.write = async (...args) => {
+      writing.resolve();
+      await resume.promise;
+      await persist(...args);
+    };
+    const submitFromComposer = (): void => {
+      enter({ input }, 'Summarize this task');
+      host.querySelector<HTMLButtonElement>('[aria-label="Send"]')?.click();
+      input.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
+    };
+    try {
+      coordinator.openOrFocus([task]);
+      submitFromComposer();
+      await flushMicrotasks(0);
+      expect(h.ordinaryExecute).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      opening.resolve(h.owner);
+      await writing.promise;
+      submitFromComposer();
+      await flushMicrotasks(0);
+      expect(h.ordinaryExecute).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+    } finally {
+      opening.resolve(h.owner);
+      resume.resolve();
+    }
+    await vi.waitFor(() => {
+      expect(h.owner.snapshot().focus.map((focus) => focus.target)).toEqual([task.target]);
+    });
+  },
+);
+
+it('leaves ordinary capture and its input available when a menu selection is rejected', async () => {
+  const h = await setup();
+  const task = expectDefined(
+    h.provider.commandTaskTarget(expectDefined(h.index.listNodes()[0]).target),
+  );
+  h.memory.active = false;
+  const { coordinator, host, input } = await h.mountCoordinator();
+  input.value = 'Ordinary capture in progress';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const messages: string[] = [];
+  notices(messages);
+  coordinator.openOrFocus([{ ...task, revision: 'expired' }]);
+  await vi.waitFor(() => {
+    expect(messages).toHaveLength(1);
+  });
+  expect(host.querySelector('[aria-label="CommandMode"]')?.getAttribute('aria-pressed')).toBe(
+    'false',
+  );
+  expect(input.value).toBe('Ordinary capture in progress');
+});
+
 it('retains the first handoff when a later batch queued during opening exceeds the focus limit', async () => {
   const h = await setup({
     'a.md': Array.from({ length: 6 }, (_, index) => `- [ ] Task ${index}`).join('\n'),
@@ -535,10 +700,12 @@ it('retains the first handoff when a later batch queued during opening exceeds t
   const existing = expectDefined(targets[0]);
   const { coordinator } = await h.mountCoordinator();
   coordinator.close();
+  const messages: string[] = [];
+  notices(messages);
   coordinator.openOrFocus([existing]);
-  coordinator.openOrFocus(targets.slice(1));
+  coordinator.openOrFocus(targets);
   await vi.waitFor(() => {
-    expect(h.owner.snapshot().status.message).toBe('Choose at most five working entities.');
+    expect(messages).toContain('Choose at most five working entities.');
   });
   expect(h.owner.snapshot().focus.map((focus) => focus.target)).toEqual([existing.target]);
 });
