@@ -8,10 +8,14 @@ import { isRealmNode } from '../../ui/domRealm';
 import { isImeOwnedEvent } from '../../ui/ime';
 import { mountProjectCellEditorPosition } from './projectCellEditorPosition';
 
-interface ProjectCreationComposerOpenOptions {
-  readonly anchor: HTMLElement;
+interface ProjectCreationContext {
+  readonly source?: 'footer' | 'column';
   readonly statusId?: string;
   readonly statusLabel?: string;
+}
+
+interface ProjectCreationComposerOpenOptions extends ProjectCreationContext {
+  readonly anchor: HTMLElement;
 }
 
 interface ProjectCreationComposerOptions {
@@ -48,8 +52,7 @@ export class ProjectCreationComposer {
   private positionCleanup_abyssPrivate: (() => void) | undefined;
   private submitting_abyssPrivate = false;
   private destroyed_abyssPrivate = false;
-  private freshStatusId_abyssPrivate: string | undefined;
-  private freshStatusLabel_abyssPrivate: string | undefined;
+  private creationContext_abyssPrivate: ProjectCreationContext = {};
   private draft_abyssPrivate: RetainedDraft = {
     name: '',
     statusId: undefined,
@@ -61,7 +64,7 @@ export class ProjectCreationComposer {
 
   constructor(private readonly options_abyssPrivate: ProjectCreationComposerOptions) {}
 
-  open(options: ProjectCreationComposerOpenOptions): void {
+  open({ anchor, ...context }: ProjectCreationComposerOpenOptions): void {
     if (this.destroyed_abyssPrivate) return;
     if (this.surface_abyssPrivate !== undefined) {
       this.surface_abyssPrivate
@@ -69,14 +72,13 @@ export class ProjectCreationComposer {
         ?.focus();
       return;
     }
-    this.restoreDraftStatus_abyssPrivate(options);
-    this.freshStatusId_abyssPrivate = options.statusId;
-    this.freshStatusLabel_abyssPrivate = options.statusLabel;
-    this.anchor_abyssPrivate = options.anchor;
+    this.restoreDraftStatus_abyssPrivate(context);
+    this.creationContext_abyssPrivate = context;
+    this.anchor_abyssPrivate = anchor;
     this.render_abyssPrivate();
   }
 
-  private restoreDraftStatus_abyssPrivate(options: ProjectCreationComposerOpenOptions): void {
+  private restoreDraftStatus_abyssPrivate(options: ProjectCreationContext): void {
     if (
       this.submitting_abyssPrivate ||
       this.draft_abyssPrivate.recoveryPath !== undefined ||
@@ -84,7 +86,8 @@ export class ProjectCreationComposer {
     )
       return;
     const retained =
-      this.freshStatusId_abyssPrivate === options.statusId
+      this.creationContext_abyssPrivate.source === options.source &&
+      this.creationContext_abyssPrivate.statusId === options.statusId
         ? this.options_abyssPrivate
             .statuses()
             .find(({ id }) => id === this.draft_abyssPrivate.statusId)
@@ -179,8 +182,8 @@ export class ProjectCreationComposer {
     another.addEventListener('click', () => {
       this.draft_abyssPrivate = {
         name: '',
-        statusId: this.freshStatusId_abyssPrivate,
-        statusLabel: this.freshStatusLabel_abyssPrivate,
+        statusId: this.creationContext_abyssPrivate.statusId,
+        statusLabel: this.creationContext_abyssPrivate.statusLabel,
         recoveryPath: undefined,
         blockedPath: undefined,
         error: undefined,

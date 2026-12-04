@@ -1183,6 +1183,7 @@ export class ProjectsTableView {
         : this.context_abyssPrivate.settings.projects.statuses.find(({ id }) => id === statusId);
     this.creationComposer_abyssPrivate.open({
       anchor,
+      source: statusId === undefined ? 'footer' : 'column',
       ...(status === undefined
         ? {}
         : { statusId: status.id, statusLabel: projectStatusDisplayName(status) }),

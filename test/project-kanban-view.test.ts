@@ -4029,6 +4029,38 @@ describe('project Kanban overview', () => {
     expect(activeDocument.activeElement).toBe(input);
   });
 
+  it('uses the clicked column status when reopening a footer draft on the board', () => {
+    const { host, settings } = mountView();
+    const columnStatus = settings.projects.defaultStatusId;
+    const alternate = expectDefined(
+      settings.projects.statuses.find(({ id }) => id !== columnStatus),
+    );
+    clickView(host, 'Kanban');
+    expectDefined(host.querySelector<HTMLButtonElement>('.abyss-projects-new')).click();
+    const picker = expectDefined(
+      host.querySelector<HTMLSelectElement>('.abyss-project-creation-status'),
+    );
+    expect(picker.value).toBe(columnStatus);
+    picker.value = alternate.id;
+    picker.dispatchEvent(new Event('change'));
+    expectDefined(host.querySelector<HTMLInputElement>('.abyss-project-creation-name')).value =
+      'Retained project';
+    expectDefined(host.querySelector<HTMLButtonElement>('.abyss-project-creation-cancel')).click();
+
+    expectDefined(
+      host.querySelector<HTMLButtonElement>(
+        `.abyss-project-kanban-column[data-status-key="id:${columnStatus}"] .abyss-project-kanban-column-create`,
+      ),
+    ).click();
+
+    expect(host.querySelector<HTMLSelectElement>('.abyss-project-creation-status')?.value).toBe(
+      columnStatus,
+    );
+    expect(host.querySelector<HTMLInputElement>('.abyss-project-creation-name')?.value).toBe(
+      'Retained project',
+    );
+  });
+
   it('renders ordered compact card fields with shared progress and edits through the session', async () => {
     const { host, view, settings, applyEdits } = mountView();
     settings.projects.kanban = buildDefaultProjectKanbanSettings(settings.projects.table);
