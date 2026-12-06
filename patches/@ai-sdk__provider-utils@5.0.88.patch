@@ -1,5 +1,5 @@
 diff --git a/dist/experimental-decision/index.js b/dist/experimental-decision/index.js
-index 21ca744878294210dfb92e3d81d7ce3eeb04dbf8..2a04503ccfd759ca506f0fe26c8bd0df56f1e36f 100644
+index 6ebac62f1cc35e0fbd2a6bcd9649df51f033696b..da01582f39e2e1bf7fb0e8ab07a3de4113c55da0 100644
 --- a/dist/experimental-decision/index.js
 +++ b/dist/experimental-decision/index.js
 @@ -458,6 +458,10 @@ function addPattern(schema, regex, message, refs) {
@@ -30,7 +30,7 @@ index 21ca744878294210dfb92e3d81d7ce3eeb04dbf8..2a04503ccfd759ca506f0fe26c8bd0df
  			pattern += inCharGroup ? `${source[i]}\r\n` : `[${source[i]}\r\n]`;
  			continue;
 diff --git a/dist/experimental-evaluation/index.js b/dist/experimental-evaluation/index.js
-index a49d848c9ec26ee5b5909eabbf71ca6c1175d06c..d649c791ca287bd11334a7e75da7df9fc424d649 100644
+index 59afb58157f62c52b69f16aeebd4c755313a399d..b6338494829ccc86e1f9fef0607c39370efcf4a1 100644
 --- a/dist/experimental-evaluation/index.js
 +++ b/dist/experimental-evaluation/index.js
 @@ -458,6 +458,10 @@ function addPattern(schema, regex, message, refs) {
@@ -61,7 +61,7 @@ index a49d848c9ec26ee5b5909eabbf71ca6c1175d06c..d649c791ca287bd11334a7e75da7df9f
  			pattern += inCharGroup ? `${source[i]}\r\n` : `[${source[i]}\r\n]`;
  			continue;
 diff --git a/dist/experimental-extraction/index.js b/dist/experimental-extraction/index.js
-index ee71b6ce3b4073b9776a150f58be80227013f8ff..c36db3eda6e29f432230b4b484c5d0eb22f7f341 100644
+index 2276754fedccc8826150994f7f2d9c27d91dda85..d8c0cd53ef75facd8e6ff4691ace050d66c830e0 100644
 --- a/dist/experimental-extraction/index.js
 +++ b/dist/experimental-extraction/index.js
 @@ -466,6 +466,10 @@ function addPattern(schema, regex, message, refs) {
@@ -92,10 +92,10 @@ index ee71b6ce3b4073b9776a150f58be80227013f8ff..c36db3eda6e29f432230b4b484c5d0eb
  			pattern += inCharGroup ? `${source[i]}\r\n` : `[${source[i]}\r\n]`;
  			continue;
 diff --git a/dist/index.js b/dist/index.js
-index 909a3b712e2476b3ffe6a6909b4290a0f2592a5c..75e2f5a4ccafe8c8e56154f28974a30d2193b455 100644
+index 6a690d2b25464d314c12ce301ac90350fde55a7d..7938b6df9771d94673fc85a8399cd38a6b827f03 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -2591,6 +2591,10 @@ function addPattern(schema, regex, message, refs) {
+@@ -2623,6 +2623,10 @@ function addPattern(schema, regex, message, refs) {
  }
  function stringifyRegExpWithFlags(regex, refs) {
  	if (!refs.applyRegexFlags || !regex.flags) return regex.source;
@@ -106,7 +106,7 @@ index 909a3b712e2476b3ffe6a6909b4290a0f2592a5c..75e2f5a4ccafe8c8e56154f28974a30d
  	const flags = {
  		i: regex.flags.includes("i"),
  		m: regex.flags.includes("m"),
-@@ -2625,15 +2629,6 @@ function stringifyRegExpWithFlags(regex, refs) {
+@@ -2657,15 +2661,6 @@ function stringifyRegExpWithFlags(regex, refs) {
  				continue;
  			}
  		}
@@ -123,7 +123,7 @@ index 909a3b712e2476b3ffe6a6909b4290a0f2592a5c..75e2f5a4ccafe8c8e56154f28974a30d
  			pattern += inCharGroup ? `${source[i]}\r\n` : `[${source[i]}\r\n]`;
  			continue;
 diff --git a/src/to-json-schema/zod3-to-json-schema/parsers/string.ts b/src/to-json-schema/zod3-to-json-schema/parsers/string.ts
-index a4b98dc98f312ea8661e11e28d55a6b3566b9b02..9770dcba8b498c172b58bf84e4cf04470cd9d455 100644
+index accd9408be5299c24b15414e2623275439fe6ea6..ca0ae16bd2905ea5dd581e687d298062abb25f1c 100644
 --- a/src/to-json-schema/zod3-to-json-schema/parsers/string.ts
 +++ b/src/to-json-schema/zod3-to-json-schema/parsers/string.ts
 @@ -345,6 +345,10 @@ function stringifyRegExpWithFlags(regex: RegExp, refs: Refs): string {

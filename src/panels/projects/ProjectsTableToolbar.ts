@@ -549,7 +549,7 @@ export class ProjectsTableToolbar {
       label: () => projectDateDisplayLabel(active()),
       ariaLabel: `Date display for ${label}`,
       onSelect: (event, run, ownChild) => {
-        const trigger = event.currentTarget as HTMLElement | null;
+        const trigger = event.currentTarget;
         const menu = new Menu();
         configureProjectDateDisplayMenu(menu, {
           active: active(),
@@ -560,7 +560,7 @@ export class ProjectsTableToolbar {
         let releaseChild = (): void => undefined;
         menu.onHide(() => {
           releaseChild();
-          if (trigger?.instanceOf(HTMLElement) === true && trigger.isConnected) {
+          if (isRealmHTMLElement(trigger) && trigger.isConnected) {
             trigger.focus({ preventScroll: true });
           }
         });

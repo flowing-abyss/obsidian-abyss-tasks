@@ -39,6 +39,7 @@ import {
 import type { Project } from '../src/projects/types';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import type { ProjectsSettings } from '../src/settings/types';
+import { isRealmHTMLElement } from '../src/ui/domRealm';
 import {
   appWithFiles,
   expectDefined,
@@ -510,7 +511,7 @@ function directViewOptionRows(host: HTMLElement): HTMLElement[] {
   const popover = expectDefined(host.querySelector<HTMLElement>('.abyss-view-state-popover'));
   return Array.from(popover.children).filter(
     (child): child is HTMLElement =>
-      child.instanceOf(HTMLElement) && child.classList.contains('abyss-view-state-row'),
+      isRealmHTMLElement(child) && child.classList.contains('abyss-view-state-row'),
   );
 }
 

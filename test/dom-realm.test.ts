@@ -41,6 +41,25 @@ describe('isRealmHTMLElement', () => {
       iframe.remove();
     }
   });
+
+  it('recognizes popout inputs after the main document adopts them', () => {
+    const frame = document.body.createEl('iframe');
+    try {
+      const popout = frame.contentDocument?.defaultView;
+      if (popout == null) throw new Error('missing iframe realm');
+      // Obsidian initializes each popout's Node prototype. The mocks initialize only the main one.
+      Object.defineProperty(popout.Node.prototype, 'constructorWin', { value: popout });
+      const input = popout.document.createElementNS('http://www.w3.org/1999/xhtml', 'input');
+      document.adoptNode(input);
+
+      expect(input.ownerDocument).toBe(document);
+      expect(input).not.toBeInstanceOf(HTMLInputElement);
+      expect(isRealmNode(input, 'HTMLInputElement')).toBe(true);
+      expect(isRealmNode(input, 'HTMLButtonElement')).toBe(false);
+    } finally {
+      frame.remove();
+    }
+  });
 });
 
 it('checks specific DOM node types in the owning window, including its document', () => {

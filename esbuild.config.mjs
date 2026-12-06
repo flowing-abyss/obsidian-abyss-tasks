@@ -12,6 +12,8 @@ const { mainJsBudgetBytes: MAIN_JS_BUDGET_BYTES } = JSON.parse(
 const chartsEntry = fileURLToPath(import.meta.resolve('@tanstack/charts'));
 const chartsRequire = createRequire(chartsEntry);
 const arrayRequire = createRequire(chartsRequire.resolve('d3-array'));
+const aiEntry = fileURLToPath(import.meta.resolve('ai'));
+const gatewayEntry = createRequire(aiEntry).resolve('@ai-sdk/gateway');
 const sdkRequire = createRequire(fileURLToPath(import.meta.resolve('@ai-sdk/openai')));
 const cerebrasRequire = createRequire(fileURLToPath(import.meta.resolve('@ai-sdk/cerebras')));
 const providerUtilsEntry = sdkRequire.resolve('@ai-sdk/provider-utils');
@@ -43,6 +45,9 @@ const thirdPartyNotices = combineNotices([
   ),
   dependencyNotice('jose', fileURLToPath(import.meta.resolve('jose')), 'LICENSE.md'),
   dependencyNotice('rrule', fileURLToPath(import.meta.resolve('rrule')), 'LICENCE'),
+  dependencyNotice('ai', aiEntry, 'LICENSE'),
+  dependencyNotice('@ai-sdk/gateway', gatewayEntry, 'LICENSE'),
+  dependencyNotice('@vercel/oidc', createRequire(gatewayEntry).resolve('@vercel/oidc'), 'LICENSE'),
   dependencyNotice(
     '@ai-sdk/openai',
     fileURLToPath(import.meta.resolve('@ai-sdk/openai')),
@@ -71,7 +76,7 @@ const thirdPartyNotices = combineNotices([
   ),
   dependencyNotice('zod', fileURLToPath(import.meta.resolve('zod')), 'LICENSE'),
   dependencyNotice('@ai-sdk/provider', sdkRequire.resolve('@ai-sdk/provider'), 'LICENSE'),
-  providerUtilsNotice(),
+  ...providerUtilsNotices(),
   dependencyNotice(
     'eventsource-parser',
     providerUtilsRequire.resolve('eventsource-parser'),
@@ -226,8 +231,6 @@ function checkSizeBudget(metafile) {
 
 function dependencyNotice(name, entry, licenseFile) {
   const { directory, pkg } = installedPackage(name, entry);
-  const license = readFileSync(path.join(directory, licenseFile), 'utf8').trim();
-  if (license.length === 0) throw new Error(`The installed license for ${name} is empty`);
   const zodImportNotice = providerEntries.has(entry)
     ? '\nModified by Abyss Tasks: the bundle uses direct Zod namespace imports.'
     : '';
@@ -237,31 +240,43 @@ function dependencyNotice(name, entry, licenseFile) {
       : '';
   return {
     attribution: `Package: ${name}@${pkg.version}\nLicense: ${pkg.license}${zodImportNotice}${modification}`,
-    license,
+    license: installedLicense(directory, licenseFile),
   };
 }
 
-// provider-utils5.0.86 omits LICENSE from its package. Its official vercel/ai
-// monorepo uses the identical Vercel Apache notice installed with ai7.0.186.
+function installedLicense(directory, file) {
+  const licensePath = path.join(directory, file);
+  const license = readFileSync(licensePath, 'utf8').trim();
+  if (license.length === 0) throw new Error(`The installed license is empty at ${licensePath}`);
+  return license;
+}
+
+// @ai-sdk/provider-utils@5.0.88 omits a root LICENSE. The vercel/ai repository
+// at that tag uses the same Vercel Apache notice as the installed ai@7.1.1.
 // Full Apache terms are included by OpenRouter's installed LICENSE above.
-function providerUtilsNotice() {
-  const { pkg } = installedPackage('@ai-sdk/provider-utils', providerUtilsEntry);
-  const shared = installedPackage('ai', fileURLToPath(import.meta.resolve('ai')));
+function providerUtilsNotices() {
+  const { directory, pkg } = installedPackage('@ai-sdk/provider-utils', providerUtilsEntry);
+  const shared = installedPackage('ai', aiEntry);
   if (
-    pkg.version !== '5.0.86' ||
-    shared.pkg.version !== '7.0.186' ||
+    pkg.version !== '5.0.88' ||
+    shared.pkg.version !== '7.1.1' ||
     pkg.license !== 'Apache-2.0' ||
     shared.pkg.license !== 'Apache-2.0'
   )
     throw new Error(
       'Recheck the provider-utils shared license attribution after dependency changes.',
     );
-  const notice = readFileSync(path.join(shared.directory, 'LICENSE'), 'utf8').trim();
-  if (notice.length === 0) throw new Error('The shared AI SDK license notice is empty.');
-  return {
-    attribution: `Package: @ai-sdk/provider-utils@${pkg.version}\nLicense: ${pkg.license}\nModified by Abyss Tasks: legacy multiline regex flag expansion explicitly rejects unsupported lookbehind; see the pinned pnpm patch.\nShared notice source: installed ai@${shared.pkg.version}/LICENSE; https://github.com/vercel/ai/blob/main/LICENSE`,
-    license: notice,
-  };
+  return [
+    {
+      attribution: `Package: @ai-sdk/provider-utils@${pkg.version}\nLicense: ${pkg.license}\nModified by Abyss Tasks: legacy multiline regex flag expansion explicitly rejects unsupported lookbehind; see the pinned pnpm patch.\nShared notice source: installed ai@${shared.pkg.version}/LICENSE; https://github.com/vercel/ai/blob/@ai-sdk/provider-utils@${pkg.version}/LICENSE`,
+      license: installedLicense(shared.directory, 'LICENSE'),
+    },
+    {
+      attribution:
+        'Component: zod-to-json-schema (vendored by @ai-sdk/provider-utils and @openrouter/ai-sdk-provider)\nLicense: ISC',
+      license: installedLicense(directory, 'src/to-json-schema/zod3-to-json-schema/LICENSE'),
+    },
+  ];
 }
 
 function combineNotices(notices) {

@@ -16,6 +16,7 @@ import {
 } from '../src/tasks';
 import { TaskApplicationService } from '../src/tasks/application/TaskApplicationService';
 import { clockFrom } from '../src/tasks/domain/clock';
+import { isRealmHTMLElement } from '../src/ui/domRealm';
 import { TrackingTicker } from '../src/ui/timeTracking/TrackingTicker';
 import {
   appWithFiles,
@@ -262,7 +263,7 @@ describe('CenterPanel multi-selection', () => {
         .takeRecords()
         .filter(
           (record) =>
-            record.target.instanceOf(HTMLElement) &&
+            isRealmHTMLElement(record.target) &&
             record.target.classList.contains('abyss-selection-live'),
         );
 

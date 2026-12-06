@@ -87,6 +87,7 @@ Other views cover completion, deadlines, project aging and dependencies.
 - [x] Improve individual project views.
 - [x] Add a public API.
 - [x] Add AI integration and voice input.
+- [ ] Add task reminders once Obsidian releases its Notifications API.
 - [ ] Add hybrid search alongside fuzzy search.
 
 ## Contributing

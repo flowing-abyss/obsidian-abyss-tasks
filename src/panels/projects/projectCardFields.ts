@@ -9,6 +9,7 @@ import {
 } from '../../projects/projectFields';
 import { sameProjectPropertyName } from '../../projects/projectPropertyNames';
 import type { Project } from '../../projects/types';
+import { isRealmHTMLElement } from '../../ui/domRealm';
 import { showMenuAtMouseEventWithFocus } from '../../ui/nativeMenuFocus';
 import type { ViewOption, ViewOptionAction, ViewOptionsRow } from '../../ui/ViewOptionsPopover';
 import { configureProjectDateDisplayMenu, projectDateDisplayLabel } from './projectColumnMenu';
@@ -158,7 +159,7 @@ function fieldDateAction<TSettings extends ProjectCardFieldSettings>(
     label: () => projectDateDisplayLabel(active()),
     ariaLabel: `Date display for ${labelFor(context, field.id)}`,
     onSelect: (event, run, ownChild) => {
-      const trigger = event.currentTarget as HTMLElement | null;
+      const trigger = event.currentTarget;
       const menu = new Menu();
       configureProjectDateDisplayMenu(menu, {
         active: active(),
@@ -173,7 +174,7 @@ function fieldDateAction<TSettings extends ProjectCardFieldSettings>(
       let releaseChild = (): void => undefined;
       menu.onHide(() => {
         releaseChild();
-        if (trigger?.instanceOf(HTMLElement) === true && trigger.isConnected) {
+        if (isRealmHTMLElement(trigger) && trigger.isConnected) {
           trigger.focus({ preventScroll: true });
         }
       });

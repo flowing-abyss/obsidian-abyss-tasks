@@ -1,4 +1,5 @@
 import { localDate, localTime } from '../../tasks';
+import { isRealmHTMLElement } from '../../ui/domRealm';
 import type { CaptureTarget } from '../../ui/taskCapture/CaptureTargetResolver';
 import { minutesToPixels, timeStringToMinutes } from '../../views/timegrid/layout';
 
@@ -44,12 +45,9 @@ export function captureTargetForCalendarPlacement(
 }
 
 function captureWrapper(parent: HTMLElement, className: string): HTMLElement {
-  const ownerWindow = parent.ownerDocument.defaultView;
   const current = [...parent.children].find(
     (candidate): candidate is HTMLElement =>
-      ownerWindow != null &&
-      candidate.instanceOf(ownerWindow.HTMLElement) &&
-      candidate.classList.contains(className),
+      isRealmHTMLElement(candidate) && candidate.classList.contains(className),
   );
   return current ?? parent.createDiv({ cls: className });
 }

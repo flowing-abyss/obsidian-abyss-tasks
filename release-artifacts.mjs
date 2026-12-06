@@ -21,16 +21,12 @@ let optimized;
 try {
   optimized = await postcss([
     cssnano({
-      preset: [
-        'default',
-        {
-          // Own the existing default targets; do not discover a caller's Browserslist config.
-          overrideBrowserslist: ['> 0.5%', 'last 2 versions', 'Firefox ESR', 'not dead'],
-          stats: {},
-          minifySelectors: false,
-          svgo: false,
-        },
-      ],
+      browserslist: {
+        // Own the existing default targets; do not discover a caller's Browserslist config.
+        query: ['> 0.5%', 'last 2 versions', 'Firefox ESR', 'not dead'],
+        stats: {},
+      },
+      disable: ['minifySelectors'],
     }),
   ]).process(compactCss, { from: undefined });
 } catch (cause) {

@@ -1,3 +1,4 @@
+import { isRealmHTMLElement } from '../../src/ui/domRealm';
 import { frames, waitFor } from './native-helpers.ts';
 import type { Measure } from './native-scenarios.ts';
 
@@ -176,7 +177,7 @@ function hit(row: ReadyRow, scroll: HTMLElement, surface: Surface): HTMLElement 
   if (end <= start || x >= scroll.ownerDocument.documentElement.clientWidth) return;
   const y = (start + end) / 2;
   const target = scroll.ownerDocument.elementFromPoint(x, y);
-  if (target !== null && target.instanceOf(HTMLElement) && row.label.contains(target)) {
+  if (isRealmHTMLElement(target) && row.label.contains(target)) {
     const control = target.closest('a, button, [role="button"], [role="link"]');
     if (control === null || control === row.label || !row.label.contains(control)) return target;
   }

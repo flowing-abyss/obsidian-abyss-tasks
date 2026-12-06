@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import type { ShortcutActionId } from '../src/settings/shortcuts';
 import type { TaskCommandResult, TaskIndexEvent } from '../src/tasks';
 import { systemClock } from '../src/tasks/domain/clock';
+import { isRealmHTMLElement } from '../src/ui/domRealm';
 import { InteractionRegistry, type InteractionOwnershipPort } from '../src/ui/interactionOwnership';
 import { PanelShortcutRouter } from '../src/ui/panelShortcutRouter';
 import { rebuildTaskSelection, rootTaskRef } from '../src/ui/taskSelection';
@@ -519,7 +520,7 @@ describe('tracked sessions popover', () => {
       expect(rowShape(running).duration).toBe('+1h 35m 33s');
       const written = observer.takeRecords().map((record) => {
         const { target } = record;
-        return (target.instanceOf(HTMLElement) ? target : target.parentElement)?.className;
+        return (isRealmHTMLElement(target) ? target : target.parentElement)?.className;
       });
       expect(written.length).toBeGreaterThan(0);
       expect([...new Set(written)]).toEqual(['abyss-time-row-duration']);

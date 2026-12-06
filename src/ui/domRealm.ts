@@ -12,10 +12,16 @@ export function isRealmNode<K extends NodeType>(
   type: K,
 ): target is InstanceType<(typeof window)[K]> {
   if (target == null || !('ownerDocument' in target)) return false;
-  const node = target as Node & { readonly defaultView?: Document['defaultView'] };
-  if (typeof node.instanceOf === 'function' && node.instanceOf(window[type])) return true;
-  const realm = node.ownerDocument?.defaultView ?? node.defaultView;
-  return realm != null && target instanceof realm[type];
+  const node = target as {
+    readonly ownerDocument: Node['ownerDocument'];
+    readonly constructorWin?: Document['defaultView'];
+    readonly defaultView?: Document['defaultView'];
+  };
+  const ownerWindow = node.ownerDocument?.defaultView ?? node.defaultView;
+  if (ownerWindow != null && target instanceof ownerWindow[type]) return true;
+  // An adopted node retains the prototypes of its creation window.
+  const creationWindow = node.constructorWin;
+  return creationWindow != null && target instanceof creationWindow[type];
 }
 
 export function isRealmHTMLElement(target: EventTarget | null): target is HTMLElement {

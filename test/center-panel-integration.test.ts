@@ -34,6 +34,7 @@ import type {
 import { localDate, localTime, rootTaskNodeSnapshot } from '../src/tasks';
 import type { TaskQuery } from '../src/tasks/application/TaskApplicationApi';
 import { TaskModal } from '../src/ui/TaskModal';
+import { isRealmHTMLElement } from '../src/ui/domRealm';
 import { InteractionRegistry, type InteractionOwnershipPort } from '../src/ui/interactionOwnership';
 import { PanelShortcutRouter } from '../src/ui/panelShortcutRouter';
 import { TrackingTicker } from '../src/ui/timeTracking/TrackingTicker';
@@ -254,7 +255,7 @@ function returnToTasksMode(state: AppState): void {
 
 function visibleChildren(element: HTMLElement): HTMLElement[] {
   return [...element.children].filter(
-    (child): child is HTMLElement => child.instanceOf(HTMLElement) && child.hidden === false,
+    (child): child is HTMLElement => isRealmHTMLElement(child) && child.hidden === false,
   );
 }
 

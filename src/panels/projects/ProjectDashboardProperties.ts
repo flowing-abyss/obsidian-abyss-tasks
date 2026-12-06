@@ -14,6 +14,7 @@ import { projectTrackedDisplayValue } from '../../projects/projectTableModel';
 import { effectiveProjectTableDateDisplay } from '../../projects/projectTableSettings';
 import type { Project } from '../../projects/types';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
+import { isRealmNode } from '../../ui/domRealm';
 import { localSearchSurfaceIsVisible } from '../../ui/localSearchKeys';
 import { createProjectDateParts } from '../../ui/projectDateParts';
 import { projectMetadataText } from '../../ui/projectPropertyValuePresentation';
@@ -361,14 +362,8 @@ export class ProjectDashboardProperties {
     };
     edit.addEventListener('click', open);
     row.addEventListener('click', (event) => {
-      const target = event.target as Node | null;
-      const ownerWindow = row.ownerDocument.defaultView;
-      if (
-        ownerWindow !== null &&
-        target?.instanceOf(ownerWindow.Element) === true &&
-        target.closest('a, button, input') !== null
-      )
-        return;
+      const target = event.target;
+      if (isRealmNode(target, 'Element') && target.closest('a, button, input') !== null) return;
       open();
     });
     return row;

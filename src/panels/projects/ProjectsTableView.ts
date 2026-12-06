@@ -2670,9 +2670,8 @@ export class ProjectsTableView {
   }
 
   private readonly handleOverviewBackgroundClick_abyssPrivate = (event: MouseEvent): void => {
-    const ownerWindow = this.root_abyssPrivate.ownerDocument.defaultView;
-    const target = event.target as Node | null;
-    if (ownerWindow === null || target?.instanceOf(ownerWindow.Element) !== true) return;
+    const target = event.target;
+    if (!isRealmNode(target, 'Element')) return;
     if (
       !target.matches(
         [

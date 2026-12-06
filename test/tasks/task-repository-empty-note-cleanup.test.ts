@@ -236,9 +236,9 @@ describe('explicit deletion cleanup of configured task notes', () => {
 
 it('publishes committed task deletion before trash and never after removal', async () => {
   const h = await harness();
-  h.trashFile.mockImplementation(async (file) => {
+  h.trashFile.mockImplementation((file) => {
     expect(h.install).toHaveBeenCalledExactlyOnceWith(historical, '');
-    await h.hostTrash(file);
+    return h.hostTrash(file);
   });
   await h.remove();
   expect(h.install).toHaveBeenCalledOnce();
@@ -246,7 +246,7 @@ it('publishes committed task deletion before trash and never after removal', asy
 
 it('does not report confirmed cleanup when the host leaves the same file present', async () => {
   const h = await harness();
-  h.trashFile.mockResolvedValue();
+  h.trashFile.mockResolvedValue(false);
   expect(await h.remove()).toMatchObject({
     type: 'committed',
     changed: true,

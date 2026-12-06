@@ -3951,7 +3951,7 @@ describe('ProjectsTableView', () => {
     const widthsWhenRowsAttach: string[] = [];
     const appendChild = body.appendChild.bind(body);
     vi.spyOn(body, 'appendChild').mockImplementation((node) => {
-      if (node.instanceOf(HTMLTableRowElement)) widthsWhenRowsAttach.push(name.style.width);
+      if (node.nodeName === 'TR') widthsWhenRowsAttach.push(name.style.width);
       return appendChild(node);
     });
 

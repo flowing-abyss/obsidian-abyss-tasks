@@ -1,5 +1,6 @@
 import { setIcon } from 'obsidian';
 import { anchoredPlacement } from './anchoredPlacement';
+import { isRealmHTMLElement } from './domRealm';
 import { noInteractionOwnership, type InteractionOwnershipPort } from './interactionOwnership';
 
 export interface ViewOptionAction {
@@ -83,11 +84,7 @@ function closeRow(row: HTMLElement): void {
 
 function closeSiblingRows(host: HTMLElement, retained: HTMLElement): void {
   for (const child of host.children) {
-    if (
-      child !== retained &&
-      child.instanceOf(HTMLElement) &&
-      child.hasClass('abyss-view-state-row')
-    ) {
+    if (child !== retained && isRealmHTMLElement(child) && child.hasClass('abyss-view-state-row')) {
       closeRow(child);
     }
   }
@@ -340,7 +337,7 @@ function reconcileMultiOptionOrder(
 }
 
 function restoreContainedFocus(host: HTMLElement, focused: Element | null): void {
-  if (focused?.instanceOf(HTMLElement) !== true || !focused.isConnected) return;
+  if (!isRealmHTMLElement(focused) || !focused.isConnected) return;
   if (!host.contains(focused) || host.ownerDocument.activeElement === focused) return;
   focused.focus({ preventScroll: true });
 }
