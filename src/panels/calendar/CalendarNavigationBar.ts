@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiText } from '../../i18n/uiMessages';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
 import { isRealmHTMLElement } from '../../ui/domRealm';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
@@ -32,6 +33,7 @@ interface CalendarNavigationElements {
 }
 
 const VIEW_LABELS: Record<CalViewType, string> = { today: 'Day', week: 'Week', month: 'Month' };
+const viewLabel = (view: CalViewType): string => uiText(VIEW_LABELS[view]);
 const VIEW_ICONS: Record<CalViewType, string> = {
   today: 'calendar',
   week: 'calendar-range',
@@ -104,7 +106,7 @@ export class CalendarNavigationBar {
     setIcon(nextButton, 'chevron-right');
     const actions = nav.createDiv({ cls: 'abyss-cal-nav-right' });
     const todayButton = actions.createEl('button', { cls: 'abyss-cal-nav-today' });
-    this.labelControl_abyssPrivate(todayButton, 'Today', 'locate-fixed');
+    this.labelControl_abyssPrivate(todayButton, uiText('Today'), 'locate-fixed');
     this.renderViewSwitcher_abyssPrivate(actions);
     this.elements_abyssPrivate = { monthButton, fullTitle, compactTitle, yearButton };
 
@@ -183,7 +185,7 @@ export class CalendarNavigationBar {
         cls: `abyss-cal-view-btn${callbacks.view() === view ? ' is-active' : ''}`,
         attr: { 'aria-pressed': String(callbacks.view() === view) },
       });
-      this.labelControl_abyssPrivate(button, VIEW_LABELS[view], VIEW_ICONS[view]);
+      this.labelControl_abyssPrivate(button, viewLabel(view), VIEW_ICONS[view]);
       this.viewButtons_abyssPrivate.set(view, button);
       button.addEventListener('click', () => {
         callbacks.onSelectView(view, button);

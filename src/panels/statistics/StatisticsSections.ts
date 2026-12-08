@@ -1,3 +1,4 @@
+import { uiText } from '../../i18n/uiMessages';
 import type {
   StatisticsChartModel,
   StatisticsSection,
@@ -104,7 +105,7 @@ export class StatisticsSections {
   } {
     const element = staging.createEl('section', { cls: 'abyss-statistics-section' });
     const heading = element.createDiv({ cls: 'abyss-statistics-section-heading' });
-    heading.createEl('h3', { text: model.title });
+    heading.createEl('h3', { text: uiText(model.title) });
     if (model.reading !== undefined)
       heading.createDiv({ cls: 'abyss-statistics-context', text: model.reading });
     this.legend_abyssPrivate(element, model);

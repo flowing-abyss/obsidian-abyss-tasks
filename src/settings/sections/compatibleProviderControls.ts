@@ -1,5 +1,6 @@
 import { Setting, type App } from 'obsidian';
 import { compatibleBase, type CompatibleRole } from '../../ai/providers/compatibleProfile';
+import { uiText } from '../../i18n/uiMessages';
 import { renderProviderSecret } from './providerSecretControl';
 
 interface Controls {
@@ -15,11 +16,13 @@ export function renderCompatibleControls(container: HTMLElement, controls: Contr
   let revision = 0;
   const values = controls.read();
   new Setting(container)
-    .setName('API base URL')
+    .setName(uiText('API base URL'))
     .setDesc(
       controls.role === 'agent'
-        ? 'Desktop server for Chat Completions and tool calls. Include the API path, such as /v1.'
-        : 'Desktop server for audio/transcriptions. Include the API path, such as /v1.',
+        ? uiText(
+            'Desktop server for Chat Completions and tool calls. Include the API path, such as /v1.',
+          )
+        : uiText('Desktop server for audio/transcriptions. Include the API path, such as /v1.'),
     )
     .addText((text) => {
       text.inputEl.setAttribute('aria-label', `${name} API base URL`);
@@ -37,14 +40,18 @@ export function renderCompatibleControls(container: HTMLElement, controls: Contr
           renderKey();
         });
     });
-  new Setting(container).setName(name === 'Agent' ? 'Model' : 'Voice model').addText((text) => {
-    text.inputEl.setAttribute('aria-label', `${name} model`);
-    text.inputEl.maxLength = 200;
-    text.setValue(typeof values['model'] === 'string' ? values['model'] : '').onChange((model) => {
-      if (!controls.signal.aborted) controls.write({ ...controls.read(), model });
+  new Setting(container)
+    .setName(name === 'Agent' ? uiText('Model') : uiText('Voice model'))
+    .addText((text) => {
+      text.inputEl.setAttribute('aria-label', `${name} model`);
+      text.inputEl.maxLength = 200;
+      text
+        .setValue(typeof values['model'] === 'string' ? values['model'] : '')
+        .onChange((model) => {
+          if (!controls.signal.aborted) controls.write({ ...controls.read(), model });
+        });
     });
-  });
-  const row = new Setting(container).setName('API key (optional)');
+  const row = new Setting(container).setName(uiText('API key (optional)'));
   function renderKey(): void {
     const ticket = ++revision;
     row.controlEl.empty();
@@ -52,11 +59,11 @@ export function renderCompatibleControls(container: HTMLElement, controls: Contr
     const baseURL = compatibleBase(profile['baseURL']);
     if (baseURL === undefined) {
       row.setDesc(
-        'Enter an HTTP or HTTPS API base URL without credentials, a query, or a fragment.',
+        uiText('Enter an HTTP or HTTPS API base URL without credentials, a query, or a fragment.'),
       );
       return;
     }
-    row.setDesc('Leave empty for a server without authentication.');
+    row.setDesc(uiText('Leave empty for a server without authentication.'));
     const secret = profile['secret'];
     const id =
       typeof secret === 'object' &&

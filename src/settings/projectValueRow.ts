@@ -1,4 +1,5 @@
 import { DropdownComponent, setIcon } from 'obsidian';
+import { uiText } from '../i18n/uiMessages';
 import { registerSettingsDragHandlers } from './settingsCard';
 
 export interface ProjectValueRowOptions {
@@ -94,7 +95,7 @@ function renderColor(row: HTMLElement, options: ProjectValueRowOptions): HTMLInp
 
 function renderAppearance(row: HTMLElement, options: ProjectValueRowOptions): HTMLSelectElement {
   const appearance = new DropdownComponent(row)
-    .addOptions({ badge: 'Badge', text: 'Text', dot: 'Dot' })
+    .addOptions({ badge: uiText('Badge'), text: uiText('Text'), dot: uiText('Dot') })
     .setValue(options.display ?? 'badge').selectEl;
   appearance.addClasses(['dropdown', 'abyss-project-value-appearance']);
   appearance.setAttribute('aria-label', `Appearance for ${options.label}`);
@@ -120,7 +121,7 @@ function renderLeftPanel(
     },
   });
   input.checked = options.onLeftPanel;
-  label.createSpan({ text: 'Left panel' });
+  label.createSpan({ text: uiText('Left panel') });
   return { input, label };
 }
 
@@ -154,7 +155,7 @@ export function renderProjectValueRow(options: ProjectValueRowOptions): ProjectV
     type: options.valueType,
     label: `Value for ${options.label}`,
     focusKey: 'value',
-    placeholder: 'Value',
+    placeholder: uiText('Value'),
     value: options.value,
   });
   const displayName = renderTextControl(row, {
@@ -162,7 +163,7 @@ export function renderProjectValueRow(options: ProjectValueRowOptions): ProjectV
     type: 'text',
     label: `Display name for ${options.label}`,
     focusKey: 'display-name',
-    placeholder: 'Display name',
+    placeholder: uiText('Display name'),
     value: options.displayName ?? '',
   });
   const color = renderColor(row, options);

@@ -1,3 +1,4 @@
+import { uiText } from '../../i18n/uiMessages';
 import type { StatisticsViewId, StatisticsViewModel } from '../../statistics';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
@@ -66,7 +67,10 @@ export class StatisticsDetails {
       preferred: 'below-end',
       cls: 'abyss-statistics-details',
       ownership: this.ownership_abyssPrivate,
-      attr: { role: 'dialog', 'aria-label': `About ${model.title}` },
+      attr: {
+        role: 'dialog',
+        'aria-label': uiText('About {title}', { title: uiText(model.title) }),
+      },
       onClose: (restore) => {
         this.popover_abyssPrivate = undefined;
         if (restore && anchor.isConnected) anchor.focus({ preventScroll: true });
@@ -74,7 +78,7 @@ export class StatisticsDetails {
     });
     this.popover_abyssPrivate = popover;
     const element = popover.element;
-    element.createEl('h3', { text: `About ${model.title}` });
+    element.createEl('h3', { text: uiText('About {title}', { title: uiText(model.title) }) });
     for (const paragraph of HELP[model.view]) element.createEl('p', { text: paragraph });
     popover.reposition();
   }

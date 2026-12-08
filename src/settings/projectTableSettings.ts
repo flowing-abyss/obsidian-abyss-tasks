@@ -1,4 +1,5 @@
 import { Component, Notice, setIcon, Setting, type App } from 'obsidian';
+import { uiText } from '../i18n/uiMessages';
 import type { ProjectPropertyCatalog } from '../projects/ObsidianProjectProperties';
 import type {
   ProjectColumn,
@@ -309,7 +310,7 @@ function renderColumnSummary(summary: HTMLElement, context: ColumnRenderContext)
   if (column.id === 'progress' || column.id === 'tracked') {
     sourceElement.createSpan({
       cls: 'abyss-project-column-source-badge abyss-project-column-auto',
-      text: 'Auto',
+      text: uiText('Auto'),
     });
   }
   const label = summary.createEl('input', {
@@ -579,14 +580,14 @@ function renderAddPropertyControl(context: AddPropertyContext): () => void {
     cls: 'abyss-project-column-add-input',
     attr: {
       type: 'text',
-      placeholder: 'Add property',
+      placeholder: uiText('Add property'),
       'aria-label': 'Add project property column',
       autocomplete: 'off',
     },
   });
   const add = addRow.createEl('button', {
     cls: 'abyss-project-column-add mod-cta',
-    text: 'Add property',
+    text: uiText('Add property'),
     attr: { type: 'button' },
   });
   const choose = (property: string): void => {
@@ -696,7 +697,7 @@ export function renderProjectTableSettings(options: RenderProjectTableSettingsOp
     for (const refresh of sourceRefreshes) refresh();
   };
   const section = options.container.createDiv({ cls: 'abyss-project-table-settings' });
-  section.createEl('h4', { text: 'Project properties' });
+  section.createEl('h4', { text: uiText('Project properties') });
   const feedback = section.createDiv({
     cls: 'abyss-project-table-settings-error',
     attr: { role: 'status', 'aria-live': 'polite' },
@@ -727,8 +728,8 @@ export function renderProjectTableSettings(options: RenderProjectTableSettingsOp
   };
 
   new Setting(section)
-    .setName('Show description')
-    .setDesc('Display the description property beneath each project name.')
+    .setName(uiText('Show description'))
+    .setDesc(uiText('Display the description property beneath each project name.'))
     .addToggle((toggle) => {
       toggle.toggleEl.addClass('abyss-project-show-description');
       toggle.toggleEl.setAttribute('aria-label', 'Show project descriptions');

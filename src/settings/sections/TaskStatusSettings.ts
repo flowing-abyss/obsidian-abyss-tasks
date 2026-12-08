@@ -1,4 +1,5 @@
 import { getIconIds, Notice, Platform, setIcon, Setting } from 'obsidian';
+import { uiText } from '../../i18n/uiMessages';
 import { StatusRegistry } from '../../status/StatusRegistry';
 import { TYPE_LABELS, TYPE_ORDER } from '../../status/statusConstants';
 import type { TaskStatusType } from '../../tasks';
@@ -177,7 +178,7 @@ export class TaskStatusSettings {
           statuses.push({
             id,
             symbol,
-            name: 'New status',
+            name: uiText('New status'),
             type: 'todo',
             icon: '',
             core: false,
@@ -224,7 +225,7 @@ export class TaskStatusSettings {
   }
 
   #renderTaskStatusNameSetting(bodyEl: HTMLElement, def: TaskStatusDef, onEdit: () => void): void {
-    new Setting(bodyEl).setName('Name').addText((t) =>
+    new Setting(bodyEl).setName(uiText('Name')).addText((t) =>
       t.setValue(def.name).onChange((v) => {
         def.name = v;
         onEdit();
@@ -238,7 +239,7 @@ export class TaskStatusSettings {
     statuses: TaskStatusDef[],
     onEdit: () => void,
   ): void {
-    const symbolSetting = new Setting(bodyEl).setName('Symbol');
+    const symbolSetting = new Setting(bodyEl).setName(uiText('Symbol'));
     let symbolErrorEl: HTMLElement | null = null;
     if (def.core) {
       const lockEl = symbolSetting.nameEl.createSpan({ cls: 'abyss-status-symbol-lock' });
@@ -273,7 +274,7 @@ export class TaskStatusSettings {
   }
 
   #renderLockedTaskStatusIcon(bodyEl: HTMLElement, def: TaskStatusDef): void {
-    const iconSetting = new Setting(bodyEl).setName('Icon');
+    const iconSetting = new Setting(bodyEl).setName(uiText('Icon'));
     const lockEl = iconSetting.nameEl.createSpan({ cls: 'abyss-status-icon-lock' });
     setIcon(lockEl, 'lock');
     iconSetting.setTooltip('Core status — icon is fixed');
@@ -301,7 +302,7 @@ export class TaskStatusSettings {
     const inputHost = iconWrap.createDiv({ cls: 'abyss-status-icon-input-host' });
     const iconIds = this.#availableStatusIconIds();
     let renderResults: (query: string, focusIcon?: string) => void = () => {};
-    new Setting(inputHost).setName('Search icons').addText((text) =>
+    new Setting(inputHost).setName(uiText('Search icons')).addText((text) =>
       text
         .setPlaceholder('Search lucide icons…')
         .setValue('')
@@ -358,7 +359,7 @@ export class TaskStatusSettings {
       if (!(error instanceof TaskSearchError) || error.code !== 'invalid-query') throw error;
     }
     if (matchingIds.length === 0) {
-      results.host.createDiv({ cls: 'abyss-status-icon-empty', text: 'No icons found' });
+      results.host.createDiv({ cls: 'abyss-status-icon-empty', text: uiText('No icons found') });
     } else {
       for (const iconId of matchingIds) this.#renderTaskStatusIconResult(results, iconId);
     }
@@ -409,7 +410,7 @@ export class TaskStatusSettings {
   }
 
   #renderTaskStatusPreview(bodyEl: HTMLElement, def: TaskStatusDef): () => void {
-    const previewSetting = new Setting(bodyEl).setName('Preview');
+    const previewSetting = new Setting(bodyEl).setName(uiText('Preview'));
     const previewHost = previewSetting.controlEl.createDiv({ cls: 'abyss-status-preview' });
     return () => {
       this.#renderPreviewMarker(previewHost, def);

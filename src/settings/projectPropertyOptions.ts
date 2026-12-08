@@ -1,4 +1,5 @@
 import { DropdownComponent, Setting } from 'obsidian';
+import { uiText } from '../i18n/uiMessages';
 import type { ProjectColumnAlignment, ProjectPropertyType } from '../projects/projectFields';
 import type {
   ProjectPropertyDefinition,
@@ -49,7 +50,7 @@ function fixedTypeLabel(type: RenderProjectPropertyOptions['type']): string {
 }
 
 function renderType(options: RenderProjectPropertyOptions): void {
-  const setting = new Setting(options.container).setName('Type');
+  const setting = new Setting(options.container).setName(uiText('Type'));
   if (options.onTypeChange === undefined || options.property === undefined) {
     setting.setDesc(fixedTypeLabel(options.type));
     return;
@@ -70,7 +71,7 @@ function renderType(options: RenderProjectPropertyOptions): void {
 }
 
 function renderAlignment(options: RenderProjectPropertyOptions): void {
-  const setting = new Setting(options.container).setName('Alignment');
+  const setting = new Setting(options.container).setName(uiText('Alignment'));
   setting.settingEl.addClass('abyss-project-property-single-line-setting');
   const dropdown = new DropdownComponent(setting.controlEl)
     .addOptions({ left: 'Left', center: 'Center', right: 'Right' })
@@ -279,8 +280,8 @@ function renderPresets(options: RenderProjectPropertyOptions): void {
   const definition = options.definition;
   if (definition === undefined || !PRESET_TYPES.has(definition.type)) return;
   new Setting(options.container)
-    .setName('Predefined values')
-    .setDesc('Offer configured values before values already used by this property.');
+    .setName(uiText('Predefined values'))
+    .setDesc(uiText('Offer configured values before values already used by this property.'));
   const presets = rawPresetList(definition);
   if (presets === undefined && definition.presets !== undefined) {
     options.container.createDiv({

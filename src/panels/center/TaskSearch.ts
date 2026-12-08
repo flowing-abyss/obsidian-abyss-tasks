@@ -4,6 +4,7 @@ import {
   createBrowserTaskScheduler,
   type BrowserTaskScheduler,
 } from '../../browserTaskScheduler';
+import { uiText } from '../../i18n/uiMessages';
 import { moment } from '../../obsidianMoment';
 import type { CalendarSettings } from '../../settings/types';
 import { collectTaskLinkValuesSteps, type TaskLinkResolver } from '../../task-lists/taskLinkValues';
@@ -201,12 +202,16 @@ export class TaskSearch {
     this.#root = root;
     this.#filter = false;
     const header = root.createDiv({ cls: 'abyss-center-header' });
-    header.createEl('h2', { cls: 'abyss-center-title', text: 'Search' });
+    header.createEl('h2', { cls: 'abyss-center-title', text: uiText('Search') });
     const controls = header.createDiv({ cls: 'abyss-center-controls' });
     this.#options.host.renderControls(controls);
     const input = header.createEl('input', {
       cls: 'abyss-center-search abyss-search-global',
-      attr: { type: 'text', placeholder: 'Search all tasks…', 'aria-label': 'Search all tasks' },
+      attr: {
+        type: 'text',
+        placeholder: uiText('Search all tasks…'),
+        'aria-label': 'Search all tasks',
+      },
     });
     input.value = this.#options.state.get('searchQuery');
     this.#input = input;
@@ -425,7 +430,7 @@ export class TaskSearch {
     this.#options.host.discardResults?.();
     results.empty();
     results.toggleClass('abyss-search-empty', true);
-    results.createDiv({ cls: 'abyss-center-empty', text: 'Type to search tasks…' });
+    results.createDiv({ cls: 'abyss-center-empty', text: uiText('Type to search tasks…') });
     this.#root?.setAttribute('data-search-logical-results', '0');
     this.#status?.complete(request, this.#observed?.generation ?? 0);
     this.#options.host.completeResults();
@@ -936,7 +941,7 @@ export class TaskSearch {
     const rendered = await this.#renderRows(host, organization, options);
     if (!options.isCurrent() || rendered.type !== 'ready') return;
     if (organization.rows.taskCount === 0)
-      host.createDiv({ cls: 'abyss-center-empty', text: 'No results' });
+      host.createDiv({ cls: 'abyss-center-empty', text: uiText('No results') });
     await this.#revealOccurrence(organization, identity);
     if (!options.isCurrent()) return;
     this.#completeRows(organization, request, complete);

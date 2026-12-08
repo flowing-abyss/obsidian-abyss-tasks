@@ -2,6 +2,7 @@ import { Setting, type DropdownComponent } from 'obsidian';
 import type { ChatGptPlan, ChatGptPlanState } from '../../ai/providers/ChatGptPlan';
 import type { ProviderModel } from '../../ai/providers/ProviderModelCatalog';
 import { ProviderFailure, providerFailure } from '../../ai/providers/providerFailure';
+import { uiText } from '../../i18n/uiMessages';
 import { preserveSettingsScroll } from '../settingsRenderState';
 
 type PlanPort = Pick<ChatGptPlan, 'state' | 'select' | 'signIn' | 'signOut' | 'list'>;
@@ -17,7 +18,7 @@ export function renderChatGptPlanControls(
   plan: PlanPort | undefined,
   controls: PlanControls,
 ): void {
-  const account = new Setting(container).setName('Account');
+  const account = new Setting(container).setName(uiText('Account'));
   let state: ChatGptPlanState | undefined;
   try {
     state = plan?.state();
@@ -41,7 +42,7 @@ export function renderChatGptPlanControls(
       );
     }),
   );
-  const row = new Setting(container).setName('Model');
+  const row = new Setting(container).setName(uiText('Model'));
   row.addDropdown((dropdown) => {
     renderModels(row, dropdown, plan, controls);
   });
@@ -106,7 +107,7 @@ function renderAccounts(
       }),
     );
   }
-  if (state.ready) row.setDesc('Using your subscription');
+  if (state.ready) row.setDesc(uiText('Using your subscription'));
   else {
     row.setDesc(
       state.connected
@@ -150,7 +151,7 @@ function renderModels(
   const load = (): void => {
     const sequence = ++ticket;
     preserveSettingsScroll(row.settingEl, () => {
-      row.setDesc('Loading models…');
+      row.setDesc(uiText('Loading models…'));
     });
     void plan.list(controls.signal).then(
       (models) => {

@@ -7,6 +7,7 @@ import {
   resolveListViewStateKey,
   statusGroupsEqual,
 } from '../../app/listViewState';
+import { uiText } from '../../i18n/uiMessages';
 import { noteNameOfPath } from '../../markdown/noteName';
 import { normalizeTag } from '../../markdown/tagSyntax';
 import { PRIORITY_LEVELS } from '../../priority';
@@ -382,18 +383,18 @@ export class ListViewControls {
 
   #groupByRowSpec(defaults: ListViewState): ViewOptionsSingleRow {
     const labels: Record<string, string> = {
-      none: 'None',
-      date: 'Date',
-      priority: 'Priority',
-      tag: 'Tag',
-      status: 'Status',
-      'source-note': 'Source note',
-      'outgoing-link': 'Outgoing link',
+      none: uiText('None'),
+      date: uiText('Date'),
+      priority: uiText('Priority'),
+      tag: uiText('Tag'),
+      status: uiText('Status'),
+      'source-note': uiText('Source note'),
+      'outgoing-link': uiText('Outgoing link'),
     };
     return {
       kind: 'single',
       icon: 'layout-list',
-      label: 'Group by',
+      label: uiText('Group by'),
       displayValue: () => {
         const groupBy = this.#organization().groupBy;
         return labels[groupBy] ?? groupBy;
@@ -433,9 +434,9 @@ export class ListViewControls {
     return {
       kind: 'single',
       icon: 'arrow-up-down',
-      label: 'Sort by',
+      label: uiText('Sort by'),
       displayValue: () => {
-        if (this.#options.statePort?.relevance() === true) return 'Relevance';
+        if (this.#options.statePort?.relevance() === true) return uiText('Relevance');
         const { sortBy } = this.#organization();
         return `${this.#capitalize(sortBy.field)} ${sortBy.dir === 'asc' ? '↑' : '↓'}`;
       },
@@ -445,7 +446,7 @@ export class ListViewControls {
           : this.#organization().sortBy.field,
       options: [
         ...(this.#options.statePort?.canUseRelevance() === true
-          ? [{ label: 'Relevance', value: 'relevance' }]
+          ? [{ label: uiText('Relevance'), value: 'relevance' }]
           : []),
         ...fields.map((field) => ({
           label: () => {
@@ -478,19 +479,21 @@ export class ListViewControls {
 
   #noteDescription(value: string): { description?: string } {
     if (value === 'source-note')
-      return { description: 'Source note: the file containing the task' };
+      return { description: uiText('Source note: the file containing the task') };
     if (value === 'outgoing-link')
       return {
-        description:
+        description: uiText(
           'Outgoing link: wiki notes linked in the task title; a task appears in each linked note group',
+        ),
       };
     return {};
   }
 
   #capitalize(value: string): string {
-    if (value === 'source-note') return 'Source note';
-    if (value === 'outgoing-link') return 'Outgoing link';
-    return value.charAt(0).toUpperCase() + value.slice(1);
+    if (value === 'source-note') return uiText('Source note');
+    if (value === 'outgoing-link') return uiText('Outgoing link');
+    const plain = value.charAt(0).toUpperCase() + value.slice(1);
+    return uiText(plain);
   }
 
   #statusGroupsRowSpec(): ViewOptionsMultiRow {
@@ -500,10 +503,10 @@ export class ListViewControls {
     return {
       kind: 'multi',
       icon: 'eye',
-      label: 'Show',
+      label: uiText('Show'),
       displayValue: () => this.#statusGroupsLabel(this.#read().statusGroups),
       selected: () => this.#read().statusGroups ?? ALL_STATUS_GROUPS,
-      options: ALL_STATUS_GROUPS.map((value) => ({ label: TYPE_LABELS[value], value })),
+      options: ALL_STATUS_GROUPS.map((value) => ({ label: uiText(TYPE_LABELS[value]), value })),
       onToggle: (rawValue) => {
         const value = rawValue as TaskStatusType;
         const viewState = this.#read();
@@ -515,14 +518,14 @@ export class ListViewControls {
       },
       presets: [
         {
-          label: 'Active',
+          label: uiText('Active'),
           onSelect: () => {
             apply(ACTIVE_STATUS_GROUPS);
           },
           active: () => statusGroupsEqual(this.#read().statusGroups, ACTIVE_STATUS_GROUPS),
         },
         {
-          label: 'All',
+          label: uiText('All'),
           onSelect: () => {
             apply(undefined);
           },
@@ -534,9 +537,9 @@ export class ListViewControls {
 
   #statusGroupsLabel(selected: TaskStatusType[] | undefined): string {
     const effective = normalizeStatusGroups(selected) ?? ALL_STATUS_GROUPS;
-    if (effective.length >= 4) return 'All';
-    if (statusGroupsEqual(effective, ACTIVE_STATUS_GROUPS)) return 'Active';
-    return `${effective.length} selected`;
+    if (effective.length >= 4) return uiText('All');
+    if (statusGroupsEqual(effective, ACTIVE_STATUS_GROUPS)) return uiText('Active');
+    return uiText('{count} selected', { count: String(effective.length) });
   }
 
   #applyStatusGroupsChange(groups: TaskStatusType[] | undefined): void {

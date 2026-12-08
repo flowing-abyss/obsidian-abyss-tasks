@@ -1,5 +1,6 @@
 import { Component, Platform, type App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
+import { uiText } from '../../i18n/uiMessages';
 import type { LinkToken } from '../../markdown/links';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import {
@@ -568,7 +569,7 @@ export class InspectorSections {
   renderDescriptionSection(task: TaskLike): void {
     const descSection = this.#host.root().createDiv({ cls: 'abyss-right-section' });
     const descHeader = descSection.createDiv({ cls: 'abyss-right-section-header' });
-    descHeader.createSpan({ cls: 'abyss-right-section-label', text: 'Description' });
+    descHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('Description') });
     this.#renderDescriptionBlock(descSection, task);
   }
 
@@ -577,7 +578,7 @@ export class InspectorSections {
       cls: 'abyss-right-section abyss-subtask-section',
     });
     const subHeader = subSection.createDiv({ cls: 'abyss-right-section-header' });
-    subHeader.createSpan({ cls: 'abyss-right-section-label', text: 'Sub-tasks' });
+    subHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('Sub-tasks') });
     const totalSubs = task.subtasks.length;
     if (totalSubs > 0) {
       const doneSubs = task.subtasks.filter((s) => s.status === 'done').length;
@@ -598,7 +599,7 @@ export class InspectorSections {
     const owner = this.#host.taskOwner(task);
     const addSubRow = subSection.createDiv({ cls: 'abyss-subtask-add-row' });
     addSubRow.createSpan({ cls: 'abyss-subtask-add-icon', text: '+' });
-    addSubRow.createSpan({ cls: 'abyss-subtask-add-label', text: 'Add sub-task' });
+    addSubRow.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('Add sub-task') });
     addSubRow.addEventListener('click', () => {
       const current = owner.current;
       if (current !== undefined && subSection.querySelector('.abyss-subtask-new-input') === null)
@@ -613,7 +614,7 @@ export class InspectorSections {
     const input = section.createEl('input', {
       cls: 'abyss-subtask-new-input',
       // Android's default Next action changes focus without sending the Enter that adds the draft.
-      attr: { type: 'text', placeholder: 'New sub-task…', enterkeyhint: 'enter' },
+      attr: { type: 'text', placeholder: uiText('New sub-task…'), enterkeyhint: 'enter' },
     });
     if (height > 0) input.setCssStyles({ height: `${height}px` });
     const lifecycle = new AsyncEditLifecycle();
@@ -741,7 +742,7 @@ export class InspectorSections {
     const owner = this.#host.taskOwner(task);
     const commentSection = this.#host.root().createDiv({ cls: 'abyss-right-section' });
     const commentHeader = commentSection.createDiv({ cls: 'abyss-right-section-header' });
-    commentHeader.createSpan({ cls: 'abyss-right-section-label', text: 'Comments' });
+    commentHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('Comments') });
     const commentCount = task.comments.length;
     if (commentCount > 0) {
       commentHeader.createSpan({
@@ -757,7 +758,7 @@ export class InspectorSections {
     }
     const commentInput = commentSection.createEl('textarea', {
       cls: 'abyss-comment-input',
-      attr: { placeholder: 'Write a comment…', rows: '2' },
+      attr: { placeholder: uiText('Write a comment…'), rows: '2' },
     });
     this.#enableWikiLinks(commentInput, task);
     this.#host.component().register(

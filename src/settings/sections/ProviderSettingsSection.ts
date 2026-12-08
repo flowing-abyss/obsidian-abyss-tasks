@@ -15,6 +15,7 @@ import {
   type CredentialProvider,
   type ProviderSettings,
 } from '../../ai/providers/providerSettings';
+import { uiText } from '../../i18n/uiMessages';
 import {
   captureSettingsRenderContext,
   preserveSettingsScroll,
@@ -100,13 +101,13 @@ export class ProviderSettingsSection {
     const provider = parsed.success ? parsed.data : undefined;
     const row = new Setting(container)
       .setClass('abyss-provider-picker')
-      .setName('AI provider')
+      .setName(uiText('AI provider'))
       .setDesc(
         validSettings(raw) ? '' : 'Provider settings need attention. Choose supported values.',
       )
       .addDropdown((dropdown) => {
         dropdown.selectEl.setAttribute('aria-label', 'Agent provider');
-        if (provider === undefined) dropdown.addOption('', 'Choose…');
+        if (provider === undefined) dropdown.addOption('', uiText('Choose…'));
         dropdown
           .addOptions(agentLabels)
           .setValue(provider ?? '')
@@ -160,14 +161,17 @@ export class ProviderSettingsSection {
     const effectiveSearch =
       settings['search'] === 'agent' ? effectiveResearch(settings) : settings['search'];
     const searchProvider = searchProviderSchema.safeParse(effectiveSearch).data;
-    new Setting(container).setName('Search provider').addDropdown((dropdown) => {
+    new Setting(container).setName(uiText('Search provider')).addDropdown((dropdown) => {
       dropdown.selectEl.setAttribute('aria-label', 'Search provider');
       const value =
         searchProvider ??
         (effectiveSearch === null || effectiveSearch === 'disabled' ? 'disabled' : '');
       if (value === '') dropdown.addOption('', 'Choose…');
       dropdown
-        .addOptions({ disabled: 'Disabled', ...providerLabels(searchProviderSchema.options) })
+        .addOptions({
+          disabled: uiText('Disabled'),
+          ...providerLabels(searchProviderSchema.options),
+        })
         .setValue(value)
         .setDisabled(!isRecord(raw))
         .onChange((value) => {
@@ -204,12 +208,12 @@ export class ProviderSettingsSection {
     const agent = providerSchema.safeParse(settings['provider']).data;
     if (agent !== undefined && agent !== 'disabled')
       new Setting(container)
-        .setName('Default input mode')
-        .setDesc('Applies to new command sessions. Quick capture uses dictation.')
+        .setName(uiText('Default input mode'))
+        .setDesc(uiText('Applies to new command sessions. Quick capture uses dictation.'))
         .addDropdown((dropdown) => {
           dropdown.selectEl.setAttribute('aria-label', 'Default input mode');
           dropdown
-            .addOptions({ manual: 'Dictation', continuous: 'Continuous' })
+            .addOptions({ manual: uiText('Dictation'), continuous: uiText('Continuous') })
             .setValue(stringValue(settings['voiceInputMode']))
             .setDisabled(!isRecord(raw))
             .onChange((value) => {
@@ -219,7 +223,7 @@ export class ProviderSettingsSection {
         });
     new Setting(container)
       .setClass('abyss-provider-picker')
-      .setName('Voice provider')
+      .setName(uiText('Voice provider'))
       .setDesc(
         settings['provider'] === 'chatgpt-plan' && settings['voice'] === 'openai'
           ? 'OpenAI transcription uses its own API key. Commands use your ChatGPT plan.'
@@ -291,7 +295,7 @@ export class ProviderSettingsSection {
     if (role === undefined) this.renderedKeys_abyssPrivate.add(provider);
     const row = new Setting(container).setName(`${labels[provider]} API key`);
     if (role === 'voice' && previouslyShown)
-      row.setDesc('You can reuse the same saved key for dictation.');
+      row.setDesc(uiText('You can reuse the same saved key for dictation.'));
     const signal = this.controller_abyssPrivate.signal;
     const previous = providerBindingBeforeEdit(this.port_abyssPrivate, provider, role);
     renderProviderSecret(
@@ -312,14 +316,17 @@ export class ProviderSettingsSection {
   }
   private model_abyssPrivate(container: HTMLElement, config: ModelConfig): void {
     const row = new Setting(container).setName(
-      config.name === 'Agent model' ? 'Model' : config.name,
+      config.name === 'Agent model' ? uiText('Model') : uiText(config.name),
     );
     const state: ModelSelection = {
       value: config.value,
       epoch: 0,
     };
     row.addDropdown((select) => {
-      select.selectEl.setAttribute('aria-label', config.name);
+      select.selectEl.setAttribute(
+        'aria-label',
+        config.name === 'Agent model' ? uiText('Model') : uiText(config.name),
+      );
       fillModels(select, state.value, modelFallback(config), []);
       select.setDisabled(!config.enabled).onChange((value) => {
         if (value === '') return;
@@ -362,7 +369,7 @@ export class ProviderSettingsSection {
     try {
       const id = this.port_abyssPrivate.secrets.connectedId(provider, role);
       if (id !== null) return `${provider}:${id}`;
-      row.setDesc('Choose an API key to load models.');
+      row.setDesc(uiText('Choose an API key to load models.'));
     } catch (error) {
       row.setDesc(providerFailure(error).message);
     }
@@ -377,7 +384,7 @@ export class ProviderSettingsSection {
     const key = this.catalogKey_abyssPrivate(row, provider, role);
     if (key === undefined) return;
     const signal = this.controller_abyssPrivate.signal;
-    row.setDesc('Loading models…');
+    row.setDesc(uiText('Loading models…'));
     let request = refresh ? undefined : this.catalogs_abyssPrivate.get(key);
     if (request === undefined) {
       request = this.port_abyssPrivate.models.list(provider, signal, role);

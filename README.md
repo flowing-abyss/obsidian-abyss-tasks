@@ -83,9 +83,11 @@ Other views cover completion, deadlines, project aging and dependencies.
 
 ## Languages
 
-Command Mode chrome and smart-capture date/recurrence phrases follow Obsidian’s interface
-language. English is the default. Russian and Simplified Chinese are also supported for those
-surfaces. Switch Obsidian to Chinese to see the Chinese strings.
+UI chrome (sidebar, rail, settings, common panels), Command Mode, and smart-capture
+date/recurrence phrases follow Obsidian’s interface language. English is the default.
+Simplified Chinese covers the main UI plus Command Mode and smart capture. Russian remains
+available for Command Mode and smart capture. Switch Obsidian to Chinese to see the Chinese
+strings.
 
 ## Roadmap
 
@@ -94,6 +96,7 @@ surfaces. Switch Obsidian to Chinese to see the Chinese strings.
 - [x] Add a public API.
 - [x] Add AI integration and voice input.
 - [x] Add Chinese language support for Command Mode and smart capture.
+- [x] Translate main UI chrome (sidebar, settings, common panels) into Simplified Chinese.
 - [ ] Add task reminders once Obsidian releases its Notifications API.
 - [ ] Add hybrid search alongside fuzzy search.
 

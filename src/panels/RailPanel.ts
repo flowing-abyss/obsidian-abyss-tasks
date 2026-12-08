@@ -1,5 +1,6 @@
 import { setIcon } from 'obsidian';
 import type { AppState, ViewMode } from '../app/AppState';
+import { uiText } from '../i18n/uiMessages';
 import type { PanelNavigationActions } from '../views/panelNavigation';
 
 interface RailItem {
@@ -72,7 +73,7 @@ export class RailPanel {
       if (item.mode === 'statistics' && !this.statisticsAvailable) continue;
       const btn = topGroup.createEl('button', {
         cls: `abyss-rail-btn${mode === item.mode ? ' is-active' : ''}`,
-        attr: { 'aria-label': item.label },
+        attr: { 'aria-label': uiText(item.label) },
       });
       setIcon(btn, item.icon);
       btn.addEventListener('click', () => {
@@ -85,7 +86,7 @@ export class RailPanel {
     if (this.trackingHostEl !== undefined) bottomGroup.appendChild(this.trackingHostEl);
     const settingsBtn = bottomGroup.createEl('button', {
       cls: 'abyss-rail-btn',
-      attr: { 'aria-label': 'Settings' },
+      attr: { 'aria-label': uiText('Settings') },
     });
     setIcon(settingsBtn, 'settings');
     settingsBtn.addEventListener('click', () => {
