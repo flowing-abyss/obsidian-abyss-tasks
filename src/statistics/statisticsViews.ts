@@ -1,3 +1,4 @@
+import { uiText } from '../i18n/uiMessages';
 import { dateOf } from './statisticsCalendar';
 import { required } from './statisticsWork';
 import type {
@@ -64,8 +65,8 @@ export function finish(
 }
 export function pageActions(page: number, total: number, size: number): StatisticsAction[] {
   const actions: StatisticsAction[] = [];
-  if (page > 0) actions.push({ type: 'page', label: 'Previous groups', page: page - 1 });
+  if (page > 0) actions.push({ type: 'page', label: uiText('Previous groups'), page: page - 1 });
   if ((page + 1) * size < total)
-    actions.push({ type: 'page', label: 'Next groups', page: page + 1 });
+    actions.push({ type: 'page', label: uiText('Next groups'), page: page + 1 });
   return actions;
 }

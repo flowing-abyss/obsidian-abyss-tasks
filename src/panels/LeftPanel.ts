@@ -1,5 +1,6 @@
 import { Menu, Notice, setIcon, type App, type TFile } from 'obsidian';
 import type { AppState, ListSelection } from '../app/AppState';
+import { uiText } from '../i18n/uiMessages';
 import { moment } from '../obsidianMoment';
 import type { ProjectManager } from '../projects/ProjectManager';
 import type { ProjectStore } from '../projects/ProjectStore';
@@ -275,9 +276,9 @@ export class LeftPanel {
     if (current.view !== 'allocation') return;
     const grouping = section.createDiv({
       cls: 'abyss-statistics-navigation-group',
-      attr: { 'aria-label': 'Group by' },
+      attr: { 'aria-label': uiText('Group by') },
     });
-    grouping.createDiv({ cls: 'abyss-left-section-header', text: 'Group by' });
+    grouping.createDiv({ cls: 'abyss-left-section-header', text: uiText('Group by') });
     for (const [key, label] of [
       ['project', 'Projects'],
       ['tag', 'Tags'],
@@ -285,7 +286,7 @@ export class LeftPanel {
     ] as const) {
       const choice = grouping.createEl('button', {
         cls: 'abyss-left-item',
-        text: label,
+        text: uiText(label),
         attr: { type: 'button' },
       });
       choice.dataset['statisticsGroup'] = key;
@@ -304,10 +305,10 @@ export class LeftPanel {
     const header = this.el_abyssPrivate.createDiv({
       cls: 'abyss-left-section abyss-statistics-navigation',
     });
-    header.createEl('h2', { cls: 'abyss-center-title', text: 'Analysis' });
+    header.createEl('h2', { cls: 'abyss-center-title', text: uiText('Analysis') });
     const scope = header.createEl('button', {
       cls: 'abyss-left-item',
-      attr: { type: 'button', 'aria-label': 'Scope', 'aria-haspopup': 'dialog' },
+      attr: { type: 'button', 'aria-label': uiText('Scope'), 'aria-haspopup': 'dialog' },
     });
     scope.createSpan({ cls: 'abyss-left-label', text: current.scopeLabel });
     setIcon(scope.createSpan({ cls: 'abyss-left-icon' }), 'chevrons-up-down');
@@ -318,7 +319,7 @@ export class LeftPanel {
     });
     for (const family of ['Flow', 'Time', 'Projects'] as const) {
       const section = this.el_abyssPrivate.createDiv({ cls: 'abyss-left-section' });
-      section.createDiv({ cls: 'abyss-left-section-header', text: family });
+      section.createDiv({ cls: 'abyss-left-section-header', text: uiText(family) });
       for (const view of STATISTICS_VIEWS.filter((view) => view.family === family)) {
         const row = section.createEl('button', {
           cls: 'abyss-left-item',
@@ -329,7 +330,7 @@ export class LeftPanel {
         if (current.view === view.id) row.setAttribute('aria-current', 'page');
         row
           .createSpan({ cls: 'abyss-left-item-left' })
-          .createSpan({ cls: 'abyss-left-label', text: view.title });
+          .createSpan({ cls: 'abyss-left-label', text: uiText(view.title) });
         row.addEventListener('click', () => {
           navigation.selectView(view.id);
           this.options_abyssPrivate.onAnalysisNavigate?.();
@@ -367,19 +368,28 @@ export class LeftPanel {
     const todayCount = todayNodes.length - overdue;
 
     this.el_abyssPrivate.createDiv({ cls: 'abyss-left-section' }, (section) => {
-      this.renderSmartList_abyssPrivate(section, 'inbox', 'Inbox', 'inbox', countNodes('inbox'));
+      this.renderSmartList_abyssPrivate(
+        section,
+        'inbox',
+        uiText('Inbox'),
+        'inbox',
+        countNodes('inbox'),
+      );
       this.renderSmartList_abyssPrivate(
         section,
         'today',
-        'Today',
+        uiText('Today'),
         'calendar',
         overdue > 0 ? `${todayCount}+${overdue}` : String(todayCount),
-        `${todayCount} today, ${overdue} overdue`,
+        uiText('{count} today, {overdue} overdue', {
+          count: String(todayCount),
+          overdue: String(overdue),
+        }),
       );
       this.renderSmartList_abyssPrivate(
         section,
         'upcoming',
-        'Upcoming',
+        uiText('Upcoming'),
         'arrow-up-right',
         countNodes('upcoming'),
       );
@@ -387,7 +397,7 @@ export class LeftPanel {
 
     // Pinned section (collapsible)
     if (this.settings_abyssPrivate.pinnedTags.length > 0) {
-      this.renderCollapsibleSection_abyssPrivate('pinned', 'Pinned', {
+      this.renderCollapsibleSection_abyssPrivate('pinned', uiText('Pinned'), {
         addAction: null,
         body: (body) => {
           for (const tag of this.settings_abyssPrivate.pinnedTags) {
@@ -407,9 +417,9 @@ export class LeftPanel {
       this.settings_abyssPrivate,
       membership.observedTags,
     ).filter((group) => !group.archived);
-    this.renderCollapsibleSection_abyssPrivate('tags', 'Tags', {
+    this.renderCollapsibleSection_abyssPrivate('tags', uiText('Tags'), {
       addAction: (): void => {
-        this.startInlineAdd_abyssPrivate('tags', 'Tag name…', (name) =>
+        this.startInlineAdd_abyssPrivate('tags', uiText('Tag name…'), (name) =>
           this.addTagGroup_abyssPrivate(name),
         );
       },
@@ -473,7 +483,7 @@ export class LeftPanel {
   private renderProjectsSection_abyssPrivate(root: HTMLElement): void {
     const activeProjects = this.projectStore_abyssPrivate?.activeForLeftPanel() ?? [];
     if (activeProjects.length === 0) return;
-    this.renderCollapsibleSection_abyssPrivate('projects', 'Projects', {
+    this.renderCollapsibleSection_abyssPrivate('projects', uiText('Projects'), {
       addAction:
         this.projectManager_abyssPrivate != null
           ? (): void => {

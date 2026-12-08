@@ -1,3 +1,4 @@
+import { uiText } from '../../i18n/uiMessages';
 /** The shared bottom capture action; its owner retains the editor and return focus. */
 export function renderAddTaskTrigger(
   host: HTMLElement,
@@ -8,7 +9,7 @@ export function renderAddTaskTrigger(
     attr: { type: 'button' },
   });
   trigger.createSpan({ cls: 'abyss-add-task-plus', text: '+' });
-  trigger.createSpan({ cls: 'abyss-add-task-label', text: 'Add task' });
+  trigger.createSpan({ cls: 'abyss-add-task-label', text: uiText('Add task') });
   trigger.addEventListener('click', () => {
     activate(trigger);
   });

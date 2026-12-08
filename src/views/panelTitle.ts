@@ -1,5 +1,6 @@
 import type { ListSelection, ViewMode } from '../app/AppState';
 import { resolveListViewStateKey } from '../app/listViewState';
+import { uiMessage } from '../i18n/uiMessages';
 import { noteNameOfPath } from '../markdown/noteName';
 
 /** The static tab title on desktop; the phone view header shows the panel title instead. */
@@ -22,13 +23,13 @@ export function listSelectionTitle(
   if (typeof selection === 'string') {
     switch (selection) {
       case 'inbox':
-        return 'Inbox';
+        return uiMessage('Inbox');
       case 'today':
-        return 'Today';
+        return uiMessage('Today');
       case 'upcoming':
-        return 'Upcoming';
+        return uiMessage('Upcoming');
       default:
-        return 'Tasks';
+        return uiMessage('Tasks');
     }
   }
   switch (selection.type) {
@@ -39,7 +40,7 @@ export function listSelectionTitle(
     case 'group':
       return groupTitle(selection.groupId, groups);
     default:
-      return 'Tasks';
+      return uiMessage('Tasks');
   }
 }
 
@@ -51,13 +52,13 @@ export function panelTitle(mode: ViewMode, listTitle: () => string, projectPath?
     case 'tasks':
       return listTitle();
     case 'calendar':
-      return 'Calendar';
+      return uiMessage('Calendar');
     case 'projects':
-      return projectPath === undefined ? 'Projects' : noteNameOfPath(projectPath);
+      return projectPath === undefined ? uiMessage('Projects') : noteNameOfPath(projectPath);
     case 'statistics':
-      return 'Analysis';
+      return uiMessage('Analysis');
     case 'search':
-      return 'Search';
+      return uiMessage('Search');
   }
 }
 
@@ -78,6 +79,6 @@ function groupTitle(groupId: string, groups: readonly PanelTitleGroup[]): string
             configuredIds,
           ) === key,
       )
-    )?.name ?? 'Group'
+    )?.name ?? uiMessage('Group')
   );
 }

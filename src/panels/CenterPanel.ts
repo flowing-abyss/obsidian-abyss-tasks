@@ -2,6 +2,7 @@ import { Component, Notice, Platform, type App, type Menu } from 'obsidian';
 import type { AppState, ListSelection } from '../app/AppState';
 import { isListViewOptionsCustomized, listSelectionToKey } from '../app/listViewState';
 import { createBrowserTaskScheduler } from '../browserTaskScheduler';
+import { uiText } from '../i18n/uiMessages';
 import { moment } from '../obsidianMoment';
 import type { ProjectManager } from '../projects/ProjectManager';
 import type { ProjectStore } from '../projects/ProjectStore';
@@ -3153,7 +3154,7 @@ export class CenterPanel {
   private renderProjectsMode_abyssPrivate(): void {
     this.el.addClass('abyss-center--projects');
     if (this.projectStore_abyssPrivate == null || this.projectManager_abyssPrivate == null) {
-      this.el.createDiv({ cls: 'abyss-center-empty', text: 'Projects unavailable' });
+      this.el.createDiv({ cls: 'abyss-center-empty', text: uiText('Projects unavailable') });
       this.onRenderComplete_abyssPrivate(this.el);
       return;
     }
@@ -3265,11 +3266,11 @@ export class CenterPanel {
     const filterChipsHost = controls.createDiv({ cls: 'abyss-task-collection-filters' });
     const viewSwitcher = new ViewModeSwitcher<'list' | 'kanban' | 'timeline'>(
       controls,
-      'Task view',
+      uiText('Task view'),
       [
-        { value: 'list', label: 'List view', icon: 'list' },
-        { value: 'kanban', label: 'Kanban view', icon: 'columns-3' },
-        { value: 'timeline', label: 'Timeline view', icon: 'gantt-chart' },
+        { value: 'list', label: uiText('List view'), icon: 'list' },
+        { value: 'kanban', label: uiText('Kanban view'), icon: 'columns-3' },
+        { value: 'timeline', label: uiText('Timeline view'), icon: 'gantt-chart' },
       ],
       {
         onSelect: (view) => {
@@ -3343,8 +3344,8 @@ export class CenterPanel {
       cls: 'abyss-center-search',
       attr: {
         type: 'text',
-        placeholder: Platform.isMacOS ? 'Search (⌘+F)' : 'Search (Ctrl+F)',
-        'aria-label': 'Search tasks',
+        placeholder: Platform.isMacOS ? uiText('Search (⌘+F)') : uiText('Search (Ctrl+F)'),
+        'aria-label': uiText('Search tasks'),
       },
     });
     searchInput.value = this.taskCollectionQuery_abyssPrivate();
@@ -4521,8 +4522,8 @@ export class CenterPanel {
     const reference = referenceDate === undefined ? moment() : moment(referenceDate, 'YYYY-MM-DD');
     const today = reference.format('YYYY-MM-DD');
     const tomorrow = reference.clone().add(1, 'day').format('YYYY-MM-DD');
-    if (d === today) return 'Today';
-    if (d === tomorrow) return 'Tomorrow';
+    if (d === today) return uiText('Today');
+    if (d === tomorrow) return uiText('Tomorrow');
     const m = moment(d, 'YYYY-MM-DD');
     const diff = m.diff(reference, 'days');
     if (diff > -7 && diff < 7) return m.format('ddd D MMM');

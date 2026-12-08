@@ -1,6 +1,7 @@
 import type { App } from 'obsidian';
 import { Component, Notice, setIcon } from 'obsidian';
 import type { AppState, InspectorHistoryFrame } from '../app/AppState';
+import { uiText } from '../i18n/uiMessages';
 import type { TaskSearchApi } from '../tasks';
 import type { LocalSearchScopeHost } from '../ui/localSearchKeys';
 import type { TaskContextAction } from '../ui/taskContextMenu';
@@ -1545,7 +1546,7 @@ export class RightPanel {
     this.el_abyssPrivate.querySelector('.abyss-detached-drafts')?.remove();
     if (this.detachedDrafts_abyssPrivate.length === 0) return;
     const tray = this.el_abyssPrivate.createDiv({ cls: 'abyss-detached-drafts' });
-    tray.createDiv({ cls: 'abyss-detached-drafts-title', text: 'Unsaved drafts' });
+    tray.createDiv({ cls: 'abyss-detached-drafts-title', text: uiText('Unsaved drafts') });
     tray.createDiv({
       cls: 'abyss-detached-drafts-status',
       text: this.detachedAnnouncement_abyssPrivate,
@@ -1569,7 +1570,7 @@ export class RightPanel {
       const status = detached.createDiv({ attr: { 'aria-live': 'polite' } });
       const copy = detached.createEl('button', {
         cls: 'abyss-detached-draft-copy',
-        text: 'Copy',
+        text: uiText('Copy'),
         attr: { 'aria-label': `Copy unsaved draft for ${label}` },
       });
       copy.addEventListener('click', () => {
@@ -1593,7 +1594,7 @@ export class RightPanel {
       });
       const discard = detached.createEl('button', {
         cls: 'abyss-detached-draft-discard',
-        text: 'Discard',
+        text: uiText('Discard'),
         attr: { 'aria-label': `Discard unsaved draft for ${label}` },
       });
       discard.addEventListener('click', () => {
@@ -1766,10 +1767,10 @@ export class RightPanel {
     const empty = this.el_abyssPrivate.createDiv({ cls: 'abyss-right-empty' });
     const icon = empty.createDiv({ cls: 'abyss-right-empty-icon' });
     setIcon(icon, 'mouse-pointer-click');
-    empty.createEl('p', { cls: 'abyss-right-empty-title', text: 'No task selected' });
+    empty.createEl('p', { cls: 'abyss-right-empty-title', text: uiText('No task selected') });
     empty.createEl('p', {
       cls: 'abyss-right-empty-hint',
-      text: 'Click a task to view and edit details',
+      text: uiText('Click a task to view and edit details'),
     });
   }
 
@@ -1803,7 +1804,7 @@ export class RightPanel {
         },
       });
       setIcon(back, 'arrow-left');
-      back.createSpan({ text: 'Back' });
+      back.createSpan({ text: uiText('Back') });
       back.addEventListener('click', (event) => {
         event.stopPropagation();
         this.restoreDependencyFrame_abyssPrivate();

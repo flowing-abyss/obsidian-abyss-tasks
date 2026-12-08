@@ -1,3 +1,4 @@
+import { uiText } from '../../i18n/uiMessages';
 import {
   creationFailureMessage,
   isProjectCreationError,
@@ -111,7 +112,10 @@ export class ProjectCreationComposer {
     });
     this.surface_abyssPrivate = surface;
     const header = surface.createDiv({ cls: 'abyss-project-creation-header' });
-    const title = header.createDiv({ cls: 'abyss-project-creation-title', text: 'New project' });
+    const title = header.createDiv({
+      cls: 'abyss-project-creation-title',
+      text: uiText('New project'),
+    });
     title.id = `abyss-project-creation-${String(Date.now())}`;
     surface.setAttribute('aria-labelledby', title.id);
     const input = surface.createEl('input', {
@@ -119,7 +123,7 @@ export class ProjectCreationComposer {
       attr: {
         type: 'text',
         enterkeyhint: 'enter',
-        placeholder: 'Project name…',
+        placeholder: uiText('Project name…'),
         'aria-label': 'Project name',
       },
     });
@@ -162,12 +166,12 @@ export class ProjectCreationComposer {
     const actions = surface.createDiv({ cls: 'abyss-project-creation-actions' });
     const submit = actions.createEl('button', {
       cls: 'mod-cta abyss-project-creation-submit',
-      text: 'Create',
+      text: uiText('Create'),
       attr: { type: 'button' },
     });
     const open = actions.createEl('button', {
       cls: 'abyss-project-creation-open',
-      text: 'Open note',
+      text: uiText('Open note'),
       attr: { type: 'button' },
     });
     open.addEventListener('click', () => {
@@ -176,7 +180,7 @@ export class ProjectCreationComposer {
     });
     const another = actions.createEl('button', {
       cls: 'abyss-project-creation-another',
-      text: 'Create another',
+      text: uiText('Create another'),
       attr: { type: 'button' },
     });
     another.addEventListener('click', () => {
@@ -194,7 +198,7 @@ export class ProjectCreationComposer {
     });
     const cancel = actions.createEl('button', {
       cls: 'abyss-project-creation-cancel',
-      text: 'Cancel',
+      text: uiText('Cancel'),
       attr: { type: 'button' },
     });
     submit.addEventListener('click', () => {

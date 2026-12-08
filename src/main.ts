@@ -39,6 +39,7 @@ import {
   ProviderTranscription,
   type CommandTranscriptionPort,
 } from './ai/voice/ProviderTranscription';
+import { configureUiLocale, uiText } from './i18n/uiMessages';
 import { TaskApiProvider } from './integrations/TaskApiProvider';
 import { readError } from './integrations/taskApiReads';
 import { extractMarkdownBodyTags } from './markdown/markdownTagRename';
@@ -213,7 +214,9 @@ export default class TaskCalendarPlugin extends Plugin {
   private readonly commandRuntimes = new Set<CommandSession>();
 
   override async onload(): Promise<void> {
-    configureCommandLocale(getLanguage());
+    const hostLanguage = getLanguage();
+    configureCommandLocale(hostLanguage);
+    configureUiLocale(hostLanguage);
     await this.loadSettings();
     this.providerSecrets = new ProviderSecrets(this.app.secretStorage, () =>
       providerSecretBindings(this.settings.commandMode),
@@ -756,15 +759,15 @@ export default class TaskCalendarPlugin extends Plugin {
         new Notice(`Could not open task view. ${message}`);
       }
     };
-    this.addRibbonIcon('list-checks', 'Open task view', openPanel);
+    this.addRibbonIcon('list-checks', uiText('Open task view'), openPanel);
     this.addCommand({
       id: 'open-panel',
-      name: 'Open view',
+      name: uiText('Open view'),
       callback: openPanel,
     });
     this.addCommand({
       id: 'toggle-time-tracking',
-      name: 'Pause or resume time tracking',
+      name: uiText('Pause or resume time tracking'),
       callback: async () => {
         await this.toggleTimeTracking();
       },

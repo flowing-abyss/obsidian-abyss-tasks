@@ -1,3 +1,4 @@
+import { uiText } from '../../i18n/uiMessages';
 import {
   parseRecurrenceRule,
   recurrenceLabel,
@@ -768,7 +769,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
 
   private renderCadenceControls_abyssPrivate(parent: HTMLElement): void {
     const cadence = parent.createDiv({ cls: 'abyss-recurrence-cadence' });
-    cadence.createSpan({ cls: 'abyss-recurrence-inline-label', text: 'Every' });
+    cadence.createSpan({ cls: 'abyss-recurrence-inline-label', text: uiText('Every') });
     const interval = this.createIntervalInput_abyssPrivate(cadence);
     const unit = this.createUnitSelect_abyssPrivate(cadence);
     interval.addEventListener('input', () => {
@@ -1070,7 +1071,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     const heading = editor.createDiv({ cls: 'abyss-recurrence-heading' });
     heading.createSpan({
       cls: 'abyss-recurrence-title',
-      text: 'Repeat',
+      text: uiText('Repeat'),
       attr: { id: this.titleId_abyssPrivate },
     });
     return editor;
@@ -1084,7 +1085,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     for (const [preset, label] of PRESET_LABELS)
       this.renderPresetButton_abyssPrivate(presets, preset, label);
     const custom = presets.createEl('button', {
-      text: 'Custom',
+      text: uiText('Custom'),
       attr: {
         type: 'button',
         'data-recurrence-mode': 'custom',
@@ -1153,7 +1154,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   private renderCompletionControls_abyssPrivate(editor: HTMLElement): void {
     this.renderWhenDoneControl_abyssPrivate(editor);
     const row = editor.createEl('label', { cls: 'abyss-recurrence-completed-row' });
-    row.createSpan({ text: 'Completed task' });
+    row.createSpan({ text: uiText('Completed task') });
     const completed = row.createEl('select', {
       attr: {
         'aria-label': 'Completed task',
@@ -1186,7 +1187,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
       attr: { type: 'checkbox', 'data-recurrence-focus-key': 'when-done' },
     });
     input.checked = this.state_abyssPrivate.whenDone;
-    row.createSpan({ text: 'Repeat from completion date' });
+    row.createSpan({ text: uiText('Repeat from completion date') });
     input.addEventListener('change', () => {
       this.state_abyssPrivate.whenDone = input.checked;
       this.syncCustomWhenDoneInput_abyssPrivate();
@@ -1206,7 +1207,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   private renderDiagnostics_abyssPrivate(editor: HTMLElement): void {
     editor.createDiv({ cls: 'abyss-recurrence-delete-warning', attr: { role: 'note' } });
     const preview = editor.createDiv({ cls: 'abyss-recurrence-preview' });
-    preview.createSpan({ cls: 'abyss-recurrence-preview-label', text: 'Rule' });
+    preview.createSpan({ cls: 'abyss-recurrence-preview-label', text: uiText('Rule') });
     preview.createSpan({ cls: 'abyss-recurrence-preview-rule' });
     editor.createDiv({
       cls: 'abyss-recurrence-status',
@@ -1225,7 +1226,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     const spacer = actions.createSpan({ cls: 'abyss-recurrence-actions-spacer' });
     spacer.setAttribute('aria-hidden', 'true');
     const cancel = actions.createEl('button', {
-      text: 'Cancel',
+      text: uiText('Cancel'),
       attr: { type: 'button', 'data-recurrence-focus-key': 'cancel' },
     });
     cancel.addEventListener('click', () => {
@@ -1233,7 +1234,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     });
     const save = actions.createEl('button', {
       cls: 'mod-cta abyss-recurrence-save',
-      text: 'Save repeat',
+      text: uiText('Save repeat'),
       attr: { type: 'button', 'data-recurrence-focus-key': 'save' },
     });
     save.addEventListener('click', () => {
@@ -1244,7 +1245,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   private renderClearAction_abyssPrivate(actions: HTMLElement): void {
     const clear = actions.createEl('button', {
       cls: 'abyss-recurrence-clear',
-      text: 'Clear repeat',
+      text: uiText('Clear repeat'),
       attr: { type: 'button', 'data-recurrence-focus-key': 'clear' },
     });
     clear.addEventListener('click', () => {

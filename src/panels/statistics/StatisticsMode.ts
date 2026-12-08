@@ -1,5 +1,6 @@
 import { Notice, setIcon, type App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
+import { uiText } from '../../i18n/uiMessages';
 import type { ProjectStore } from '../../projects/ProjectStore';
 import { statusGroupKey } from '../../projects/projectTableModel';
 import { orderedGroups } from '../../projects/status';
@@ -291,7 +292,7 @@ export class StatisticsMode {
     this.clearSelection_abyssPrivate(false);
     if (next.view === 'patterns') this.forceClock_abyssPrivate = true;
     this.choices_abyssPrivate = { ...this.choices_abyssPrivate, ...next };
-    this.title_abyssPrivate?.setText(this.viewTitle_abyssPrivate());
+    this.title_abyssPrivate?.setText(uiText(this.viewTitle_abyssPrivate()));
     this.notifyNavigation_abyssPrivate();
     this.contextPending_abyssPrivate = true;
     this.generation_abyssPrivate++;
@@ -461,7 +462,7 @@ export class StatisticsMode {
   private install_abyssPrivate(model: StatisticsViewModel): void {
     const restoreScroll = this.model_abyssPrivate === undefined;
     this.model_abyssPrivate = model;
-    this.title_abyssPrivate?.setText(model.title);
+    this.title_abyssPrivate?.setText(uiText(model.title));
     this.notifyNavigation_abyssPrivate();
     const through =
       model.view === 'patterns' && this.observation_abyssPrivate !== undefined

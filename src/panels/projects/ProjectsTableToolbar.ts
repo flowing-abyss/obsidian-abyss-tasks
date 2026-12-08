@@ -1,4 +1,5 @@
 import { Menu, setIcon } from 'obsidian';
+import { uiText } from '../../i18n/uiMessages';
 import {
   findProjectFieldById,
   isGroupableProjectField,
@@ -132,7 +133,10 @@ export class ProjectsTableToolbar {
     const toolbar = options_abyssPrivate.host.createDiv({
       cls: 'abyss-projects-toolbar abyss-center-header',
     });
-    toolbar.createEl('h2', { cls: 'abyss-projects-title abyss-center-title', text: 'Projects' });
+    toolbar.createEl('h2', {
+      cls: 'abyss-projects-title abyss-center-title',
+      text: uiText('Projects'),
+    });
     toolbar.createSpan({ cls: 'abyss-projects-toolbar-spacer' });
     this.badges_abyssPrivate = toolbar.createDiv({
       cls: 'abyss-project-status-filters',
@@ -167,7 +171,7 @@ export class ProjectsTableToolbar {
     this.viewButton_abyssPrivate.before(this.modeSwitcher_abyssPrivate.element);
     this.searchInput = controls.createEl('input', {
       cls: 'abyss-center-search',
-      attr: { type: 'text', placeholder: 'Filter…', 'aria-label': 'Filter projects' },
+      attr: { type: 'text', placeholder: uiText('Filter…'), 'aria-label': 'Filter projects' },
     });
     this.searchInput.addEventListener('input', () => {
       options_abyssPrivate.onSearch(this.searchInput.value);

@@ -1,5 +1,6 @@
 import { setTooltip } from 'obsidian';
 import type { AppState, TaskNodeDragPayload } from '../../app/AppState';
+import { uiText } from '../../i18n/uiMessages';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import {
   sameTaskNodeRef,
@@ -402,7 +403,7 @@ export class InspectorDependencies {
       },
     });
     add.createSpan({ cls: 'abyss-subtask-add-icon', text: '+' });
-    add.createSpan({ cls: 'abyss-subtask-add-label', text: 'Add dependency' });
+    add.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('Add dependency') });
     add.addEventListener('click', () => {
       this.showSearch(direction);
     });

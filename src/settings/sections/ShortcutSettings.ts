@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiText } from '../../i18n/uiMessages';
 import {
   type ParsedShortcutAlternative,
   SHORTCUT_ACTION_IDS,
@@ -40,7 +41,7 @@ function describeShortcutIssues(
     activeText = `${active.map((binding) => binding.fragment).join(' and ')} ${verb} active.`;
   }
   const labelFor = (actionId: ShortcutActionId): string =>
-    SHORTCUT_ACTIONS.find((candidate) => candidate.id === actionId)?.label ?? actionId;
+    uiText(SHORTCUT_ACTIONS.find((candidate) => candidate.id === actionId)?.label ?? actionId);
   const descriptions = issues.map((issue) => {
     let message: string;
     switch (issue.kind) {
@@ -94,7 +95,9 @@ export class ShortcutSettings {
     const issueEls = new Map<ShortcutActionId, HTMLElement>();
     containerEl.createDiv({
       cls: 'abyss-shortcut-help',
-      text: 'Use A–Z or 0–9 with optional Alt, Ctrl, Meta, Shift, or Mod. Separate alternatives with |, for example Q | shift 7.',
+      text: uiText(
+        'Use A–Z or 0–9 with optional Alt, Ctrl, Meta, Shift, or Mod. Separate alternatives with |, for example Q | shift 7.',
+      ),
     });
     const validationStatus = containerEl.createDiv({
       cls: 'abyss-shortcut-validation-status abyss-sr-only',
@@ -108,7 +111,7 @@ export class ShortcutSettings {
     this.#shortcutSaveRetryEl = saveFeedback.createEl('button', {
       cls: 'abyss-shortcut-save-retry',
       attr: { type: 'button' },
-      text: 'Retry',
+      text: uiText('Retry'),
     });
     this.#shortcutSaveRetryEl.addEventListener('click', () => {
       this.#queueShortcutSave();
@@ -122,7 +125,7 @@ export class ShortcutSettings {
       const row = list.createDiv({ cls: 'abyss-shortcut-row' });
       const label = row.createEl('label', {
         cls: 'abyss-shortcut-label',
-        text: action.label,
+        text: uiText(action.label),
       });
       const input = row.createEl('input', {
         cls: 'abyss-shortcut-input',
