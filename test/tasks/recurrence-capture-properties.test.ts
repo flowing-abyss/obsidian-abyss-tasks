@@ -31,6 +31,7 @@ it('preserves opaque text in short, medium and long drafts while saving exact re
       fc.constantFrom(
         { phrase: 'every day', rule: 'every day', due: '2026-10-13' },
         { phrase: 'каждый понедельник', rule: 'every week on Monday', due: '2026-10-19' },
+        { phrase: '每天', rule: 'every day', due: '2026-10-13' },
         { phrase: 'every 2 weeks on Monday', rule: 'every 2 weeks on Monday', due: '2026-10-26' },
         { phrase: 'каждый месяц 5 числа', rule: 'every month on the 5th', due: '2026-11-05' },
       ),
@@ -67,7 +68,7 @@ it('keeps raw/history and dismissed occurrence across outside edits, with frozen
     fc.asyncProperty(
       fc.constantFrom('input', 'paste', 'history', 'composition'),
       fc.constantFrom(' ', '  ', '\t', '\u00a0'),
-      fc.constantFrom('every day', 'каждый день'),
+      fc.constantFrom('every day', 'каждый день', '每天'),
       fc.constantFrom('', '👩‍💻 ', 'important '.repeat(25)),
       async (kind, gap, phrase, prefix) => {
         const h = await smartHarness({}, { recurrence, reference, inbox: false, initial: {} });
@@ -103,7 +104,7 @@ it('keeps raw/history and dismissed occurrence across outside edits, with frozen
 it('pairs dates around recurrence and canonical tags without changing opaque title text', async () => {
   await fc.assert(
     fc.asyncProperty(
-      fc.constantFrom('every day', 'каждый день'),
+      fc.constantFrom('every day', 'каждый день', '每天'),
       fc.constantFrom('#work', '#work/project', '#семья'),
       fc.boolean(),
       async (phrase, tag, reverse) => {

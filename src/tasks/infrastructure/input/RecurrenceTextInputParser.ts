@@ -16,6 +16,7 @@ import {
   validInputRange,
 } from '../../domain/taskInputGuards';
 import type { TaskInputRange } from '../../domain/taskInputTypes';
+import { chineseRecurrenceInput } from './recurrence/chineseRecurrenceInput';
 import { englishRecurrenceInput } from './recurrence/englishRecurrenceInput';
 import {
   normalizeRecurrencePhrase,
@@ -25,7 +26,11 @@ import { russianRecurrenceInput } from './recurrence/russianRecurrenceInput';
 
 const MAX_UNITS = 512;
 const MAX_TOKENS = 80;
-const DEFAULT_LOCALES = [englishRecurrenceInput, russianRecurrenceInput] as const;
+const DEFAULT_LOCALES = [
+  englishRecurrenceInput,
+  russianRecurrenceInput,
+  chineseRecurrenceInput,
+] as const;
 
 interface ExtractionContext {
   readonly text: string;

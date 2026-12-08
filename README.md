@@ -81,12 +81,19 @@ Review task flow, project health and recorded time across your vault or within a
 
 Other views cover completion, deadlines, project aging and dependencies.
 
+## Languages
+
+Command Mode chrome and smart-capture date/recurrence phrases follow Obsidian’s interface
+language. English is the default. Russian and Simplified Chinese are also supported for those
+surfaces. Switch Obsidian to Chinese to see the Chinese strings.
+
 ## Roadmap
 
 - [x] Optimize the mobile interface.
 - [x] Improve individual project views.
 - [x] Add a public API.
 - [x] Add AI integration and voice input.
+- [x] Add Chinese language support for Command Mode and smart capture.
 - [ ] Add task reminders once Obsidian releases its Notifications API.
 - [ ] Add hybrid search alongside fuzzy search.
 

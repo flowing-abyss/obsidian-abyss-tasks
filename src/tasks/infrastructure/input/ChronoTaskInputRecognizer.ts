@@ -1,5 +1,6 @@
 import * as en from 'chrono-node/en';
 import * as ru from 'chrono-node/ru';
+import * as zh from 'chrono-node/zh';
 import type {
   TaskInputRecognizer,
   TaskInputRecognizerRequest,
@@ -23,10 +24,13 @@ import type { LocalDate } from '../../domain/types';
 import { localDate, localTime } from '../../domain/validation';
 
 const CLOCK = /\d{1,2}(?::\d{2}(?::\d{2})?(?:[^\S\r\n]*[ap]m)?|\s?[ap]m)/giu;
-const CUED_DOTTED_CLOCK = /(?:^|\s)(?:at|в)[^\S\r\n]+\d{1,2}\.\d{2}(?!\d|\.[\p{L}\p{N}_])/giu;
+const CHINESE_CLOCK =
+  /(?:上午|下午|早上|晚上|傍晚|凌晨|中午)?\d{1,2}(?::\d{2})?点(?:\d{1,2}分)?/giu;
+const CUED_DOTTED_CLOCK = /(?:^|\s)(?:at|в|在)[^\S\r\n]+\d{1,2}\.\d{2}(?!\d|\.[\p{L}\p{N}_])/giu;
 const MERIDIEM = /^[^\S\r\n]*[ap](?:m|\.m\.?)/iu;
 const RUSSIAN_CLOCK_PERIOD =
   /^[^\S\r\n]+(?:утра|утром|дня|дн[её]м|вечера|вечером|ночи|ночью)(?!\p{L})/iu;
+const CHINESE_CLOCK_PERIOD = /^(?:上午|下午|早上|晚上|傍晚|凌晨|中午|午夜)(?!\p{L})/u;
 const CURRENCY_NAMES = new Intl.DisplayNames('en', { type: 'currency', fallback: 'none' });
 const AMOUNT_UNITS = new Set([
   ...'usd eur gbp rub cad aud dollar dollars euro euros pound pounds percent each apiece per'.split(
@@ -37,6 +41,9 @@ const AMOUNT_UNITS = new Set([
   ),
   ...'mm cm km m mg kg g ml cl dl l oz lb lbs ft mph kmh psi hz khz mhz v mv kv w kw'.split(' '),
   ...'мм см км м мг кг г мл л дюйм дюйма дюймов фут фута футов гц кгц мгц квт вт'.split(' '),
+  ...'元 块 角 分 美元 欧元 英镑 日元 港币 台币 百分 百分之 毫米 厘米 公里 米 毫克 千克 公斤 克 毫升 升 英寸 英尺'.split(
+    ' ',
+  ),
 ]);
 // Range detection preserves short hyphenated endpoints before signed title masking.
 const RANGE_NUMERIC_OFFSET = /[+-]\d{2}:?\d{2}\d*/gu;
@@ -90,7 +97,7 @@ function nearestDate(
 }
 function ownedCue(text: string, range: TaskInputRange): TaskInputRange {
   const preceding = text.slice(0, range.from);
-  const cue = /(?:^|\s)(?:(?:on|на|к|до) |(?:at|в)[^\S\r\n]+)$/iu.exec(preceding);
+  const cue = /(?:^|\s)(?:(?:on|на|к|до) |(?:at|в|在)[^\S\r\n]+)$/iu.exec(preceding);
   return cue === null ? range : { from: range.from - cue[0].trimStart().length, to: range.to };
 }
 function sameRanges(a: readonly TaskInputRange[], b: readonly TaskInputRange[]): boolean {
@@ -126,6 +133,7 @@ function parseLocales(
   const masked = maskInputRanges(text, excludedFragments);
   return [
     ...ru.parse(masked, ref, { forwardDate: false }),
+    ...zh.parse(masked, ref, { forwardDate: false }),
     ...en.parse(masked, ref, { forwardDate: false }),
   ].filter((result) => {
     const range = {
@@ -179,7 +187,9 @@ function timeExclusion(text: string): TaskInputCandidate['reason'] | undefined {
   if (invalidClockToken(text)) return 'invalid-time';
   if (/\d{1,2}:\d{2}\s+(?:in the (?:morning|afternoon|evening)|at night)\b/iu.test(text))
     return 'vague-time';
-  if (/(?:about|around|approximately|примерно|около)\s+(?:(?:at|в)\s+)?\d/iu.test(text))
+  if (
+    /(?:about|around|approximately|примерно|около|大约|大概)\s*(?:(?:at|в|在)\s*)?\d/iu.test(text)
+  )
     return 'vague-time';
   if (
     /\b(?:in|within)\s+\d+\s+(?:hours?|minutes?)\b/iu.test(text) ||
@@ -187,8 +197,8 @@ function timeExclusion(text: string): TaskInputCandidate['reason'] | undefined {
   )
     return 'vague-time';
   if (
-    /\d{1,2}:\d{2}\s*(?:до|to|until|-|–)\s*\d/iu.test(text) ||
-    /(?:from|с)\s+\d{1,2}(?::\d{2})?\s+(?:до|to)/iu.test(text)
+    /\d{1,2}:\d{2}\s*(?:до|to|until|-|–|到|至)\s*\d/iu.test(text) ||
+    /(?:from|с|从)\s+\d{1,2}(?::\d{2})?\s+(?:до|to|到|至)/iu.test(text)
   )
     return 'range';
   return undefined;
@@ -216,13 +226,16 @@ function hasNumericTimezone(text: string): boolean {
 }
 function exclusion(text: string): TaskInputCandidate['reason'] | undefined {
   if (
-    matchesUnlessPreceded(/(?:кажд|every\b|daily\b|weekly\b)/giu, text, (previous) =>
+    matchesUnlessPreceded(/(?:кажд|every\b|daily\b|weekly\b|每)/giu, text, (previous) =>
       /[\p{L}\p{N}_./#-]/u.test(previous),
     ).length > 0
   )
     return 'recurrence';
   if (
     /(?:^|\s)(?:не|not|never|no)\s+(?:завтра|сегодня|послезавтра|tomorrow|today|next|on|at|в\s+\d{1,2}:\d{2})/iu.test(
+      text,
+    ) ||
+    /(?:^|[^\p{L}\p{N}_])(?:不|不要|别)(?:明天|今天|后天|下周|这周|在\s*\d{1,2}[:：]\d{2})/u.test(
       text,
     )
   )
@@ -260,7 +273,12 @@ function hasLinkedClocks(text: string): boolean {
     if (previous !== undefined && (previous[0].includes(':') || clock[0].includes(':'))) {
       const gap = text.slice(previous.index + previous[0].length, clock.index);
       const connector = gap.slice(clockPeriodLength(gap)).trim();
-      if (/^(?:[-–—]|to|until|до|or|или|and|и)(?:\s*(?:at|в))?$/iu.test(connector)) return true;
+      if (
+        /^(?:[-–—]|to|until|до|or|или|and|и|到|至|或|和|与|及)(?:\s*(?:at|в|在))?$/iu.test(
+          connector,
+        )
+      )
+        return true;
     }
     previous = clock;
   }
@@ -292,10 +310,17 @@ function excludeRanges(context: Recognition): void {
   }
 }
 function clockPeriodLength(tail: string): number {
-  return (MERIDIEM.exec(tail) ?? RUSSIAN_CLOCK_PERIOD.exec(tail))?.[0].length ?? 0;
+  return (
+    (MERIDIEM.exec(tail) ?? RUSSIAN_CLOCK_PERIOD.exec(tail) ?? CHINESE_CLOCK_PERIOD.exec(tail))?.[0]
+      .length ?? 0
+  );
 }
 function exactClock(source: string): boolean {
-  const withoutCue = source.replace(/^(?:at|в)\s+/iu, '');
+  const withoutCue = source.replace(/^(?:at|в|在)\s+/iu, '');
+  if (
+    /^(?:上午|下午|早上|晚上|傍晚|凌晨|中午)?\d{1,2}(?::\d{2})?点(?:\d{1,2}分)?$/u.test(withoutCue)
+  )
+    return true;
   if (/^(?:[01]?\d|2[0-3]):[0-5]\d$/u.test(withoutCue)) return true;
   const clock = /^(?:1[0-2]|0?[1-9])(?::[0-5]\d)?/u.exec(withoutCue);
   if (clock === null) return false;
@@ -324,6 +349,21 @@ function recognizedClock(context: Recognition, range: TaskInputRange): TaskInput
   const time = localTime(`${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`);
   return candidate(range, { time, timeRanges: [range] });
 }
+function pushClock(
+  context: Recognition,
+  clocks: TaskInputCandidate[],
+  range: TaskInputRange,
+): void {
+  if (context.barriers.some((barrier) => inputRangesOverlap(range, barrier))) return;
+  if (clocks.some((clock) => clock.ranges.some((existing) => inputRangesOverlap(existing, range))))
+    return;
+  const result = recognizedClock(context, range);
+  if (result.status === 'point') clocks.push(result);
+  else {
+    context.excluded.push(result);
+    context.barriers.push(range);
+  }
+}
 function recognizeClocks(context: Recognition): TaskInputCandidate[] {
   const masked = maskInputRanges(context.text, [
       ...context.barriers,
@@ -337,17 +377,24 @@ function recognizeClocks(context: Recognition): TaskInputCandidate[] {
       : numericEnd;
     // Capture unsupported identifier/path suffixes before validating the whole clock atom.
     const extension = /^[\p{L}\p{N}_/+-]+(?:[.:][\p{L}\p{N}_/+-]+)*/u.exec(context.text.slice(end));
-    const range = ownedCue(context.text, {
-      from: match.index,
-      to: end + (extension?.[0].length ?? 0),
-    });
-    if (context.barriers.some((barrier) => inputRangesOverlap(range, barrier))) continue;
-    const result = recognizedClock(context, range);
-    if (result.status === 'point') clocks.push(result);
-    else {
-      context.excluded.push(result);
-      context.barriers.push(range);
-    }
+    pushClock(
+      context,
+      clocks,
+      ownedCue(context.text, {
+        from: match.index,
+        to: end + (extension?.[0].length ?? 0),
+      }),
+    );
+  }
+  for (const match of masked.matchAll(CHINESE_CLOCK)) {
+    pushClock(
+      context,
+      clocks,
+      ownedCue(context.text, {
+        from: match.index,
+        to: match.index + match[0].length,
+      }),
+    );
   }
   return clocks;
 }
@@ -437,8 +484,8 @@ function contentDate(text: string, range: TaskInputRange): boolean {
   );
 }
 function weekdayDelta(slice: string, today: number, target: number): number {
-  if (/next|следующ/iu.test(slice)) return 7 - today + target;
-  if (/last|прошл/iu.test(slice)) {
+  if (/next|следующ|下/iu.test(slice)) return 7 - today + target;
+  if (/last|прошл|上/iu.test(slice)) {
     const delta = target - today;
     return delta < 0 ? delta : delta - 7;
   }
@@ -450,6 +497,8 @@ function weekdayDate(
   reference: TaskInputReference,
 ): LocalDate | undefined {
   if (/[а-яё]/iu.test(slice) && !/(?:^|\s)(?:в|к|до|следующ\p{L}*|прошл\p{L}*)\s/iu.test(slice))
+    return undefined;
+  if (/[一周二四五六日天]/u.test(slice) && !/(?:下|上|这|本|周|星期)/u.test(slice))
     return undefined;
   const today = (((epochDayForLocalDate(reference.localDate) + 3) % 7) + 7) % 7,
     target = (weekday + 6) % 7;
@@ -468,9 +517,10 @@ function dateValue(
     month = start.get('month'),
     day = start.get('day');
   if (year === null || month === null || day === null) return { origin: 'named' };
-  const relative = /tomorrow|today|yesterday|ago|from now|завтра|сегодня|вчера|через|назад/iu.test(
-    slice,
-  );
+  const relative =
+    /tomorrow|today|yesterday|ago|from now|завтра|сегодня|вчера|через|назад|明天|今天|昨天|后天/iu.test(
+      slice,
+    );
   return {
     date:
       relative || start.isCertain('year')
@@ -485,12 +535,13 @@ function vagueDay(
   range: TaskInputRange,
   value: { date: LocalDate; origin: NonNullable<TaskInputCandidate['dateOrigin']> },
 ): TaskInputCandidate {
-  const tail = /^\s+(?:утром|вечером|днём|ночью|morning|evening|afternoon|night)(?:\s|$)/iu.exec(
-    context.text.slice(range.to),
-  );
+  const tail =
+    /^\s+(?:утром|вечером|днём|ночью|morning|evening|afternoon|night|上午|下午|早上|晚上|傍晚|凌晨|中午)(?:\s|$)/iu.exec(
+      context.text.slice(range.to),
+    );
   const vague =
     tail !== null ||
-    /(?:утром|вечером|днём|ночью|morning|evening|afternoon|night)/iu.test(
+    /(?:утром|вечером|днём|ночью|morning|evening|afternoon|night|上午|下午|早上|晚上|傍晚|凌晨|中午)/iu.test(
       context.text.slice(range.from, range.to),
     );
   const owned =
@@ -577,7 +628,7 @@ function mergePair(
     )
   )
     return undefined;
-  if (/(?:^|[^\p{L}\p{N}_])(?:or|или)(?=$|[^\p{L}\p{N}_])/iu.test(gap)) return undefined;
+  if (/(?:^|[^\p{L}\p{N}_])(?:or|или|或)(?=$|[^\p{L}\p{N}_])/iu.test(gap)) return undefined;
   const isTag = (range: TaskInputRange): boolean =>
     tags.some((tag) => tag.from === range.from && tag.to === range.to);
   if (

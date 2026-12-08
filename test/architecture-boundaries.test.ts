@@ -773,7 +773,9 @@ function chronoImportViolationsFor(path: string, records: readonly ImportRecord[
         (specifier === 'chrono-node' || specifier.startsWith('chrono-node/')) &&
         !(
           path === CHRONO_INPUT_ADAPTER &&
-          (specifier === 'chrono-node/en' || specifier === 'chrono-node/ru')
+          (specifier === 'chrono-node/en' ||
+            specifier === 'chrono-node/ru' ||
+            specifier === 'chrono-node/zh')
         ),
     )
     .map(({ specifier }) => `${path} -> ${specifier}`);
@@ -1352,7 +1354,7 @@ describe('task architecture boundaries', () => {
           return chronoImportViolationsFor(path, imports(path));
         }),
       ).toEqual([]);
-      for (const locale of ['chrono-node/en', 'chrono-node/ru']) {
+      for (const locale of ['chrono-node/en', 'chrono-node/ru', 'chrono-node/zh']) {
         const records = importsFromSyntax(
           syntaxFromText(CHRONO_INPUT_ADAPTER, `import * as locale from '${locale}';`),
         );
