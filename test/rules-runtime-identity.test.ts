@@ -15,15 +15,28 @@ afterEach(() => {
 });
 const path = 'a.md';
 const archive = 'tasks/archive.md';
-async function fixture(markdown: string) {
+async function fixture(
+  markdown: string,
+  initialRules: string | null = null,
+  files: Record<string, string> = {},
+) {
   const h = await publicApiHarness(
-    { [path]: markdown, [archive]: '# Archive\n' },
+    { [path]: markdown, [archive]: '# Archive\n', ...files },
     {
       provision: true,
       index: { excludePath: (p) => p === archive, excludeSource: (s) => s.filePath === archive },
     },
   );
-  const store = new RulesStore({ read: async () => null, write: async () => {} }, validateRule);
+  let bytes = initialRules;
+  const store = new RulesStore(
+    {
+      read: async () => bytes,
+      write: async (_previous, next) => {
+        bytes = next;
+      },
+    },
+    validateRule,
+  );
   const native = createRuleTaskWriter(h.service);
   const write = vi.fn(native);
   const runtime = new RulesRuntime({
@@ -119,6 +132,42 @@ it('preserves canonical ambiguity for byte-identical archive sources', async () 
   expect(await f.h.read(path)).toBe(markdown);
   expect(await f.h.read(archive)).toBe('# Archive\n');
   expect(f.store.state.rules[0]?.runCount).toBe(0);
+});
+
+it('holds a source with an interrupted copy across a cold start and an overlapping archive rule', async () => {
+  const definition = expectDefined(ruleExamples[12]);
+  const first = {
+    definition,
+    revision: 1,
+    enabled: false,
+    runCount: 0,
+    pendingArchive: { token: 'interrupted', source: path, line: 0, destination: archive },
+  };
+  const second = {
+    definition: { ...definition, id: 'another-archive' },
+    revision: 1,
+    enabled: true,
+    runCount: 0,
+  };
+  const row = '- [x] Copy #archive\n';
+  const f = await fixture(
+    `# A line inserted by sync\n${row}`,
+    JSON.stringify({
+      version: 1,
+      groups: [],
+      rules: [first, second],
+    }),
+    { [archive]: `# Archive\n${row}`, 'another.md': '- [x] Independent #archive\n' },
+  );
+  await f.runtime.runAll();
+  expect(await f.h.read(path)).toBe(`# A line inserted by sync\n${row}`);
+  expect(await f.h.read('another.md')).toBe('');
+  expect((await f.h.read(archive)).split(row)).toHaveLength(2);
+  expect(f.store.state.rules.map((r) => r.runCount)).toEqual([0, 1]);
+  expect((await f.runtime.runAll()).changed).toBe(0);
+  await expect(f.store.removeRule(definition.id, 1)).rejects.toThrow(/archive/iu);
+  await f.runtime.resumeArchive(definition.id, 'interrupted', 1);
+  await f.store.removeRule(definition.id, 1);
 });
 
 it('rechecks collateral conditions on another root in the edited file', async () => {

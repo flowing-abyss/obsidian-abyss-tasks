@@ -38,6 +38,27 @@ function setup(initial: string | null = null) {
 }
 
 describe('Rules configuration', () => {
+  it.each([false, true])(
+    'counts a durable write once when its acknowledgement is lost (closed %s)',
+    async (closed) => {
+      const h = setup();
+      await h.store.load();
+      await h.store.addRule(rule());
+      const record = h.store.counterWriter();
+      if (closed) h.store.dispose();
+      h.write.mockImplementationOnce(async (_expected, next) => {
+        h.external(next);
+        throw Error('Read failed after writing');
+      });
+      await record(new Map([['reading', 1]]));
+      const restarted = setup(h.bytes());
+      await restarted.store.load();
+      expect(restarted.store.state.rules[0]?.runCount).toBe(1);
+      if (!closed) expect(h.store.state.rules[0]?.runCount).toBe(1);
+      expect(h.write).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('protects malformed action and predicate payloads while accepting empty draft values', async () => {
     const original = rule();
     const definition = {

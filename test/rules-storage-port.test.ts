@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ObsidianRuleStorage } from '../src/rules/ObsidianRuleStorage';
+import { RulesStore } from '../src/rules/RuleStore';
+import { ruleExamples } from '../src/rules/ruleExamples';
+import { expectDefined } from './helpers';
 
 function adapter() {
   const files = new Map<string, string>([['Tasks.md', 'original Markdown']]);
@@ -24,6 +27,27 @@ function adapter() {
 }
 
 describe('Rule settings storage authority', () => {
+  it('counts separate confirmed fixes from two plugin lifetimes even when they request identical bytes', async () => {
+    const { port } = adapter();
+    const store = () =>
+      new RulesStore(new ObsidianRuleStorage(port, '.obsidian/plugins/abyss-tasks'), () => []);
+    const first = store();
+    const rule = expectDefined(ruleExamples[0]);
+    await first.load();
+    await first.addRule(rule);
+    const late = first.counterWriter();
+    first.dispose();
+    const next = store();
+    await next.load();
+    const increment = new Map([[rule.id, 1]]);
+    await late(increment);
+    await next.recordFixes(increment);
+    const readback = store();
+    await readback.load();
+    expect(next.state.rules[0]?.runCount).toBe(2);
+    expect(readback.state.rules[0]?.runCount).toBe(2);
+  });
+
   it('only writes automation.json under the configured plugin directory and checks exact prior bytes', async () => {
     const { files, port } = adapter();
     const storage = new ObsidianRuleStorage(port, '.custom/plugins/abyss-tasks');

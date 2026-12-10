@@ -15,6 +15,8 @@ export interface RuleStoragePort {
   read(): Promise<string | null>;
   write(expected: string | null, content: string): Promise<void>;
 }
+/** A compare-and-write refusal proves that this attempt did not produce the observed bytes. */
+export class RuleStorageConflict extends Error {}
 
 export interface RulesStoreState extends RuleFile {
   readonly ready: boolean;
@@ -167,7 +169,7 @@ export class RulesStore {
   private async writeCurrent(file: RuleFile): Promise<string> {
     const text = `${JSON.stringify(file, null, 2)}\n`;
     try {
-      await this.port.write(this.raw, text);
+      await this.writeConfirmed(this.raw, text);
       return text;
     } catch (cause) {
       // A late acknowledgement can increment counters after this instance loaded. Preserve only
@@ -176,9 +178,17 @@ export class RulesStore {
         delta = countsSince(this.raw, current);
       if (delta === undefined) throw cause;
       const merged = `${JSON.stringify(withFixCounts(file, delta), null, 2)}\n`;
-      await this.port.write(current, merged);
+      await this.writeConfirmed(current, merged);
       this.file = freezeTree(withFixCounts(this.file, delta));
       return merged;
+    }
+  }
+
+  private async writeConfirmed(expected: string | null, text: string): Promise<void> {
+    try {
+      await this.port.write(expected, text);
+    } catch (cause) {
+      if (cause instanceof RuleStorageConflict || (await this.port.read()) !== text) throw cause;
     }
   }
 
@@ -286,7 +296,8 @@ export class RulesStore {
   }
 
   async removeRule(id: string, expected: number): Promise<void> {
-    this.get(id, expected);
+    if (this.get(id, expected).pendingArchive !== undefined)
+      throw Error('Inspect the pending archive and resume it before deleting this rule.');
     this.editors.delete(id);
     await this.changed(
       { ...this.file, rules: this.file.rules.filter((entry) => entry.definition.id !== id) },
@@ -328,7 +339,7 @@ export class RulesStore {
           next = withFixCounts(file, increments);
         if (next === file) return;
         try {
-          await this.port.write(raw, `${JSON.stringify(next, null, 2)}\n`);
+          await this.writeConfirmed(raw, `${JSON.stringify(next, null, 2)}\n`);
           return;
         } catch (error) {
           if (attempt >= 2 || (await this.port.read()) === raw) throw error;

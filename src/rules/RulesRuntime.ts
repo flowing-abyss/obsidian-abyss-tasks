@@ -463,10 +463,12 @@ export class RulesRuntime {
     wave: Wave,
     ctx: WriteContext,
   ): Promise<boolean> {
-    const entry = this.ports.store.state.rules.find((r) => r.definition.id === intent.ruleId);
+    const entry = this.ports.store.state.rules.find(
+      (r) => r.definition.id === intent.ruleId && r.enabled && r.pendingArchive === undefined,
+    );
     const target = this.index.get(intent.targetId);
-    if (entry?.enabled !== true || entry.pendingArchive !== undefined || target === undefined)
-      return false;
+    if (entry === undefined || target === undefined) return false;
+    if (this.archiveHeld(intent, target, wave)) return false;
     const ref = this.index.ref(target);
     if (ref === undefined || !this.current(ctx, group)) return false;
     const occurrence = wave.occurrences.token(ref);
@@ -487,6 +489,18 @@ export class RulesRuntime {
     });
     if (replan) return true;
     return this.changedOutside(ctx.stamp, target.filePath, journal.destination);
+  }
+  private archiveHeld(intent: RuleIntent, target: RuleFact, wave: Wave): boolean {
+    if (
+      intent.field !== 'archive' ||
+      !this.ports.store.state.rules.some((rule) => rule.pendingArchive?.source === target.filePath)
+    )
+      return false;
+    wave.issues.set(
+      intent.ruleId,
+      `Inspect the pending archive from ${target.filePath} before archiving more tasks from this file.`,
+    );
+    return true;
   }
   private accept(
     outcome: RuleWriteOutcome,
