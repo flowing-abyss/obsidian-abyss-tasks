@@ -1,3 +1,4 @@
+import { prefixedTag, sameTag } from '../markdown/tagSyntax';
 import { shiftLocalDate } from '../tasks/domain/localDateMath';
 import { localDate } from '../tasks/domain/valueObjects';
 import type { RuleCompute } from './RuleComputer';
@@ -258,8 +259,8 @@ class RuleSampleBuilder {
   private scalar(p: Exclude<RulePredicate, TextTest | DayTest | EnumTest>, f: Sample): void {
     switch (p.field) {
       case 'tags':
-        if (p.op !== 'lacks') f.tags = [...new Set([...f.tags, p.value])];
-        else f.tags = f.tags.filter((t) => t !== p.value);
+        if (p.op !== 'lacks') f.tags = [...new Set([...f.tags, prefixedTag(p.value)])];
+        else f.tags = f.tags.filter((t) => !sameTag(t, prefixedTag(p.value)));
         break;
       case 'linkedNote': {
         const path = `${p.value.replace(/\/$/u, '')}/Release brief.md`;
@@ -333,7 +334,7 @@ class RuleSampleBuilder {
     if (a.kind === 'setStatus' && a.target !== 'self') this.relation_abyssPrivate(f, a.target);
     if (a.kind === 'copyParentTags') this.relation_abyssPrivate(f, 'parent');
     if (a.kind === 'stopTimer') f.running = true;
-    if (a.kind === 'removeTag') f.tags = [...new Set([...f.tags, a.value])];
+    if (a.kind === 'removeTag') f.tags = [...new Set([...f.tags, prefixedTag(a.value)])];
     if (a.kind === 'setDate') this.source(a.source, f);
   }
   actions(rule: RuleDefinition): void {

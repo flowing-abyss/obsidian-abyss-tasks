@@ -43,7 +43,7 @@ function time(x: unknown): boolean {
   }
 }
 function tag(x: unknown): boolean {
-  return str(x) && normalizeTag(x) === x;
+  return str(x) && str(normalizeTag(x));
 }
 function symbol(x: unknown, statuses?: RuleStatusCatalog): boolean {
   return (

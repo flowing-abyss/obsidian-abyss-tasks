@@ -1,4 +1,4 @@
-import { sameTag, tagHasPrefix } from '../markdown/tagSyntax';
+import { prefixedTag, sameTag, tagHasPrefix } from '../markdown/tagSyntax';
 import { shiftLocalDate } from '../tasks/domain/localDateMath';
 import { ruleStatus, type RuleFact, type RuleWorld } from './ruleFacts';
 import { blockage, related, resolveRuleDate } from './ruleRelations';
@@ -101,8 +101,9 @@ function equal<T>(
   return (value === p.value) === (p.op === 'equals');
 }
 function tagTest(p: Extract<RulePredicate, { field: 'tags' }>, f: RuleFact): boolean {
-  if (p.op === 'subtree') return f.tags.some((t) => tagHasPrefix(t, p.value));
-  return f.tags.some((t) => sameTag(t, p.value)) === (p.op === 'has');
+  const tag = prefixedTag(p.value);
+  if (p.op === 'subtree') return f.tags.some((t) => tagHasPrefix(t, tag));
+  return f.tags.some((t) => sameTag(t, tag)) === (p.op === 'has');
 }
 type EnumPredicate = Extract<
   RulePredicate,

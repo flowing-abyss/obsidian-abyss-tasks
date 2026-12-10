@@ -1,3 +1,4 @@
+import { normalizeTag } from '../markdown/tagSyntax';
 import { ruleCatalog, type RuleDefinition } from './ruleSchema';
 
 export interface RuleFolder {
@@ -189,12 +190,21 @@ function dateShape(value: unknown): boolean {
   }
 }
 
+// Decode only grammar-owned tag values on the fresh JSON copy. Keep incomplete drafts editable.
+function decodeTag(node: Record<string, unknown>): boolean {
+  const value = node['value'];
+  if (!string(value)) return false;
+  node['value'] = normalizeTag(value) ?? value;
+  return true;
+}
+
 function predicateValue(node: Record<string, unknown>): boolean {
   const field = node['field'],
     op = node['op'],
     value = node['value'];
   if (op === 'present' || op === 'empty') return value === undefined;
   if (field === 'running') return typeof value === 'boolean';
+  if (field === 'tags') return decodeTag(node);
   if (op === 'withinNext' || ['duration', 'commentCount', 'childCount'].some((k) => k === field))
     return Number.isFinite(value);
   if (ruleCatalog.dates.some((k) => k === field)) return dateShape(value);
@@ -233,8 +243,8 @@ const actionShape = {
   setDuration: (item) => Number.isFinite(item['value']),
   setPriority: textValue,
   setTime: textValue,
-  addTag: textValue,
-  removeTag: textValue,
+  addTag: decodeTag,
+  removeTag: decodeTag,
   copyParentTags: emptyPayload,
   startTimer: emptyPayload,
   stopTimer: emptyPayload,

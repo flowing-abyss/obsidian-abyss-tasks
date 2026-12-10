@@ -10,9 +10,12 @@ const VALID_TAG = new RegExp(
   String.raw`^#${TAG_CHARACTER_SOURCE}+(?:/${TAG_CHARACTER_SOURCE}+)*$`,
   'u',
 );
+export function prefixedTag(value: string): string {
+  const trimmed = value.trim();
+  return trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+}
 export function normalizeTag(value: string): string | null {
-  const trimmed = value.trim(),
-    tag = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+  const tag = prefixedTag(value);
   return VALID_TAG.test(tag) && !/^\p{N}+$/u.test(tag.slice(1).replace(/\//gu, '')) ? tag : null;
 }
 export function tagComparisonKey(tag: string): string {

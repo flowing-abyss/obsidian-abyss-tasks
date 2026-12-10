@@ -60,6 +60,7 @@ export function predicateValue(
   if (numeric) type = 'number';
   if (p.field === 'time') type = 'time';
   input(row, p.op === 'regex' ? 'Pattern' : 'Condition value', {
+    tag: p.field === 'tags',
     type,
     value: String(typeof p.value === 'object' ? '' : p.value),
     change: (v) => {
@@ -92,7 +93,7 @@ function statusAction(
       return [
         ...statuses(o.statuses()).map((s) => ({ ...s, value: `symbol:${s.value}` })),
         ...ruleCatalog.categories.map((v) => ({
-          section: 'Category defaults',
+          section: 'Status type defaults',
           value: `category:${v}`,
           label: `Default ${ruleLabel(v).toLowerCase()}`,
         })),
@@ -188,6 +189,7 @@ function basicAction(row: HTMLElement, a: Plain, o: ActionOptions): void {
   }
   if (a.kind === 'addTag' || a.kind === 'removeTag')
     input(row, 'Tag', {
+      tag: true,
       value: a.value,
       change: (value) => {
         o.change({ ...a, value });

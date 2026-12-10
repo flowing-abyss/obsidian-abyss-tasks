@@ -1,4 +1,4 @@
-import { sameTag } from '../markdown/tagSyntax';
+import { prefixedTag, sameTag } from '../markdown/tagSyntax';
 import { isTrackingComplete } from '../tasks/domain/timeTracking';
 import { ruleStatus, type RuleFact, type RuleWorld } from './ruleFacts';
 import { matchCondition, type Match, type RelatedMatches } from './ruleMatching';
@@ -139,11 +139,13 @@ function writeTags(
   step: Step,
 ): void {
   let after = [...f.tags];
-  if (a.kind === 'removeTag') after = after.filter((t) => !sameTag(t, a.value));
-  else {
+  if (a.kind === 'removeTag') {
+    const tag = prefixedTag(a.value);
+    after = after.filter((t) => !sameTag(t, tag));
+  } else {
     const additions =
       a.kind === 'addTag'
-        ? [a.value]
+        ? [prefixedTag(a.value)]
         : (related(step.ctx.world, f, 'parent', step.ctx.updated).nodes[0]?.tags ?? []);
     for (const tag of additions) if (!after.some((t) => sameTag(t, tag))) after.push(tag);
   }

@@ -1,5 +1,5 @@
 import { parseLinks } from '../../markdown/links';
-import { sameTag, tagHasPrefix } from '../../markdown/tagSyntax';
+import { prefixedTag, sameTag, tagHasPrefix } from '../../markdown/tagSyntax';
 import { PRIORITY_LEVELS } from '../../priority';
 import type { RuleFact } from '../../rules/ruleFacts';
 import { localLinkTarget, sampleLinkResolver } from '../../rules/ruleLinks';
@@ -87,7 +87,8 @@ function relatedField(field: RuleField, t: Token): boolean {
 }
 function selectedTag(c: RulePredicate | undefined, value: string): boolean {
   if (c?.field !== 'tags' || c.op === 'lacks') return false;
-  return c.op === 'subtree' ? tagHasPrefix(value, c.value) : sameTag(value, c.value);
+  const tag = prefixedTag(c.value);
+  return c.op === 'subtree' ? tagHasPrefix(value, tag) : sameTag(value, tag);
 }
 function linkRanges(e: RuleEvidence, t: Token, lane: Lane): Span[] {
   const condition = lane.conditions.find((c) => c.id === e.conditionId);

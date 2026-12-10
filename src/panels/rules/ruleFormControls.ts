@@ -1,10 +1,12 @@
 import { setIcon } from 'obsidian';
+import { normalizeTag } from '../../markdown/tagSyntax';
 import { ruleCatalog, type RuleDateSource, type RuleStatusCatalog } from '../../rules/ruleSchema';
 import { TYPE_LABELS } from '../../status/statusConstants';
 import { nameRuleControl, type Choice, type RuleChoicePicker } from './ruleChoicePicker';
 
 const names: Record<string, string> = {
   title: 'Title',
+  category: 'Status type',
   description: 'Description',
   comment: 'Comment',
   filePath: 'Source path',
@@ -77,16 +79,22 @@ export function statuses(values: RuleStatusCatalog): Choice[] {
 export function input(
   host: HTMLElement,
   label: string,
-  spec: { type?: string; value: string; change: (v: string) => void },
+  spec: { type?: string; value: string; tag?: boolean; change: (v: string) => void },
 ): void {
   const field = host.createEl('input', {
     attr: { placeholder: label, type: spec.type ?? 'text' },
   });
   nameRuleControl(field, label, host);
   field.value = spec.value;
+  const value = (): string =>
+    spec.tag === true ? (normalizeTag(field.value) ?? field.value) : field.value;
   field.addEventListener('input', () => {
-    spec.change(field.value);
+    spec.change(value());
   });
+  if (spec.tag === true)
+    field.addEventListener('blur', () => {
+      field.value = value();
+    });
 }
 export function icon(
   host: HTMLElement,
