@@ -329,7 +329,14 @@ function isConfirmedTarget(
   );
 }
 
+interface NestedList {
+  readonly prefix: string;
+  readonly lastChildEnd: number;
+  readonly insertSubtaskAt: number;
+}
+
 interface BlockEditContext {
+  nested?: NestedList;
   readonly originalNodes?: ReadonlyMap<SourceLine, number>;
   readonly originalLines?: ReadonlyMap<SourceLine, number>;
   readonly indentUnit: TaskIndentUnit;
@@ -784,22 +791,18 @@ function replaceDescriptionLines(
   const firstDescription = directDescriptions[0];
   const insertionLine =
     firstDescription === undefined ? parentLine + 1 : block.line + firstDescription;
-  const fallbackPrefix = nestedLinePrefix(context);
-  const originalPrefixes = directDescriptions.map((relativeLine) => {
-    const original = lines[block.line + relativeLine];
-    return original === undefined
-      ? fallbackPrefix
-      : (PREFIX_RE.exec(original.text)?.[1] ?? fallbackPrefix);
+  const replacements = requested?.split('\n').map((line, index) => {
+    const relative = directDescriptions[index];
+    const original = relative === undefined ? undefined : lines[block.line + relative];
+    const prefix =
+      original === undefined ? nestedList(context).prefix : PREFIX_RE.exec(original.text)?.[1];
+    return `${prefix ?? ''}- > ${line}`;
   });
   for (const relativeLine of [...directDescriptions].sort((left, right) => right - left)) {
     lines.splice(block.line + relativeLine, 1);
   }
-  if (requested !== undefined) {
-    const replacements = requested
-      .split('\n')
-      .map((line, index) => `${originalPrefixes[index] ?? fallbackPrefix}- > ${line}`);
+  if (replacements !== undefined)
     insertAt(lines, insertionLine, insertedLines(replacements, ending), ending);
-  }
 }
 
 function editSubtaskStructure(
@@ -822,44 +825,81 @@ function addSubtask(
   if (edit.text.trim().length === 0 || /[\r\n]/u.test(edit.text)) {
     return { type: 'invalid', field: 'subtask' };
   }
-  insertChildLine(context, subtaskInsertionLine(context), `- [ ] ${edit.text}`);
+  insertChildLine(context, nestedList(context).insertSubtaskAt, `- [ ] ${edit.text}`);
   return undefined;
 }
 
-function shallowestChildLine(lines: readonly string[]): string | undefined {
-  let indent = Infinity;
-  let sibling: string | undefined;
+/** Visible items owned by the target task, including those beneath ordinary list items. */
+function* ownedListItems(lines: readonly string[]): Generator<FallbackListItem> {
+  let child: number | undefined;
   for (const item of taskSourceListItemSteps(lines)) {
-    if (item?.parent !== 0) continue;
-    const text = lines[item.position.start.line];
-    if (text === undefined) continue;
-    const depth = indentation(text);
-    if (depth < indent) {
-      indent = depth;
-      sibling = text;
-    }
+    if (item === undefined || item.position.start.line === 0) continue;
+    if (item.parent < 0) return;
+    // List items arrive in source order. The first parent above this child ends its subtree.
+    if (child !== undefined && item.parent >= child) continue;
+    child = item.task === undefined ? undefined : item.position.start.line;
+    yield item;
   }
-  return sibling;
 }
 
-/** Keep a new line at its owner's list level, including when a description is deeper than a subtask. */
-function nestedLinePrefix(context: BlockEditContext): string {
+function childPrefix(
+  context: BlockEditContext,
+  lines: readonly string[],
+  sibling?: string,
+): string {
+  const parentIndent = indentation(context.parent.text);
+  const nested =
+    sibling ??
+    lines.find((line) => !isTaskBlockBlankLine(line) && indentation(line) > parentIndent);
+  if (nested !== undefined) return PREFIX_RE.exec(nested)?.[1] ?? '';
+  return `${PREFIX_RE.exec(context.parent.text.replace(/^\uFEFF/u, ''))?.[1] ?? ''}${context.indentUnit}`;
+}
+
+function subtaskInsertionLine(
+  lines: readonly string[],
+  lastChildEnd: number,
+  description: number,
+): number {
+  if (lastChildEnd > 0) return lastChildEnd + 1;
+  if (description > 0) return description + 1;
+  return afterFence(lines, 1) ?? 1;
+}
+
+/** The prefix and insertion anchors come from the same visible list in this edit's source. */
+function nestedList(context: BlockEditContext): NestedList {
+  if (context.nested !== undefined) return context.nested;
   const lines = context.lines
     .slice(context.parentLine, blockEndLine(context))
     .map((line) => line.text);
-  const parentIndent = indentation(context.parent.text);
-  const nested =
-    shallowestChildLine(lines) ??
-    lines.find((text) => !isTaskBlockBlankLine(text) && indentation(text) > parentIndent);
-  if (nested !== undefined) return PREFIX_RE.exec(nested)?.[1] ?? '';
-  return `${PREFIX_RE.exec(context.parent.text.replace(/^\uFEFF/u, ''))?.[1] ?? ''}${context.indentUnit}`;
+  let shallowest = Infinity,
+    sibling: string | undefined;
+  let child = 0,
+    description = 0;
+  for (const item of ownedListItems(lines)) {
+    const at = item.position.start.line,
+      text = lines[at] ?? '';
+    const depth = indentation(text);
+    if (item.parent === 0 && depth < shallowest) {
+      shallowest = depth;
+      sibling = text;
+    }
+    if (item.task !== undefined) child = at;
+    else if (readTaskDescriptionLine(text) !== undefined) description = at;
+  }
+  const lastChildEnd = child > 0 ? childBlockEnd(lines, child) : 0;
+  context.nested = {
+    prefix: childPrefix(context, lines, sibling),
+    lastChildEnd: context.parentLine + lastChildEnd,
+    insertSubtaskAt: context.parentLine + subtaskInsertionLine(lines, lastChildEnd, description),
+  };
+  return context.nested;
 }
 
 function insertChildLine(context: BlockEditContext, at: number, text: string): void {
   insertAt(
     context.lines,
     at,
-    insertedLines([`${nestedLinePrefix(context)}${text}`], context.ending),
+    insertedLines([`${nestedList(context).prefix}${text}`], context.ending),
     context.ending,
   );
 }
@@ -872,58 +912,39 @@ function appendChildLine(context: BlockEditContext, text: string): void {
   insertChildLine(context, blockEndLine(context), text);
 }
 
+/** An unterminated example has a safe insertion boundary only before its opening line. */
+function afterFence(lines: readonly string[], start: number): number | undefined {
+  let fence = consumeMarkdownFenceLine(undefined, lines[start] ?? '').fence;
+  if (fence === undefined) return undefined;
+  for (let at = start + 1; at < lines.length; at++) {
+    const next = consumeMarkdownFenceLine(fence, lines[at] ?? '');
+    if (next.fence === undefined) return next.isContent ? at : at + 1;
+    fence = next.fence;
+  }
+  return start;
+}
+
 /** Where a child's own block ends, by the same indentation rule that bounds a root block. */
-function childBlockEnd(
-  context: BlockEditContext,
-  commentLines: readonly string[],
-  from: number,
-  blockEnd: number,
-): number {
-  const child = context.lines[from]?.text ?? '';
+function childBlockEnd(lines: readonly string[], from: number): number {
+  const child = lines[from] ?? '';
   const childIndent = indentation(child);
   const childQuote = quoteDepth(child);
   let to = from;
   let at = from + 1;
-  while (at < blockEnd) {
-    const text = context.lines[at]?.text;
+  while (at < lines.length) {
+    const text = lines[at];
     if (text === undefined) break;
     if (isTaskBlockBlankLine(text)) {
       at++;
       continue;
     }
     if (quoteDepth(text) !== childQuote || indentation(text) <= childIndent) break;
-    at = commentBlockEnd(commentLines, at, blockEnd);
+    const next = afterFence(lines, at) ?? commentBlockEnd(lines, at);
+    if (next === at) break;
+    at = next;
     to = at - 1;
   }
   return to;
-}
-
-/**
- * The node's own subtask blocks, read from the note rather than from the caller's ranges, because
- * the bytes are what an insertion has to fit between and the linked-subtask path knows a node's
- * line count without knowing its children. A child's block is opaque: whatever it holds belongs to
- * the child, so the scan resumes after it rather than inside it.
- */
-function directChildBlocks(
-  context: BlockEditContext,
-): ReadonlyArray<{ readonly from: number; readonly to: number }> {
-  const parentIndent = indentation(context.parent.text);
-  const blockEnd = blockEndLine(context);
-  const commentLines = context.lines.map((line) => line.text);
-  const ranges: Array<{ readonly from: number; readonly to: number }> = [];
-  let at = context.parentLine + 1;
-  while (at < blockEnd) {
-    const text = context.lines[at]?.text;
-    if (text === undefined) break;
-    if (readTaskLinePrefix(text) !== null && indentation(text) > parentIndent) {
-      const to = childBlockEnd(context, commentLines, at, blockEnd);
-      ranges.push({ from: at, to });
-      at = to + 1;
-      continue;
-    }
-    at = commentBlockEnd(commentLines, at, blockEnd);
-  }
-  return ranges;
 }
 
 /**
@@ -934,35 +955,17 @@ function directChildBlocks(
  * note spaced out by hand still gets its new comment above the entries rather than after them.
  */
 function trailingEntryRunStart(context: BlockEditContext): number {
-  const children = directChildBlocks(context);
+  const { lastChildEnd } = nestedList(context);
   const blockEnd = blockEndLine(context);
   let start = blockEnd;
-  for (let at = blockEnd - 1; at > context.parentLine; at--) {
+  for (let at = blockEnd - 1; at > lastChildEnd; at--) {
     const text = context.lines[at]?.text;
     if (text === undefined) break;
     if (isTaskBlockBlankLine(text)) continue;
     if (!isTimeEntryShape(text)) break;
-    if (children.some((range) => at >= range.from && at <= range.to)) break;
     start = at;
   }
   return start;
-}
-
-/**
- * Where a new subtask goes: under the last subtask the node already has, else under the last line
- * of its description, else directly under its own line. Comments and tracking lines therefore stay
- * below the subtasks without any existing line being moved.
- */
-function subtaskInsertionLine(context: BlockEditContext): number {
-  const children = directChildBlocks(context);
-  const last = children[children.length - 1];
-  if (last !== undefined) return last.to + 1;
-  const blockEnd = blockEndLine(context);
-  let insertion = context.parentLine + 1;
-  for (let at = context.parentLine + 1; at < blockEnd; at++) {
-    if (readTaskDescriptionLine(context.lines[at]?.text ?? '') !== undefined) insertion = at + 1;
-  }
-  return insertion;
 }
 
 function deleteSubtask(
@@ -1103,7 +1106,7 @@ function addComment(
 ): TaskBlockEditResult | undefined {
   const normalized = normalizeCommentText(edit.text);
   if (normalized.type !== 'ready') return { type: 'invalid', field: 'comment' };
-  const prefix = nestedLinePrefix(context);
+  const prefix = nestedList(context).prefix;
   insertAt(
     context.lines,
     trailingEntryRunStart(context),
@@ -1402,7 +1405,7 @@ export class TaskBlockEditor {
     const { source, rewrite } = captured;
     const context = editContext(content, block, target, this.indentUnit_abyssPrivate(), true);
     if (context === undefined) return undefined;
-    const additions = copiedCommentLines(source, nestedLinePrefix(context), rewrite);
+    const additions = copiedCommentLines(source, nestedList(context).prefix, rewrite);
     if (additions === undefined) return undefined;
     const at = trailingEntryRunStart(context);
     insertAt(context.lines, at, additions, context.ending);
@@ -1416,7 +1419,7 @@ export class TaskBlockEditor {
   ): { readonly line: number; readonly prefix: string } | undefined {
     const context = editContext(content, block, target, this.indentUnit_abyssPrivate());
     if (context === undefined) return undefined;
-    let insertion = subtaskInsertionLine(context);
+    let insertion = nestedList(context).insertSubtaskAt;
     let fence: MarkdownFence | undefined;
     for (let line = context.parentLine; line < insertion; line++) {
       fence = consumeMarkdownFenceLine(fence, context.lines[line]?.text ?? '').fence;
@@ -1426,7 +1429,7 @@ export class TaskBlockEditor {
       insertion++;
     }
     if (fence !== undefined) return undefined;
-    return { line: insertion, prefix: nestedLinePrefix(context) };
+    return { line: insertion, prefix: nestedList(context).prefix };
   }
 
   ownedTaskSubtree(
@@ -1674,7 +1677,7 @@ export class TaskBlockEditor {
     const linked = createLinkedTaskLines(codec, context.parent.text, edit);
     if (linked === undefined) return { type: 'invalid', field: 'subtask' };
     context.parent.text = linked.current;
-    const insertion = subtaskInsertionLine(context);
+    const insertion = nestedList(context).insertSubtaskAt;
     const createdChildRelativeLine = insertion - block.line;
     insertChildLine(context, insertion, linked.child);
     const result = editedResult(context);

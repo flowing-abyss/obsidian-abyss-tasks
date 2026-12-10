@@ -950,6 +950,25 @@ describe('TaskBlockEditor content order', () => {
   /** The exact bytes of a note written as lines, with the final newline a note normally has. */
   const note = (...lines: readonly string[]): string => `${lines.join('\n')}\n`;
 
+  it.each(['  - > about', '  - [ ] existing'])(
+    'keeps a subtask outside a fenced example after %s',
+    (anchor) => {
+      const example = ['  ```md', '    - [ ] phantom', '    - > example description', '  ```'];
+      const source = note('- [ ] root', anchor, ...example);
+      expect(inserted(source, { relativeLine: 0, lineCount: 6 }, 'subtask')).toBe(
+        note('- [ ] root', anchor, ADDED_SUBTASK, ...example),
+      );
+    },
+  );
+
+  it('keeps the complete fenced example inside its last real subtask', () => {
+    const example = ['    ```md', '  - [ ] phantom', '    ```'];
+    const source = note('- [ ] root', '  - [ ] existing', ...example, EARLIER);
+    expect(inserted(source, { relativeLine: 0, lineCount: 6 }, 'subtask')).toBe(
+      note('- [ ] root', '  - [ ] existing', ...example, ADDED_SUBTASK, EARLIER),
+    );
+  });
+
   it('puts a comment above the closing run of tracking lines', () => {
     const source = note(
       '- [ ] root',
