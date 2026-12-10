@@ -214,7 +214,7 @@ function compareBytes(c: MatrixCase, after: FilesEvidence) {
     );
 }
 function automation(cfg: Config) {
-  const f = path.join(cfg.vault, application.vault.configDir, 'plugins', id, 'automation.json');
+  const f = path.join(cfg.vault, application.vault.configDir, 'plugins', id, 'rules.JSON');
   const bytes = fs.readFileSync(f);
   return {
     sha256: hashes.createHash('sha256').update(bytes).digest('hex'),
@@ -443,8 +443,10 @@ async function install(cfg: Config) {
     ...(cfg.css ? ['styles.css'] : []),
   ])
     fs.copyFileSync(path.join(cfg.temp, 'candidate', name), path.join(dir, name));
-  const auto = path.join(dir, 'automation.json');
-  if (fs.existsSync(auto)) fs.unlinkSync(auto);
+  for (const name of ['automation.json', 'rules.JSON']) {
+    const file = path.join(dir, name);
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+  }
   await application.vault.createFolder(cfg.namespace);
   await application.plugins.enablePlugin(id);
   const p = application.plugins.plugins[id];
@@ -549,6 +551,7 @@ async function restore(cfg: Config) {
     'data.json',
     'state.json',
     'automation.json',
+    'rules.JSON',
     ...(cfg.css ? ['styles.css'] : []),
   ]) {
     const source = path.join(original, name),

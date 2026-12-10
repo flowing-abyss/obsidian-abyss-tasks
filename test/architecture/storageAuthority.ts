@@ -25,7 +25,7 @@ export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
     owner: 'ObsidianRuleStorage.replace',
     api: 'DataAdapter.write',
     reason:
-      'Creates only the plugin-owned automation.json after an absence check under the adapter queue.',
+      'Creates only the plugin-owned rules.JSON after an absence check under the adapter queue.',
   },
   {
     file: 'src/rules/ObsidianRuleStorage.ts',
@@ -33,6 +33,13 @@ export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
     api: 'DataAdapter.process',
     reason:
       'Compares the exact prior bytes inside the native transaction for the single Rules configuration file.',
+  },
+  {
+    file: 'src/rules/ObsidianRuleStorage.ts',
+    owner: 'ObsidianRuleStorage.migrateLegacy',
+    api: 'DataAdapter.remove',
+    reason:
+      'Removes only automation.json after validating the legacy rules and verifying both files still contain the copied bytes.',
   },
   {
     file: 'src/main.ts',

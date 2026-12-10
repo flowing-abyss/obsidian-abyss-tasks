@@ -474,7 +474,7 @@ export default class TaskCalendarPlugin extends Plugin {
       store.dispose();
     });
     void store.load().catch((error: unknown) => {
-      report(error instanceof Error ? error.message : 'Rules could not load automation.json.');
+      report(error instanceof Error ? error.message : 'Rules could not load rules.JSON.');
     });
   }
 

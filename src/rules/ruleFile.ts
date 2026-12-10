@@ -5,7 +5,11 @@ export interface RuleFolder {
   readonly id: string;
   readonly name: string;
   readonly description?: string;
+  readonly icon?: string;
 }
+
+export const RULES_FILENAME = 'rules.JSON';
+export const LEGACY_RULES_FILENAME = 'automation.json';
 
 export interface PendingRuleArchive {
   readonly sourceDigest?: string;
@@ -114,7 +118,7 @@ function optionalText(value: unknown): boolean {
   return value === undefined || string(value);
 }
 
-function ruleFolder(value: unknown): value is RuleFolder {
+function named(value: unknown): value is Record<string, unknown> {
   return (
     object(value) &&
     string(value['id']) &&
@@ -122,6 +126,10 @@ function ruleFolder(value: unknown): value is RuleFolder {
     string(value['name']) &&
     optionalText(value['description'])
   );
+}
+
+function ruleFolder(value: unknown): value is RuleFolder {
+  return named(value) && optionalText(value['icon']);
 }
 
 function pendingArchive(value: unknown): value is PendingRuleArchive {
@@ -259,8 +267,7 @@ function knownAction(item: unknown): boolean {
 }
 
 function knownDefinition(definition: unknown): definition is RuleDefinition {
-  if (!object(definition) || !ruleFolder(definition) || !optionalText(definition['groupId']))
-    return false;
+  if (!named(definition) || !optionalText(definition['groupId'])) return false;
   return (
     object(definition['when']) &&
     definition['when']['kind'] === 'group' &&
@@ -290,21 +297,30 @@ function storedRule(value: unknown): value is StoredRule {
   );
 }
 
-export function readRuleFile(bytes: string | null): RuleFile {
+function uniqueEntries<T>(
+  value: unknown,
+  valid: (entry: unknown) => entry is T,
+  id: (entry: T) => string,
+): value is T[] {
+  return Array.isArray(value) && value.every(valid) && new Set(value.map(id)).size === value.length;
+}
+
+export function readRuleFile(bytes: string | null, filename = RULES_FILENAME): RuleFile {
   if (bytes === null) return emptyRuleFile();
-  const value: unknown = JSON.parse(bytes);
-  if (!object(value) || value['version'] !== 1) throw Error('Unsupported automation.json version.');
+  let value: unknown;
+  try {
+    value = JSON.parse(bytes);
+  } catch {
+    throw Error(`Could not read ${filename}. Check the JSON syntax and retry.`);
+  }
+  if (!object(value) || value['version'] !== 1) throw Error(`Unsupported ${filename} version.`);
   const rules: unknown = value['rules'],
     groups: unknown = value['groups'];
   if (
-    !Array.isArray(rules) ||
-    !rules.every(storedRule) ||
-    !Array.isArray(groups) ||
-    !groups.every(ruleFolder) ||
-    new Set(rules.map((rule) => rule.definition.id)).size !== rules.length ||
-    new Set(groups.map((group) => group.id)).size !== groups.length
+    !uniqueEntries(rules, storedRule, (rule) => rule.definition.id) ||
+    !uniqueEntries(groups, ruleFolder, (group) => group.id)
   ) {
-    throw Error('Could not read rules or groups in automation.json.');
+    throw Error(`Could not read rules or groups in ${filename}.`);
   }
   return { ...value, version: 1, rules, groups };
 }

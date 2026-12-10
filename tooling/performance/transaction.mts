@@ -158,6 +158,7 @@ export class VaultTransaction {
       'manifest.json',
       'data.json',
       'state.json',
+      'rules.JSON',
       'automation.json',
     ].map((name) => `${this.journal.configDir}/plugins/abyss-tasks/${name}`);
     if (!managed.includes(relative) && !relative.startsWith(`${FIXTURE_FOLDER}/`))

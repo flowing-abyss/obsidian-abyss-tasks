@@ -100,7 +100,7 @@ class NativeCases {
   }
   automation(): Promise<string> {
     return application.vault.adapter.read(
-      application.vault.configDir + '/plugins/abyss-tasks/automation.json',
+      application.vault.configDir + '/plugins/abyss-tasks/rules.JSON',
     );
   }
   async state(note: Note) {

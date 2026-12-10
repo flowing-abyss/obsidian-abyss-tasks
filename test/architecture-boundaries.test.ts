@@ -40,8 +40,7 @@ interface AllowedWriter {
 const ALLOWED_WRITER_CALLS: Record<string, AllowedWriter> = {
   'src/rules/ObsidianRuleStorage.ts#ObsidianRuleStorage.replace#process#1': {
     mutation: 'rule definition persistence',
-    reason:
-      'Compares previous bytes inside one transaction on the plugin-owned automation.json only.',
+    reason: 'Compares previous bytes inside one transaction on the plugin-owned rules.JSON only.',
   },
   'src/main.ts#TaskCalendarPlugin.commandSessionStorage#process#1': {
     mutation: 'command history persistence',
@@ -201,7 +200,7 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
     'src/ui/tagDropdown.ts',
     'src/ui/TagPickerModal.ts',
     'src/panels/projects/projectCellValuePicker.ts',
-    'src/settings/sections/TaskStatusSettings.ts',
+    'src/ui/iconPicker.ts',
     'src/panels/projects/ProjectsTableView.ts',
   ],
   matchSearchText: ['src/ui/markSearchText.ts'],
@@ -211,7 +210,7 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
     'src/ui/tagDropdown.ts',
     'src/ui/TagPickerModal.ts',
     'src/panels/projects/projectCellValuePicker.ts',
-    'src/settings/sections/TaskStatusSettings.ts',
+    'src/ui/iconPicker.ts',
     'src/projects/projectTableModel.ts',
   ],
   prepareSearchQuery: [
@@ -222,7 +221,7 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
     'src/ui/tagDropdown.ts',
     'src/ui/TagPickerModal.ts',
     'src/panels/projects/projectCellValuePicker.ts',
-    'src/settings/sections/TaskStatusSettings.ts',
+    'src/ui/iconPicker.ts',
     'src/projects/projectTableModel.ts',
   ],
   PreparedSearchQuery: [

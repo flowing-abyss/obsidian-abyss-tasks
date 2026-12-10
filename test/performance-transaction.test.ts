@@ -69,12 +69,19 @@ describe('recoverable performance transaction', () => {
     await restoreHost(current, before);
     await expect(readFile(lock)).rejects.toThrow();
   });
-  it.each([true, false])(
-    'isolates rules in the ordinary profile and restores prior file presence %s',
-    async (present) => {
+  it.each([
+    [true, false],
+    [false, true],
+    [true, true],
+    [false, false],
+  ])(
+    'restores both rules files after profiling with canonical present %s and legacy present %s',
+    async (canonicalPresent, legacyPresent) => {
       const { vault, output } = await setup();
       const configDir = '.test-config';
-      const file = path.join(vault, configDir, 'plugins/abyss-tasks/automation.json');
+      const directory = path.join(vault, configDir, 'plugins/abyss-tasks');
+      const file = path.join(directory, 'rules.JSON');
+      const legacy = path.join(directory, 'automation.json');
       const original = `${JSON.stringify(
         {
           version: 1,
@@ -84,18 +91,22 @@ describe('recoverable performance transaction', () => {
         null,
         2,
       )}\r\n`;
-      if (present) await writeFile(file, original);
+      if (canonicalPresent) await writeFile(file, original);
+      if (legacyPresent) await writeFile(legacy, 'old config');
       const tx = await VaultTransaction.begin(vault, output, configDir);
       for (const name of ['main.js', 'styles.css', 'manifest.json'])
         await writeFile(path.join(output, name), '');
       vi.mocked(evaluate).mockResolvedValue(true);
       await prepareVault(tx, { configDir }, output, { files: {}, settings: {} });
       await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(readFile(legacy)).rejects.toMatchObject({ code: 'ENOENT' });
       // The host may create the configuration while the measured plugin is loaded.
       await writeFile(file, '{"version":1,"groups":[],"rules":[]}');
       await (await VaultTransaction.load(output)).restore();
-      if (present) expect(await readFile(file, 'utf8')).toBe(original);
+      if (canonicalPresent) expect(await readFile(file, 'utf8')).toBe(original);
       else await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+      if (legacyPresent) expect(await readFile(legacy, 'utf8')).toBe('old config');
+      else await expect(readFile(legacy)).rejects.toMatchObject({ code: 'ENOENT' });
       expect(await tx.verify()).toBe(true);
     },
   );

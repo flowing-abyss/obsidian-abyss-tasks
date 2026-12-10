@@ -104,6 +104,7 @@ export async function prepareVault(
       await readFile(path.join(output, name)),
     );
   await tx.write(`${before.configDir}/plugins/abyss-tasks/automation.json`, null);
+  await tx.write(`${before.configDir}/plugins/abyss-tasks/rules.JSON`, null);
   const settings = effectiveSettings(fixture.settings);
   await tx.write(
     `${before.configDir}/plugins/abyss-tasks/data.json`,

@@ -77,7 +77,7 @@ function snapshot(cfg: Config, phase: typeof original) {
     archive: file('archive.md'),
     unaffected: Object.fromEntries(phase.other.map((name) => [name, file(name)])),
     automation: physical(
-      path.join(cfg.vault, application.vault.configDir, 'plugins', pluginId, 'automation.json'),
+      path.join(cfg.vault, application.vault.configDir, 'plugins', pluginId, 'rules.JSON'),
     ),
   };
 }

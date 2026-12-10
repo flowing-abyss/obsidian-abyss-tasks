@@ -239,8 +239,11 @@ sourceMap.set(
   `${prelude}
 export class ObsidianRuleStorage {
   async replace() {
-    await app.vault.adapter.write('automation.json', '{}');
-    await app.vault.adapter.process('automation.json', previous => previous);
+    await app.vault.adapter.write('rules.JSON', '{}');
+    await app.vault.adapter.process('rules.JSON', previous => previous);
+  }
+  async migrateLegacy() {
+    await app.vault.adapter.remove('automation.json');
   }
 }`,
 );
@@ -355,7 +358,7 @@ describe('resolved Obsidian storage authority', () => {
           'src/rules/ObsidianRuleStorage.ts',
         ]),
       ].flatMap(accesses);
-      expect(found).toHaveLength(25);
+      expect(found).toHaveLength(26);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,
@@ -416,10 +419,22 @@ describe('resolved Obsidian storage authority', () => {
       'commitPreparedSection',
       'await app.vault.process(file, text => text);',
     ],
+    [
+      'src/rules/ObsidianRuleStorage.ts',
+      'replace',
+      "await app.vault.adapter.remove('rules.JSON');",
+      'ObsidianRuleStorage',
+    ],
+    [
+      'src/rules/ObsidianRuleStorage.ts',
+      'migrateLegacy',
+      "await app.vault.adapter.write('automation.json', 'other');",
+      'ObsidianRuleStorage',
+    ],
   ])(
-    'rejects adjacent note authority %s#%s',
-    (path, method, statement) => {
-      const source = `${prelude}class NoteApplicationService { async ${method}(): Promise<void> { ${statement} } }`;
+    'rejects adjacent storage authority %s#%s',
+    (path, method, statement, owner = 'NoteApplicationService') => {
+      const source = `${prelude}class ${owner} { async ${method}(): Promise<void> { ${statement} } }`;
       const candidate = fixtureProgram(new Map([[repoFile(path), source]]));
       const sourceFile = candidate.getSourceFile(repoFile(path));
       if (sourceFile === undefined) throw new Error('Missing fixture');
@@ -492,7 +507,7 @@ describe('resolved Obsidian storage authority', () => {
           .map((source) => source.fileName),
       ).toEqual([]);
       const found = collectStorageAccesses(sourceProgram, sourceFiles);
-      expect(found).toHaveLength(25);
+      expect(found).toHaveLength(26);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,

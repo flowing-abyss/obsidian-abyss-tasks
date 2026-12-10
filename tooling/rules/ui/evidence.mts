@@ -62,7 +62,7 @@ export const byName = (name: string) =>
 export const requiredRule = (name: string) => requireValue(byName(name), 'Saved rule ' + name);
 export function storedFile(cfg: Config): RuleFile {
   return readRecord<RuleFile>(
-    path.join(cfg.vault, application.vault.configDir, 'plugins', 'abyss-tasks', 'automation.json'),
+    path.join(cfg.vault, application.vault.configDir, 'plugins', 'abyss-tasks', 'rules.JSON'),
   );
 }
 async function goRules(cfg: Config) {

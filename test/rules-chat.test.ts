@@ -74,7 +74,7 @@ async function harness(available = true, thread?: RuleChatThread) {
   );
   return { store, chat, scripts, applied, preview, model, editor, bytes: () => bytes };
 }
-it('dry-runs a provider draft before creating it disabled and keeps chat out of automation.json', async () => {
+it('dry-runs a provider draft before creating it disabled and keeps chat out of rules.JSON', async () => {
   const h = await harness(),
     base = expectDefined(ruleExamples[4]);
   h.scripts.push(

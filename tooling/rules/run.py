@@ -520,7 +520,7 @@ class Transaction:
         self.assert_offline()
         self.unacknowledged = None
         auto = (
-            self.vault / self.host["configDir"] / "plugins" / PLUGIN / "automation.json"
+            self.vault / self.host["configDir"] / "plugins" / PLUGIN / "rules.JSON"
         )
         task = self.vault / self.scope / "14" / "Match.md"
         bytes_before = task.read_bytes()
@@ -565,6 +565,7 @@ class Transaction:
             "data.json",
             "state.json",
             "automation.json",
+            "rules.JSON",
         ]
         if self.cfg["css"]:
             names.append("styles.css")

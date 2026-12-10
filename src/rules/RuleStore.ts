@@ -11,7 +11,7 @@ import {
 import { moveRuleItem, type RuleOrderSide } from './ruleOrder';
 import type { RuleDefinition, RuleIssue } from './ruleSchema';
 
-/** Storage is bound to the single plugin-owned automation.json in the composition root. */
+/** Storage is bound to the plugin-owned rules.JSON in the composition root. */
 export interface RuleStoragePort {
   read(): Promise<string | null>;
   write(expected: string | null, content: string): Promise<void>;
@@ -232,7 +232,7 @@ export class RulesStore {
       if (pending.counts !== undefined)
         this.file_abyssPrivate = freezeTree(withFixCounts(this.file_abyssPrivate, pending.counts));
     } else if (observed !== pending.expected) {
-      throw Error('Could not confirm the previous save. Reload Rules to review automation.json.');
+      throw Error('Could not confirm the previous save. Reload Rules to review rules.JSON.');
     }
     this.unconfirmed_abyssPrivate = undefined;
   }
@@ -404,6 +404,7 @@ export class RulesStore {
     if (group.id.length === 0 || group.name.trim().length === 0) throw Error('Enter a group name.');
     const current = this.file_abyssPrivate.groups.find((item) => item.id === group.id);
     const next = { ...current, ...group, name: group.name.trim() };
+    if (next.icon === '') delete next.icon;
     const groups =
       current === undefined
         ? [...this.file_abyssPrivate.groups, next]
