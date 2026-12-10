@@ -3,7 +3,7 @@ import * as obsidian from 'obsidian';
 import { Platform } from 'obsidian';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { embeddedWorkerSource } from '../src/embeddedWorkerSource';
+import { embeddedText } from '../src/embeddedText';
 import type TaskCalendarPlugin from '../src/main';
 import { appWithFiles, expectDefined, useRealMoment } from './helpers';
 import { CHILD_PROCESS_TIMEOUT_MS, TYPESCRIPT_PROGRAM_TIMEOUT_MS } from './support/timeouts';
@@ -282,18 +282,18 @@ function loadArtifact(code: string): typeof TaskCalendarPlugin {
   return module.exports.default;
 }
 
-function embeddedSearchWorker(code: string): string {
+function embeddedPayload(code: string, name: string): string {
   for (const token of tokenizer(code, { ecmaVersion: 2021 })) {
     if (
       token.type === tokTypes.string &&
       'value' in token &&
       typeof token.value === 'string' &&
-      token.value.startsWith('abyss-task-search-worker:deflate:')
+      token.value.startsWith(`${name}:deflate:`)
     ) {
-      return embeddedWorkerSource(token.value)();
+      return embeddedText(token.value, (source) => source)();
     }
   }
-  throw new Error('Production main.js is missing the embedded search worker');
+  throw new Error(`Production main.js is missing ${name}`);
 }
 
 describe('production JavaScript artifact', () => {
@@ -324,7 +324,7 @@ describe('production JavaScript artifact', () => {
     buildError = result.stderr;
     expect(buildStatus, buildError).toBe(0);
     code = readFileSync(path.join(directory, 'main.js'), 'utf8');
-    workerSource = embeddedSearchWorker(code);
+    workerSource = embeddedPayload(code, 'abyss-task-search-worker');
   }, CHILD_PROCESS_TIMEOUT_MS);
 
   afterAll(() => {
@@ -340,6 +340,16 @@ describe('production JavaScript artifact', () => {
     expect(Buffer.byteLength(code)).toBeLessThanOrEqual(pkg.release.mainJsBudgetBytes);
     expect(Buffer.byteLength(code)).toBeLessThan(5_000_000);
     expect(code).not.toContain(suffix);
+  });
+  it('packs the complete Russian message catalog with its exact keys and placeholders', () => {
+    const packed = embeddedPayload(code, 'abyss-command-ru');
+    const catalog = JSON.parse(
+      readFileSync(path.join(root, 'src/ai/commandMessages.ru.json'), 'utf8'),
+    ) as {
+      messages: Record<string, string>;
+    };
+    expect(JSON.parse(packed)).toEqual(catalog.messages);
+    expect(code).not.toContain('Сохраните API-ключ выбранного провайдера.');
   });
   it('ships the exact installed license texts for the approved runtime inventory', () => {
     for (const file of [

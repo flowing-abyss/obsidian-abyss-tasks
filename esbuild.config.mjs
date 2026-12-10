@@ -121,13 +121,19 @@ const nosourcemapPlugin = {
   },
 };
 
-/** @type {import('esbuild').Plugin} */
+function packedReader(name, text, decode) {
+  const packed = `${name}:deflate:${deflateRawSync(text, { level: 9 }).toString('base64')}`;
+  return `import { embeddedText } from './src/embeddedText';
+    const read = embeddedText(${JSON.stringify(packed)}, ${decode});`;
+}
+
 const embeddedWorkers = new Map([
   ['abyss-task-search-worker', 'src/tasks/infrastructure/search/taskSearch.worker.ts'],
   ['abyss-rules-worker', 'src/rules/rules.worker.ts'],
 ]);
-const taskSearchWorkerPlugin = {
-  name: 'task-search-worker',
+/** @type {import('esbuild').Plugin} */
+const embeddedAssets = {
+  name: 'embedded-assets',
   setup(build) {
     build.onResolve({ filter: /^abyss-(?:task-search|rules)-worker$/ }, ({ path }) => ({
       path,
@@ -147,19 +153,27 @@ const taskSearchWorkerPlugin = {
         mangleProps: prod ? /_abyssPrivate$/ : undefined,
       });
       const source = `/* ${name} */` + worker.outputFiles[0].text;
-      const packed = prod
-        ? `${name}:deflate:${deflateRawSync(source, { level: 9 }).toString('base64')}`
-        : undefined;
       return {
-        contents:
-          packed === undefined
-            ? `export default () => ${JSON.stringify(source)}`
-            : `import { embeddedWorkerSource } from './src/embeddedWorkerSource'; export default embeddedWorkerSource(${JSON.stringify(packed)});`,
+        contents: prod
+          ? `${packedReader(name, source, '(text) => text')} export default read;`
+          : `export default () => ${JSON.stringify(source)}`,
         resolveDir: process.cwd(),
         loader: 'js',
         watchFiles: Object.keys(worker.metafile.inputs).map((file) => path.resolve(file)),
       };
     });
+    if (prod) {
+      build.onLoad({ filter: /[/\\]commandMessages\.ru\.json$/ }, ({ path: file }) => {
+        const { messages } = JSON.parse(readFileSync(file, 'utf8'));
+        const reader = packedReader('abyss-command-ru', JSON.stringify(messages), 'JSON.parse');
+        return {
+          contents: `${reader} export default { get messages() { return read(); } };`,
+          resolveDir: process.cwd(),
+          loader: 'js',
+          watchFiles: [file],
+        };
+      });
+    }
   },
 };
 
@@ -214,7 +228,7 @@ const context = await esbuild.context({
   mangleProps: prod ? /_abyssPrivate$/ : undefined,
   mangleQuoted: false,
   metafile: prod || analyze,
-  plugins: [providerZodImports, taskSearchWorkerPlugin, nosourcemapPlugin],
+  plugins: [providerZodImports, embeddedAssets, nosourcemapPlugin],
 });
 
 if (prod) {
