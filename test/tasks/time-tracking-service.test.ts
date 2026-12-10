@@ -297,6 +297,47 @@ describe('time tracking orchestration', () => {
     }
   });
 
+  it('refuses to start a rule timer on a finished owner and treats a repeated stop as unchanged', async () => {
+    const source = '- [x] Finished\n';
+    const stack = await publicApiHarness({ 'a.md': source });
+    try {
+      const owner = taskNode(expectDefined(stack.index.list()[0]));
+      expect(await stack.service.setOwnedTracking(owner, true, () => true)).toEqual({
+        type: 'invalid',
+        issues: [{ code: 'invalid-target', field: 'time-entry' }],
+      });
+      expect(await stack.service.setOwnedTracking(owner, false, () => true)).toMatchObject({
+        type: 'ok',
+        changed: false,
+      });
+      expect(await stack.read('a.md')).toBe(source);
+    } finally {
+      stack.dispose();
+    }
+  });
+
+  it('keeps every open entry when a rule cannot prepare all the closes on its owner', async () => {
+    const future = [
+      '- [ ] Target',
+      `  - ${HOUR_AGO_ATOM} →`,
+      `  - ${FUTURE_ATOM} →`,
+      `  - ${EARLIER_ATOM} →`,
+      '',
+    ].join('\n');
+    const stack = await publicApiHarness({ 'a.md': future });
+    stack.clock(NOW_MS);
+    try {
+      const owner = taskNode(expectDefined(stack.index.list()[0]));
+      expect(await stack.service.setOwnedTracking(owner, false, () => true)).toMatchObject({
+        type: 'conflict',
+      });
+      expect(await stack.read('a.md')).toBe(future);
+      expect(stack.index.activeEntries()).toHaveLength(3);
+    } finally {
+      stack.dispose();
+    }
+  });
+
   it.each([false, true])(
     'starts from the root a previous command returned with authority %s',
     async (authority) => {
@@ -994,6 +1035,90 @@ function trackingService(
 }
 
 describe('time tracking service guards', () => {
+  it.each([new Error('disk full'), 'disconnected'])(
+    'propagates a failed manual pause without stopping a different owner (%s)',
+    async (cause) => {
+      const running = trackedRoot(' ');
+      const other = task({ title: 'Other', ref: { line: 5 }, timeEntries: running.timeEntries });
+      const edit = vi.fn().mockRejectedValue(cause);
+      const service = trackingService({ edit, queries: queryApiForTasks(() => [running, other]) });
+      const stop = service.stop(taskNode(running), testClock().read());
+      if (cause instanceof Error) await expect(stop).rejects.toBe(cause);
+      else await expect(stop).rejects.toThrow('Time entry edit failed');
+      expect(edit).toHaveBeenCalledTimes(1);
+      expect(edit.mock.calls[0]?.[0]).toMatchObject({
+        type: 'close-time-entry',
+        entry: { parent: taskNode(running) },
+      });
+    },
+  );
+
+  it.each(['missing at selection', 'replaced after selection'] as const)(
+    'refuses a stale subtask pause when the child was %s',
+    async (when) => {
+      const stack = await stackFor({ 'a.md': '- [ ] Parent\n  - [ ] Original\n' });
+      try {
+        const previous = rootIn(stack, 'a.md');
+        const current = expectDefined(
+          stack.index.snapshotsFromContent('a.md', '- [ ] Parent\n  - [ ] Replacement\n')[0],
+        );
+        const target =
+          when === 'missing at selection'
+            ? subtaskNode(childOf(current))
+            : subtaskNode(childOf(previous));
+        const edit = vi.fn();
+        const service = trackingService({
+          edit,
+          resolveRoot: () => ({
+            type: 'rebased',
+            previous,
+            current,
+            evidence: 'authority-transition',
+            basis: { observed: previous },
+          }),
+        });
+        expect(await service.stop(target, testClock().read())).toEqual({
+          type: 'conflict',
+          current,
+        });
+        expect(edit).not.toHaveBeenCalled();
+      } finally {
+        stack.index.destroy();
+      }
+    },
+  );
+
+  it('leaves the owner untouched when the rule writer cannot acquire or prepare a root edit', async () => {
+    const root = trackedRoot(' ');
+    const edit = vi.fn();
+    const service = trackingService({ edit, queries: queryApiForTasks(() => [root]) });
+    const current = () => true;
+    const finish = vi.fn();
+    const target = taskNode(root);
+    expect(
+      await service.setOwned(target, false, testClock().read(), {
+        current,
+        prepare: async () => undefined,
+        finish,
+      }),
+    ).toEqual({
+      type: 'invalid',
+      issues: [{ code: 'invalid-target', field: 'target' }],
+    });
+    expect(finish).not.toHaveBeenCalled();
+    const rejected = { type: 'invalid', result: { type: 'conflict', current: root } } as const;
+    finish.mockResolvedValue(rejected.result);
+    expect(
+      await service.setOwned(target, false, testClock().read(), {
+        current,
+        prepare: async () => rejected,
+        finish,
+      }),
+    ).toEqual(rejected.result);
+    expect(finish).toHaveBeenCalledWith(rejected, current);
+    expect(edit).not.toHaveBeenCalled();
+  });
+
   it('starts against the root a rebased resolution returns', async () => {
     const previous = task({ title: 'Alpha' });
     const current = task({
@@ -1359,29 +1484,38 @@ it('preserves the ordinary suppressed discarded-entry notice when a later follow
   }
 });
 
-it('keeps the default diagnostic boundary when reading completion status throws', async () => {
-  const done = trackedRoot('x');
-  const error = new Error('status catalog unavailable');
-  const diagnostics = vi.fn();
-  const edit = vi.fn();
-  const service = trackingService({
-    edit,
-    diagnostics,
-    statusOf: () => {
-      throw error;
-    },
-  });
-  const result = await service.closeAfterCompletion(
-    done,
-    taskNode(done),
-    clockFrom(NOW_MS, OFFSET_MINUTES).read(),
-  );
-  expect(result).toMatchObject({ discardedShortEntry: false, closed: 0, state: 'unknown' });
-  expect(edit).not.toHaveBeenCalled();
-  expect(diagnostics.mock.calls).toEqual([
-    [
-      { operation: 'close-time-entry', phase: 'completion-follow-up', cause: 'repository-error' },
-      error,
-    ],
-  ]);
-});
+it.each([false, true])(
+  'reports unknown completion state when the status reader fails (guarded writer %s)',
+  async (guarded) => {
+    const done = trackedRoot('x');
+    const error = new Error('status catalog unavailable');
+    const diagnostics = vi.fn();
+    const edit = vi.fn();
+    const service = trackingService({
+      edit,
+      diagnostics,
+      statusOf: () => {
+        throw error;
+      },
+    });
+    const result = await service.closeAfterCompletion(
+      done,
+      taskNode(done),
+      clockFrom(NOW_MS, OFFSET_MINUTES).read(),
+      guarded ? { stopOnFailure: true } : undefined,
+    );
+    expect(result).toMatchObject({
+      discardedShortEntry: false,
+      closed: 0,
+      unclosed: 1,
+      state: 'unknown',
+    });
+    expect(edit).not.toHaveBeenCalled();
+    expect(diagnostics.mock.calls).toEqual([
+      [
+        { operation: 'close-time-entry', phase: 'completion-follow-up', cause: 'repository-error' },
+        error,
+      ],
+    ]);
+  },
+);
