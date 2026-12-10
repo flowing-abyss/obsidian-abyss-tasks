@@ -220,11 +220,14 @@ it('passes canonical priority meanings and native status choices to the authorin
   for (const p of PRIORITY_LEVELS) expect(h.requests[0]).toContain(`${p.value}=${p.label}`);
   expect(outputs[0]?.['values']).toEqual(PRIORITY_LEVELS);
   expect(outputs[1]?.['values']).toEqual(exampleRuleStatuses);
+  expect(outputs[2]?.['latestBlockerDue']).toBe(
+    'Skips the date if a dependency is unresolved or ambiguous, or an unfinished blocker lacks a due date.',
+  );
   expect(outputs[2]?.['examples']).toContainEqual({
     id: 'after-blockers',
     kind: 'setDate',
     field: 'start',
-    mode: 'set',
+    mode: 'fill',
     source: { source: 'latestBlockerDue', offset: 1 },
   });
   expect(outputs[2]?.['examples']).toContainEqual({
@@ -240,4 +243,196 @@ it('exposes an actionable provider failure without copying the server response',
   await h.chat.send('Привет');
   expect(h.chat.state.error).toMatch(/API key|ключ/iu);
   expect(h.chat.state.error).not.toContain('private response detail');
+});
+
+it('reserves the last two Plan steps for a checked High edit after four lookups', async () => {
+  const h = await harness('chatgpt-plan', [
+    ...Array.from({ length: 4 }, () => ({ tool: 'lookup', args: { name: 'setPriority' } })),
+    {
+      tool: 'check_rule',
+      args: {
+        patch: JSON.stringify({
+          appendActions: [{ id: 'priority', kind: 'setPriority', value: 'B' }],
+        }),
+      },
+    },
+    {
+      tool: 'apply_rule',
+      args: { token: 'checked-1', explanation: 'Добавлен высокий приоритет.' },
+    },
+  ]);
+  const entry = await h.store.addRule({
+    id: 'attached',
+    name: 'Ready',
+    when: {
+      id: 'when',
+      kind: 'group',
+      match: 'all',
+      children: [{ id: 'tag', kind: 'predicate', field: 'tags', op: 'has', value: '#work' }],
+    },
+    then: [{ id: 'ready', kind: 'addTag', value: '#ready' }],
+  });
+  h.chat.attach(entry.definition.id);
+  await h.chat.send('Добавь к этому правилу второе действие — выставить высокий приоритет.');
+  expect(h.chat.state.error).toBeUndefined();
+  expect(h.store.state.rules[0]).toMatchObject({
+    revision: 2,
+    enabled: false,
+    definition: {
+      then: [...entry.definition.then, { id: 'priority', kind: 'setPriority', value: 'B' }],
+    },
+  });
+  const steps = h.requests.map(
+    (request) =>
+      JSON.parse(request) as {
+        tools: Array<{ tools: Array<{ name: string }> }>;
+        input: Array<{ type?: string; call_id?: string; output?: string }>;
+        tool_choice?: string;
+      },
+  );
+  expect(steps.map((s) => s.tool_choice ?? 'auto')).toEqual(Array<string>(6).fill('auto'));
+  expect(steps.slice(-2).map((s) => s.tools[0]?.tools.map((t) => t.name).sort())).toEqual([
+    ['check_rule', 'reply'],
+    ['apply_rule', 'reply'],
+  ]);
+  const last = steps[5]?.input;
+  expect(
+    last?.find((i) => i.type === 'function_call_output' && i.call_id === 'call-5')?.output,
+  ).toContain('checked-1');
+  expect(last).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'function_call', call_id: 'call-5' }),
+      expect.objectContaining({
+        type: 'function_call_output',
+        call_id: 'call-5',
+      }),
+    ]),
+  );
+});
+
+it('reports the rejected edit if the model exhausts its steps without a reply', async () => {
+  const h = await harness('chatgpt-plan', [
+    ...Array.from({ length: 4 }, () => ({ tool: 'lookup', args: { name: 'setPriority' } })),
+    { tool: 'check_rule', args: { patch: JSON.stringify({ then: [] }) } },
+    { tool: 'lookup', args: { name: 'setPriority' } },
+  ]);
+  await h.chat.send('Удали все действия.');
+  expect(h.chat.state.error).toContain('Add between one and 32 actions.');
+  expect(h.store.state.rules).toEqual([]);
+});
+
+it('corrects search-style lookups and creates a disabled blocker date rule within six Plan steps', async () => {
+  const predicate = {
+    id: 'blocked',
+    kind: 'predicate',
+    field: 'blocking',
+    op: 'equals',
+    value: 'blocked',
+  };
+  const action = {
+    id: 'start',
+    kind: 'setDate',
+    field: 'start',
+    mode: 'fill',
+    source: { source: 'latestBlockerDue', offset: 1 },
+  };
+  const h = await harness('chatgpt-plan', [
+    ...[
+      'related blocker due date setDate next day rule examples',
+      'relation',
+      'blocking',
+      'setDate',
+    ].map((name) => ({ tool: 'lookup', args: { name } })),
+    {
+      tool: 'check_rule',
+      args: {
+        patch: JSON.stringify({
+          name: 'Start after blockers',
+          enabled: false,
+          appendConditions: [predicate],
+          appendActions: [action],
+        }),
+      },
+    },
+    {
+      tool: 'apply_rule',
+      args: { token: 'checked-1', explanation: 'Заполняет пустую дату начала.' },
+    },
+  ]);
+  await h.chat.send(
+    'Создай выключенное правило: если есть незавершённый блокер, заполни пустую дату начала днём после самого позднего срока блокеров.',
+  );
+  const request = JSON.parse(h.requests[4] ?? '{}') as {
+    input: Array<{ type?: string; output?: string }>;
+  };
+  const outputs = request.input
+    .filter((i) => i.type === 'function_call_output')
+    .map((i) => i.output);
+  expect(outputs.slice(0, 2)).toEqual([
+    expect.stringContaining('relations'),
+    expect.stringContaining('relations'),
+  ]);
+  expect(outputs[0]).not.toContain('"groups":');
+  expect(outputs[2]).toContain('"value":"blocked"');
+  expect(outputs[3]).toContain('"mode":"fill","source":{"source":"latestBlockerDue","offset":1}');
+  expect(h.store.state.rules[0]).toMatchObject({
+    enabled: false,
+    revision: 1,
+    definition: { when: { children: [predicate] }, then: [action] },
+  });
+});
+
+it.each([
+  [false, true],
+  [true, false],
+  [true, true],
+] as const)(
+  'keeps enablement outside check_rule (attached %s, enabled %s)',
+  async (attached, enabled) => {
+    const h = await harness('chatgpt-plan', [
+      {
+        tool: 'check_rule',
+        args: {
+          patch: JSON.stringify({
+            enabled,
+            appendActions: [{ id: 'p', kind: 'setPriority', value: 'B' }],
+          }),
+        },
+      },
+      'I cannot change enablement here.',
+    ]);
+    if (attached) {
+      const entry = await h.store.addRule({
+        id: 'draft',
+        name: 'Draft',
+        when: { id: 'when', kind: 'group', match: 'all', children: [] },
+        then: [{ id: 'existing', kind: 'setPriority', value: 'A' }],
+      });
+      h.chat.attach(entry.definition.id);
+    }
+    await h.chat.send('Change the rule.');
+    expect(h.requests[1]).toContain('Change enablement in the Rules panel.');
+    expect(h.requests[1]).not.toContain('checked-1');
+    expect(h.store.state.rules).toHaveLength(attached ? 1 : 0);
+    if (attached) expect(h.store.state.rules[0]?.revision).toBe(1);
+  },
+);
+
+it('accepts a plain-text preview discussion on the final Plan step without saving', async () => {
+  const h = await harness('chatgpt-plan', [
+    ...Array.from({ length: 4 }, () => ({ tool: 'lookup', args: { name: 'setPriority' } })),
+    {
+      tool: 'check_rule',
+      args: {
+        patch: JSON.stringify({
+          appendActions: [{ id: 'priority', kind: 'setPriority', value: 'B' }],
+        }),
+      },
+    },
+    'Предпросмотр: изменится приоритет.',
+  ]);
+  await h.chat.send('Только проверь это правило. Не сохраняй.');
+  expect(h.chat.state.error).toBeUndefined();
+  expect(h.chat.state.messages.slice(-1)[0]?.text).toBe('Предпросмотр: изменится приоритет.');
+  expect(h.store.state.rules).toEqual([]);
 });

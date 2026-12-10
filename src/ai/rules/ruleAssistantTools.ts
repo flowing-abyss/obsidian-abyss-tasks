@@ -54,12 +54,14 @@ function guidance(name: string, statuses: RuleStatusCatalog): object {
   if (name === 'setDate')
     return {
       modes: ruleCatalog.writeModes,
+      latestBlockerDue:
+        'Skips the date if a dependency is unresolved or ambiguous, or an unfinished blocker lacks a due date.',
       examples: [
         {
           id: 'after-blockers',
           kind: 'setDate',
           field: 'start',
-          mode: 'set',
+          mode: 'fill',
           source: { source: 'latestBlockerDue', offset: 1 },
         },
         {
@@ -111,13 +113,7 @@ function lookup(name: string, statuses: RuleStatusCatalog): unknown {
       ],
       modes: ruleCatalog.writeModes,
     };
-  return {
-    fields: Object.keys(ruleCatalog.fields),
-    actions: Object.keys(ruleCatalog.actions),
-    groups: ruleCatalog.matches,
-    priorities: PRIORITY_LEVELS,
-    categories: ruleCatalog.categories,
-  };
+  throw Error('Unknown lookup name.');
 }
 function append(existing: unknown, addition: unknown): unknown {
   if (addition === undefined) return existing;
@@ -125,8 +121,13 @@ function append(existing: unknown, addition: unknown): unknown {
     throw Error('Append operations require an array.');
   return [...(existing as unknown[]), ...(addition as unknown[])];
 }
-function readPatch(patch: string): Record<string, unknown> {
+function readPatch(patch: string, creating: boolean): Record<string, unknown> {
   const input: unknown = JSON.parse(patch);
+  if (object(input) && 'enabled' in input) {
+    if (!creating || input['enabled'] !== false)
+      throw Error('Change enablement in the Rules panel.');
+    delete input['enabled'];
+  }
   if (!object(input) || Object.keys(input).some((k) => !patchFields.some((p) => p === k)))
     throw Error(
       'Use name, description, when, then, appendConditions, appendActions, replaceNodes or sample.',
@@ -141,8 +142,9 @@ function readPatch(patch: string): Record<string, unknown> {
 function propose(
   base: RuleDefinition,
   patch: string,
+  creating: boolean,
 ): { candidate: unknown; sample?: PreviewEdits } {
-  const input = readPatch(patch);
+  const input = readPatch(patch, creating);
   const parts = replaceParts(base, input['replaceNodes']);
   const when = input['when'] ?? parts.when;
   const candidate = {
@@ -184,6 +186,10 @@ function readSample(sample: unknown): PreviewEdits {
 export class RuleAssistantTurn {
   answer: string | undefined;
   applied: string | undefined;
+  issue: string | undefined;
+  get checked(): boolean {
+    return this.reviewed_abyssPrivate !== undefined;
+  }
   private reviewed_abyssPrivate: { token: string; definition: RuleDefinition } | undefined;
   private checks = 0;
   readonly base: RuleDefinition;
@@ -207,10 +213,17 @@ export class RuleAssistantTurn {
   private async check(patch: string): Promise<unknown> {
     this.current_abyssPrivate();
     this.reviewed_abyssPrivate = undefined;
-    const { candidate, sample } = propose(this.base, patch),
+    const { candidate, sample } = propose(
+        this.base,
+        patch,
+        this.attached_abyssPrivate === undefined,
+      ),
       statuses = this.ports_abyssPrivate.statuses();
-    if (!isRuleDefinition(candidate, statuses))
-      return { errors: validateRule(candidate, statuses).slice(0, 6) };
+    if (!isRuleDefinition(candidate, statuses)) {
+      const errors = validateRule(candidate, statuses).slice(0, 6);
+      this.issue = errors.map((e) => e.message).join(' ');
+      return { errors };
+    }
     const example = await this.ports_abyssPrivate.preview(
       candidate,
       this.signal_abyssPrivate,
@@ -218,7 +231,8 @@ export class RuleAssistantTurn {
     );
     this.current_abyssPrivate();
     if (!example.stable)
-      return { error: 'The changes would apply again. Make the rule converge and check it again.' };
+      throw Error('The changes would apply again. Make the rule converge and check it again.');
+    this.issue = undefined;
     const token = `checked-${String(++this.checks)}`;
     this.reviewed_abyssPrivate = { token, definition: candidate };
     return {
@@ -253,9 +267,16 @@ export class RuleAssistantTurn {
   readonly tools = {
     lookup: tool({
       description:
-        'Look up a field, action, dates, relations or statusOptions. Use attached for a node index, then id for its details. Pass next as offset for another page.',
+        'Choose an exact name. For attached node details pass id; paginate using next as offset.',
       inputSchema: z.object({
-        name: z.string().max(64),
+        name: z.enum([
+          ...Object.keys(ruleCatalog.fields),
+          ...Object.keys(ruleCatalog.actions),
+          'attached',
+          'dates',
+          'relations',
+          'statusOptions',
+        ]),
         id: z.string().max(128).optional(),
         offset: z.number().int().min(0).max(65536).optional(),
       }),
@@ -266,7 +287,7 @@ export class RuleAssistantTurn {
     }),
     check_rule: tool({
       description:
-        'Validate and dry-run a JSON edit. Replace name, description, when or then, or use appendConditions / appendActions / replaceNodes (existing IDs). Optional sample: {task:{title,description,comment}}.',
+        'Preview a JSON patch: name, description, when, then, appendConditions, appendActions, replaceNodes. Optional sample: {task:{title,description,comment}}.',
       inputSchema: z.object({ patch: z.string().max(24000) }),
       execute: async ({ patch }) => await this.guarded_abyssPrivate(() => this.check(patch)),
     }),
@@ -295,7 +316,9 @@ export class RuleAssistantTurn {
       return await operation();
     } catch (cause) {
       this.signal_abyssPrivate.throwIfAborted();
-      return { error: cause instanceof Error ? cause.message : 'The edit could not be completed.' };
+      if (cause instanceof SyntaxError) this.issue = 'Use a valid JSON patch.';
+      else this.issue = cause instanceof Error ? cause.message : 'The edit failed.';
+      return { error: this.issue };
     }
   }
 }
