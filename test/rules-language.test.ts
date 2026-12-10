@@ -9,6 +9,7 @@ import {
   validateRule,
   type RuleCondition,
 } from '../src/rules';
+import { reconcileRules } from '../src/rules/ruleReconciliation';
 import { TaskMarkdownCodec } from '../src/tasks/infrastructure/markdown/TaskMarkdownCodec';
 import { projectTaskSnapshot } from '../src/tasks/infrastructure/markdown/TaskSnapshotProjector';
 import { canonicalStatusCatalog, expectDefined } from './helpers';
@@ -490,6 +491,18 @@ it('keeps new, unused status symbols available and treats retired task symbols a
   );
   expect(evaluateRule(rule, w, 'node').intents).toMatchObject([{ after: 'v' }]);
   expect(evaluateRule(rule, w, 'obsolete').matched).toBe('unknown');
+  const preview = reconcileRules({
+    facts: [fact('obsolete', { status: '?' })],
+    subjects: ['obsolete'],
+    statuses,
+    today: '2026-03-01',
+    rules: [rule],
+    inspectRule: rule.id,
+  });
+  expect(preview.issues).toContainEqual({
+    ruleId: '',
+    message: 'Could not evaluate every task (1 unresolved).',
+  });
 });
 it('skips active blocker date changes with an unknown edge, missing due, inactive dependent, or no active prerequisites', () => {
   const rule = expectDefined(ruleExamples[13]);

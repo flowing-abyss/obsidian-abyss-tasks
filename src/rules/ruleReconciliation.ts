@@ -278,7 +278,7 @@ function inspectPlans(
     plan = nextPlan(world, context);
   }
   if (inspect.unknown > 0)
-    issues.set('', `Could not determine whether ${inspect.unknown} tasks match.`);
+    issues.set('', `Could not evaluate every task (${inspect.unknown} unresolved).`);
   return {
     intents: [],
     issues: [...issues].map(([ruleId, message]) => ({ ruleId, message })),
