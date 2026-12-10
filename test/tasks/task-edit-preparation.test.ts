@@ -175,11 +175,32 @@ describe('canonical task edit preparation', () => {
       cleared.append({ type: 'delete', ref: expectDefined(cleared.after).ref }),
     );
     expect(deleted.after).toBeNull();
+    const target = { type: 'task' as const, ref: h.root.ref };
+    expect(deleted.append({ type: 'set-description', target, text: 'Follow-up' }).type).toBe(
+      'invalid',
+    );
+    expect(deleted.refineInitialStatus({ target, symbol: 'x' }).type).toBe('invalid');
+    expect(h.writes).not.toHaveBeenCalled();
     expect(await deleted.commit()).toMatchObject({
       type: 'ok',
       outcome: { type: 'deleted', ref: h.root.ref },
     });
     expect(await h.read()).toBe('');
+  });
+
+  it('rejects an empty comment replacement before a following task edit can write', async () => {
+    const h = await taskEditPreparationHarness(source);
+    const comment = expectDefined(h.root.comments[0]);
+    const result = await h.service.prepare(h.root, [
+      { type: 'update-comment', comment: comment.ref, text: '  ' },
+      { type: 'set-description', target: { type: 'task', ref: h.root.ref }, text: 'Follow-up' },
+    ]);
+    expect(result).toMatchObject({
+      type: 'invalid',
+      result: { type: 'invalid', issues: [{ code: 'invalid-target', field: 'comment' }] },
+    });
+    expect(h.writes).not.toHaveBeenCalled();
+    expect(await h.read()).toBe(source);
   });
 });
 
