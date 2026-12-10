@@ -1,7 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
+import { ruleCatalog, type RuleCondition, type RuleDefinition } from '../src/rules/ruleSchema';
 import { RulesStore, type RuleStoragePort } from '../src/rules/RuleStore';
-import type { RuleDefinition } from '../src/rules/ruleSchema';
+import { validateRule } from '../src/rules/ruleValidation';
 
 function rule(name = 'Reading'): RuleDefinition {
   return {
@@ -225,4 +226,110 @@ describe('Rules configuration', () => {
     await h.store.finishEditing('reading', owner);
     expect(h.store.state.rules[0]?.enabled).toBe(false);
   });
+});
+
+function nestedDraft(depth: number): RuleDefinition {
+  let child: RuleCondition = {
+    id: 'leaf',
+    kind: 'predicate',
+    field: 'title',
+    op: 'contains',
+    value: '',
+  };
+  for (let level = depth - 1; level > 1; level--)
+    child =
+      level % 2 === 0
+        ? { id: `group${level}`, kind: 'group', match: 'all', children: [child] }
+        : {
+            id: `relation${level}`,
+            kind: 'related',
+            relation: 'parent',
+            quantifier: 'any',
+            where: child,
+          };
+  const source = rule();
+  return { ...source, when: { ...source.when, children: [child] }, then: [] };
+}
+it('round trips the deepest incomplete draft, rejects deeper edits before pausing or publishing, and reloads independent rules', async () => {
+  const h = setup();
+  await h.store.load();
+  const first = await h.store.addRule(rule());
+  const enabled = await h.store.setEnabled(first.definition.id, first.revision, true);
+  const max = nestedDraft(ruleCatalog.limits.depth);
+  await h.store.addRule({ ...max, id: 'neighbor' });
+  const writes = h.write.mock.calls.length,
+    changed = vi.fn(),
+    stop = h.store.subscribe(changed);
+  const tooDeep = nestedDraft(ruleCatalog.limits.depth + 1);
+  await expect(h.store.editRule(tooDeep, enabled.revision, Symbol())).rejects.toThrow();
+  await expect(h.store.addRule({ ...tooDeep, id: 'bad' })).rejects.toThrow();
+  expect(h.store.state.rules[0]).toEqual(enabled);
+  expect(h.write).toHaveBeenCalledTimes(writes);
+  expect(changed).not.toHaveBeenCalled();
+  stop();
+  const reopened = setup(h.bytes());
+  await reopened.store.load();
+  expect(reopened.store.state.rules[1]?.definition).toEqual({ ...max, id: 'neighbor' });
+  await reopened.store.editRule(rule('Still usable'), enabled.revision);
+});
+it('enforces structural condition and action bounds before publishing a draft', async () => {
+  const h = setup();
+  await h.store.load();
+  const base = rule();
+  const children = Array.from(
+    { length: ruleCatalog.limits.nodes - 1 },
+    (_, i) => ({ id: String(i), kind: 'related', relation: 'parent', quantifier: 'any' }) as const,
+  );
+  const then = Array.from(
+    { length: ruleCatalog.limits.actions },
+    (_, i) => ({ id: `a${i}`, kind: 'archive' }) as const,
+  );
+  const limit = { ...base, when: { ...base.when, children }, then };
+  const entry = await h.store.addRule(limit);
+  const over: RuleDefinition = {
+    ...limit,
+    when: {
+      ...limit.when,
+      children: [
+        ...children.slice(1),
+        {
+          id: 'wrapper',
+          kind: 'related',
+          relation: 'parent',
+          quantifier: 'any',
+          where: { id: 'extra', kind: 'predicate', field: 'title', op: 'contains', value: 'read' },
+        },
+      ],
+    },
+  };
+  expect(validateRule(over)).toContainEqual(
+    expect.objectContaining({ message: 'This rule has too many conditions.' }),
+  );
+  const observer = vi.fn();
+  h.store.subscribe(observer);
+  await expect(h.store.editRule(over, entry.revision, Symbol())).rejects.toThrow();
+  await expect(
+    h.store.editRule(
+      { ...limit, then: [...then, { kind: 'archive', id: 'extra' }] },
+      entry.revision,
+      Symbol(),
+    ),
+  ).rejects.toThrow();
+  await expect(
+    h.store.editRule(
+      { ...limit, then: [{ kind: 'setDuration', id: 'bad', value: NaN }] },
+      entry.revision,
+      Symbol(),
+    ),
+  ).rejects.toThrow();
+  expect(observer).not.toHaveBeenCalled();
+  expect(h.write).toHaveBeenCalledTimes(1);
+  const persisted = setup(h.bytes());
+  await persisted.store.load();
+  expect(persisted.store.state.rules[0]?.definition).toEqual(limit);
+  const malformed = setup(
+    JSON.stringify({ version: 1, groups: [], rules: [{ ...entry, definition: over }] }),
+  );
+  await expect(malformed.store.load()).rejects.toThrow();
+  expect(malformed.write).not.toHaveBeenCalled();
 });

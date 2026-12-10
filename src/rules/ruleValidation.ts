@@ -207,6 +207,10 @@ function condition(input: unknown, path: string, ctx: Validation, state: Walk): 
     issue(ctx, path, 'Reduce the nesting depth.');
     return;
   }
+  if (ctx.ids.size >= c.limits.nodes) {
+    issue(ctx, path, 'This rule has too many conditions.');
+    return;
+  }
   if (!node(input, path, ctx)) return;
   const next = { ...state, depth: state.depth + 1 };
   switch (input['kind']) {

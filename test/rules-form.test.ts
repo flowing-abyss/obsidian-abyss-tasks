@@ -1,11 +1,16 @@
 import { expect, it } from 'vitest';
 import { renderRuleForm } from '../src/panels/rules/RuleForm';
 import { ruleExamples } from '../src/rules/ruleExamples';
-import { exampleRuleStatuses, ruleCatalog } from '../src/rules/ruleSchema';
+import {
+  exampleRuleStatuses,
+  ruleCatalog,
+  type RuleCondition,
+  type RuleDefinition,
+} from '../src/rules/ruleSchema';
 import { expectDefined } from './helpers';
 
-function editor(n: number) {
-  let rule = structuredClone(expectDefined(ruleExamples[n]));
+function editor(n: number | RuleDefinition) {
+  let rule = structuredClone(typeof n === 'number' ? expectDefined(ruleExamples[n]) : n);
   const host = document.createElement('div');
   function render(): void {
     renderRuleForm(host, {
@@ -68,4 +73,51 @@ it('binds replacement to its text predicate and makes source and destination sta
   select(e.host, 'Status target', 'self');
   select(e.host, 'Desired status', 'symbol:r');
   expect(e.read().then[0]).toMatchObject({ kind: 'setStatus', target: 'self', value: 'r' });
+});
+
+it('leaves siblings editable but disables adding below the deepest group or related condition', () => {
+  let child: RuleCondition = {
+    id: 'deepest',
+    kind: 'related',
+    relation: 'parent',
+    quantifier: 'any',
+  };
+  for (let level = ruleCatalog.limits.depth - 1; level > 1; level--)
+    child = { id: `g${level}`, kind: 'group', match: 'all', children: [child] };
+  const base = expectDefined(ruleExamples[0]);
+  const { host } = editor({ ...base, when: { ...base.when, children: [child] } });
+  const btn = (id: string, label: string) =>
+    expectDefined(
+      host.querySelector<HTMLButtonElement>(
+        `[data-rule-node="${id}"] > :is(button,.abyss-rule-nested)${
+          label === 'Filter related tasks' ? ' > button' : ''
+        }[aria-label="${label}"]`,
+      ),
+    );
+  expect(btn('deepest', 'Filter related tasks').disabled).toBe(true);
+  expect(btn(base.when.id, 'Add condition').disabled).toBe(false);
+  expect(
+    host.querySelector('[data-rule-node="deepest"] [aria-label="Remove condition"]'),
+  ).not.toBeNull();
+});
+it('disables additions when the node or action budget is full, preserving removals and edits', () => {
+  const base = expectDefined(ruleExamples[0]);
+  const children = Array.from(
+    { length: ruleCatalog.limits.nodes - 1 },
+    (_, i) => ({ id: String(i), kind: 'related', relation: 'parent', quantifier: 'any' }) as const,
+  );
+  const then = Array.from(
+    { length: ruleCatalog.limits.actions },
+    (_, i) => ({ id: `a${i}`, kind: 'archive' }) as const,
+  );
+  const { host } = editor({ ...base, when: { ...base.when, children }, then });
+  for (const label of ['Add condition', 'Add action', 'Filter related tasks'])
+    expect(
+      expectDefined(host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`))
+        .disabled,
+    ).toBe(true);
+  expect(
+    expectDefined(host.querySelector<HTMLButtonElement>('[aria-label="Remove condition"]'))
+      .disabled,
+  ).toBe(false);
 });

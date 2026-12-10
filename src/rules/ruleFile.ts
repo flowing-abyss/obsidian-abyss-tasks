@@ -58,7 +58,7 @@ const expressionKeys = new Set([
 
 /** Revisions from chat contain only the known grammar. Preserve extensions of surviving nodes. */
 export function copyRuleEdit(previous: RuleDefinition, incoming: RuleDefinition): RuleDefinition {
-  const updated = structuredClone(incoming);
+  const updated = copyRuleDraft(incoming);
   retainExtensions(previous, updated, definitionKeys);
   return updated;
 }
@@ -133,20 +133,22 @@ function pendingArchive(value: unknown): value is PendingRuleArchive {
 }
 
 // Drafts may have empty values. Unknown grammar must survive a rollback to this plugin.
-function knownCondition(value: unknown, depth: number): boolean {
-  if (!identified(value) || depth > ruleCatalog.limits.depth) return false;
+interface ConditionBudget {
+  remaining: number;
+}
+function knownCondition(value: unknown, depth: number, budget: ConditionBudget): boolean {
+  if (!identified(value) || depth > ruleCatalog.limits.depth || budget.remaining === 0)
+    return false;
+  budget.remaining--;
   switch (value['kind']) {
     case 'group':
       return (
         ruleCatalog.matches.some((match) => match === value['match']) &&
         Array.isArray(value['children']) &&
-        value['children'].every((child) => knownCondition(child, depth + 1))
+        value['children'].every((child) => knownCondition(child, depth + 1, budget))
       );
     case 'related':
-      return (
-        validRelated(value) &&
-        (value['where'] === undefined || knownCondition(value['where'], depth + 1))
-      );
+      return validRelated(value, depth, budget);
     case 'predicate':
       return knownPredicate(value);
     default:
@@ -154,15 +156,20 @@ function knownCondition(value: unknown, depth: number): boolean {
   }
 }
 
-function validRelated(node: Record<string, unknown>): boolean {
+function validRelated(
+  node: Record<string, unknown>,
+  depth: number,
+  budget: ConditionBudget,
+): boolean {
   return (
     ruleCatalog.relations.some((relation) => relation === node['relation']) &&
-    ruleCatalog.quantifiers.some((q) => q === node['quantifier'])
+    ruleCatalog.quantifiers.some((q) => q === node['quantifier']) &&
+    (node['where'] === undefined || knownCondition(node['where'], depth + 1, budget))
   );
 }
 
 function dateShape(value: unknown): boolean {
-  if (!object(value) || (value['offset'] !== undefined && typeof value['offset'] !== 'number'))
+  if (!object(value) || (value['offset'] !== undefined && !Number.isFinite(value['offset'])))
     return false;
   switch (value['source']) {
     case 'fixed':
@@ -185,7 +192,7 @@ function predicateValue(node: Record<string, unknown>): boolean {
   if (op === 'present' || op === 'empty') return value === undefined;
   if (field === 'running') return typeof value === 'boolean';
   if (op === 'withinNext' || ['duration', 'commentCount', 'childCount'].some((k) => k === field))
-    return typeof value === 'number';
+    return Number.isFinite(value);
   if (ruleCatalog.dates.some((k) => k === field)) return dateShape(value);
   return string(value);
 }
@@ -219,7 +226,7 @@ const actionShape = {
     ruleCatalog.actions.setText.fields.some((v) => v === item['field']) && textValue(item),
   replace: (item) => string(item['conditionId']) && textValue(item),
   clear: (item) => ruleCatalog.actions.clear.fields.some((v) => v === item['field']),
-  setDuration: (item) => typeof item['value'] === 'number',
+  setDuration: (item) => Number.isFinite(item['value']),
   setPriority: textValue,
   setTime: textValue,
   addTag: textValue,
@@ -237,16 +244,25 @@ function knownAction(item: unknown): boolean {
   );
 }
 
-function knownDefinition(definition: unknown): boolean {
+function knownDefinition(definition: unknown): definition is RuleDefinition {
   if (!object(definition) || !ruleFolder(definition) || !optionalText(definition['groupId']))
     return false;
   return (
     object(definition['when']) &&
     definition['when']['kind'] === 'group' &&
-    knownCondition(definition['when'], 0) &&
+    knownCondition(definition['when'], 1, { remaining: ruleCatalog.limits.nodes }) &&
     Array.isArray(definition['then']) &&
+    definition['then'].length <= ruleCatalog.limits.actions &&
     definition['then'].every(knownAction)
   );
+}
+
+// Validate the JSON representation that will actually be read on next startup.
+export function copyRuleDraft(input: RuleDefinition): RuleDefinition {
+  const draft: unknown = JSON.parse(JSON.stringify(input));
+  if (!knownDefinition(draft))
+    throw Error('This draft exceeds a rule limit or contains an unsupported field value.');
+  return draft;
 }
 
 function storedRule(value: unknown): value is StoredRule {

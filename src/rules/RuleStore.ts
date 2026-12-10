@@ -1,4 +1,5 @@
 import {
+  copyRuleDraft,
   copyRuleEdit,
   emptyRuleFile,
   readRuleFile,
@@ -219,7 +220,7 @@ export class RulesStore {
     if (this.file.rules.some((entry) => entry.definition.id === definition.id))
       throw Error('This rule already exists.');
     const entry = {
-      definition: structuredClone(definition),
+      definition: copyRuleDraft(definition),
       revision: 1,
       enabled: false,
       runCount: 0,
@@ -244,8 +245,8 @@ export class RulesStore {
       throw Error('This rule is being edited in another view.');
     }
     const pause = semanticsChanged && entry.enabled && editor !== undefined;
-    if (pause) this.editors.set(definition.id, editor);
     const updated = copyRuleEdit(entry.definition, definition);
+    if (pause) this.editors.set(definition.id, editor);
     return await this.replace(
       {
         ...entry,
