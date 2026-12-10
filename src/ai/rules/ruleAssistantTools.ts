@@ -1,9 +1,15 @@
 import { tool } from 'ai';
 import * as z from 'zod';
+import { PRIORITY_LEVELS } from '../../priority';
 import { emptyRule, newRuleAction, newRulePredicate } from '../../rules/ruleDraft';
 import type { StoredRule } from '../../rules/ruleFile';
 import type { PreviewEdits } from '../../rules/rulePreview';
-import { ruleCatalog, type RuleDefinition, type RuleStatusCatalog } from '../../rules/ruleSchema';
+import {
+  ruleCatalog,
+  type RuleAction,
+  type RuleDefinition,
+  type RuleStatusCatalog,
+} from '../../rules/ruleSchema';
 import type { RulesStore } from '../../rules/RuleStore';
 import { isRuleDefinition, validateRule } from '../../rules/ruleValidation';
 import type { RulePreview } from '../../rules/ruleWork';
@@ -42,14 +48,44 @@ function sampleValue(value: string | number | boolean | null | readonly string[]
   if (value.length > items.length) items.push('…');
   return items;
 }
+function guidance(name: string, statuses: RuleStatusCatalog): object {
+  if (name === 'priority' || name === 'setPriority') return { values: PRIORITY_LEVELS };
+  if (name === 'status' || name === 'setStatus') return { values: statuses };
+  if (name === 'setDate')
+    return {
+      modes: ruleCatalog.writeModes,
+      examples: [
+        {
+          id: 'after-blockers',
+          kind: 'setDate',
+          field: 'start',
+          mode: 'set',
+          source: { source: 'latestBlockerDue', offset: 1 },
+        },
+        {
+          id: 'parent-due',
+          kind: 'setDate',
+          field: 'due',
+          mode: 'fill',
+          source: { source: 'parent', field: 'due' },
+        },
+      ] satisfies RuleAction[],
+    };
+  return {};
+}
 function lookup(name: string, statuses: RuleStatusCatalog): unknown {
   if (known(ruleCatalog.fields, name))
     return {
       operators: ruleCatalog.fields[name],
+      ...guidance(name, statuses),
       example: newRulePredicate('condition', name, statuses),
     };
   if (known(ruleCatalog.actions, name))
-    return { ...ruleCatalog.actions[name], example: newRuleAction('action', name, statuses) };
+    return {
+      ...ruleCatalog.actions[name],
+      ...guidance(name, statuses),
+      example: newRuleAction('action', name, statuses),
+    };
   if (name === 'statusOptions') return statuses;
   if (name === 'relations')
     return {
@@ -79,7 +115,7 @@ function lookup(name: string, statuses: RuleStatusCatalog): unknown {
     fields: Object.keys(ruleCatalog.fields),
     actions: Object.keys(ruleCatalog.actions),
     groups: ruleCatalog.matches,
-    priorities: ruleCatalog.priorities,
+    priorities: PRIORITY_LEVELS,
     categories: ruleCatalog.categories,
   };
 }

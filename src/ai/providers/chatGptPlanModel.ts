@@ -38,7 +38,7 @@ const payload = z.object({
     )
     .optional(),
   instructions: z.string().optional(),
-  tool_choice: z.literal('required').optional(),
+  tool_choice: z.enum(['auto', 'required']).optional(),
   reasoning: z.unknown().optional(),
   include: z.array(z.string()).optional(),
 });
