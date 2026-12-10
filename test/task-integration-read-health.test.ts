@@ -453,3 +453,24 @@ it('proves only the overlapping acquisition cohort for the exact file identity',
   state.accept(newer);
   state.dispose();
 });
+
+it('renews an exact committed copy while an earlier metadata read is still pending', async () => {
+  const path = 'archive.md',
+    content = '- [x] Receipt';
+  const h = await harness({ [path]: content });
+  const destination = file(h, path);
+  h.index.installCommittedContent(path, content);
+  expect(h.index.retainsCommittedSource(path, destination, content)).toBe(true);
+  const pending = deferred<string>();
+  vi.spyOn(h.app.vault, 'read').mockImplementationOnce(() => pending.promise);
+  h.app.metadataCache.trigger('changed', destination, 'uncertain metadata', {});
+  expect(h.index.retainsCommittedSource(path, destination, content)).toBe(false);
+  try {
+    expect(await h.index.reconcileCommittedSource(path, destination, content)).toBe(true);
+    expect(h.index.retainsCommittedSource(path, destination, content)).toBe(true);
+  } finally {
+    pending.resolve(content);
+    await flushMicrotasks();
+  }
+  expect(h.index.retainsCommittedSource(path, destination, content)).toBe(true);
+});

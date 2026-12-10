@@ -1336,7 +1336,7 @@ export class TaskIndex
     if (observed !== content || !this.reconciliationReadCurrent_abyssPrivate(basis, meaning))
       return false;
     const current = this.acceptedStatisticsSources_abyssPrivate.get(path);
-    if (install === undefined && sameAcceptedContent(current, file, content)) return true;
+    if (install === undefined && this.retainsCommittedSource(path, file, content)) return true;
     if (
       current !== prior ||
       !this.reconciliationAcquisitionCurrent_abyssPrivate(

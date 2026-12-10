@@ -790,7 +790,7 @@ type ArchiveStart =
   | { readonly type: 'result'; readonly result: TaskRepositoryResult };
 
 type ArchiveTargetProof =
-  | { readonly type: 'proven'; current(): boolean }
+  | { readonly type: 'proven'; current(): boolean; renew(): Promise<boolean> }
   | { readonly type: 'absent' }
   | { readonly type: 'result'; readonly result: TaskRepositoryResult };
 
@@ -1970,20 +1970,16 @@ export class ObsidianTaskRepository implements TaskRepository {
     const path = receipt.targetPath;
     const retains = (): boolean =>
       this.state_abyssPrivate?.retainsCommittedSource?.(path, target, content) === true;
-    if (
-      options.renew &&
-      !retains() &&
-      (await this.state_abyssPrivate?.reconcileCommittedSource?.(path, target, content)) !== true
-    ) {
+    const sameFile = (): boolean =>
+      this.isCurrentFile_abyssPrivate(target, path) &&
+      sameNoteFileStamp(options.stamp, target.stat);
+    const renew = async (): Promise<boolean> =>
+      sameFile() &&
+      (await this.state_abyssPrivate?.reconcileCommittedSource?.(path, target, content)) === true &&
+      sameFile();
+    if (options.renew && !retains() && !(await renew()))
       return { type: 'result', result: this.partialArchive_abyssPrivate(receipt, 'conflict') };
-    }
-    return {
-      type: 'proven',
-      current: () =>
-        this.isCurrentFile_abyssPrivate(target, path) &&
-        sameNoteFileStamp(options.stamp, target.stat) &&
-        retains(),
-    };
+    return { type: 'proven', current: () => sameFile() && retains(), renew };
   }
 
   private async resumeArchiveSource_abyssPrivate(
@@ -2018,15 +2014,10 @@ export class ObsidianTaskRepository implements TaskRepository {
     receipt: ArchiveReceipt,
     current?: () => boolean,
   ): Promise<TaskRepositoryResult> {
-    let guard = current;
-    if (current !== undefined) {
-      // The rule ignores its own archive publication. Prove the physical copy before removing
-      // the original, then recheck its identity and stamp inside the source transform.
-      const copy = await this.proveArchiveTarget_abyssPrivate(receipt, true);
-      if (copy.type !== 'proven') return this.partialArchive_abyssPrivate(receipt, 'conflict');
-      guard = () => current() && copy.current();
-    }
-    const sourceFailure = await this.removeMoveSource_abyssPrivate(source, undefined, guard);
+    const sourceFailure =
+      current === undefined
+        ? await this.removeMoveSource_abyssPrivate(source)
+        : await this.checkedArchiveRemoval_abyssPrivate(source, receipt, current);
     if (sourceFailure !== undefined) {
       return this.partialArchive_abyssPrivate(
         receipt,
@@ -2036,6 +2027,27 @@ export class ObsidianTaskRepository implements TaskRepository {
     }
     this.archiveReceipts_abyssPrivate.delete(archiveReceiptKey(receipt.source));
     return this.committedArchive_abyssPrivate(receipt.source, receipt.targetPath);
+  }
+
+  private async checkedArchiveRemoval_abyssPrivate(
+    source: TaskSnapshot,
+    receipt: ArchiveReceipt,
+    current: () => boolean,
+  ): Promise<SourceRemovalFailure | undefined> {
+    const copy = await this.proveArchiveTarget_abyssPrivate(receipt, true);
+    if (copy.type !== 'proven') return { cause: 'conflict', contentState: 'remains' };
+    const proof = { lostCopy: false };
+    const guard = (): boolean => {
+      if (!current()) return false;
+      proof.lostCopy = !copy.current();
+      return !proof.lostCopy;
+    };
+    const failure = await this.removeMoveSource_abyssPrivate(source, undefined, guard);
+    // A same-byte metadata echo can invalidate a previously verified destination inside the
+    // transform. Renew only that original physical copy, after a known untouched source.
+    if (failure?.contentState === 'remains' && proof.lostCopy && current() && (await copy.renew()))
+      return await this.removeMoveSource_abyssPrivate(source, undefined, guard);
+    return failure;
   }
 
   private committedArchive_abyssPrivate(ref: TaskRef, filePath: string): TaskRepositoryResult {
@@ -2399,12 +2411,11 @@ export class ObsidianTaskRepository implements TaskRepository {
     if (!(file instanceof TFile)) return { cause: 'not-found', contentState: 'remains' };
     if (project !== undefined) return await this.removeProjectSource_abyssPrivate(project, file);
     const transaction: SourceRemovalTransaction = {};
+    const refused = new Error('The archive precondition changed.');
     try {
       await this.processFile_abyssPrivate(file, (content) => {
-        if (current?.() === false) {
-          transaction.failure = 'conflict';
-          return content;
-        }
+        // Returning identical text still updates the source stamp on some vault adapters.
+        if (current?.() === false) throw refused;
         return this.removeMoveSourceContent_abyssPrivate(
           sourceTask,
           transaction,
@@ -2412,7 +2423,8 @@ export class ObsidianTaskRepository implements TaskRepository {
           current !== undefined,
         );
       });
-    } catch {
+    } catch (cause) {
+      if (cause === refused) return { cause: 'conflict', contentState: 'remains' };
       return await this.rejectedSourceRemoval_abyssPrivate(file, sourceTask, transaction);
     }
     if (transaction.committedContent === undefined || transaction.failure !== undefined) {

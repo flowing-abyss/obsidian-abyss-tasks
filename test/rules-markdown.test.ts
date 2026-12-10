@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NoteTemplateService } from '../src/notes/NoteTemplateService';
 import { projectRuleFacts, type RuleIntent } from '../src/rules';
 import { createRuleTaskWriter, type RuleArchiveJournal } from '../src/rules/RuleTaskWriter';
+import { deferred } from './helpers';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';
 
 type Payload<T> = T extends RuleIntent
@@ -334,4 +335,33 @@ it('renews a physically matching archive proof invalidated by a host metadata ec
   expect(renewed).toBe(true);
   expect(await h.read('a.md')).not.toContain('[x] A');
   expect((await h.read('tasks/archive.md')).split('[x] A')).toHaveLength(2);
+});
+
+it('renews the same archive copy if its first valid proof expires inside the source transform', async () => {
+  const h = await harness({ 'a.md': '- [x] A\n', 'tasks/archive.md': '# Archive\n' });
+  const dst = 'tasks/archive.md',
+    pending = deferred<string>();
+  const retains = h.index.retainsCommittedSource.bind(h.index);
+  let checked = false,
+    injected = false;
+  vi.spyOn(h.index, 'retainsCommittedSource').mockImplementation((path, file, bytes) => {
+    if (path === dst && bytes.includes('[x] A')) {
+      if (checked && !injected) {
+        injected = true;
+        vi.spyOn(h.app.vault, 'read').mockImplementationOnce(() => pending.promise);
+        h.app.metadataCache.trigger('changed', file, '# Archive\n', {});
+      }
+      checked ||= retains(path, file, bytes);
+    }
+    return retains(path, file, bytes);
+  });
+  try {
+    const result = await h.target('A', { field: 'archive', before: false, after: true });
+    expect(injected).toBe(true);
+    expect(result.state).toBe('changed');
+    expect(await h.read('a.md')).not.toContain('[x] A');
+    expect((await h.read(dst)).split('[x] A')).toHaveLength(2);
+  } finally {
+    pending.resolve(await h.read(dst));
+  }
 });
