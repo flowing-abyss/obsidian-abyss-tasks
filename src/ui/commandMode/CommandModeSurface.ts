@@ -93,12 +93,12 @@ function needsResolution(state: CommandSessionSnapshot): boolean {
   );
 }
 export class CommandModeSurface implements CaptureExtension {
-  private readonly component = new Component();
+  private readonly component_abyssPrivate = new Component();
   private readonly phase: HTMLElement;
-  private readonly phaseLabel: HTMLElement;
+  private readonly phaseLabel_abyssPrivate: HTMLElement;
   private readonly voicePhase: HTMLElement;
   private readonly elapsed: CommandElapsedTime;
-  private readonly content: HTMLElement;
+  private readonly content_abyssPrivate: HTMLElement;
   private readonly viewport: CommandChangeViewport;
   private scrollGeneration_abyssPrivate = 0;
   private readonly treeHost: HTMLElement;
@@ -109,14 +109,15 @@ export class CommandModeSurface implements CaptureExtension {
   private readonly toolbar: HTMLElement;
   private readonly primary: HTMLButtonElement;
   private readonly microphone_abyssPrivate: HTMLButtonElement;
-  private readonly waveform: CommandVoiceWaveform;
+  private readonly waveform_abyssPrivate: CommandVoiceWaveform;
   private voice: CommandVoiceController | undefined;
   private primaryAction_abyssPrivate: PrimaryAction = 'send';
   private readonly projects: CommandProjects;
   private readonly notes: CommandNotes;
   private tree: CommandTree | undefined;
   private owner: CommandSessionOwner | undefined;
-  private noteReview: ReturnType<CommandSessionOwner['registerNoteReview']> | undefined;
+  private noteReview_abyssPrivate:
+    ReturnType<CommandSessionOwner['registerNoteReview']> | undefined;
   private unsubscribe_abyssPrivate: (() => void) | undefined;
   private menu: Menu | undefined;
   private history: CommandHistoryPopover | undefined;
@@ -126,21 +127,24 @@ export class CommandModeSurface implements CaptureExtension {
   private modeGeneration_abyssPrivate = 0;
   private openingTaskSessions_abyssPrivate = 0;
   private popupGeneration_abyssPrivate = 0;
-  private readonly visibility = Symbol();
+  private readonly visibility_abyssPrivate = Symbol();
   private readonly initializing_abyssPrivate: boolean = true;
   private inputGeneration_abyssPrivate = 0;
   private contentState_abyssPrivate: CommandSessionSnapshot | undefined;
   private availabilityRevision_abyssPrivate: number | undefined;
   private navigated = '';
-  private phaseTimer: number | undefined;
+  private phaseTimer_abyssPrivate: number | undefined;
   private pendingPhase_abyssPrivate = '';
   constructor(
-    private readonly capture: CaptureExtensionHost,
-    private readonly options: CommandModeOptions,
+    private readonly capture_abyssPrivate: CaptureExtensionHost,
+    private readonly options_abyssPrivate: CommandModeOptions,
   ) {
-    this.component.load();
-    this.waveform = new CommandVoiceWaveform(capture.shell, capture.input);
-    this.toolbar = capture.shell.createDiv({
+    this.component_abyssPrivate.load();
+    this.waveform_abyssPrivate = new CommandVoiceWaveform(
+      capture_abyssPrivate.shell,
+      capture_abyssPrivate.input,
+    );
+    this.toolbar = capture_abyssPrivate.shell.createDiv({
       cls: 'abyss-command-toolbar',
       attr: { role: 'toolbar', 'aria-label': commandMessage('Quick capture controls') },
     });
@@ -156,34 +160,41 @@ export class CommandModeSurface implements CaptureExtension {
       'mic',
     );
     this.primary = createToolbarButton(this.toolbar, commandMessage('Send'), 'arrow-up');
-    this.phase = capture.element.createDiv({
+    this.phase = capture_abyssPrivate.element.createDiv({
       cls: 'abyss-command-phase',
       attr: { role: 'status' },
     });
     this.phase.id = `abyss-command-phase-${++nextSurface}`;
-    this.phaseLabel = this.phase.createSpan();
+    this.phaseLabel_abyssPrivate = this.phase.createSpan();
     this.voicePhase = this.phase.createSpan({ cls: 'abyss-command-voice-phase' });
     this.elapsed = new CommandElapsedTime(
       this.phase.createSpan({ cls: 'abyss-command-elapsed' }),
-      options.memory,
+      options_abyssPrivate.memory,
     );
-    this.content = capture.element.createDiv({ cls: 'abyss-command-content' });
-    this.viewport = new CommandChangeViewport(this.content);
-    const projectHost = this.content.createDiv({ cls: 'abyss-command-projects' });
-    this.projects = new CommandProjects(projectHost, options, this.component, {
-      allowLink: (href, path) => this.allowLink(href, path),
-      changed: () => {
-        if (this.live && this.active() && this.owner !== undefined)
-          this.scrollChanges_abyssPrivate(this.owner.snapshot());
-      },
+    this.content_abyssPrivate = capture_abyssPrivate.element.createDiv({
+      cls: 'abyss-command-content',
     });
-    this.treeHost = this.content.createDiv({ cls: 'abyss-command-tree' });
-    this.notes = new CommandNotes(
-      this.content.createDiv({ cls: 'abyss-command-notes' }),
-      options.app,
-      this.component,
+    this.viewport = new CommandChangeViewport(this.content_abyssPrivate);
+    const projectHost = this.content_abyssPrivate.createDiv({ cls: 'abyss-command-projects' });
+    this.projects = new CommandProjects(
+      projectHost,
+      options_abyssPrivate,
+      this.component_abyssPrivate,
       {
-        memory: options.memory,
+        allowLink: (href, path) => this.allowLink(href, path),
+        changed: () => {
+          if (this.live && this.active() && this.owner !== undefined)
+            this.scrollChanges_abyssPrivate(this.owner.snapshot());
+        },
+      },
+    );
+    this.treeHost = this.content_abyssPrivate.createDiv({ cls: 'abyss-command-tree' });
+    this.notes = new CommandNotes(
+      this.content_abyssPrivate.createDiv({ cls: 'abyss-command-notes' }),
+      options_abyssPrivate.app,
+      this.component_abyssPrivate,
+      {
+        memory: options_abyssPrivate.memory,
         allowLink: (href, path) => this.allowLink(href, path),
         changed: () => {
           if (!this.live || !this.active() || this.owner === undefined) return;
@@ -194,16 +205,16 @@ export class CommandModeSurface implements CaptureExtension {
         },
       },
     );
-    this.latest = capture.element.createDiv({ cls: 'abyss-command-latest' });
-    this.question = capture.element.createDiv({ cls: 'abyss-command-question' });
+    this.latest = capture_abyssPrivate.element.createDiv({ cls: 'abyss-command-latest' });
+    this.question = capture_abyssPrivate.element.createDiv({ cls: 'abyss-command-question' });
     this.bindControls_abyssPrivate();
     this.bindInputSizing_abyssPrivate();
-    this.setActive(options.memory.active);
+    this.setActive(options_abyssPrivate.memory.active);
     this.renderMicrophone_abyssPrivate();
     this.initializing_abyssPrivate = false;
   }
   private bindControls_abyssPrivate(): void {
-    this.component.registerDomEvent(this.microphone_abyssPrivate, 'click', () => {
+    this.component_abyssPrivate.registerDomEvent(this.microphone_abyssPrivate, 'click', () => {
       const generation = this.modeGeneration_abyssPrivate;
       this.withOwner(
         (owner) => {
@@ -212,63 +223,73 @@ export class CommandModeSurface implements CaptureExtension {
         },
         () =>
           generation === this.modeGeneration_abyssPrivate &&
-          !this.capture.input.ownerDocument.hidden,
+          !this.capture_abyssPrivate.input.ownerDocument.hidden,
       );
     });
-    this.component.registerDomEvent(this.microphone_abyssPrivate, 'contextmenu', (event) => {
-      event.preventDefault();
-      this.openMenu(this.microphone_abyssPrivate, event);
-    });
-    this.component.registerDomEvent(this.microphone_abyssPrivate, 'keydown', (event) => {
-      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+    this.component_abyssPrivate.registerDomEvent(
+      this.microphone_abyssPrivate,
+      'contextmenu',
+      (event) => {
         event.preventDefault();
-        this.openMenu(this.microphone_abyssPrivate);
-      }
-    });
-    this.component.registerDomEvent(this.historyButton_abyssPrivate, 'click', () => {
+        this.openMenu(this.microphone_abyssPrivate, event);
+      },
+    );
+    this.component_abyssPrivate.registerDomEvent(
+      this.microphone_abyssPrivate,
+      'keydown',
+      (event) => {
+        if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+          event.preventDefault();
+          this.openMenu(this.microphone_abyssPrivate);
+        }
+      },
+    );
+    this.component_abyssPrivate.registerDomEvent(this.historyButton_abyssPrivate, 'click', () => {
       this.openHistory_abyssPrivate();
     });
-    this.component.registerDomEvent(this.toggle, 'click', () => {
+    this.component_abyssPrivate.registerDomEvent(this.toggle, 'click', () => {
       this.setActive(!this.active());
     });
-    this.component.registerDomEvent(this.primary, 'contextmenu', (event) => {
+    this.component_abyssPrivate.registerDomEvent(this.primary, 'contextmenu', (event) => {
       event.preventDefault();
       this.openMenu(this.primary, event);
     });
-    this.component.registerDomEvent(this.primary, 'keydown', (event) => {
+    this.component_abyssPrivate.registerDomEvent(this.primary, 'keydown', (event) => {
       if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
         event.preventDefault();
         this.openMenu(this.primary);
       }
     });
-    this.component.registerDomEvent(this.primary, 'click', () => {
+    this.component_abyssPrivate.registerDomEvent(this.primary, 'click', () => {
       this.activatePrimary_abyssPrivate();
     });
-    this.component.registerDomEvent(
-      this.content,
+    this.component_abyssPrivate.registerDomEvent(
+      this.content_abyssPrivate,
       'click',
       (event) => {
         this.guardPlannedLink_abyssPrivate(event);
       },
       true,
     );
-    this.component.registerDomEvent(this.capture.input, 'select', () => {
+    this.component_abyssPrivate.registerDomEvent(this.capture_abyssPrivate.input, 'select', () => {
       this.remember();
     });
-    this.component.registerDomEvent(this.capture.input, 'focus', () => {
+    this.component_abyssPrivate.registerDomEvent(this.capture_abyssPrivate.input, 'focus', () => {
       this.updateAvailability_abyssPrivate();
       if (this.active() && this.owner !== undefined)
         this.renderPrimary_abyssPrivate(this.owner.snapshot());
     });
   }
-  private updateAvailability_abyssPrivate(availability = this.options.availability?.()): void {
-    this.availabilityRevision_abyssPrivate = this.options.availabilityRevision?.();
+  private updateAvailability_abyssPrivate(
+    availability = this.options_abyssPrivate.availability?.(),
+  ): void {
+    this.availabilityRevision_abyssPrivate = this.options_abyssPrivate.availabilityRevision?.();
     const agent = availability?.agent !== false;
     this.toggle.hidden = !agent;
     this.updateHistoryAvailability_abyssPrivate(agent);
     this.microphone_abyssPrivate.hidden =
       availability?.voice === false ||
-      this.options.transcription === undefined ||
+      this.options_abyssPrivate.transcription === undefined ||
       (this.active() && !agent);
     this.microphone_abyssPrivate.disabled = this.microphone_abyssPrivate.hidden === true;
   }
@@ -278,32 +299,34 @@ export class CommandModeSurface implements CaptureExtension {
     if (!available) this.history?.close(false);
   }
   private bindInputSizing_abyssPrivate(): void {
-    const win = this.capture.input.win as Window & { ResizeObserver?: typeof ResizeObserver };
+    const win = this.capture_abyssPrivate.input.win as Window & {
+      ResizeObserver?: typeof ResizeObserver;
+    };
     if (typeof win.ResizeObserver === 'function') {
       let width = -1,
         frame: number | undefined;
       const observer = new win.ResizeObserver(() => {
-        const next = this.capture.input.clientWidth;
+        const next = this.capture_abyssPrivate.input.clientWidth;
         if (width === next) return;
         width = next;
-        this.waveform.resize();
+        this.waveform_abyssPrivate.resize();
         frame ??= win.requestAnimationFrame(() => {
           frame = undefined;
           this.sizeInput();
         });
       });
-      observer.observe(this.capture.input);
-      this.component.register(() => {
+      observer.observe(this.capture_abyssPrivate.input);
+      this.component_abyssPrivate.register(() => {
         observer.disconnect();
         if (frame !== undefined) win.cancelAnimationFrame(frame);
       });
     }
-    this.component.registerDomEvent(this.capture.input, 'input', () => {
+    this.component_abyssPrivate.registerDomEvent(this.capture_abyssPrivate.input, 'input', () => {
       this.sizeInput();
     });
   }
   addTasks(tasks: readonly CaptureTaskTarget[]): void {
-    if (this.options.availability?.().agent === false) return;
+    if (this.options_abyssPrivate.availability?.().agent === false) return;
     runAsyncAction(this.openTaskSession_abyssPrivate(tasks));
   }
   private async openTaskSession_abyssPrivate(tasks: readonly CaptureTaskTarget[]): Promise<void> {
@@ -312,7 +335,7 @@ export class CommandModeSurface implements CaptureExtension {
     this.openingTaskSessions_abyssPrivate++;
     this.primary.disabled = true;
     try {
-      const owner = await (this.owner ?? this.options.owner());
+      const owner = await (this.owner ?? this.options_abyssPrivate.owner());
       if (!current()) return;
       this.owner = owner;
       await owner.startTaskSession(tasks);
@@ -332,23 +355,23 @@ export class CommandModeSurface implements CaptureExtension {
   private refreshTaskSessionPrimary_abyssPrivate(): void {
     if (this.active() && this.owner !== undefined)
       this.renderPrimary_abyssPrivate(this.owner.snapshot());
-    else if (!this.active()) this.setPrimary('send', false);
+    else if (!this.active()) this.setPrimary_abyssPrivate('send', false);
   }
   active(): boolean {
     return this.commandActive_abyssPrivate;
   }
   private setActive(requested: boolean, reason: 'open' | 'history' | 'preference' = 'open'): void {
-    const availability = this.options.availability?.();
+    const availability = this.options_abyssPrivate.availability?.();
     const active = requested && availability?.agent !== false;
     this.retirePreviousInput_abyssPrivate(active);
     const generation = ++this.modeGeneration_abyssPrivate;
     this.commandActive_abyssPrivate = active;
     this.updateAvailability_abyssPrivate(availability);
-    this.options.memory.active = active;
-    this.capture.element.classList.remove('abyss-capture-surface--voice');
+    this.options_abyssPrivate.memory.active = active;
+    this.capture_abyssPrivate.element.classList.remove('abyss-capture-surface--voice');
     this.toggle.setAttribute('aria-pressed', String(active));
     this.phase.hidden = !active;
-    this.content.hidden = !active;
+    this.content_abyssPrivate.hidden = !active;
     this.latest.hidden = !active || this.latest.textContent === '';
     this.question.hidden = !active || this.question.textContent === '';
     if (active) {
@@ -358,23 +381,23 @@ export class CommandModeSurface implements CaptureExtension {
         },
         () => generation === this.modeGeneration_abyssPrivate,
         () => {
-          this.capture.input.readOnly = true;
-          this.capture.input.setAttribute('aria-busy', 'true');
-          this.phaseLabel.textContent = commandMessage('Opening session…');
-          this.setPrimary('send', true);
+          this.capture_abyssPrivate.input.readOnly = true;
+          this.capture_abyssPrivate.input.setAttribute('aria-busy', 'true');
+          this.phaseLabel_abyssPrivate.textContent = commandMessage('Opening session…');
+          this.setPrimary_abyssPrivate('send', true);
         },
       );
     } else {
       this.deactivateCommand_abyssPrivate();
       this.openOrdinaryVoice_abyssPrivate(generation);
     }
-    if (!this.initializing_abyssPrivate) this.capture.refresh();
+    if (!this.initializing_abyssPrivate) this.capture_abyssPrivate.refresh();
   }
   private openOrdinaryVoice_abyssPrivate(generation: number): void {
     if (
       this.initializing_abyssPrivate &&
       this.microphone_abyssPrivate.hidden === false &&
-      this.options.knownVoiceMode?.() !== 'manual'
+      this.options_abyssPrivate.knownVoiceMode?.() !== 'manual'
     ) {
       this.withOwner(
         (owner) => {
@@ -401,14 +424,14 @@ export class CommandModeSurface implements CaptureExtension {
   ): void {
     this.activateOwner_abyssPrivate(owner);
     this.bindNoteReview_abyssPrivate();
-    owner.updateContext(this.options.context());
-    this.options.memory.presentation ??= new Map();
+    owner.updateContext(this.options_abyssPrivate.context());
+    this.options_abyssPrivate.memory.presentation ??= new Map();
     this.tree ??= new CommandTree(this.treeHost, {
-      ...this.options,
+      ...this.options_abyssPrivate,
       projectTaskHost: (id) => this.projects.taskHost(id),
       owner,
-      component: this.component,
-      presentation: this.options.memory.presentation,
+      component: this.component_abyssPrivate,
+      presentation: this.options_abyssPrivate.memory.presentation,
       isCurrent: () => this.live && this.active(),
       failure: (message) => {
         this.failure(message);
@@ -431,30 +454,30 @@ export class CommandModeSurface implements CaptureExtension {
     this.unsubscribe_abyssPrivate = undefined;
     if (this.owner !== undefined)
       runAsyncAction(
-        this.owner.hide(this.visibility),
+        this.owner.hide(this.visibility_abyssPrivate),
         commandMessage('Could not retain command session'),
       );
-    this.capture.setInputLabel(commandMessage('Add task'));
-    this.capture.input.placeholder = commandMessage('Task name…');
-    this.setPrimary('send', false);
+    this.capture_abyssPrivate.setInputLabel(commandMessage('Add task'));
+    this.capture_abyssPrivate.input.placeholder = commandMessage('Task name…');
+    this.setPrimary_abyssPrivate('send', false);
   }
   private restoreCommandInput_abyssPrivate(): void {
-    this.capture.setInputLabel(commandMessage('Command'));
-    this.capture.input.placeholder = commandMessage('What would you like to do?');
-    this.capture.input.readOnly = false;
-    this.capture.input.setAttribute('aria-describedby', this.phase.id);
-    this.capture.input.setSelectionRange(
-      this.options.memory.selectionStart,
-      this.options.memory.selectionEnd,
+    this.capture_abyssPrivate.setInputLabel(commandMessage('Command'));
+    this.capture_abyssPrivate.input.placeholder = commandMessage('What would you like to do?');
+    this.capture_abyssPrivate.input.readOnly = false;
+    this.capture_abyssPrivate.input.setAttribute('aria-describedby', this.phase.id);
+    this.capture_abyssPrivate.input.setSelectionRange(
+      this.options_abyssPrivate.memory.selectionStart,
+      this.options_abyssPrivate.memory.selectionEnd,
     );
-    this.content.scrollTop = this.options.memory.scrollTop;
+    this.content_abyssPrivate.scrollTop = this.options_abyssPrivate.memory.scrollTop;
   }
   private withOwner(
     action: (owner: CommandSessionOwner) => void,
     current: () => boolean,
     loading?: () => void,
   ): void {
-    const resolved = this.owner ?? this.options.owner();
+    const resolved = this.owner ?? this.options_abyssPrivate.owner();
     const accept = (owner: CommandSessionOwner): void => {
       if (!this.live || !current()) return;
       this.owner = owner;
@@ -475,12 +498,12 @@ export class CommandModeSurface implements CaptureExtension {
     );
   }
   private activateOwner_abyssPrivate(owner: CommandSessionOwner): void {
-    owner.open(this.visibility);
+    owner.open(this.visibility_abyssPrivate);
     this.bindVoice();
   }
   edited(): void {
     this.refreshChangedAvailability_abyssPrivate();
-    this.waveform.clear();
+    this.waveform_abyssPrivate.clear();
     this.voice?.edited();
   }
   input(text: string): void {
@@ -490,48 +513,54 @@ export class CommandModeSurface implements CaptureExtension {
     this.remember();
   }
   private bindNoteReview_abyssPrivate(): void {
-    this.noteReview ??= this.owner?.registerNoteReview(
+    this.noteReview_abyssPrivate ??= this.owner?.registerNoteReview(
       (basis) => this.live && this.active() && this.notes.reviewStatus(basis) === 'ready',
     );
   }
   private releaseNoteReview_abyssPrivate(): void {
-    this.noteReview?.dispose();
-    this.noteReview = undefined;
+    this.noteReview_abyssPrivate?.dispose();
+    this.noteReview_abyssPrivate = undefined;
   }
   private bindVoice(): void {
     if (
       this.voice !== undefined ||
       this.owner === undefined ||
-      this.options.transcription === undefined
+      this.options_abyssPrivate.transcription === undefined
     )
       return;
-    const win = this.capture.input.ownerDocument.defaultView;
+    const win = this.capture_abyssPrivate.input.ownerDocument.defaultView;
     if (win === null) return;
     this.voice = new CommandVoiceController({
       owner: this.owner,
-      visibility: this.visibility,
+      visibility: this.visibility_abyssPrivate,
       window: win,
-      transcription: this.options.transcription,
+      transcription: this.options_abyssPrivate.transcription,
       mode: () => this.voiceMode(),
       ordinary: () => !this.active(),
       continuousAvailable: () => {
         this.updateAvailability_abyssPrivate();
         return this.voiceMode() === 'continuous';
       },
-      input: () => (this.active() ? this.capture.input.value : this.capture.ordinaryVoiceInput()),
+      input: () =>
+        this.active()
+          ? this.capture_abyssPrivate.input.value
+          : this.capture_abyssPrivate.ordinaryVoiceInput(),
       retain: (text) => {
         this.inputGeneration_abyssPrivate++;
         if (this.active()) this.owner?.setInput(text);
-        else this.capture.replaceOrdinaryInput(text);
+        else this.capture_abyssPrivate.replaceOrdinaryInput(text);
       },
       submit: (text, basis, admission) => {
         const owner = this.submissionOwner_abyssPrivate();
         if (owner === undefined) return Promise.resolve(false);
-        owner.updateContext(this.options.context());
+        owner.updateContext(this.options_abyssPrivate.context());
         return owner.enqueueVoice(
           text,
           basis,
-          { noteReview: this.noteReview?.token, visibility: this.visibility },
+          {
+            noteReview: this.noteReview_abyssPrivate?.token,
+            visibility: this.visibility_abyssPrivate,
+          },
           admission,
         );
       },
@@ -542,14 +571,17 @@ export class CommandModeSurface implements CaptureExtension {
             this.submitText(text, basis, admission),
             commandMessage('Could not run command'),
           );
-        else this.capture.submitOrdinary(this.voiceMode() === 'continuous' ? 'voice' : undefined);
+        else
+          this.capture_abyssPrivate.submitOrdinary(
+            this.voiceMode() === 'continuous' ? 'voice' : undefined,
+          );
       },
       activity: (samples, listening) => {
         const speaking = String(samples !== undefined);
         if (this.microphone_abyssPrivate.dataset['speaking'] !== speaking)
           this.microphone_abyssPrivate.dataset['speaking'] = speaking;
-        if (listening) this.waveform.draw(samples);
-        else this.waveform.clear();
+        if (listening) this.waveform_abyssPrivate.draw(samples);
+        else this.waveform_abyssPrivate.clear();
       },
       changed: () => {
         if (!this.live || this.owner === undefined) return;
@@ -578,14 +610,18 @@ export class CommandModeSurface implements CaptureExtension {
     const status = this.voice?.status();
     this.voicePhase.hidden = true;
     this.phase.hidden = status === undefined;
-    this.capture.element.classList.toggle('abyss-capture-surface--voice', status !== undefined);
-    if (status !== undefined) this.phaseLabel.textContent = status.message;
-    this.setPrimary('send', false);
+    this.capture_abyssPrivate.element.classList.toggle(
+      'abyss-capture-surface--voice',
+      status !== undefined,
+    );
+    if (status !== undefined) this.phaseLabel_abyssPrivate.textContent = status.message;
+    this.setPrimary_abyssPrivate('send', false);
     if (this.owner !== undefined) this.renderMicrophone_abyssPrivate();
   }
   prepareOrdinarySubmit(): void {
     if (this.openingTaskSessions_abyssPrivate > 0) return;
-    if (this.capture.ordinaryVoiceInput().trim() !== '') this.voice?.stopIfWaitingForSpeech();
+    if (this.capture_abyssPrivate.ordinaryVoiceInput().trim() !== '')
+      this.voice?.stopIfWaitingForSpeech();
   }
   pendingInput(): boolean {
     return (
@@ -597,7 +633,7 @@ export class CommandModeSurface implements CaptureExtension {
   private renderMicrophone_abyssPrivate(): void {
     const mode = this.voiceMode(),
       active = this.voice?.microphoneActive() === true;
-    if (!active) this.waveform.clear();
+    if (!active) this.waveform_abyssPrivate.clear();
     const icon = microphoneIcon(mode, active);
     if (this.microphone_abyssPrivate.dataset['voiceIcon'] !== icon) {
       this.microphone_abyssPrivate.dataset['voiceIcon'] = icon;
@@ -613,7 +649,7 @@ export class CommandModeSurface implements CaptureExtension {
     this.microphone_abyssPrivate.dataset['voiceMode'] = mode;
     this.microphone_abyssPrivate.dataset['speaking'] = String(this.voice?.speaking() === true);
     this.microphone_abyssPrivate.setAttribute('aria-pressed', String(active));
-    this.capture.input.toggleAttribute('data-recording', active);
+    this.capture_abyssPrivate.input.toggleAttribute('data-recording', active);
   }
   private describeMicrophone_abyssPrivate(mode: 'manual' | 'continuous'): void {
     const status = this.voice?.status();
@@ -630,15 +666,15 @@ export class CommandModeSurface implements CaptureExtension {
     if (!this.live || this.openingTaskSessions_abyssPrivate > 0) return;
     if (this.finishVoice_abyssPrivate()) return;
     if (!this.active()) {
-      this.capture.submitOrdinary();
+      this.capture_abyssPrivate.submitOrdinary();
       return;
     }
     if (owner === undefined) return;
-    if (this.capture.input.value.trim() === '' && this.busy(owner.snapshot())) return;
+    if (this.capture_abyssPrivate.input.value.trim() === '' && this.busy(owner.snapshot())) return;
     const state = owner.snapshot();
     this.voice?.clearMessage();
     runAsyncAction(
-      this.submitText(this.capture.input.value, {
+      this.submitText(this.capture_abyssPrivate.input.value, {
         sessionId: state.id,
         proposalRevision: state.proposal.revision,
       }),
@@ -651,7 +687,7 @@ export class CommandModeSurface implements CaptureExtension {
   private submissionOwner_abyssPrivate(): CommandSessionOwner | undefined {
     this.updateAvailability_abyssPrivate();
     if (this.toggle.hidden === true) {
-      this.setPrimary('send', true);
+      this.setPrimary_abyssPrivate('send', true);
       return undefined;
     }
     return this.owner;
@@ -663,10 +699,10 @@ export class CommandModeSurface implements CaptureExtension {
   ): Promise<void> {
     const owner = this.submissionOwner_abyssPrivate();
     if (owner === undefined) return;
-    owner.updateContext(this.options.context());
+    owner.updateContext(this.options_abyssPrivate.context());
     const generation = ++this.inputGeneration_abyssPrivate,
       input = owner.captureInput(),
-      submission = owner.captureSubmission(this.visibility);
+      submission = owner.captureSubmission(this.visibility_abyssPrivate);
     const current = (): boolean =>
       this.live &&
       this.active() &&
@@ -674,12 +710,19 @@ export class CommandModeSurface implements CaptureExtension {
       submission.current() &&
       admission?.() !== false;
     if (text.trim() === '')
-      await owner.confirmAndStart(basis.proposalRevision, this.noteReview?.token, this.visibility);
+      await owner.confirmAndStart(
+        basis.proposalRevision,
+        this.noteReview_abyssPrivate?.token,
+        this.visibility_abyssPrivate,
+      );
     else
       await owner.submit(
         text,
         basis,
-        { noteReview: this.noteReview?.token, visibility: this.visibility },
+        {
+          noteReview: this.noteReview_abyssPrivate?.token,
+          visibility: this.visibility_abyssPrivate,
+        },
         current,
       );
     const next = owner.snapshot();
@@ -702,7 +745,7 @@ export class CommandModeSurface implements CaptureExtension {
     if (this.owner !== undefined)
       runAsyncAction(this.owner.stop(), commandMessage('Could not stop command'));
   }
-  private setPrimary(action: PrimaryAction, disabled: boolean): void {
+  private setPrimary_abyssPrivate(action: PrimaryAction, disabled: boolean): void {
     const labels = {
       send: commandMessage('Send'),
       save: commandMessage('Save proposal'),
@@ -719,34 +762,36 @@ export class CommandModeSurface implements CaptureExtension {
   private renderPrimary_abyssPrivate(state: CommandSessionSnapshot): void {
     this.refreshChangedAvailability_abyssPrivate();
     if (this.toggle.hidden === true) {
-      this.setPrimary('send', true);
+      this.setPrimary_abyssPrivate('send', true);
       return;
     }
     this.renderAvailablePrimary_abyssPrivate(state);
   }
   private refreshChangedAvailability_abyssPrivate(): void {
-    if (this.availabilityRevision_abyssPrivate !== this.options.availabilityRevision?.())
+    if (
+      this.availabilityRevision_abyssPrivate !== this.options_abyssPrivate.availabilityRevision?.()
+    )
       this.updateAvailability_abyssPrivate();
   }
   private renderAvailablePrimary_abyssPrivate(state: CommandSessionSnapshot): void {
     if (this.renderDictationPrimary_abyssPrivate()) return;
     if (state.input.trim() !== '') {
-      this.setPrimary('send', false);
+      this.setPrimary_abyssPrivate('send', false);
       return;
     }
-    if (this.busy(state)) this.setPrimary('stop', false);
+    if (this.busy(state)) this.setPrimary_abyssPrivate('stop', false);
     else if (readyToSave(state))
-      this.setPrimary('save', this.noteReviewStatus_abyssPrivate(state) !== 'ready');
-    else this.setPrimary('send', needsResolution(state));
+      this.setPrimary_abyssPrivate('save', this.noteReviewStatus_abyssPrivate(state) !== 'ready');
+    else this.setPrimary_abyssPrivate('send', needsResolution(state));
   }
   private renderDictationPrimary_abyssPrivate(): boolean {
     if (this.voiceMode() !== 'manual') return false;
     if (this.voice?.active() === true) {
-      this.setPrimary('send', false);
+      this.setPrimary_abyssPrivate('send', false);
       return true;
     }
     if (this.voice?.pending() === true) {
-      this.setPrimary('send', false);
+      this.setPrimary_abyssPrivate('send', false);
       return true;
     }
     return false;
@@ -756,24 +801,26 @@ export class CommandModeSurface implements CaptureExtension {
     this.remember();
     if (this.owner !== undefined)
       runAsyncAction(
-        this.owner.hide(this.visibility),
+        this.owner.hide(this.visibility_abyssPrivate),
         commandMessage('Could not retain command session'),
       );
-    this.options.close(restoreFocus);
+    this.options_abyssPrivate.close(restoreFocus);
   }
   private remember(): void {
     if (!this.active()) return;
-    this.options.memory.selectionStart = this.capture.input.selectionStart ?? 0;
-    this.options.memory.selectionEnd = this.capture.input.selectionEnd ?? 0;
-    this.options.memory.scrollTop = this.content.scrollTop;
+    this.options_abyssPrivate.memory.selectionStart =
+      this.capture_abyssPrivate.input.selectionStart ?? 0;
+    this.options_abyssPrivate.memory.selectionEnd =
+      this.capture_abyssPrivate.input.selectionEnd ?? 0;
+    this.options_abyssPrivate.memory.scrollTop = this.content_abyssPrivate.scrollTop;
   }
   private failure(message: string): void {
     this.clearPhaseTimer_abyssPrivate();
-    if (this.live) this.phaseLabel.textContent = message;
+    if (this.live) this.phaseLabel_abyssPrivate.textContent = message;
   }
   private render(state: CommandSessionSnapshot): void {
     if (!this.live || !this.active()) return;
-    const input = this.capture.input;
+    const input = this.capture_abyssPrivate.input;
     if (input.value !== state.input) {
       const start = input.selectionStart ?? 0,
         end = input.selectionEnd ?? start;
@@ -781,12 +828,15 @@ export class CommandModeSurface implements CaptureExtension {
       input.setSelectionRange(start, end);
       this.sizeInput();
     }
-    if (input.value !== '') this.waveform.clear();
+    if (input.value !== '') this.waveform_abyssPrivate.clear();
     const isBusy = this.busy(state);
     this.renderContent_abyssPrivate(state);
     this.renderPrimary_abyssPrivate(state);
-    this.capture.input.setAttribute('aria-busy', String(isBusy));
-    this.capture.input.setAttribute('aria-invalid', String(state.status.kind === 'error'));
+    this.capture_abyssPrivate.input.setAttribute('aria-busy', String(isBusy));
+    this.capture_abyssPrivate.input.setAttribute(
+      'aria-invalid',
+      String(state.status.kind === 'error'),
+    );
     this.renderPhase_abyssPrivate(state, isBusy);
     this.renderLatest_abyssPrivate(state);
     this.question.textContent = state.activeQuestion ?? '';
@@ -813,10 +863,12 @@ export class CommandModeSurface implements CaptureExtension {
     this.notes.update(display);
     this.projects.update(display);
     this.tree?.update(display);
-    this.content.classList.toggle(
+    this.content_abyssPrivate.classList.toggle(
       'abyss-command-content--populated',
       this.tree?.hasTasks === true ||
-        this.content.querySelector('.abyss-project-dashboard-header, .abyss-command-note') !== null,
+        this.content_abyssPrivate.querySelector(
+          '.abyss-project-dashboard-header, .abyss-command-note',
+        ) !== null,
     );
   }
   private renderLatest_abyssPrivate(state: CommandSessionSnapshot): void {
@@ -829,7 +881,7 @@ export class CommandModeSurface implements CaptureExtension {
     const key = `${state.id}:${state.proposal.revision}:${state.exchanges.length}`;
     if (
       busyPhase(state) ||
-      this.options.memory.scrolledChange === key ||
+      this.options_abyssPrivate.memory.scrolledChange === key ||
       this.noteReviewStatus_abyssPrivate(state) === 'pending'
     )
       return;
@@ -845,7 +897,7 @@ export class CommandModeSurface implements CaptureExtension {
         )
           return;
         this.viewport.update(state.id);
-        this.options.memory.scrolledChange = key;
+        this.options_abyssPrivate.memory.scrolledChange = key;
       },
       () => {
         this.failure(commandMessage('Could not render the task text.'));
@@ -853,7 +905,7 @@ export class CommandModeSurface implements CaptureExtension {
     );
   }
   sizeInput(): void {
-    const input = this.capture.input;
+    const input = this.capture_abyssPrivate.input;
     if (!this.live || input.tagName !== 'TEXTAREA') return;
     const textarea = input as HTMLTextAreaElement;
     const style = input.win.getComputedStyle(input);
@@ -878,14 +930,19 @@ export class CommandModeSurface implements CaptureExtension {
     if (!isBusy || starting) {
       this.pendingPhase_abyssPrivate = isBusy ? message : '';
       this.clearPhaseTimer_abyssPrivate();
-      this.phaseLabel.textContent = message;
+      this.phaseLabel_abyssPrivate.textContent = message;
       return;
     }
     this.pendingPhase_abyssPrivate = message;
-    if (this.phaseTimer !== undefined || this.phaseLabel.textContent === message) return;
-    this.phaseTimer = this.phase.win.setTimeout(() => {
-      this.phaseTimer = undefined;
-      if (this.live && this.active()) this.phaseLabel.textContent = this.pendingPhase_abyssPrivate;
+    if (
+      this.phaseTimer_abyssPrivate !== undefined ||
+      this.phaseLabel_abyssPrivate.textContent === message
+    )
+      return;
+    this.phaseTimer_abyssPrivate = this.phase.win.setTimeout(() => {
+      this.phaseTimer_abyssPrivate = undefined;
+      if (this.live && this.active())
+        this.phaseLabel_abyssPrivate.textContent = this.pendingPhase_abyssPrivate;
     }, 150);
   }
   private phaseMessage_abyssPrivate(state: CommandSessionSnapshot, isBusy: boolean): string {
@@ -929,8 +986,8 @@ export class CommandModeSurface implements CaptureExtension {
     return commandMessage('Loading note preview…');
   }
   private clearPhaseTimer_abyssPrivate(): void {
-    this.phase.win.clearTimeout(this.phaseTimer);
-    this.phaseTimer = undefined;
+    this.phase.win.clearTimeout(this.phaseTimer_abyssPrivate);
+    this.phaseTimer_abyssPrivate = undefined;
   }
   private navigateSaved_abyssPrivate(state: CommandSessionSnapshot): void {
     const task = state.focus.find(
@@ -940,7 +997,7 @@ export class CommandModeSurface implements CaptureExtension {
       const key = `${state.id}:${task.target}:${task.revision}`;
       if (this.navigated !== key) {
         this.navigated = key;
-        this.options.navigate(task.target, task.revision, 'feedback');
+        this.options_abyssPrivate.navigate(task.target, task.revision, 'feedback');
       }
     }
   }
@@ -953,7 +1010,11 @@ export class CommandModeSurface implements CaptureExtension {
         let accepted = false;
         try {
           if (this.live && this.active())
-            accepted = this.options.navigate(request.target, request.revision, 'reveal');
+            accepted = this.options_abyssPrivate.navigate(
+              request.target,
+              request.revision,
+              'reveal',
+            );
         } finally {
           owner.acknowledgeReveal(request, accepted);
         }
@@ -981,7 +1042,7 @@ export class CommandModeSurface implements CaptureExtension {
   }
   private showHistory_abyssPrivate(trigger: HTMLElement, owner: CommandSessionOwner): void {
     this.history = new CommandHistoryPopover({
-      capture: this.capture,
+      capture: this.capture_abyssPrivate,
       anchor: trigger,
       owner,
       available: () => {
@@ -1034,7 +1095,7 @@ export class CommandModeSurface implements CaptureExtension {
     if (event === undefined) Object.defineProperty(click, 'target', { value: trigger });
     showMenuAtMouseEventWithFocus(menu, click, (surface) => {
       surface.classList.add('abyss-command-history-menu');
-      this.releaseMenu_abyssPrivate = this.capture.registerSurface(surface);
+      this.releaseMenu_abyssPrivate = this.capture_abyssPrivate.registerSurface(surface);
       surface.addEventListener('keydown', (key) => {
         if (key.key === 'Escape' && !key.isComposing) {
           key.preventDefault();
@@ -1061,7 +1122,7 @@ export class CommandModeSurface implements CaptureExtension {
           .onClick(() => {
             if (mode === 'manual' && this.voiceMode() === 'continuous') this.voice?.stop();
             this.activateOwner_abyssPrivate(owner);
-            owner.setVoiceMode(mode, this.visibility);
+            owner.setVoiceMode(mode, this.visibility_abyssPrivate);
           }),
       );
     }
@@ -1087,7 +1148,7 @@ export class CommandModeSurface implements CaptureExtension {
         proposalRevision: snapshot.proposal.revision,
         pendingTransition: snapshot.pendingTransition,
       };
-      const surface = this.noteReview?.token;
+      const surface = this.noteReview_abyssPrivate?.token;
       for (const [label, value] of [
         [commandMessage('Save and continue'), 'save'],
         [commandMessage('Keep for later'), 'keep'],
@@ -1121,7 +1182,7 @@ export class CommandModeSurface implements CaptureExtension {
   }
 
   private guardPlannedLink_abyssPrivate(event: MouseEvent): void {
-    const win = this.content.ownerDocument.defaultView;
+    const win = this.content_abyssPrivate.ownerDocument.defaultView;
     if (win === null || !(event.target instanceof win.Element)) return;
     const anchor = event.target.closest<HTMLAnchorElement>('a.internal-link');
     if (anchor === null) return;
@@ -1134,7 +1195,8 @@ export class CommandModeSurface implements CaptureExtension {
   }
   private allowLink(href: string, sourcePath: string): boolean {
     const { path } = parseLinktext(href);
-    if (this.options.app.metadataCache.getFirstLinkpathDest(path, sourcePath) !== null) return true;
+    if (this.options_abyssPrivate.app.metadataCache.getFirstLinkpathDest(path, sourcePath) !== null)
+      return true;
     this.failure(commandMessage('This note does not exist yet.'));
     return false;
   }
@@ -1144,11 +1206,11 @@ export class CommandModeSurface implements CaptureExtension {
     this.live = false;
     if (this.owner !== undefined)
       runAsyncAction(
-        this.owner.hide(this.visibility),
+        this.owner.hide(this.visibility_abyssPrivate),
         commandMessage('Could not retain command session'),
       );
     this.voice?.dispose();
-    this.waveform.destroy();
+    this.waveform_abyssPrivate.destroy();
     this.clearPhaseTimer_abyssPrivate();
     this.elapsed.dispose();
     this.menu?.hide();
@@ -1159,10 +1221,10 @@ export class CommandModeSurface implements CaptureExtension {
     this.tree?.destroy();
     this.projects.destroy();
     this.notes.destroy();
-    this.component.unload();
+    this.component_abyssPrivate.unload();
     this.toolbar.remove();
     this.phase.remove();
-    this.content.remove();
+    this.content_abyssPrivate.remove();
     this.latest.remove();
     this.question.remove();
   }
