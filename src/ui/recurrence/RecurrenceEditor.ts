@@ -1309,7 +1309,7 @@ class AnchoredRecurrenceEditorController implements RecurrenceEditorHandle {
       blocksShortcuts: true,
     });
     this.popover_abyssPrivate = this.ownerDocument_abyssPrivate.body.createDiv({
-      cls: 'abyss-popover abyss-recurrence-popover abyss-popover-anchored abyss-recurrence-popover-floating',
+      cls: 'abyss-scroll-root abyss-popover abyss-recurrence-popover abyss-popover-anchored abyss-recurrence-popover-floating',
       attr: { role: 'dialog', 'aria-modal': 'false' },
     });
   }

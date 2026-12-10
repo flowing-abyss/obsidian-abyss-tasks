@@ -160,7 +160,7 @@ export function createTimelineNavigation(
 ): Map<ProjectTimelineScale, HTMLButtonElement> {
   const navigation = host.createDiv({ cls: 'abyss-project-timeline-navigation' });
   const scales = navigation.createDiv({
-    cls: 'abyss-project-timeline-scale-control abyss-cal-view-switcher',
+    cls: 'abyss-scroll-hidden abyss-project-timeline-scale-control abyss-cal-view-switcher',
     attr: { role: 'group', 'aria-label': 'Timeline scale' },
   });
   return new Map(

@@ -6,6 +6,7 @@ import {
   tagFillTextColorVar,
   tagFillTextVariant,
 } from '../src/tags/tagFillContrast';
+import { cssDeclarationText } from './cssHelpers';
 import { expectDefined } from './helpers';
 
 const css = await loadStyles();
@@ -34,11 +35,6 @@ function cssPercent(variable: string): number | null {
   const escaped = variable.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const value = new RegExp(`${escaped}\\s*:\\s*(\\d+(?:\\.\\d+)?)%`, 'u').exec(css)?.[1];
   return value === undefined ? null : Number(value);
-}
-
-function declarationsFor(selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\\,/gu, ',');
-  return new RegExp(`${escaped}\\s*\\{(?<body>[^}]*)\\}`, 'u').exec(css)?.groups?.['body'] ?? '';
 }
 
 describe('relativeLuminanceOfHex', () => {
@@ -182,9 +178,9 @@ describe('tagFillTextColorVar', () => {
 describe('calendar focus and selection contrast', () => {
   it('mixes every span/timed focus outline toward text-normal while keeping task color primary', () => {
     const focusRules = [
-      declarationsFor('.abyss-span-piece:focus-visible:hover'),
-      declarationsFor('.abyss-tg-block:focus-visible'),
-      declarationsFor('.abyss-calendar-item.is-selected'),
+      cssDeclarationText(css, '.abyss-span-piece:focus-visible:hover'),
+      cssDeclarationText(css, '.abyss-tg-block:focus-visible'),
+      cssDeclarationText(css, '.abyss-calendar-item.is-selected'),
     ];
 
     expect(cssPercent('--abyss-event-focus-tag-strength')).toBe(55);

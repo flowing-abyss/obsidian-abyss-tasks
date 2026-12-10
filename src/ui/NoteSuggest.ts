@@ -60,7 +60,7 @@ export class NoteSuggest extends AbstractInputSuggest<TFile> {
   }
 
   renderSuggestion(file: TFile, el: HTMLElement): void {
-    el.closest('.suggestion-container')?.addClass('abyss-scroll-surface');
+    el.closest('.suggestion-container')?.addClass('abyss-scroll-surface', 'abyss-scroll-root');
     // Show the extension for non-note files (e.g. 001.png) so attachments are recognizable.
     el.createDiv({
       cls: 'abyss-suggest-title',

@@ -712,7 +712,7 @@ export class InspectorPlanningSurfaces {
       });
 
     const menu = this.#host.root().createDiv({
-      cls: 'abyss-context-menu abyss-add-date-menu abyss-add-date-menu--compact abyss-popover-anchored',
+      cls: 'abyss-scroll-root abyss-context-menu abyss-add-date-menu abyss-add-date-menu--compact abyss-popover-anchored',
       attr: { role: 'menu', 'aria-label': 'Add date' },
     });
     for (const opt of options) {
@@ -878,7 +878,7 @@ export class InspectorPlanningSurfaces {
     const chips = surfaceRoot.querySelector<HTMLElement>(':scope > .abyss-chips-row');
     const inline = surfaceRoot.closest('.abyss-modal') !== null && chips !== null;
     const popover = surfaceRoot.createDiv({
-      cls: `abyss-popover abyss-recurrence-popover ${inline ? 'abyss-recurrence-popover-inline' : 'abyss-popover-anchored'}`,
+      cls: `abyss-scroll-root abyss-popover abyss-recurrence-popover ${inline ? 'abyss-recurrence-popover-inline' : 'abyss-popover-anchored'}`,
       attr: { role: 'dialog', 'aria-modal': 'false' },
     });
     if (inline) chips.after(popover);
@@ -993,7 +993,7 @@ export class InspectorPlanningSurfaces {
     const previousPopupRole = anchor.getAttribute('aria-haspopup');
     anchor.setAttribute('aria-haspopup', 'dialog');
     const pop = this.#host.root().createDiv({
-      cls: 'abyss-popover abyss-date-popover abyss-popover-anchored',
+      cls: 'abyss-scroll-root abyss-popover abyss-date-popover abyss-popover-anchored',
       attr: { role: 'dialog', 'aria-label': `Set ${field === 'scheduled' ? 'plan' : field} date` },
     });
 
@@ -1123,7 +1123,7 @@ export class InspectorPlanningSurfaces {
     if (already != null) return;
 
     const pop = this.#host.root().createDiv({
-      cls: 'abyss-popover abyss-priority-popover abyss-popover-anchored',
+      cls: 'abyss-scroll-root abyss-popover abyss-priority-popover abyss-popover-anchored',
       attr: { role: 'listbox', 'aria-label': 'Priority' },
     });
 
@@ -1413,7 +1413,7 @@ export class InspectorPlanningSurfaces {
     if (already != null) return;
 
     const pop = this.#host.root().createDiv({
-      cls: 'abyss-popover abyss-time-popover abyss-popover-anchored',
+      cls: 'abyss-scroll-root abyss-popover abyss-time-popover abyss-popover-anchored',
       attr: { role: 'dialog', 'aria-label': 'Set time and duration' },
     });
 
@@ -1723,7 +1723,7 @@ export class InspectorPlanningSurfaces {
       });
 
     const menu = this.#host.root().createDiv({
-      cls: 'abyss-context-menu abyss-task-context-menu abyss-popover-anchored',
+      cls: 'abyss-scroll-root abyss-context-menu abyss-task-context-menu abyss-popover-anchored',
       attr: { role: 'menu', 'aria-label': 'Task actions' },
     });
 

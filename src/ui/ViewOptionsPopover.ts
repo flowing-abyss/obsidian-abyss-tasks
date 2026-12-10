@@ -621,7 +621,7 @@ function resetControlSync(
 /** Opens the shared task/project sort and grouping surface and returns idempotent cleanup. */
 export function openViewOptionsPopover(options: OpenViewOptionsPopoverOptions): () => void {
   const popover = options.host.createDiv({
-    cls: 'abyss-view-state-popover abyss-popover abyss-popover-anchored',
+    cls: 'abyss-scroll-root abyss-view-state-popover abyss-popover abyss-popover-anchored',
     attr: { role: 'dialog', 'aria-label': 'Sort and group options' },
   });
   const ownerDocument = popover.ownerDocument;

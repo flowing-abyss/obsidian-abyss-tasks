@@ -528,9 +528,13 @@ describe('CaptureSurface', () => {
     expect(declarationsFor('.abyss-capture-pending')).toContain('var(--text-accent)');
     expect(declarationsFor('.abyss-capture-error')).toContain('var(--text-error)');
 
-    expect(declarationsFor('.abyss-tg-quick-add')).toContain('position: absolute');
-    expect(declarationsFor('.abyss-tg-allday-quick-add')).toContain('position: absolute');
-    expect(declarationsFor('.abyss-mg-quick-add')).toContain('position: absolute');
+    for (const host of [
+      '.abyss-tg-quick-add',
+      '.abyss-tg-allday-quick-add',
+      '.abyss-mg-quick-add',
+    ]) {
+      expect(cssDeclarationText(css, host)).toContain('position: absolute');
+    }
   });
 
   it('keeps inline capture feedback inside its one-row surface', () => {

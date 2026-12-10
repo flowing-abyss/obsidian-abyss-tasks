@@ -226,7 +226,7 @@ function renderPriorityRow(
   close: () => void,
 ): HTMLElement {
   const row = popover.createDiv({
-    cls: 'abyss-scroll-root abyss-status-popover-priority-row',
+    cls: 'abyss-status-popover-priority-row',
     attr: { role: 'group' },
   });
   createControlName(row, row).setText('Priority');
@@ -260,7 +260,7 @@ interface StatusRowOptions {
 }
 
 function renderStatusRow(options: StatusRowOptions): void {
-  const row = options.list.createDiv({ cls: 'abyss-scroll-root abyss-status-popover-row' });
+  const row = options.list.createDiv({ cls: 'abyss-status-popover-row' });
   const current = options.task.statusSymbol === options.definition.symbol;
   row.setAttrs({ role: 'menuitemradio', tabindex: '0', 'aria-checked': String(current) });
   renderStatusMarker(row, {
@@ -271,12 +271,12 @@ function renderStatusRow(options: StatusRowOptions): void {
     onContextMenu: () => {},
   });
   row.createSpan({
-    cls: 'abyss-scroll-root abyss-status-popover-name',
+    cls: 'abyss-status-popover-name',
     text: options.definition.name,
   });
   if (current) {
     row.addClass('is-current');
-    setIcon(row.createSpan({ cls: 'abyss-scroll-root abyss-status-popover-check' }), 'check');
+    setIcon(row.createSpan({ cls: 'abyss-status-popover-check' }), 'check');
   }
   const pickStatus = (): void => {
     options.onPickStatus(options.definition.symbol);
@@ -292,7 +292,7 @@ function renderStatusRow(options: StatusRowOptions): void {
 }
 
 function renderStatusList(popover: HTMLElement, options: StatusMenuOpts, close: () => void): void {
-  const list = popover.createDiv({ cls: 'abyss-scroll-root abyss-status-popover-list' });
+  const list = popover.createDiv({ cls: 'abyss-status-popover-list' });
   const groups = options.registry.grouped();
   groups.forEach((group, groupIndex) => {
     for (const definition of group.statuses) {
@@ -306,7 +306,7 @@ function renderStatusList(popover: HTMLElement, options: StatusMenuOpts, close: 
       });
     }
     if (groupIndex < groups.length - 1) {
-      list.createDiv({ cls: 'abyss-scroll-root abyss-status-popover-divider' });
+      list.createDiv({ cls: 'abyss-status-popover-divider' });
     }
   });
 }
@@ -335,7 +335,7 @@ export function showStatusMenuAt(ev: MouseEvent, opts: StatusMenuOpts): StatusMe
   popover.setAttribute('role', 'menu');
   createControlName(popover, popover).setText('Task status and priority');
   const priorityRow = renderPriorityRow(popover, opts.task, opts.onPickPriority, lifecycle.close);
-  popover.createDiv({ cls: 'abyss-scroll-root abyss-status-popover-divider' });
+  popover.createDiv({ cls: 'abyss-status-popover-divider' });
   renderStatusList(popover, opts, lifecycle.close);
   positionPopoverAt(popover, ev);
   priorityRow.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });

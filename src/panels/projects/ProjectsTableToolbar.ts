@@ -135,7 +135,7 @@ export class ProjectsTableToolbar {
     toolbar.createEl('h2', { cls: 'abyss-projects-title abyss-center-title', text: 'Projects' });
     toolbar.createSpan({ cls: 'abyss-projects-toolbar-spacer' });
     this.badges_abyssPrivate = toolbar.createDiv({
-      cls: 'abyss-project-status-filters',
+      cls: 'abyss-scroll-hidden abyss-project-status-filters',
       attr: { role: 'group', 'aria-label': 'Project status filters' },
     });
     const controls = toolbar.createDiv({

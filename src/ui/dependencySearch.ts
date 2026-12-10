@@ -326,7 +326,7 @@ function createSearchElements(
     ? 'Add dependency'
     : `Add dependency: ${dependencyDirectionLabel(callbacks.direction)}`;
   const element = container.createDiv({
-    cls: 'abyss-popover abyss-popover-anchored abyss-dep-search',
+    cls: 'abyss-scroll-root abyss-popover abyss-popover-anchored abyss-dep-search',
     attr: { role: 'dialog', 'aria-label': dialogLabel, tabindex: '-1' },
   });
   const search = element.createDiv({ cls: 'abyss-dep-search-field' });

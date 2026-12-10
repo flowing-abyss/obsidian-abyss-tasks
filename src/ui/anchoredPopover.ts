@@ -203,7 +203,7 @@ function listen(state: PopoverState): () => void {
  */
 export function openAnchoredPopover(options: AnchoredPopoverOptions): AnchoredPopover {
   const element = options.owner.createDiv({
-    cls: `${options.appearance === 'suggestion' ? 'suggestion-container' : 'abyss-popover'} abyss-popover-anchored ${options.cls}`,
+    cls: `${options.appearance === 'suggestion' ? 'suggestion-container' : 'abyss-popover'} abyss-scroll-root abyss-popover-anchored ${options.cls}`,
     // Focusable but out of the tab order, so the surface itself can hold the keyboard while its
     // own controls stay the only Tab stops inside it.
     attr: { tabindex: '-1', ...options.attr },

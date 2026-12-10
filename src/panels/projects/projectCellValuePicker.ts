@@ -130,7 +130,7 @@ class ProjectCellValuePicker implements ProjectCellValuePickerControl {
       this.addChoice_abyssPrivate(suggestion.value, suggestion);
     }
     this.picker_abyssPrivate = options_abyssPrivate.root.createDiv({
-      cls: 'abyss-project-value-picker abyss-popover',
+      cls: 'abyss-scroll-root abyss-project-value-picker abyss-popover',
     });
     this.focusTarget = this.createSearch_abyssPrivate();
     this.actionHost_abyssPrivate = this.picker_abyssPrivate.createDiv({

@@ -235,7 +235,7 @@ export function showDatePickerPopover(options: DatePickerPopoverOptions): DatePi
 
   const popover = options.owner.createDiv();
   popover.className =
-    'abyss-popover abyss-date-popover abyss-date-picker-popover abyss-popover-anchored';
+    'abyss-scroll-root abyss-popover abyss-date-popover abyss-date-picker-popover abyss-popover-anchored';
 
   const row = popover.createDiv();
   row.className = 'abyss-popover-input-row';

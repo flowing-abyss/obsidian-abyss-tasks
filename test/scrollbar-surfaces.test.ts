@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openAnchoredPopover } from '../src/ui/anchoredPopover';
 import { NoteSuggest } from '../src/ui/NoteSuggest';
 import { ProjectPropertySuggest } from '../src/ui/ProjectPropertySuggest';
 import { TagPickerModal } from '../src/ui/TagPickerModal';
@@ -31,9 +32,9 @@ describe('native suggestion scrollbar ownership', () => {
         suggest.renderSuggestion(expectDefined(suggest.getSuggestions('')[0]), row);
         suggest.close();
       }
-      expect(owned.matches('.abyss-scroll-surface')).toBe(true);
-      expect(unrelated.matches('.abyss-scroll-surface')).toBe(false);
-      expect(document.body.matches('.abyss-scroll-surface')).toBe(false);
+      expect(owned.matches('.abyss-scroll-root.abyss-scroll-surface')).toBe(true);
+      expect(unrelated.matches('.abyss-scroll-root,.abyss-scroll-surface')).toBe(false);
+      expect(document.body.matches('.abyss-scroll-root,.abyss-scroll-surface')).toBe(false);
     },
   );
 });
@@ -45,3 +46,27 @@ it('marks a plugin tag picker as a scrollbar root and leaves a neighboring nativ
   expect(modal.modalEl.matches('.abyss-scroll-root')).toBe(true);
   expect(native.matches('.abyss-scroll-root,.abyss-scroll-surface')).toBe(false);
 });
+
+it.each(['popover', 'suggestion'] as const)(
+  'owns the detached %s and its scrolling list',
+  (kind) => {
+    const anchor = document.body.createEl('button');
+    const popup = openAnchoredPopover({
+      owner: document.body,
+      anchor,
+      boundary: document.body,
+      preferred: 'below-start',
+      cls: 'abyss-test-picker',
+      ...(kind === 'suggestion' ? { appearance: kind } : {}),
+      onClose: vi.fn(),
+    });
+    const list = popup.element.createDiv();
+    try {
+      expect(popup.element.classList.contains('abyss-scroll-root')).toBe(true);
+      expect(list.closest('.abyss-scroll-root')).toBe(popup.element);
+      expect(anchor.closest('.abyss-scroll-root')).toBeNull();
+    } finally {
+      popup.close();
+    }
+  },
+);
