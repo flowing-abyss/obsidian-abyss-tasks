@@ -1,4 +1,5 @@
 import type { LanguageModel } from 'ai';
+import type { StoredRule } from '../../rules/ruleFile';
 import type { RuleChatApi, RuleChatMessage, RuleChatState } from '../../rules/RulesPanelServices';
 import type { RuleAuthoringPorts } from './ruleAssistantTools';
 import { runRuleChat } from './ruleChatDispatch';
@@ -8,15 +9,30 @@ interface ChatPorts extends RuleAuthoringPorts {
   available(): boolean;
 }
 
+type RecentMessage = RuleChatMessage & { rule?: { id: string; revision: number } };
+function atRevision(message: RuleChatMessage, entry: StoredRule | undefined): RecentMessage {
+  return entry === undefined
+    ? message
+    : { ...message, rule: { id: entry.definition.id, revision: entry.revision } };
+}
+
 /** One in-memory dialogue per vault. Views keep their own attachment and edit authority. */
 export class RuleChatThread {
   messages: RuleChatMessage[] = [];
-  recent: RuleChatMessage[] = [];
+  recent: RecentMessage[] = [];
   draft = '';
   stopped = false;
   error: string | undefined;
   active: AbortController | undefined;
   readonly listeners = new Set<() => void>();
+
+  historyFor(attached: StoredRule | undefined): RecentMessage[] {
+    if (attached !== undefined) {
+      const prior = [...this.recent].reverse().find((m) => m.rule?.id === attached.definition.id);
+      if (prior?.rule !== undefined && prior.rule.revision !== attached.revision) this.recent = [];
+    }
+    return this.recent;
+  }
 
   notify(): void {
     for (const listener of this.listeners) listener();
@@ -116,6 +132,31 @@ export class RuleChatSession implements RuleChatApi {
     if (!request.signal.aborted) this.thread_abyssPrivate.notify();
   }
 
+  private async respond(user: RuleChatMessage, request: AbortController): Promise<void> {
+    const thread = this.thread_abyssPrivate;
+    const attached = this.ports.store.state.rules.find(
+      (r) => r.definition.id === this.scope_abyssPrivate,
+    );
+    if (this.scope_abyssPrivate !== undefined && attached === undefined)
+      throw Error('The attached rule was removed.');
+    const previous = thread.historyFor(attached);
+    const history = [...previous, atRevision(user, attached)];
+    const result = await runRuleChat(this.ports, attached, history, request.signal);
+    request.signal.throwIfAborted();
+    const reply: RuleChatMessage = { role: 'assistant', text: result.text };
+    thread.messages.push(reply);
+    const contextReply = atRevision(
+      { ...reply, text: result.text.slice(0, 2000) },
+      result.applied ?? attached,
+    );
+    if (thread.recent === previous) thread.recent = [...history, contextReply].slice(-8);
+    thread.active = undefined;
+    if (result.applied !== undefined) {
+      this.scope_abyssPrivate = result.applied.definition.id;
+      this.onApply(result.applied.definition.id);
+    }
+  }
+
   async send(text: string): Promise<void> {
     const prompt = text.trim().slice(0, 4000),
       thread = this.thread_abyssPrivate;
@@ -130,28 +171,11 @@ export class RuleChatSession implements RuleChatApi {
     thread.error = undefined;
     thread.stopped = false;
     const user: RuleChatMessage = { role: 'user', text: prompt };
-    const previous = thread.recent;
-    const history = [...previous, user];
     thread.messages.push(user);
     thread.draft = '';
     thread.notify();
     try {
-      const result = await runRuleChat(
-        this.ports,
-        this.scope_abyssPrivate,
-        history,
-        request.signal,
-      );
-      request.signal.throwIfAborted();
-      const reply: RuleChatMessage = { role: 'assistant', text: result.text };
-      thread.messages.push(reply);
-      const contextReply = { ...reply, text: result.text.slice(0, 2000) };
-      if (thread.recent === previous) thread.recent = [...history, contextReply].slice(-8);
-      thread.active = undefined;
-      if (result.applied !== undefined) {
-        this.scope_abyssPrivate = result.applied;
-        this.onApply(result.applied);
-      }
+      await this.respond(user, request);
     } catch (cause) {
       if (!request.signal.aborted) this.failed(cause, prompt);
     } finally {

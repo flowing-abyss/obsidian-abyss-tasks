@@ -1,3 +1,4 @@
+import type { StoredRule } from '../../rules/ruleFile';
 import type { RuleAction, RuleCondition, RuleDefinition } from '../../rules/ruleSchema';
 
 type Part = RuleCondition | RuleAction;
@@ -35,12 +36,13 @@ export function attachedInfo(rule: RuleDefinition | undefined, id?: string, offs
   const text = json.slice(offset, offset + 2000);
   return { text, ...(offset + text.length < json.length ? { next: offset + text.length } : {}) };
 }
-export function attachmentPrompt(rule: RuleDefinition | undefined): string {
-  if (rule === undefined) return 'No attached rule.';
-  const serialized = JSON.stringify(rule);
-  if (serialized.length <= 3500) return `Attached rule: ${serialized}`;
-  return `Attached rule outline. Use lookup attached with id or next offset: ${JSON.stringify(
-    attachedInfo(rule),
+export function attachmentPrompt(entry: StoredRule | undefined): string {
+  if (entry === undefined) return 'No attached rule.';
+  const serialized = JSON.stringify(entry.definition);
+  const title = `Attached rule (current revision ${entry.revision})`;
+  if (serialized.length <= 3500) return `${title}: ${serialized}`;
+  return `${title} outline. Use lookup attached with id or next offset: ${JSON.stringify(
+    attachedInfo(entry.definition),
   )}`;
 }
 

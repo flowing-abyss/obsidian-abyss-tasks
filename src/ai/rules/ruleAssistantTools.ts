@@ -2,7 +2,7 @@ import { tool } from 'ai';
 import * as z from 'zod';
 import { PRIORITY_LEVELS } from '../../priority';
 import { emptyRule, newRuleAction, newRulePredicate } from '../../rules/ruleDraft';
-import type { StoredRule } from '../../rules/ruleFile';
+import { copyRuleDraft, type StoredRule } from '../../rules/ruleFile';
 import type { PreviewEdits } from '../../rules/rulePreview';
 import {
   ruleCatalog,
@@ -249,8 +249,9 @@ interface CheckedRule {
 }
 export class RuleAssistantTurn {
   requestedSave = false;
+  repairing = false;
   answer: string | undefined;
-  applied: string | undefined;
+  applied: StoredRule | undefined;
   issue: string | undefined;
   get checked(): boolean {
     return this.reviewed_abyssPrivate !== undefined;
@@ -270,6 +271,9 @@ export class RuleAssistantTurn {
   private current_abyssPrivate(): void {
     this.signal_abyssPrivate.throwIfAborted();
     if (this.answer !== undefined) throw Error('This turn is complete.');
+    this.assertRevision();
+  }
+  private assertRevision(): void {
     if (this.attached_abyssPrivate === undefined) return;
     const live = this.ports_abyssPrivate.store.state.rules.find(
       (r) => r.definition.id === this.base.id,
@@ -287,13 +291,15 @@ export class RuleAssistantTurn {
     if (!isRuleDefinition(candidate, statuses)) {
       const errors = validateRule(candidate, statuses).slice(0, 6);
       this.issue = errors.map((e) => e.message).join(' ');
+      this.repairing = this.requestedSave;
       return {
         errors,
         help: 'Use lookup for a working example of the rejected field or action. Only setStatus accepts target (self or descendants). Other actions act on the matched task.',
       };
     }
+    const definition = copyRuleDraft(candidate);
     const example = await this.ports_abyssPrivate.preview(
-      candidate,
+      definition,
       this.signal_abyssPrivate,
       sample,
     );
@@ -301,6 +307,7 @@ export class RuleAssistantTurn {
     if (!example.stable)
       throw Error('The changes would apply again. Make the rule converge and check it again.');
     this.issue = undefined;
+    this.repairing = false;
     const preview = {
       matched: example.evaluation.matched,
       changes: example.evaluation.intents.slice(0, 6).map((i) => ({
@@ -310,7 +317,7 @@ export class RuleAssistantTurn {
       })),
       skipped: example.evaluation.skipped.slice(0, 3),
     };
-    return { definition: candidate, preview };
+    return { definition, preview };
   }
   private async inspectCompanions(
     patches: string[],
@@ -326,7 +333,9 @@ export class RuleAssistantTurn {
     return companions;
   }
   verifySave(): void {
-    if (this.requestedSave && this.applied === undefined)
+    if (this.applied !== undefined) return;
+    this.assertRevision();
+    if (this.requestedSave)
       throw Error(this.issue ?? 'The rule was checked but the save did not complete.');
   }
   private async check(
@@ -358,8 +367,9 @@ export class RuleAssistantTurn {
   }
   private async apply(token: string, explanation: string): Promise<unknown> {
     this.current_abyssPrivate();
+    this.requestedSave = true;
     const draft = this.reviewed_abyssPrivate;
-    if (draft?.token !== token) return { error: 'Check the proposed rule in this turn first.' };
+    if (draft?.token !== token) throw Error('Check the proposed rule in this turn first.');
     this.reviewed_abyssPrivate = undefined;
     const entry =
       draft.creating || this.attached_abyssPrivate === undefined
@@ -370,7 +380,7 @@ export class RuleAssistantTurn {
             this.ports_abyssPrivate.editor,
           );
     this.signal_abyssPrivate.throwIfAborted();
-    this.applied = entry.definition.id;
+    this.applied = entry;
     this.answer = explanation;
     return { saved: true, enabled: entry.enabled };
   }

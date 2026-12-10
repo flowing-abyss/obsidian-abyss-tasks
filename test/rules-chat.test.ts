@@ -157,7 +157,8 @@ it('reset discards the session and a stale or unvalidated token cannot write', a
   );
   await h.chat.send('Create');
   expect(h.store.state.rules).toEqual([]);
-  expect(h.chat.state.messages.slice(-1)[0]?.text).toContain('condition');
+  expect(h.chat.state.error).toContain('Check the proposed rule');
+  expect(h.chat.state.messages.map((m) => m.role)).toEqual(['user']);
   h.chat.reset();
   expect(h.chat.state.messages).toEqual([]);
   h.chat.dispose();
@@ -504,4 +505,158 @@ it('lets the other editor finish its checked edit without restoring detached con
   expect(prompt).not.toContain('Saved the first rule.');
   first.chat.dispose();
   second.chat.dispose();
+});
+
+it('uses the hand-edited revision and clears superseded provider dialogue while the transcript stays visible', async () => {
+  const h = await harness(),
+    base = expectDefined(ruleExamples[0]);
+  const first = await h.store.addRule(base);
+  h.chat.attach(base.id);
+  h.scripts.push(() => call('reply', { text: 'It still uses the retired label.' }));
+  await h.chat.send('Explain the retired label.');
+  const manual = await h.store.editRule(
+    {
+      ...base,
+      description: 'Edited by hand',
+      then: [...base.then, { id: 'my-step', kind: 'addTag', value: '#manual' }],
+    },
+    first.revision,
+  );
+  h.scripts.push(() =>
+    call('check_rule', {
+      patch: JSON.stringify({ appendActions: [{ id: 'extra', kind: 'setPriority', value: 'B' }] }),
+      save: 'Added high priority.',
+    }),
+  );
+  await h.chat.send('Добавь высокий приоритет.');
+  const next = JSON.stringify(h.model.doGenerateCalls[1]?.prompt);
+  expect(next).toContain('Edited by hand');
+  expect(next).toContain('#manual');
+  expect(next).not.toContain('retired label');
+  expect(h.chat.state.messages).toHaveLength(4);
+  expect(h.store.state.rules[0]?.definition.then.slice(0, -1)).toEqual(manual.definition.then);
+});
+
+it('rejects a plain-text success after a hand edit invalidates the checked revision', async () => {
+  const h = await harness(),
+    base = expectDefined(ruleExamples[0]);
+  const stored = await h.store.addRule(base);
+  h.chat.attach(base.id);
+  h.scripts.push(
+    () => call('check_rule', { patch: JSON.stringify({ name: 'Old name' }) }),
+    async () => {
+      await h.store.editRule({ ...base, name: 'Kept manual name' }, stored.revision);
+      return call('apply_rule', { token: 'checked-1', explanation: 'Saved' });
+    },
+    () => ({
+      ...call('reply', {}),
+      content: [{ type: 'text', text: 'Saved the name.' }],
+      finishReason: { unified: 'stop', raw: 'stop' },
+    }),
+  );
+  await h.chat.send('Change the name.');
+  expect(h.chat.state.error).toContain('changed');
+  expect(h.chat.state.messages.map((m) => m.role)).toEqual(['user']);
+  expect(h.chat.state.draft).toBe('Change the name.');
+  expect(h.store.state.rules[0]?.definition.name).toBe('Kept manual name');
+});
+
+it('reports a rejected checked write when the provider claims that another editor’s change was saved', async () => {
+  const h = await harness(),
+    base = expectDefined(ruleExamples[0]);
+  const first = await h.store.addRule(base);
+  const active = await h.store.setEnabled(base.id, first.revision, true);
+  await h.store.editRule(
+    {
+      ...base,
+      then: [...base.then, { id: 'manual', kind: 'addTag', value: '#kept' }],
+    },
+    active.revision,
+    Symbol('second panel'),
+  );
+  const before = h.bytes();
+  h.chat.attach(base.id);
+  h.scripts.push(
+    () =>
+      call('check_rule', {
+        patch: JSON.stringify({ appendActions: [{ id: 'p', kind: 'setPriority', value: 'B' }] }),
+      }),
+    () => call('apply_rule', { token: 'checked-1', explanation: 'Saved' }),
+    () => call('reply', { text: 'Saved your priority.' }),
+  );
+  await h.chat.send('Add high priority.');
+  expect(h.bytes()).toEqual(before);
+  expect(h.chat.state.error).toContain('another view');
+  expect(h.chat.state.messages.map((m) => m.role)).toEqual(['user']);
+});
+
+it('previews and persists canonical tags for a bare condition and action', async () => {
+  const h = await harness();
+  h.scripts.push(() =>
+    call('check_rule', {
+      save: 'Saved',
+      patch: JSON.stringify({
+        name: 'Mixed spelling',
+        when: { id: 'p', kind: 'predicate', field: 'tags', op: 'has', value: 'inbox' },
+        then: [{ id: 'a', kind: 'addTag', value: 'Work/Today' }],
+      }),
+    }),
+  );
+  await h.chat.send('When tagged inbox add Work/Today.');
+  const checked = h.preview.mock.calls[0]?.[0];
+  expect(checked?.when.children[0]).toMatchObject({ value: '#inbox' });
+  expect(checked?.then[0]).toMatchObject({ value: '#Work/Today' });
+  expect(h.store.state.rules[0]?.definition).toEqual(checked);
+});
+
+it('finishes a repairable requested save in one user turn, including a separate corrected preview', async () => {
+  const h = await harness(),
+    base = expectDefined(ruleExamples[0]);
+  const wouldAsk = () =>
+    h.model.doGenerateCalls.slice(-1)[0]?.tools?.some((tool) => tool.name === 'reply');
+  h.scripts.push(
+    () =>
+      call('check_rule', {
+        patch: JSON.stringify({ name: base.name, when: base.when, then: [] }),
+        save: 'Saved.',
+      }),
+    () =>
+      wouldAsk() === true
+        ? call('reply', { text: 'Should I fix it?' })
+        : call('check_rule', {
+            patch: JSON.stringify({ name: base.name, when: base.when, then: base.then }),
+          }),
+    () =>
+      wouldAsk() === true
+        ? call('reply', { text: 'Save the corrected preview?' })
+        : call('apply_rule', { token: 'checked-1', explanation: 'Saved.' }),
+  );
+  await h.chat.send('Create the reading rule.');
+  expect(h.chat.state.error).toBeUndefined();
+  expect(h.store.state.rules[0]?.definition.then).toEqual(base.then);
+  expect(h.chat.state.messages).toHaveLength(2);
+});
+
+it('drops details of a revised source attachment after the chat used it to create a different rule', async () => {
+  const h = await harness(),
+    base = expectDefined(ruleExamples[0]);
+  const first = await h.store.addRule(base);
+  h.chat.attach(base.id);
+  h.scripts.push(() =>
+    call('check_rule', {
+      create: true,
+      patch: JSON.stringify({ name: 'Other', when: base.when, then: base.then }),
+      save: 'Used the retired source detail.',
+    }),
+  );
+  await h.chat.send('Create a separate rule from this one.');
+  expect(h.chat.state.ruleId).not.toBe(base.id);
+  await h.store.editRule({ ...base, description: 'Current replacement' }, first.revision);
+  h.chat.attach(base.id);
+  h.scripts.push(() => call('reply', { text: 'Current explanation.' }));
+  await h.chat.send('Explain the current rule.');
+  const current = JSON.stringify(h.model.doGenerateCalls[1]?.prompt);
+  expect(current).toContain('Current replacement');
+  expect(current).not.toContain('retired source detail');
+  expect(h.chat.state.messages).toHaveLength(4);
 });

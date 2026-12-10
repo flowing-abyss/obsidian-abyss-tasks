@@ -6,26 +6,38 @@ const { default: process } = await import('node:process');
 const repoRoot = resolve(import.meta.dirname, '..');
 const outputExistsMessage = 'Output directory already exists; choose a fresh --out directory.';
 
+/** @param {boolean} rules */
+function defaults(rules) {
+  return {
+    rules,
+    scripted: false,
+    model: 'google/gemma-4-31b-it:free',
+    provider: rules ? 'chatgpt-plan' : 'openrouter',
+    cases: rules ? 'all' : 'gym',
+    maxRequests: rules ? 36 : 60,
+    out: `docs/research/${rules ? 'rules-chat' : 'command-mode-round6/runs'}/${randomUUID()}`,
+    allowPaid: false,
+    list: false,
+    vault: rules ? 'dev-vault-tasks' : undefined,
+    localBaseURL: /** @type {string | undefined} */ (undefined),
+  };
+}
+
 /** Parse only documented options. No credentials are accepted on the command line. */
 /** @param {string[]} args */
 export function parseArgs(args) {
-  const options = {
-    model: 'google/gemma-4-31b-it:free',
-    provider: 'openrouter',
-    cases: 'gym',
-    maxRequests: 60,
-    out: `docs/research/command-mode-round6/runs/${randomUUID()}`,
-    allowPaid: false,
-    list: false,
-    vault: /** @type {string | undefined} */ (undefined),
-    localBaseURL: /** @type {string | undefined} */ (undefined),
-  };
+  const rules = args.includes('--rules');
+  const options = defaults(rules);
   let explicitModel = false;
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
-    if (flag === '--') continue;
+    if (flag === '--' || flag === '--rules') continue;
     if (flag === '--list') {
       options.list = true;
+      continue;
+    }
+    if (flag === '--scripted' && rules) {
+      options.scripted = true;
       continue;
     }
     if (flag === '--allow-paid') {
@@ -61,6 +73,11 @@ export function parseArgs(args) {
         throw new Error('Unknown option');
     }
   }
+  validateOptions(options, explicitModel);
+  return options;
+}
+/** @param {ReturnType<typeof defaults>} options @param {boolean} explicitModel */
+function validateOptions(options, explicitModel) {
   if (
     !Number.isSafeInteger(options.maxRequests) ||
     options.maxRequests < 1 ||
@@ -70,7 +87,9 @@ export function parseArgs(args) {
     )
   )
     throw new Error('Invalid configuration');
-  assertTransport(options, explicitModel);
+  if (options.rules && (options.provider !== 'chatgpt-plan' || options.maxRequests > 60))
+    throw new Error('Invalid Rules evaluation configuration');
+  assertTransport(options, explicitModel || (options.rules && (options.list || options.scripted)));
   if (
     !options.list &&
     !options.allowPaid &&
@@ -79,7 +98,6 @@ export function parseArgs(args) {
     (options.provider !== 'openrouter' || !options.model.endsWith(':free'))
   )
     throw new Error('Paid models require --allow-paid');
-  return options;
 }
 /** @param {string} output */
 export async function reserveOutputDirectory(output) {
@@ -128,7 +146,11 @@ async function main() {
       {
         cwd: resolve(import.meta.dirname, '..'),
         stdio: 'inherit',
-        env: { ...process.env, COMMAND_EVAL_OPTIONS: JSON.stringify(options) },
+        env: {
+          ...process.env,
+          COMMAND_EVAL_SUITE: options.rules ? 'rules' : 'command',
+          COMMAND_EVAL_OPTIONS: JSON.stringify(options),
+        },
       },
     );
     child.once('error', reject);

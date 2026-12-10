@@ -113,6 +113,46 @@ the unchanged task title and exact path before appending one supplied comment, a
 Run the same case registration on the baseline and candidate. Its oracle accepts any valid tool path
 that preserves the pending due date and owner; it does not require a particular lookup trajectory.
 
+## Evaluate Rules chat
+
+The Rules corpus exercises creation, paired status-type rules, a follow-up after a hand edit,
+an edit that goes stale during a provider request, and discussion. Each case supplies an English
+or Russian instruction and synthetic Markdown. The grader reopens the serialized rules, enables
+them in an isolated task repository and runs the normal Markdown writer. It compares both notes,
+confirmed run counts and the bytes after a second run. A discussion must leave the rule file
+unchanged. An in-flight edit must preserve the newer revision and return the request to the
+composer.
+
+Run the scripted controls with the unit suite, or run just the Rules cases below.
+
+```shell
+pnpm exec vitest run test/rules-chat-intents.test.ts
+pnpm rules:eval --list
+pnpm rules:eval --scripted --cases all --out docs/research/rules-chat/UNIQUE-CONTROL-ID
+```
+
+For a live comparison, open the development vault with its existing ChatGPT plan selected in
+Command Mode. Supply the selected model ID and a fresh output directory.
+
+```shell
+pnpm rules:eval --model gpt-6-luna --cases all --max-requests 36 --out docs/research/rules-chat/UNIQUE-RUN-ID
+```
+
+Use a case ID from `--list` or a comma-separated selection to reproduce one failure.
+The command uses the native development-vault connection and checks the provider and model
+before each generation. The report lists tool names, completed generations, admitted requests,
+failed checks and unrun cases. Each evaluated write records rule revisions, note digests, confirmed
+run counts and the number of replay changes. Keep reports from separate attempts. The scripted controls supply
+tool calls. Only the live run measures the selected model's interpretation of the instructions.
+Both runs use synthetic rules and task notes.
+
+On December 10, 2026, the scripted control passed six cases and nine turns. The six rule
+executions produced no further Markdown or counter changes on replay. The development
+subscription returned `subscription_sharing_usage_limit_exceeded` before producing a model
+answer on the creation case, an independent advice case and a diagnostic replay of that advice
+case. The live run yielded no rule-authoring or discussion result. The terminal stream shape is
+covered by the [ChatGPT plan regression](test/chatgpt-plan.test.ts).
+
 ## Native command SDK trace
 
 `tooling/native-command-trace.mjs` builds temporary Obsidian CLI eval snippets for the live plugin

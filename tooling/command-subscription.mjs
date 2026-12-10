@@ -13,6 +13,8 @@ const failureCodes = [
   'plan-permission',
   'plan-limit',
   'invalid-request',
+  'selection-mismatch',
+  'selection-unavailable',
   'invalid-response',
   'unavailable',
   'rate-limit',
@@ -44,9 +46,15 @@ export class SubscriptionEvaluationFailure extends Error {
  * @param {string} model
  * @param {{dispatch:()=>void,close?:()=>void}} budget
  * @param {(code:string)=>Promise<unknown>} [execute]
+ * @param {boolean} [requireSelected] Use the currently selected Command Mode connection for each request.
  * @returns {ReturnType<typeof import('../src/ai/providers/chatGptPlanModel.ts').createChatGptPlanModel>}
  */
-export function subscriptionModel(model, budget, execute = executeInDevelopmentVault) {
+export function subscriptionModel(
+  model,
+  budget,
+  execute = executeInDevelopmentVault,
+  requireSelected = false,
+) {
   /** @type {ReturnType<typeof import('../src/ai/providers/chatGptPlanModel.ts').createChatGptPlanModel>} */
   const adapter = {
     specificationVersion: 'v4',
@@ -106,7 +114,19 @@ export function subscriptionModel(model, budget, execute = executeInDevelopmentV
           try {
             await cancelIfRequested();
             if (remoteController.signal.aborted) throw remoteController.signal.reason;
-            const model=app.plugins.plugins['abyss-tasks'].chatGptPlan.model(${JSON.stringify(model)});
+            const plugin=app.plugins.plugins['abyss-tasks'];
+            const requested=${JSON.stringify(model)};
+            let model;
+            if (${requireSelected}) {
+              const selected=plugin.settings.commandMode;
+              if (app.vault.getName()!=='dev-vault-tasks' || selected.provider!=='chatgpt-plan' ||
+                selected.model!==requested) throw Object.assign(Error(),{code:'selection-mismatch'});
+              if (!plugin.providerConnections.availability(selected).agent)
+                throw Object.assign(Error(),{code:'selection-unavailable'});
+              model=plugin.providerConnections.model(selected);
+            } else {
+              model=plugin.chatGptPlan.model(requested);
+            }
             const result=await model.doGenerate({...params,abortSignal:remoteSignal});
             await cancelIfRequested();
             if (remoteController.signal.aborted) throw remoteController.signal.reason;

@@ -119,9 +119,12 @@ function planFailure(code: unknown, status = 0): ProviderFailure {
   if (status === 429) return new ProviderFailure('rate-limit');
   return new ProviderFailure(status === 0 ? 'invalid-response' : 'invalid-request');
 }
+function errorCode(envelope: Record<string, unknown>): unknown {
+  return object(envelope['error'])['code'] ?? envelope['code'];
+}
 export async function planHttpFailure(response: Response): Promise<ProviderFailure> {
   const body = object(await response.json().catch(() => null));
-  return planFailure(object(body['error'])['code'], response.status);
+  return planFailure(errorCode(body), response.status);
 }
 function* events(stream: string): Generator<Record<string, unknown>> {
   for (const block of stream.replace(/\r\n?/gu, '\n').split('\n\n')) {
@@ -147,9 +150,9 @@ function completedResponse(stream: string): Record<string, unknown> {
         items.push(event['item']);
         break;
       case 'error':
-        throw planFailure(event['code']);
+        throw planFailure(errorCode(event));
       case 'response.failed':
-        throw planFailure(object(response['error'])['code']);
+        throw planFailure(errorCode(response));
       case 'response.incomplete':
         throw new ProviderFailure('invalid-response');
       case 'response.completed':

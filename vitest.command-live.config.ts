@@ -4,7 +4,10 @@ export default defineConfig({
   ...base,
   test: {
     ...base.test,
-    include: ['test/command-live/live.ts'],
+    include:
+      process.env['COMMAND_EVAL_SUITE'] === 'rules'
+        ? ['test/rules-chat-intents/live.ts']
+        : ['test/command-live/live.ts'],
     fileParallelism: false,
     maxWorkers: 1,
     testTimeout: 3_600_000,

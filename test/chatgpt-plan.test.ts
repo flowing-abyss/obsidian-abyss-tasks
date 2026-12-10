@@ -120,6 +120,19 @@ it.each([
     }),
     'plan-limit',
   ],
+  [
+    frame('response.created', { response: { status: 'in_progress' } }) +
+      frame('error', {
+        error: { type: 'invalid_request_error', code: 'subscription_sharing_usage_limit_exceeded' },
+      }) +
+      frame('response.failed', {
+        response: {
+          status: 'failed',
+          error: { code: 'subscription_sharing_usage_limit_exceeded' },
+        },
+      }),
+    'plan-limit',
+  ],
   [frame('response.incomplete', { response: {} }), 'invalid-response'],
 ])('rejects an unfinished or failed stream before a tool can execute', async (stream, code) => {
   const model = createChatGptPlanModel('available-model', async () => new Response(stream));
