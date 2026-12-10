@@ -12253,7 +12253,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
 }
 
 .abyss-rule-surface .abyss-center-controls .dropdown {
-  max-width: 16ch;
+  max-width: min(30ch, 28cqi);
   text-overflow: ellipsis;
 }
 

@@ -190,7 +190,8 @@ export function dateSource(
         if (source.source === 'parent' || source.source === 'task') edit({ ...source, field });
       },
     });
-  input(host, 'Day offset', {
+  const offset = host.createEl('label', { cls: 'abyss-rule-hint', text: 'Offset (days) ' });
+  input(offset, 'Day offset', {
     type: 'number',
     value: String(source.offset ?? 0),
     change: (value) => {

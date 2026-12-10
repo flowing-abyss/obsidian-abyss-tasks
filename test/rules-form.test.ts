@@ -36,6 +36,8 @@ function select(host: HTMLElement, label: string, value: string): void {
 }
 it('keeps Match controls and add buttons visible and switches dates between all eligible sources', () => {
   const e = editor(13);
+  const offset = expectDefined(e.host.querySelector('input[aria-label="Day offset"]'));
+  expect(offset.closest('label')?.textContent).toContain('Offset (days)');
   expect(e.host.textContent).toContain('Add condition');
   expect(e.host.textContent).toContain('Add action');
   const modes = expectDefined(e.host.querySelector('[aria-label="Match conditions"]'));

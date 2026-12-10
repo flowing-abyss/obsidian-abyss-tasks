@@ -13,6 +13,19 @@ import { showMenuAtMouseEventWithFocus } from '../../ui/nativeMenuFocus';
 import { createToolbarButton, setToolbarAction } from '../../ui/toolbarButton';
 import { renderRuleComparison } from './ruleComparison';
 
+// Keep model-provided text inert. Only inline code and bold have presentation here.
+function renderMessage(host: HTMLElement, message: RuleChatMessage): void {
+  if (message.role === 'user') {
+    host.setText(message.text);
+    return;
+  }
+  for (const [index, part] of message.text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/u).entries()) {
+    if (index % 2 === 0) host.appendText(part);
+    else if (part.startsWith('`')) host.createEl('code', { text: part.slice(1, -1) });
+    else host.createEl('strong', { text: part.slice(2, -2) });
+  }
+}
+
 export class RuleInspector {
   private rule_abyssPrivate: RuleDefinition | undefined;
   private editing_abyssPrivate = false;
@@ -247,7 +260,7 @@ export class RuleInspector {
         cls: 'abyss-command-scope-label',
         text: message.role === 'assistant' ? 'Assistant' : 'You',
       });
-      row.createDiv({ text: message.text });
+      renderMessage(row.createDiv(), message);
     }
     this.rendered_abyssPrivate = messages.length;
     if (atBottom) scroll.scrollTop = scroll.scrollHeight;

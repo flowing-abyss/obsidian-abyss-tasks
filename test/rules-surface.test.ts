@@ -499,3 +499,20 @@ it('shows a pending response and lets the user stop it from the composer', async
   expect(h.get('Send', h.right)).toBeDefined();
   h.surface.dispose();
 });
+
+it('renders assistant emphasis and inline code while keeping the original user message literal', async () => {
+  const h = await harness();
+  h.get('Chat', h.right).click();
+  h.chatState.messages.push(
+    { role: 'user', text: 'What does `#ready` mean?' },
+    { role: 'assistant', text: 'On **19 December**, add `#ready`. Keep <b>literal</b>.' },
+  );
+  h.notifyChat();
+  const log = h.get('Conversation', h.right);
+  expect(log.querySelector('strong')?.textContent).toBe('19 December');
+  expect(log.querySelector('code')?.textContent).toBe('#ready');
+  expect(log.querySelector('b')).toBeNull();
+  expect(log.textContent).toContain('What does `#ready` mean?');
+  expect(log.textContent).toContain('Keep <b>literal</b>.');
+  h.surface.dispose();
+});
