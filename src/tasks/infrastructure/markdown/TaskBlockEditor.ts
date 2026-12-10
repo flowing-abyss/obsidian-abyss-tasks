@@ -826,20 +826,32 @@ function addSubtask(
   return undefined;
 }
 
-/**
- * The prefix a new nested line takes. A node that already holds one uses that line's exact
- * indentation and quote markers, so a note written with tabs or four spaces never ends up with
- * one node's children at two different indents. Only a node without any nested line falls back
- * to the parent's own prefix and the injected native indentation unit.
- */
-function nestedLinePrefix(context: BlockEditContext): string {
-  const parentIndent = indentation(context.parent.text);
-  const end = context.parentLine + context.target.lineCount;
-  for (let at = context.parentLine + 1; at < end; at++) {
-    const line = context.lines[at];
-    if (line === undefined || isTaskBlockBlankLine(line.text)) continue;
-    if (indentation(line.text) > parentIndent) return PREFIX_RE.exec(line.text)?.[1] ?? '';
+function shallowestChildLine(lines: readonly string[]): string | undefined {
+  let indent = Infinity;
+  let sibling: string | undefined;
+  for (const item of taskSourceListItemSteps(lines)) {
+    if (item?.parent !== 0) continue;
+    const text = lines[item.position.start.line];
+    if (text === undefined) continue;
+    const depth = indentation(text);
+    if (depth < indent) {
+      indent = depth;
+      sibling = text;
+    }
   }
+  return sibling;
+}
+
+/** Keep a new line at its owner's list level, including when a description is deeper than a subtask. */
+function nestedLinePrefix(context: BlockEditContext): string {
+  const lines = context.lines
+    .slice(context.parentLine, blockEndLine(context))
+    .map((line) => line.text);
+  const parentIndent = indentation(context.parent.text);
+  const nested =
+    shallowestChildLine(lines) ??
+    lines.find((text) => !isTaskBlockBlankLine(text) && indentation(text) > parentIndent);
+  if (nested !== undefined) return PREFIX_RE.exec(nested)?.[1] ?? '';
   return `${PREFIX_RE.exec(context.parent.text.replace(/^\uFEFF/u, ''))?.[1] ?? ''}${context.indentUnit}`;
 }
 

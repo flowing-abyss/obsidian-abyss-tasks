@@ -333,6 +333,24 @@ describe('TaskBlockEditor time entries', () => {
 });
 
 describe('TaskBlockEditor entry indentation', () => {
+  it.each([
+    ['- [ ] root\n    - > details\n  - [ ] child\n', 0, '  '],
+    ['> - [ ] root\n>   - [ ] child\n>       - > details\n>     - [ ] grandchild\n', 1, '>     '],
+  ] as const)(
+    'keeps a timer with its owner above a less indented child',
+    (source, relativeLine, prefix) => {
+      const result = editBlock(
+        source,
+        { relativeLine, lineCount: 3, childRanges: [{ from: 2, to: 2 }] },
+        { type: 'add-time-entry', stamp: atomDateTime(START) },
+      );
+      expect(result).toMatchObject({
+        type: 'changed',
+        content: `${source}${prefix}- ${START} →\n`,
+      });
+    },
+  );
+
   it('opens an entry at the indentation the node already uses', () => {
     const source = '- [ ] root\n\t- [ ] existing\n';
 
