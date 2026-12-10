@@ -1,3 +1,4 @@
+import type { Vault } from 'obsidian';
 import type { RuleCompute } from '../../../src/rules/RuleComputer';
 import type { RuleTaskWriter } from '../../../src/rules/RuleTaskWriter';
 import type { RulesRuntime } from '../../../src/rules/RulesRuntime';
@@ -9,7 +10,11 @@ interface ObservedPorts {
 }
 
 /** Count dispatched candidates and write attempts only during the separate, untimed diagnostic iteration. */
-export async function auditWork<T>(runtime: RulesRuntime, run: () => Promise<T>): Promise<Audit> {
+export async function auditWork<T>(
+  runtime: RulesRuntime,
+  vault: Vault,
+  run: () => Promise<T>,
+): Promise<Audit> {
   const { ports } = runtime as unknown as { ports: ObservedPorts };
   const { compute, write } = ports;
   const counts: Audit = {
@@ -17,9 +22,14 @@ export async function auditWork<T>(runtime: RulesRuntime, run: () => Promise<T>)
     totalSubjects: 0,
     passes: 0,
     workerPasses: 0,
+    outcomes: [],
+    modified: [],
     writes: 0,
     changed: 0,
   };
+  const events = vault.on('modify', (file) => {
+    counts.modified.push(file.path);
+  });
   ports.compute = async (mode, input, background, signal) => {
     if (mode === 'plan') {
       counts.passes++;
@@ -32,6 +42,7 @@ export async function auditWork<T>(runtime: RulesRuntime, run: () => Promise<T>)
   ports.write = async (...args) => {
     counts.writes++;
     const outcome = await write(...args);
+    counts.outcomes.push({ target: args[0].targetId, field: args[0].field, state: outcome.state });
     counts.changed += Number(outcome.state === 'changed');
     return outcome;
   };
@@ -39,6 +50,7 @@ export async function auditWork<T>(runtime: RulesRuntime, run: () => Promise<T>)
     await run();
     return counts;
   } finally {
+    vault.offref(events);
     ports.compute = compute;
     ports.write = write;
   }

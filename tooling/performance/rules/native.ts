@@ -11,6 +11,7 @@ import { auditWork } from './audit';
 import {
   buildWorkload,
   checkAudit,
+  checkModifications,
   expectedFixes,
   repetitions,
   scenarios,
@@ -55,7 +56,7 @@ async function waitFor(read: () => boolean, label: string): Promise<void> {
 
 class NativeWorkload {
   constructor(
-    private readonly host: App,
+    readonly host: App,
     readonly plugin: RulesPlugin,
     readonly data: Workload,
   ) {}
@@ -184,11 +185,11 @@ async function scenarioSamples(
   cancel: () => void,
 ): Promise<{ audit: Audit; samples: Sample[] }> {
   await work.setup(s);
-  const audit = await auditWork(work.plugin.rulesRuntime, async () => {
+  const audit = await auditWork(work.plugin.rulesRuntime, work.host.vault, async () => {
     await work.run(s);
   });
   await work.verify(s);
-  checkAudit(s, audit, work.data.roots);
+  checkAudit(s, audit, work.data);
   const samples: Sample[] = [];
   const observer = new NativeObservation();
   const profiler = new AbyssProfiler(performance, async (start, end) => {
@@ -201,6 +202,10 @@ async function scenarioSamples(
     await work.setup(s);
     const before = work.count();
     const stamps = await work.replayStamps(s);
+    const modified: string[] = [];
+    const changes = work.host.vault.on('modify', (file) => {
+      modified.push(file.path);
+    });
     observer.start();
     try {
       const sample = await profiler.measure(s, iteration, async () => {
@@ -209,9 +214,12 @@ async function scenarioSamples(
         check(confirmed === expectedFixes(s), `${s} confirmed ${String(confirmed)}`);
         return { confirmed, roots: work.data.roots };
       });
+      checkModifications(s, modified, work.data);
+      sample.facts['markdownModifications'] = modified.length;
       if (iteration >= 0) samples.push(sample);
     } finally {
       observer.stop();
+      work.host.vault.offref(changes);
     }
     await work.verify(s);
     check(

@@ -12,6 +12,8 @@ export const scenarios = [
 export type Scenario = (typeof scenarios)[number];
 export const repetitions = 20;
 export interface Audit {
+  outcomes: Array<{ target: string; field: string; state: string }>;
+  modified: string[];
   maxSubjects: number;
   totalSubjects: number;
   passes: number;
@@ -75,17 +77,57 @@ export function buildWorkload(scope: string): Workload {
   return { target, files, bulkFiles, scoped, bulk, roots: 3 + 24 * 32 };
 }
 
-export function checkAudit(scenario: Scenario, counts: Audit, roots: number): void {
+function repairPaths(scenario: Scenario, fixture: Workload): string[] {
+  if (scenario === 'bulk-repair') return fixture.bulkFiles;
+  if (scenario === 'scoped-edit') return [fixture.target];
+  return [];
+}
+
+/** Each scoped edit includes one user command and each confirmed repair one separate Markdown write. */
+export function checkModifications(
+  scenario: Scenario,
+  modified: readonly string[],
+  fixture: Workload,
+): void {
+  const expected = [...repairPaths(scenario, fixture)];
+  if (scenario === 'scoped-edit' || scenario === 'disabled-edit') expected.push(fixture.target);
+  const ordered = (paths: readonly string[]): string =>
+    JSON.stringify([...paths].sort((a, b) => a.localeCompare(b)));
+  if (ordered(modified) !== ordered(expected))
+    throw Error(`Unexpected Markdown writes for ${scenario}: ${JSON.stringify(modified)}`);
+}
+
+function successfulAttempts(scenario: Scenario, counts: Audit, fixture: Workload): boolean {
+  const pending = new Map(
+    repairPaths(scenario, fixture).map((p) => [JSON.stringify([p, 0, []]), 0]),
+  );
+  for (const result of counts.outcomes) {
+    const attempts = pending.get(result.target);
+    if (attempts === undefined || result.field !== 'tags') return false;
+    if (result.state === 'changed') pending.delete(result.target);
+    else if (result.state === 'stale' && attempts < 2) pending.set(result.target, attempts + 1);
+    else return false;
+  }
+  return pending.size === 0;
+}
+export function checkAudit(scenario: Scenario, counts: Audit, fixture: Workload): void {
   const expected = expectedFixes(scenario);
   function plannedScope(): boolean {
     if (scenario === 'scoped-edit') return counts.maxSubjects === 1 && counts.workerPasses === 0;
     if (scenario === 'bulk-repair' || scenario === 'bulk-replay')
       return (
-        counts.maxSubjects === roots && counts.workerPasses === counts.passes && counts.passes > 0
+        counts.maxSubjects === fixture.roots &&
+        counts.workerPasses === counts.passes &&
+        counts.passes > 0
       );
     return counts.passes === 0 && counts.totalSubjects === 0;
   }
-  if (counts.writes !== expected || counts.changed !== expected || !plannedScope()) {
+  checkModifications(scenario, counts.modified, fixture);
+  if (
+    !successfulAttempts(scenario, counts, fixture) ||
+    counts.changed !== expected ||
+    !plannedScope()
+  ) {
     throw Error(`Unexpected native work for ${scenario}: ${JSON.stringify(counts)}`);
   }
 }

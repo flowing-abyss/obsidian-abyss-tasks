@@ -56,7 +56,11 @@ describe('native Rules performance workload', () => {
   });
 
   it('rejects full scans for a simple edit, foreground bulk work and duplicate writes on replay', () => {
+    const fixture = buildWorkload(scope);
+    const target = JSON.stringify([fixture.target, 0, []]);
     const local = {
+      outcomes: [{ target, field: 'tags', state: 'changed' }],
+      modified: [`${scope}/focus.md`, `${scope}/focus.md`],
       maxSubjects: 1,
       totalSubjects: 2,
       workerPasses: 0,
@@ -65,16 +69,35 @@ describe('native Rules performance workload', () => {
       changed: 1,
     };
     expect(() => {
-      checkAudit('scoped-edit', local, 12);
+      checkAudit('scoped-edit', local, fixture);
+    }).not.toThrow();
+    const stale = { target, field: 'tags', state: 'stale' };
+    const retry = { ...local, writes: 2, outcomes: [stale, ...local.outcomes] };
+    expect(() => {
+      checkAudit('scoped-edit', retry, fixture);
     }).not.toThrow();
     expect(() => {
-      checkAudit('scoped-edit', { ...local, maxSubjects: 12 }, 12);
+      checkAudit(
+        'scoped-edit',
+        { ...retry, modified: [...retry.modified, `${scope}/focus.md`] },
+        fixture,
+      );
     }).toThrow();
     expect(() => {
-      checkAudit('bulk-repair', { ...local, maxSubjects: 12, changed: 2, writes: 2 }, 12);
+      checkAudit('scoped-edit', { ...retry, outcomes: [...local.outcomes, stale] }, fixture);
     }).toThrow();
     expect(() => {
-      checkAudit('bulk-replay', { ...local, maxSubjects: 12, workerPasses: 1, changed: 0 }, 12);
+      checkAudit('scoped-edit', { ...local, maxSubjects: 12 }, fixture);
+    }).toThrow();
+    expect(() => {
+      checkAudit('bulk-repair', { ...local, maxSubjects: 12, changed: 2, writes: 2 }, fixture);
+    }).toThrow();
+    expect(() => {
+      checkAudit(
+        'bulk-replay',
+        { ...local, maxSubjects: 12, workerPasses: 1, changed: 0 },
+        fixture,
+      );
     }).toThrow();
   });
 
