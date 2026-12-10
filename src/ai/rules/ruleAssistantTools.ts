@@ -8,6 +8,7 @@ import {
   ruleCatalog,
   type RuleAction,
   type RuleDefinition,
+  type RuleField,
   type RuleIssue,
   type RuleStatusCatalog,
 } from '../../rules/ruleSchema';
@@ -49,10 +50,36 @@ function sampleValue(value: string | number | boolean | null | readonly string[]
   if (value.length > items.length) items.push('…');
   return items;
 }
+// Form controls start blank; the assistant needs examples it can submit to the validator.
+const fieldValues: Partial<Record<RuleField, string>> = {
+  title: 'Review',
+  description: 'Review',
+  comment: 'Review',
+  recurrence: 'every week',
+  filePath: 'Projects/',
+  linkedNote: 'Projects',
+  tags: '#review',
+};
+const actionValues: Partial<Record<RuleAction['kind'], { value: string; conditionId?: string }>> = {
+  addTag: { value: '#review' },
+  removeTag: { value: '#review' },
+  setText: { value: 'Ready for review' },
+  replace: { conditionId: 'draft', value: 'Reviewed' },
+};
 function guidance(name: string, statuses: RuleStatusCatalog): object {
   if (name === 'priority' || name === 'setPriority') return { values: PRIORITY_LEVELS };
   if (name === 'status') return { values: statuses };
   if (name === 'category') return { values: ruleCatalog.categories };
+  if (name === 'replace')
+    return {
+      requiredCondition: {
+        id: 'draft',
+        kind: 'predicate',
+        field: 'title',
+        op: 'contains',
+        value: 'Draft',
+      },
+    };
   if (name === 'setStatus')
     return {
       values: statuses,
@@ -92,13 +119,16 @@ function lookup(name: string, statuses: RuleStatusCatalog): unknown {
     return {
       operators: ruleCatalog.fields[name],
       ...guidance(name, statuses),
-      example: newRulePredicate('condition', name, statuses),
+      example: {
+        ...newRulePredicate('condition', name, statuses),
+        ...(fieldValues[name] === undefined ? {} : { value: fieldValues[name] }),
+      },
     };
   if (known(ruleCatalog.actions, name))
     return {
       ...ruleCatalog.actions[name],
       ...guidance(name, statuses),
-      example: newRuleAction('action', name, statuses),
+      example: { ...newRuleAction('action', name, statuses), ...actionValues[name] },
     };
   if (name === 'statusOptions') return statuses;
   if (name === 'relations')
@@ -259,7 +289,7 @@ export class RuleAssistantTurn {
       this.issue = errors.map((e) => e.message).join(' ');
       return {
         errors,
-        help: 'Use lookup for exact field operators and action arguments. setStatus.target is self or descendants.',
+        help: 'Use lookup for a working example of the rejected field or action. Only setStatus accepts target (self or descendants). Other actions act on the matched task.',
       };
     }
     const example = await this.ports_abyssPrivate.preview(

@@ -279,6 +279,8 @@ function action(input: unknown, path: string, ctx: Validation): void {
   if (check !== undefined && !check(input, ctx)) issue(ctx, path, actionError(kind));
 }
 function actionError(kind: keyof typeof c.actions): string {
+  if (kind === 'addTag' || kind === 'removeTag')
+    return 'Provide a tag such as #review in the value field.';
   if (kind === 'setStatus') return 'Choose a configured status and target.';
   if (kind === 'replace')
     return 'Choose a positive text condition with a nonempty match. Check the capture names and numbers in the replacement.';

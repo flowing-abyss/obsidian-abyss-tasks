@@ -15,6 +15,7 @@ const instructions = [
   'Example: complete subtasks when the parent is done → {"name":"Complete subtasks","when":{"id":"parent","kind":"predicate","field":"category","op":"equals","value":"done"},"then":[{"id":"children","kind":"setStatus","target":"descendants","value":{"defaultFor":"done"}}]}. Cancellation uses cancelled in both places. Named custom status: lookup statusOptions. Start tracking: {"id":"timer","kind":"startTimer"}.',
   'Keep existing IDs; give new nodes unique IDs. when is {id,kind:"group",match:"all"|"any"|"none",children:[...]}; then is ordered. Use replaceNodes to edit by ID. Related: {id,kind:"related",relation,quantifier,where?}.',
   'Lookup exact keys only: blocking for unfinished blockers, relations for related tasks, setDate for date sources. Date mode fill means only if empty; set overwrites. Append known actions directly.',
+  'To tag the matched task (including a parent matched by its own status), appendActions:[{id:"tag",kind:"addTag",value:"#review"}]. Only setStatus takes a target. After a successful preview, describe the result and finish.',
   `Priority: ${priorityLegend}.`,
 ].join('\n');
 

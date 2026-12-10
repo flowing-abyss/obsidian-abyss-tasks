@@ -10,7 +10,7 @@ import { RuleChatSession } from '../src/ai/rules/RuleChatSession';
 import { PRIORITY_LEVELS } from '../src/priority';
 import { RulesStore } from '../src/rules/RuleStore';
 import { previewRule } from '../src/rules/rulePreview';
-import { exampleRuleStatuses } from '../src/rules/ruleSchema';
+import { exampleRuleStatuses, ruleCatalog } from '../src/rules/ruleSchema';
 import { validateRule } from '../src/rules/ruleValidation';
 import { runRuleWork } from '../src/rules/ruleWork';
 
@@ -156,6 +156,39 @@ async function harness(provider: Provider, answers: Answer[], reject = false) {
   return { chat, store, requests };
 }
 const providers: Provider[] = ['openai', 'openai-compatible', 'chatgpt-plan'];
+it.each([...Object.keys(ruleCatalog.fields), ...Object.keys(ruleCatalog.actions)])(
+  'returns a usable authoring example for %s through the provider',
+  async (name) => {
+    const h = await harness('openai', [{ tool: 'lookup', args: { name } }, 'Example']);
+    await h.chat.send('Show a rule example');
+    const { input } = JSON.parse(h.requests[1] ?? '{}') as {
+      input: Array<{ type?: string; output?: string }>;
+    };
+    const { example, requiredCondition } = JSON.parse(
+      input.find((entry) => entry.type === 'function_call_output')?.output ?? '{}',
+    ) as { example?: unknown; requiredCondition?: unknown };
+    const field = Object.prototype.hasOwnProperty.call(ruleCatalog.fields, name);
+    const condition = {
+      id: 'condition',
+      kind: 'predicate',
+      field: 'category',
+      op: 'equals',
+      value: 'done',
+    };
+    const rule = {
+      id: 'example',
+      name: 'Example',
+      when: {
+        id: 'when',
+        kind: 'group',
+        match: 'all',
+        children: [field ? example : (requiredCondition ?? condition)],
+      },
+      then: [field ? { id: 'timer', kind: 'startTimer' } : example],
+    };
+    expect(validateRule(rule, exampleRuleStatuses)).toEqual([]);
+  },
+);
 it('replaces a negative group with a single positive condition without duplicating its ID', async () => {
   const condition = {
     id: 'when',
