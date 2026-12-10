@@ -439,7 +439,7 @@ export class RulesSurface {
     });
     const description = body.createEl('textarea', {
       cls: 'abyss-rule-description',
-      attr: { 'aria-label': 'Rule description', placeholder: 'Add a description', rows: '1' },
+      attr: { 'aria-label': 'Rule description', placeholder: 'Add a description', rows: '2' },
     });
     name.oninput = () => {
       this.meta({ name: name.value });

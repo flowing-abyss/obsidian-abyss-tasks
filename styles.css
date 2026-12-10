@@ -12488,9 +12488,12 @@ button.abyss-rule-open {
   font-weight: var(--font-semibold);
 }
 
-.abyss-rule-description {
+.abyss-rule-surface textarea.abyss-rule-description {
   color: var(--text-muted);
   margin-block-end: var(--size-4-2);
+  field-sizing: content;
+  height: auto;
+  max-height: 8em;
   resize: vertical;
 }
 
