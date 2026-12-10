@@ -140,10 +140,12 @@ that can no longer be found, holds all automatic archives until inspection.
 The [Rules surface](src/panels/rules/RulesSurface.ts) owns the list, open editor and its edit lease.
 The right pane builds one synthetic task family from the draft and previews it with the same
 [evaluator](src/rules/rulePreview.ts) used for vault tasks. The family and its text edits stay in
-the pane's memory. [Rules chat](src/ai/rules/RuleChatSession.ts) receives a configured model,
-the attached rule and the authoring operations. It requests field and action details on demand.
-A save requires a locally validated draft, a stable preview and the same rule revision. Closing
-the surface releases the conversation, subscriptions and pending work.
+the pane's memory. [Rules chat](src/ai/rules/RuleChatSession.ts) uses the connection and model
+selected for Command Mode. One in-memory thread per vault holds the transcript and unsent message
+across rule changes and panel switches. Each editor owns its attachment and its pending turn.
+Removing the attachment clears the model's previous context. New session clears the thread.
+The assistant can answer directly and request field or action details on demand. A save
+requires local validation, a stable preview and the same rule revision.
 [Editor tests](test/rules-surface.test.ts) · [Assistant tests](test/rules-chat.test.ts)
 
 ### Create a task or change completion behavior

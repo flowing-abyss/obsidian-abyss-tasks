@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { expect, it, vi } from 'vitest';
-import { RuleChatSession } from '../src/ai/rules/RuleChatSession';
+import { RuleChatSession, RuleChatThread } from '../src/ai/rules/RuleChatSession';
 import { RulesStore } from '../src/rules/RuleStore';
 import { ruleExamples } from '../src/rules/ruleExamples';
 import { previewRule } from '../src/rules/rulePreview';
@@ -26,7 +26,7 @@ const call = (name: string, args: unknown): Reply => ({
   },
   warnings: [],
 });
-async function harness(available = true) {
+async function harness(available = true, thread?: RuleChatThread) {
   const editor = Symbol('open rule');
   let bytes: string | null = null;
   const store = new RulesStore(
@@ -70,6 +70,7 @@ async function harness(available = true) {
       preview,
     },
     applied,
+    thread,
   );
   return { store, chat, scripts, applied, preview, model, editor, bytes: () => bytes };
 }
@@ -137,12 +138,15 @@ it('detaching during a provider request drops context and prevents a late apply'
   );
   const pending = h.chat.send('Change the name');
   await waiting;
-  h.chat.attach(undefined);
+  h.chat.detach();
   release();
   await pending;
   expect(h.store.state.rules[0]?.definition.name).toBe(base.name);
-  expect(h.chat.state.messages).toEqual([]);
+  expect(h.chat.state.messages).toEqual([{ role: 'user', text: 'Change the name' }]);
   expect(h.applied).not.toHaveBeenCalled();
+  expect(h.chat.state.stopped).toBe(true);
+  h.chat.reset();
+  expect(h.chat.state.stopped).toBe(false);
   h.chat.dispose();
 });
 it('reset discards the session and a stale or unvalidated token cannot write', async () => {
@@ -170,7 +174,11 @@ it('keeps unattached rules and detached history out of the model payload', async
   const first = JSON.stringify(h.model.doGenerateCalls[0]?.prompt);
   expect(first).toContain('Private attached rule');
   expect(first).not.toContain('Unrelated vault rule');
-  h.chat.attach(undefined);
+  h.chat.detach();
+  expect(h.chat.state.messages.map((m) => m.text)).toEqual([
+    'Private attached question',
+    'Attached answer',
+  ]);
   h.scripts.push(() => call('reply', { text: 'Fresh answer' }));
   await h.chat.send('Fresh question');
   const second = JSON.stringify(h.model.doGenerateCalls[1]?.prompt);
@@ -338,5 +346,120 @@ it('bounds large synthetic dry-run results in the provider tool response', async
   const results = h.model.doGenerateCalls[1]?.prompt.filter((m) => m.role === 'tool');
   expect(JSON.stringify(results)).toContain('Long result');
   expect(JSON.stringify(results).length).toBeLessThan(1600);
+  h.chat.dispose();
+});
+
+it('keeps the visible conversation and its follow-up while switching the attached rule', async () => {
+  const h = await harness();
+  const first = expectDefined(ruleExamples[0]),
+    second = expectDefined(ruleExamples[1]);
+  await h.store.addRule(first);
+  await h.store.addRule(second);
+  h.chat.attach(first.id);
+  h.scripts.push(() => call('reply', { text: 'Use a condition on tags.' }));
+  await h.chat.send('How do I filter work?');
+  h.chat.attach(undefined);
+  h.chat.attach(second.id);
+  h.scripts.push(() => call('reply', { text: 'Yes, use the same condition here.' }));
+  await h.chat.send('Can I use that here?');
+  expect(h.chat.state.messages.map((m) => m.text)).toEqual([
+    'How do I filter work?',
+    'Use a condition on tags.',
+    'Can I use that here?',
+    'Yes, use the same condition here.',
+  ]);
+  const next = JSON.stringify(h.model.doGenerateCalls[1]?.prompt);
+  expect(next).toContain('Use a condition on tags.');
+  expect(next).toContain(second.name);
+  expect(next).not.toContain(first.name);
+  h.chat.dispose();
+});
+
+it('keeps the session and unsent prompt when the Rules surface remounts until New session', async () => {
+  const memory = new RuleChatThread();
+  const first = await harness(true, memory);
+  first.scripts.push(() => call('reply', { text: 'Start with the due date.' }));
+  await first.chat.send('How can I identify urgent work?');
+  first.chat.setDraft('What about due today?');
+  first.chat.dispose();
+  const second = await harness(true, memory);
+  expect(second.chat.state.messages.slice(-1)[0]?.text).toBe('Start with the due date.');
+  expect(second.chat.state.draft).toBe('What about due today?');
+  second.chat.reset();
+  expect(second.chat.state.messages).toEqual([]);
+  expect(second.chat.state.draft).toBe('');
+  second.chat.dispose();
+});
+
+it('keeps older turns on screen while the provider receives bounded recent dialogue', async () => {
+  const h = await harness();
+  for (let i = 0; i < 9; i++) {
+    h.scripts.push(() => call('reply', { text: `Answer #${i}` }));
+    await h.chat.send(`Question #${i}`);
+  }
+  expect(h.chat.state.messages).toHaveLength(18);
+  expect(JSON.stringify(h.model.doGenerateCalls.slice(-1)[0]?.prompt)).not.toContain('Question #0');
+  expect(h.chat.state.messages[0]?.text).toBe('Question #0');
+  h.chat.dispose();
+});
+
+it('preserves long answers on screen and bounds the model context on the next turn', async () => {
+  const h = await harness();
+  const text = `${'Explanation '.repeat(1800)}private trailing detail`;
+  h.scripts.push(() => ({
+    ...call('reply', {}),
+    content: [{ type: 'text', text }],
+    finishReason: { unified: 'stop', raw: 'stop' },
+  }));
+  await h.chat.send('Explain my rule.');
+  expect(h.chat.state.messages[1]?.text).toBe(text);
+  h.scripts.push(() => call('reply', { text: 'Yes.' }));
+  await h.chat.send('Can I use a tag too?');
+  const next = h.model.doGenerateCalls[1]?.prompt.find((message) => message.role === 'assistant');
+  expect(JSON.stringify(next)).toContain('Explanation');
+  expect(JSON.stringify(next)).not.toContain('private trailing detail');
+  h.chat.dispose();
+});
+
+it('keeps panel requests independent and lets New session cancel a turn in another pane', async () => {
+  const thread = new RuleChatThread();
+  const first = await harness(true, thread),
+    second = await harness(true, thread);
+  let release!: () => void, entered!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  first.scripts.push(async () => {
+    entered();
+    await held;
+    return call('reply', { text: 'Old reply' });
+  });
+  const pending = first.chat.send('Question from the first pane');
+  await waiting;
+  second.chat.attach('another');
+  expect(first.chat.state.busy).toBe(true);
+  second.chat.reset();
+  second.chat.setDraft('New conversation');
+  release();
+  await pending;
+  expect(first.chat.state.messages).toEqual([]);
+  expect(first.chat.state.draft).toBe('New conversation');
+  expect(first.chat.state.busy).toBe(false);
+  first.chat.dispose();
+  second.chat.dispose();
+});
+
+it('keeps newly typed text when the pending send fails', async () => {
+  const h = await harness();
+  h.scripts.push(() => {
+    h.chat.setDraft('Next question');
+    throw new Error('test provider failure');
+  });
+  await h.chat.send('First question');
+  expect(h.chat.state.error).toBeDefined();
+  expect(h.chat.state.draft).toBe('Next question');
   h.chat.dispose();
 });

@@ -39,7 +39,7 @@ import {
   providerSecretBindings,
   providerVoiceMode,
 } from './ai/providers/providerSettings';
-import { RuleChatSession } from './ai/rules/RuleChatSession';
+import { RuleChatSession, RuleChatThread } from './ai/rules/RuleChatSession';
 import {
   ProviderTranscription,
   type CommandTranscriptionPort,
@@ -477,6 +477,10 @@ export default class TaskCalendarPlugin extends Plugin {
     runtime: RulesRuntime,
     today: () => string,
   ): RulesPanelServices {
+    const thread = new RuleChatThread();
+    this.register(() => {
+      thread.reset();
+    });
     const options: Omit<RulesPanelServices, 'createChat'> = {
       store,
       runtime,
@@ -502,6 +506,7 @@ export default class TaskCalendarPlugin extends Plugin {
             available: () => this.providerConnections.availability(this.settings.commandMode).agent,
           },
           onApply,
+          thread,
         ),
     };
   }

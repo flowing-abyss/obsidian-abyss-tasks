@@ -10,7 +10,9 @@ export interface RuleChatMessage {
 }
 export interface RuleChatState {
   messages: readonly RuleChatMessage[];
+  draft: string;
   busy: boolean;
+  stopped: boolean;
   ruleId: string | undefined;
   available: boolean;
   error?: string;
@@ -19,6 +21,9 @@ export interface RuleChatApi {
   readonly state: RuleChatState;
   subscribe(listener: () => void): () => void;
   attach(id: string | undefined): void;
+  detach(): void;
+  setDraft(text: string): void;
+  stop(): void;
   reset(): void;
   send(text: string): Promise<void>;
   dispose(): void;

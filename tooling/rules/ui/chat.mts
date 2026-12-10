@@ -196,7 +196,7 @@ async function cancelledApply(
   try {
     await waitForCheck(payloads, hold);
     ensure(
-      named(panel(), 'Send')?.getAttribute('aria-busy') === 'true',
+      named(panel(), 'Stop')?.getAttribute('aria-busy') === 'true',
       'Delayed detached turn never started',
     );
     await press('Back to rules');
@@ -267,7 +267,7 @@ export async function chatChecks(cfg: Config, ruleName: string, unrelatedName: s
     );
     await screenshot(cfg, 'desktop-chat-attached');
     await press('Remove rule from context');
-    ensure(!log().innerText, 'Detaching retained context history');
+    ensure(log().innerText.includes('Attached answer'), 'Detaching discarded the conversation');
     steps.push(reply('Detached answer'));
     await send('Detached native question', 'Detached answer');
     ensure(

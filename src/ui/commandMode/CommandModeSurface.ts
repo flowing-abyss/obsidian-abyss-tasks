@@ -19,6 +19,7 @@ import type {
   CaptureExtensionHost,
   CaptureTaskTarget,
 } from '../taskCapture/CaptureSurface';
+import { createToolbarButton, setToolbarAction } from '../toolbarButton';
 import { CommandChangeViewport } from './CommandChangeViewport';
 import { CommandElapsedTime, type CommandElapsedMemory } from './CommandElapsedTime';
 import { CommandHistoryPopover } from './CommandHistoryPopover';
@@ -143,10 +144,18 @@ export class CommandModeSurface implements CaptureExtension {
       cls: 'abyss-command-toolbar',
       attr: { role: 'toolbar', 'aria-label': commandMessage('Quick capture controls') },
     });
-    this.historyButton_abyssPrivate = this.button(commandMessage('History'), 'history');
-    this.toggle = this.button(commandMessage('CommandMode'), 'sparkles');
-    this.microphone_abyssPrivate = this.button(commandMessage('Microphone'), 'mic');
-    this.primary = this.button(commandMessage('Send'), 'arrow-up');
+    this.historyButton_abyssPrivate = createToolbarButton(
+      this.toolbar,
+      commandMessage('History'),
+      'history',
+    );
+    this.toggle = createToolbarButton(this.toolbar, commandMessage('CommandMode'), 'sparkles');
+    this.microphone_abyssPrivate = createToolbarButton(
+      this.toolbar,
+      commandMessage('Microphone'),
+      'mic',
+    );
+    this.primary = createToolbarButton(this.toolbar, commandMessage('Send'), 'arrow-up');
     this.phase = capture.element.createDiv({
       cls: 'abyss-command-phase',
       attr: { role: 'status' },
@@ -292,15 +301,6 @@ export class CommandModeSurface implements CaptureExtension {
     this.component.registerDomEvent(this.capture.input, 'input', () => {
       this.sizeInput();
     });
-  }
-  private button(label: string, icon: string): HTMLButtonElement {
-    const button = this.toolbar.createEl('button', {
-      cls: 'clickable-icon',
-      attr: { type: 'button', 'aria-label': label },
-    });
-    setIcon(button, icon);
-    setTooltip(button, label);
-    return button;
   }
   addTasks(tasks: readonly CaptureTaskTarget[]): void {
     if (this.options.availability?.().agent === false) return;
@@ -709,11 +709,7 @@ export class CommandModeSurface implements CaptureExtension {
       stop: commandMessage('Stop'),
     };
     const icons = { send: 'arrow-up', save: 'check', stop: 'square' };
-    if (this.primary.getAttribute('aria-label') !== labels[action]) {
-      setIcon(this.primary, icons[action]);
-      this.primary.setAttribute('aria-label', labels[action]);
-      setTooltip(this.primary, labels[action]);
-    }
+    setToolbarAction(this.primary, labels[action], icons[action]);
     this.primaryAction_abyssPrivate = action;
     this.primary.disabled = disabled || this.openingTaskSessions_abyssPrivate > 0;
   }

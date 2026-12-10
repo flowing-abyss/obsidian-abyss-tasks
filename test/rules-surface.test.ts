@@ -50,16 +50,27 @@ async function harness(write = vi.fn(async () => {}), saved: string | null = nul
   const center = freshContainer(),
     right = freshContainer();
   const chatState = {
-    messages: [],
+    messages: [] as Array<{ role: 'user' | 'assistant'; text: string }>,
+    draft: '',
     busy: false,
+    stopped: false,
     ruleId: undefined as string | undefined,
     available: false,
   };
+  let onChatChange = (): void => {};
   const send = vi.fn(async () => {}),
     attach = vi.fn((id?: string) => {
       chatState.ruleId = id;
     }),
     reset = vi.fn(),
+    stop = vi.fn(() => {
+      chatState.busy = false;
+      onChatChange();
+    }),
+    detach = vi.fn(() => {
+      chatState.ruleId = undefined;
+      onChatChange();
+    }),
     configure = vi.fn();
   let statusChanged = (): void => {};
   const runtime = {
@@ -92,8 +103,19 @@ async function harness(write = vi.fn(async () => {}), saved: string | null = nul
       state: chatState,
       send,
       attach,
+      detach,
+      stop,
       reset,
-      subscribe: () => () => {},
+      setDraft: (text: string) => {
+        chatState.draft = text;
+        onChatChange();
+      },
+      subscribe: (listener: () => void) => {
+        onChatChange = listener;
+        return () => {
+          onChatChange = () => {};
+        };
+      },
       dispose: vi.fn(),
     }),
   } as unknown as RulesPanelServices;
@@ -118,9 +140,65 @@ async function harness(write = vi.fn(async () => {}), saved: string | null = nul
     configure,
     services: svc,
     chatState,
+    notifyChat: () => {
+      onChatChange();
+    },
+    attach,
+    detach,
+    stop,
+    send,
     reset,
   };
 }
+it('keeps New in the fixed capture footer across layouts and restores focus after Back', async () => {
+  const { get, surface, center } = await harness();
+  document.body.append(center);
+  for (const layout of ['Cards', 'List']) {
+    get(layout).click();
+    const add = get('New');
+    expect(add.closest('.abyss-add-task-bar')?.previousElementSibling).toBe(
+      center.querySelector('.abyss-center-scroll'),
+    );
+    expect(get('New').closest('.abyss-center-header')).toBeNull();
+  }
+  get('New').click();
+  expect(get('Rule name')).toBe(get('Rule name').ownerDocument.activeElement);
+  get('Back to rules').click();
+  expect(get('New rule')).toBe(get('New rule').ownerDocument.activeElement);
+  surface.dispose();
+  center.remove();
+});
+it('returns from a field choice to the same group when its children also have add buttons', async () => {
+  const { get, surface, center, store } = await harness();
+  const definition = expectDefined(ruleExamples[4]);
+  await store.addRule(definition);
+  document.body.append(center);
+  try {
+    get(definition.name).click();
+    const rootAdd = () =>
+      expectDefined(
+        [...center.querySelectorAll<HTMLButtonElement>('[aria-label="Add condition"]')].find(
+          (el) =>
+            el.closest<HTMLElement>('[data-rule-node]')?.dataset['ruleNode'] === definition.when.id,
+        ),
+      );
+    const add = rootAdd();
+    add.focus();
+    add.click();
+    expectDefined(
+      document.querySelector<HTMLButtonElement>(
+        '[aria-label="Choose a field"] [aria-label="Title"]',
+      ),
+    ).click();
+    expect(document.activeElement).toBe(rootAdd());
+    rootAdd().click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.activeElement).toBe(rootAdd());
+  } finally {
+    surface.dispose();
+    center.remove();
+  }
+});
 it('commits typing immediately and keeps the editor, caret and draft through count notifications', async () => {
   const { store, rule, center, surface, get } = await harness();
   get(rule.name).click();
@@ -368,8 +446,39 @@ it('cancels a detached chat turn when leaving its editor', async () => {
   h.get('Chat', h.right).click();
   h.get('Remove rule from context', h.right).click();
   h.chatState.busy = true;
-  h.reset.mockClear();
+  h.attach.mockClear();
   h.get('Back to rules').click();
-  expect(h.reset).toHaveBeenCalledOnce();
+  expect(h.attach).toHaveBeenCalledWith(undefined);
+  expect(h.reset).not.toHaveBeenCalled();
+  h.surface.dispose();
+});
+
+it('keeps unsent text when choosing rules or removing their context', async () => {
+  const h = await harness();
+  h.chatState.available = true;
+  h.get('Chat', h.right).click();
+  const input = h.get('Message', h.right) as HTMLTextAreaElement;
+  input.value = 'What if the due date changes?';
+  input.dispatchEvent(new Event('input'));
+  h.get(h.rule.name).click();
+  expect(input.value).toBe('What if the due date changes?');
+  h.get('Remove rule from context', h.right).click();
+  expect(h.detach).toHaveBeenCalledOnce();
+  expect(input.value).toBe('What if the due date changes?');
+  h.get('Back to rules').click();
+  expect(h.chatState.draft).toBe(input.value);
+  h.surface.dispose();
+});
+it('shows a pending response and lets the user stop it from the composer', async () => {
+  const h = await harness();
+  h.chatState.available = true;
+  h.get('Chat', h.right).click();
+  h.chatState.busy = true;
+  h.notifyChat();
+  const status = h.right.querySelector('[role="status"]');
+  expect(status?.textContent.trim()).toBeTruthy();
+  h.get('Stop', h.right).click();
+  expect(h.stop).toHaveBeenCalledOnce();
+  expect(h.get('Send', h.right)).toBeDefined();
   h.surface.dispose();
 });
