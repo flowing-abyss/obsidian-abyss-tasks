@@ -12,6 +12,7 @@ import signal
 import subprocess
 import tempfile
 import time
+from processes import profile_owners, stop_exclusive, wait_for_exit
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -126,6 +127,11 @@ writes restoration.json and keeps the backup location in recovery-path.txt.""",
         required=True,
         help="Fresh evidence directory outside the vault",
     )
+    parser.add_argument(
+        "--maximize-window",
+        action="store_true",
+        help="Acquire and retain the dedicated foreground maximized window for repeatable measurements",
+    )
     parser.add_argument("--filter", help="Optional core-matrix case ID regex")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -220,6 +226,7 @@ class Transaction:
             namespace=NAMESPACE,
             scope=self.scope,
             filter=args.filter,
+            maximizeWindow=args.maximize_window,
             bundle=digest(args.bundle),
             css=digest(args.css) if args.css else None,
         )
@@ -263,6 +270,7 @@ class Transaction:
         (self.out / "recovery-path.txt").write_text(str(self.temp) + "\n")
         self.stopped = False
         self.closed = False
+        self.owner = None
         self.exe = None
         self.install_attempted = False
         self.host = None
@@ -373,11 +381,63 @@ class Transaction:
                     self.vault
                 ):
                     self.closed = False
+                    self.owner = actual
+                    self.restore_window()
                     return actual
             except (RuntimeError, ValueError, subprocess.SubprocessError):
                 pass
             time.sleep(0.5)
         raise RuntimeError("Isolated dev host did not reopen")
+
+    def focus_managed_window(self):
+        # AeroSpace can leave a visible Electron window on the offscreen edge of a workspace.
+        # Focus only the matching process's single managed window. Native bounds remain authoritative.
+        if shutil.which("aerospace"):
+            result = subprocess.run(
+                [
+                    "aerospace",
+                    "list-windows",
+                    "--all",
+                    "--format",
+                    "%{window-id} %{app-pid}",
+                ],
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            windows = [
+                row.split()[0]
+                for row in result.stdout.splitlines()
+                if len(row.split()) == 2 and row.split()[1] == str(self.owner["pid"])
+            ]
+            if len(windows) == 1:
+                subprocess.run(
+                    ["aerospace", "focus", "--window-id", windows[0]], check=True
+                )
+
+    def restore_window(self):
+        if self.host["window"]["focused"]:
+            self.focus_managed_window()
+        proof = json.loads(self.native("restoreWindow"))
+        save(self.out / "window-restoration.json", proof)
+        if not proof["matched"]:
+            raise RuntimeError("Dedicated window maximize/focus state did not return")
+
+    def stop_for_restoration(self):
+        registered(self.profile, self.vault)
+        if not self.owner:
+            raise RuntimeError("No verified isolated process for restoration")
+        stop_exclusive(
+            self.owner, self.profile, self.vault, lambda: self.native("quit")
+        )
+        self.closed = True
+
+    def assert_offline(self):
+        if not self.closed or not self.owner:
+            raise RuntimeError("The dedicated app has not stopped")
+        registered(self.profile, self.vault)
+        if profile_owners(Path(self.owner["executable"]).resolve(), self.profile):
+            raise RuntimeError("An Obsidian process still owns the dedicated profile")
 
     def external_edit(self, before, after):
         later = self.vault / self.scope / "14" / "Later.md"
@@ -410,7 +470,9 @@ class Transaction:
         independent("exerciseRecipes", "exercise-phase.json")
         independent("interactionChecks", "interaction-phase.json")
         self.monitor("beforeReload", "before-reload-phase.json")
+        self.native("beforeReloadOwner")
         print("Reload", cli("plugin:reload", "id=" + PLUGIN), flush=True)
+        self.native("afterReloadOwner")
         independent("afterReload", "after-reload-phase.json")
         save(
             self.out / "external-edit.json",
@@ -427,16 +489,10 @@ class Transaction:
         returned = json.loads(self.native("quit"))
         if returned["pid"] != old["pid"]:
             raise RuntimeError("Obsidian process identity changed before quit")
-        self.closed = True
-        deadline = time.monotonic() + 45
-        while time.monotonic() < deadline:
-            try:
-                os.kill(old["pid"], 0)
-            except ProcessLookupError:
-                break
-            time.sleep(0.25)
-        else:
+        if not wait_for_exit(old["pid"], 45):
             raise RuntimeError("Dedicated Obsidian process did not exit")
+        self.closed = True
+        self.assert_offline()
         auto = (
             self.vault / self.host["configDir"] / "plugins" / PLUGIN / "automation.json"
         )
@@ -489,13 +545,16 @@ class Transaction:
 
     def restore_snapshot_files(self):
         # Last resort when the isolated host cannot execute its normal restoration.
+        self.assert_offline()
         for relative in self.owned_paths():
+            self.assert_offline()
             target = contained(self.vault, relative)
             original = self.original / relative
             if original.is_file():
                 shutil.copy2(original, target)
             elif target.is_file():
                 target.unlink()
+        self.assert_offline()
         fixture = contained(self.vault, NAMESPACE)
         if fixture.is_dir():
             shutil.rmtree(fixture)
@@ -515,18 +574,26 @@ class Transaction:
             attempt("reopen isolated host", self.reopen)
         if not passed:
             attempt("failure diagnostic capture", lambda: self.capture_logs("failure"))
+        restored = not self.install_attempted
         if self.install_attempted:
             restored = attempt(
                 "restore original plugin and layout",
                 lambda: print("Restoration", self.native("restore"), flush=True),
             )
             if not restored:
-                if attempt("restore owned disk files", self.restore_snapshot_files):
-                    attempt(
-                        "reattach restored original plugin and layout",
-                        lambda: self.native("restore"),
-                    )
-        if not self.host["debugger"]:
+                stopped = attempt(
+                    "confirm isolated process exit", self.stop_for_restoration
+                )
+                if stopped and attempt(
+                    "restore owned disk files offline", self.restore_snapshot_files
+                ):
+                    if attempt("reopen restored original plugin", self.reopen):
+                        restored = attempt(
+                            "reattach restored layout", lambda: self.native("restore")
+                        )
+            if not self.closed:
+                attempt("restore dedicated window", self.restore_window)
+        if not self.closed and not self.host["debugger"]:
             attempt(
                 "restore debugger state",
                 lambda: print(cli("dev:debug", "off"), flush=True),
@@ -545,7 +612,8 @@ class Transaction:
             ):
                 shutil.copy2(original, current)
 
-        attempt("restore layout bytes", restore_layout_bytes)
+        if restored:
+            attempt("restore layout bytes", restore_layout_bytes)
         returned = inventory(self.vault)
         changed = sorted(
             k
@@ -579,8 +647,13 @@ class Transaction:
             )
 
     def run(self):
+        if self.args.maximize_window:
+            self.owner = json.loads(self.native("identity"))
+            self.focus_managed_window()
         print("Host", self.native("identify"), flush=True)
         self.host = json.loads((self.temp / "host.json").read_bytes())
+        self.owner = self.host["process"]
+        self.exe = Path(self.owner["executable"]).resolve()
         for relative in self.owned_paths():
             contained(self.vault, relative)
         signal.signal(signal.SIGINT, self.cancel)

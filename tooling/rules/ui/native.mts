@@ -22,6 +22,7 @@ import {
   restore,
   type FilesEvidence,
 } from '../matrix.mts';
+import { outsideControl } from '../scope-control.mts';
 import { authoringGuards } from './authoringGuards.mts';
 import { chatChecks } from './chat.mts';
 import {
@@ -33,10 +34,8 @@ import {
   constrained,
   description,
   groupName,
-  hostIdentity,
   incompleteName,
   plugin,
-  quit,
   read,
   requiredRule,
   save,
@@ -64,8 +63,9 @@ import {
 } from './form.mts';
 export { bind } from '../host.mts';
 
-export { identify, install, quit, restore };
-export const identity = (cfg: Config) => JSON.stringify(hostIdentity(cfg));
+export { afterReloadOwner, beforeReloadOwner } from '../retire.mts';
+export { identity, quit, restoreWindow } from '../window.mts';
+export { identify, install, restore };
 const modal = () => {
   const el = [...ownerDocument.querySelectorAll('.modal')].find(shown);
   ensure(el, 'Missing group modal');
@@ -225,7 +225,7 @@ async function replay(cfg: Config, recipes: Recipe[]) {
     writes: string[] = [],
     activity: boolean[] = [];
   const ref = application.vault.on('modify', (f) => {
-    if (f.path.startsWith(cfg.scope + '/')) writes.push(f.path);
+    if (f.path.startsWith(cfg.namespace + '/')) writes.push(f.path);
   });
   const off = plugin().rulesRuntime.subscribe(() =>
     activity.push(plugin().rulesRuntime.status.running),
@@ -280,6 +280,11 @@ export function exerciseRecipes(cfg: Config) {
       const env = { ...cfg, scope: c.scope },
         p = plugin();
       try {
+        const outside = outsideControl(c, cfg),
+          controlCfg = { ...cfg, scope: outside.scope };
+        await createNotes(outside.scenario, controlCfg);
+        await awaitSources(outside.scenario, controlCfg, p, true);
+        const controlBefore = inventory(outside.scenario, controlCfg);
         await createNotes(c, env);
         await awaitSources(c, env, p, true);
         const before = inventory(c, env),
@@ -289,7 +294,9 @@ export function exerciseRecipes(cfg: Config) {
         await settled(cfg, c);
         const after = inventory(c, env),
           count = automation(cfg).counts[rule.ruleId];
+        const controlAfter = inventory(outside.scenario, controlCfg);
         save(cfg, 'cases/' + c.id + '-bytes', {
+          outOfScope: { path: outside.scope, before: controlBefore, after: controlAfter },
           before,
           after,
           definition: rule.definition,
@@ -299,6 +306,10 @@ export function exerciseRecipes(cfg: Config) {
           count,
           expectedCount: c.expectedCount,
         });
+        ensure(
+          JSON.stringify(controlBefore) === JSON.stringify(controlAfter),
+          'Matching out-of-scope fixture changed',
+        );
         compareBytes(c, after);
         ensure(
           count === c.expectedCount,

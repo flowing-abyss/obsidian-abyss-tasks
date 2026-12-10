@@ -6,7 +6,6 @@ import {
   fs,
   hostState,
   ownerDocument,
-  ownerWindow,
   path,
   readRecord,
   remote,
@@ -14,6 +13,7 @@ import {
   type Config,
 } from '../host.mts';
 import { guard, inventory, json } from '../matrix.mts';
+import { outsideControl } from '../scope-control.mts';
 import {
   accessible,
   ensure,
@@ -65,18 +65,6 @@ export function storedFile(cfg: Config): RuleFile {
     path.join(cfg.vault, application.vault.configDir, 'plugins', 'abyss-tasks', 'automation.json'),
   );
 }
-export function hostIdentity(cfg: Config) {
-  guard(cfg);
-  return {
-    pid: requireValue(
-      remote.app.getAppMetrics().find((metric) => metric.type === 'Browser'),
-      'Main process',
-    ).pid,
-    profile: fs.realpathSync(remote.app.getPath('userData')),
-    vault: fs.realpathSync(application.vault.adapter.getBasePath()),
-    executable: remote.process.execPath,
-  };
-}
 async function goRules(cfg: Config) {
   guard(cfg);
   if (
@@ -101,7 +89,18 @@ export async function collection(cfg: Config) {
   await waitFor(() => named(panel(), 'New'), 'Rules collection');
 }
 export function allFiles(cfg: Config, recipes: ReturnType<typeof cases>) {
-  return Object.fromEntries(recipes.map((c) => [c.id, inventory(c, { ...cfg, scope: c.scope })]));
+  return Object.fromEntries(
+    recipes.map((c) => {
+      const control = outsideControl(c, cfg);
+      return [
+        c.id,
+        {
+          inScope: inventory(c, { ...cfg, scope: c.scope }),
+          outside: inventory(control.scenario, { ...cfg, scope: control.scope }),
+        },
+      ];
+    }),
+  );
 }
 export async function screenshot(cfg: Config, name: string) {
   guard(cfg);
@@ -163,18 +162,4 @@ export async function constrained(cfg: Config, action: () => Promise<void>) {
     await debug.sendCommand('Emulation.clearDeviceMetricsOverride');
     await pause(150);
   }
-}
-export function quit(cfg: Config) {
-  const details = hostIdentity(cfg);
-  // Refuse to quit a shared profile even if its active window is the correct dev vault.
-  const registered = JSON.parse(
-    fs.readFileSync(path.join(cfg.profile, 'obsidian.json'), 'utf8'),
-  ) as { vaults: Record<string, { path: string }> };
-  ensure(
-    Object.values(registered.vaults ?? {}).length === 1 &&
-      Object.values(registered.vaults).every((v) => fs.realpathSync(v.path) === cfg.vault),
-    'Offline proof requires a dedicated single-vault profile',
-  );
-  ownerWindow.setTimeout(() => remote.app.quit(), 300);
-  return JSON.stringify(details);
 }

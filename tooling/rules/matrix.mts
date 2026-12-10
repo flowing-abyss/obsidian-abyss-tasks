@@ -3,6 +3,8 @@ import type { RuleRunReport } from '../../src/rules/RulesRuntime';
 import type { SubtaskSnapshot, TaskSnapshot } from '../../src/tasks';
 import type { MatrixCase } from './cases.mts';
 import { generateCases } from './cases.mts';
+import { runColdArchive } from './coldArchive.mts';
+import { verifyCoverage } from './coverage.mts';
 import {
   application,
   diagnostic,
@@ -16,7 +18,12 @@ import {
   type Config,
   type NativePlugin,
 } from './host.mts';
+import { runNativeLifecycle } from './lifecycle.mts';
+import { retirePlugin } from './retire.mts';
+import { outsideControl } from './scope-control.mts';
+import { maximizeWindow, processIdentity, windowState } from './window.mts';
 export { bind } from './host.mts';
+export { identity, quit, restoreWindow } from './window.mts';
 export {
   automation,
   awaitSources,
@@ -75,6 +82,13 @@ interface CaseLog {
   actual?: FilesEvidence;
   modificationEvents?: Write[];
   passed?: boolean;
+  outOfScope?: {
+    path: string;
+    before: FilesEvidence;
+    after: FilesEvidence;
+    replay: FilesEvidence;
+    writes: Write[];
+  };
 }
 interface Summary {
   started: string;
@@ -265,6 +279,18 @@ function nodes(plugin: NativePlugin, cfg: Config, c: MatrixCase) {
     ]),
   );
 }
+async function removeCaseFolder(scope: string, c: MatrixCase) {
+  const folder = application.vault.getAbstractFileByPath(scope);
+  if (!folder) return;
+  const files = application.vault.getFiles().filter((f) => f.path.startsWith(scope + '/'));
+  check(
+    files.every((f) =>
+      Object.prototype.hasOwnProperty.call(c.files, f.path.slice(scope.length + 1)),
+    ),
+    'Unowned file in case folder',
+  );
+  await application.vault.delete(folder, true);
+}
 async function perform(c: MatrixCase, cfg: Config, plugin: NativePlugin): Promise<Result> {
   const store = plugin.rulesStore,
     runtime = plugin.rulesRuntime,
@@ -283,16 +309,22 @@ async function perform(c: MatrixCase, cfg: Config, plugin: NativePlugin): Promis
     dynamicChecks: c.dynamic,
     errors: [],
   };
+  const outside = outsideControl(c, cfg),
+    controlCfg = { ...cfg, scope: outside.scope };
   let phase = 'creating',
     subscription;
   try {
+    await createNotes(outside.scenario, controlCfg);
+    await awaitSources(outside.scenario, controlCfg, plugin, true);
+    const controlBefore = inventory(outside.scenario, controlCfg);
     await createNotes(c, cfg);
     await awaitSources(c, cfg, plugin, true);
     const before = inventory(c, cfg);
     log.before = before;
     phase = 'automatic';
     subscription = application.vault.on('modify', (f) => {
-      if (f.path.startsWith(cfg.scope + '/')) writes.push({ phase, path: f.path });
+      if (f.path.startsWith(cfg.scope + '/') || f.path.startsWith(outside.scope + '/'))
+        writes.push({ phase, path: f.path });
     });
     const entry = await store.addRule(c.definition);
     await store.setEnabled(c.definition.id, entry.revision, true);
@@ -320,12 +352,28 @@ async function perform(c: MatrixCase, cfg: Config, plugin: NativePlugin): Promis
       )
         log.errors.push('Unchanged note was rewritten: ' + key);
     }
+    const controlAfter = inventory(outside.scenario, controlCfg);
     phase = 'replay';
     const replay = await runtime.runAll();
     await runtime.idle();
     await awaitSources(c, cfg, plugin, false);
     const again = inventory(c, cfg),
       savedAgain = automation(cfg);
+    const controlReplay = inventory(outside.scenario, controlCfg),
+      controlWrites = writes.filter((w) => w.path.startsWith(outside.scope + '/'));
+    log.outOfScope = {
+      path: outside.scope,
+      before: controlBefore,
+      after: controlAfter,
+      replay: controlReplay,
+      writes: controlWrites,
+    };
+    if (
+      JSON.stringify(controlBefore) !== JSON.stringify(controlAfter) ||
+      JSON.stringify(controlBefore) !== JSON.stringify(controlReplay) ||
+      controlWrites.length
+    )
+      log.errors.push('Matching out-of-scope fixture changed');
     log.replay = {
       report: replay,
       storedCounts: savedAgain.counts,
@@ -354,29 +402,21 @@ async function perform(c: MatrixCase, cfg: Config, plugin: NativePlugin): Promis
     const enabled = store.state.rules.find((e) => e.definition.id === c.id);
     if (enabled) await store.removeRule(c.id, enabled.revision);
     await runtime.idle();
-    const folder = application.vault.getAbstractFileByPath(cfg.scope);
-    if (folder) {
-      const actual = application.vault
-        .getFiles()
-        .filter((f) => f.path.startsWith(cfg.scope + '/'))
-        .map((f) => f.path.slice(cfg.scope.length + 1));
-      check(
-        actual.every((k) => Object.prototype.hasOwnProperty.call(c.files, k)),
-        'Unowned file in case folder',
-      );
-      await application.vault.delete(folder, true);
-    }
+    await removeCaseFolder(outside.scope, outside.scenario);
+    await removeCaseFolder(cfg.scope, c);
     log.passed = log.errors.length === 0;
     json(file, log);
   }
   return { id: c.id, group: c.group, passed: log.errors.length === 0, errors: log.errors };
 }
-function identify(cfg: Config) {
+async function identify(cfg: Config) {
   guard(cfg);
   const original = application.plugins.plugins[id];
   check(original, 'Original plugin not enabled');
   check(!application.vault.getAbstractFileByPath(cfg.namespace), 'QA namespace exists');
   const data = {
+    window: cfg.maximizeWindow ? await maximizeWindow(cfg) : windowState(),
+    process: processIdentity(cfg),
     layout: application.workspace.getLayout(),
     recent: application.workspace.recentFileTracker.serialize(),
     enabled: true,
@@ -393,7 +433,7 @@ async function install(cfg: Config) {
   guard(cfg);
   const dir = path.join(cfg.vault, application.vault.configDir, 'plugins', id);
   for (const l of application.workspace.getLeavesOfType('task-calendar-panel')) l.detach();
-  await application.plugins.disablePlugin(id);
+  await retirePlugin();
   for (const name of [
     'main.js',
     'manifest.json',
@@ -433,6 +473,7 @@ function start(cfg: Config) {
     cases.length > 0 && new Set(cases.map((c) => c.id)).size === cases.length,
     'Invalid case roster',
   );
+  json(path.join(cfg.out, 'coverage.json'), verifyCoverage(full));
   const summary: Summary = {
     started: /* @__PURE__ */ new Date().toISOString(),
     bundle: cfg.bundle,
@@ -456,6 +497,13 @@ function start(cfg: Config) {
         progress(c.id);
         summary.results.push(await perform(c, cfg, p));
       }
+      if (!cfg.filter) {
+        progress('lifecycle');
+        const lifecycle = await runNativeLifecycle(cfg);
+        json(path.join(cfg.out, 'lifecycle.json'), lifecycle);
+        progress('cold archive');
+        await runColdArchive(cfg);
+      }
     } catch (e) {
       summary.runnerError = diagnostic(e);
     } finally {
@@ -477,7 +525,7 @@ async function restore(cfg: Config) {
   const dir = path.join(application.vault.configDir, 'plugins', id),
     original = path.join(cfg.temp, 'original', dir);
   for (const l of application.workspace.getLeavesOfType('task-calendar-panel')) l.detach();
-  await application.plugins.disablePlugin(id);
+  await retirePlugin();
   const folder = application.vault.getAbstractFileByPath(cfg.namespace);
   if (folder) await application.vault.delete(folder, true);
   for (const name of [

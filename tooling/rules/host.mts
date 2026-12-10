@@ -13,6 +13,7 @@ export interface Config {
   scope: string;
   namespace: string;
   filter?: string;
+  maximizeWindow?: boolean;
   bundle: string;
   protocol: string;
   css?: string;
@@ -42,14 +43,44 @@ interface NativeApplication extends App {
     disablePlugin(id: string): Promise<void>;
   };
 }
+interface Bounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export interface HostWindowState {
+  bounds: Bounds;
+  normal: Bounds;
+  maximized: boolean;
+  focused: boolean;
+  visible: boolean;
+  theme: string;
+  viewport: number[];
+}
 interface ElectronRemote {
   app: {
     getPath(key: string): string;
     getVersion(): string;
     getAppMetrics(): { type: string; pid: number }[];
     quit(): void;
+    focus(options: { steal: boolean }): void;
   };
   process: { execPath: string };
+  getCurrentWindow(): {
+    getBounds(): Bounds;
+    getNormalBounds(): Bounds;
+    isMaximized(): boolean;
+    isFocused(): boolean;
+    isVisible(): boolean;
+    maximize(): void;
+    unmaximize(): void;
+    setBounds(bounds: Bounds, animate: boolean): void;
+    show(): void;
+    focus(): void;
+    blur(): void;
+    hide(): void;
+  };
   getCurrentWebContents(): {
     debugger: {
       isAttached(): boolean;
@@ -94,6 +125,8 @@ export function diagnostic(error: unknown): string {
 }
 
 export interface HostState {
+  window: HostWindowState;
+  process: { pid: number; executable: string; profile: string; vault: string };
   layout: unknown;
   recent: unknown;
   enabled: boolean;
