@@ -94,6 +94,7 @@ it('exercises the native lifecycle protocol against checked Markdown commands an
     expect(report.cascade.counts).toEqual([1, 1]);
     expect(report.stale.outcome).toBe('stale');
     expect(report.rollover.counts).toEqual([0, 1]);
+    expect(report.timer.counts).toEqual([1]);
     expect(report.replay.changed).toBe(0);
     expect(store.state.rules).toHaveLength(0);
   } finally {

@@ -67,6 +67,15 @@ describe('reconciling enabled rules', () => {
     expect(result.intents.filter((i) => i.field === 'tags')).toHaveLength(4);
     expect(result.issues).toEqual([]);
   });
+  it('reserves the timer for the first eligible match when the done task comes first', () => {
+    const timer = rule('work', [{ kind: 'startTimer', id: 'start' }]);
+    const done = { ...task, id: 'done', status: 'x' };
+    const open = { ...task, id: 'open', line: 1 };
+    const planned = reconcileRules(input([timer], [open, done]));
+    expect(planned.intents).toMatchObject([{ targetId: 'open', field: 'running', after: true }]);
+    const occupied = { ...input([timer], [open, { ...done, running: true }]), runningCount: 1 };
+    expect(reconcileRules(occupied).intents).toEqual([]);
+  });
   it('applies the final desired value of ordered actions to the same field only once', () => {
     const ordered = rule('order', [
       { kind: 'setPriority', id: 'mid', value: 'B' },

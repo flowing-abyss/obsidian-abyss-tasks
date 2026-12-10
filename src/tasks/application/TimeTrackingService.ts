@@ -4,6 +4,7 @@ import { rebaseTaskNode, taskNodeChain, taskNodeRootRef } from '../domain/taskCo
 import type { TaskResolution } from '../domain/taskReconciliation';
 import {
   MINIMUM_TRACKED_MS,
+  isTrackingComplete,
   timeEntryRef,
   type TimeEntrySnapshot,
   type TrackedEntry,
@@ -25,7 +26,7 @@ import type {
 import type { TaskDiagnosticSink } from './TaskDependencyService';
 import type { TaskEditCommand, TaskPreparedRootEdit } from './TaskRepository';
 import type { CompletionFollowUpDetails } from './TaskStatusMutationApi';
-import { type TaskWriteCheck, withTaskWriteCheck } from './TaskWriteCheck';
+import { withTaskWriteCheck, type TaskWriteCheck } from './TaskWriteCheck';
 
 /** A session shorter than this leaves no trace, so a mistaken start costs the note nothing. */
 export { MINIMUM_TRACKED_MS } from '../domain/timeTracking';
@@ -595,6 +596,6 @@ export class TimeTrackingService {
 
   private isCompleted_abyssPrivate(node: TaskSnapshot | SubtaskSnapshot): boolean {
     const status = this.statusOf_abyssPrivate(node.statusSymbol);
-    return status === 'done' || status === 'cancelled';
+    return isTrackingComplete(status);
   }
 }

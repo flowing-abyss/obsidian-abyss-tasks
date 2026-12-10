@@ -1,4 +1,5 @@
 import { sameTag } from '../markdown/tagSyntax';
+import { isTrackingComplete } from '../tasks/domain/timeTracking';
 import { ruleStatus, type RuleFact, type RuleWorld } from './ruleFacts';
 import { matchCondition, type Match } from './ruleMatching';
 import { related, resolveRuleDate } from './ruleRelations';
@@ -165,9 +166,12 @@ function effect(
     emit(step, f, { field: 'archive', before: false, after: true });
     return;
   }
-  if (a.kind === 'startTimer' && !f.running && step.ctx.runningCount > 0) {
-    skip(step, 'Another task has a running timer.');
-    return;
+  if (a.kind === 'startTimer' && !f.running) {
+    if (isTrackingComplete(ruleStatus(step.ctx.world, f.status)?.type ?? 'todo')) return;
+    if (step.ctx.runningCount > 0) {
+      skip(step, 'Another task has a running timer.');
+      return;
+    }
   }
   emit(step, f, { field: 'running', before: f.running, after: a.kind === 'startTimer' });
 }

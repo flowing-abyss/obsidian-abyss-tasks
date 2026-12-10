@@ -51,6 +51,46 @@ it('projects identical source siblings and their own comments into distinct occu
   expect(new Set(children.map((node) => node.id)).size).toBe(2);
   expect(projected.refs.size).toBe(4);
 });
+it('previews timer starts only on statuses the tracking command can start', () => {
+  const match = {
+    id: 'work',
+    kind: 'predicate',
+    field: 'tags',
+    op: 'has',
+    value: '#work',
+  } as const;
+  const start = { id: 'start', kind: 'startTimer' } as const;
+  const stop = { id: 'stop', kind: 'stopTimer' } as const;
+  const statuses = [
+    ...exampleRuleStatuses,
+    { symbol: 'f', name: 'Filed', type: 'done' },
+    { symbol: 'c', name: 'Abandoned', type: 'cancelled' },
+  ] as const;
+  function preview(status: string, running: boolean, ...actions: RuleAction[]) {
+    const world = createRuleWorld(
+      [fact('t', { status, running, tags: ['#work'] })],
+      '2026-12-10',
+      statuses,
+    );
+    return evaluateRule(definition(match, ...actions), world, 't', true).intents;
+  }
+  for (const symbol of ['x', 'X', '-', 'f', 'c']) {
+    expect(preview(symbol, false, start)).toEqual([]);
+    expect(preview(symbol, true, start)).toEqual([]);
+    expect(preview(symbol, true, stop)).toMatchObject([{ field: 'running', after: false }]);
+  }
+  for (const symbol of [' ', '/', '?', 'r', '~'])
+    expect(preview(symbol, false, start)).toMatchObject([{ field: 'running', after: true }]);
+  expect(
+    preview(' ', false, { id: 'finish', kind: 'setStatus', target: 'self', value: 'f' }, start),
+  ).toMatchObject([{ field: 'status', after: 'f' }]);
+  expect(
+    preview('f', false, { id: 'reopen', kind: 'setStatus', target: 'self', value: ' ' }, start),
+  ).toMatchObject([
+    { field: 'status', after: ' ' },
+    { field: 'running', after: true },
+  ]);
+});
 it('rejects malformed, oversized and cyclic definitions and retired configured symbols', () => {
   const rule = expectDefined(ruleExamples[3]);
   for (const malformed of [

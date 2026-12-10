@@ -15,6 +15,7 @@ const fixture = {
   'grant.md': '- [x] Clearance 🆔 qa7pmt\n',
   'target.md': '- [ ] Launch ⛔ qa7pmt\n',
   'day.md': '- [ ] Review 📅 2030-12-31\n',
+  'timer.md': '- [x] Finished #work\n- [ ] Available #work\n',
   'sentinel.md': '- [ ] Prepare launch 📅 2030-12-31\n',
 };
 type Note = keyof typeof fixture;
@@ -23,7 +24,12 @@ const revised = '- [ ] Clearance withdrawn by author 🆔 qa7pmt\n';
 function ensure(condition: boolean, message: string): asserts condition {
   if (!condition) throw Error('Rules lifecycle: ' + message);
 }
-function classify(id: string, path: string, condition: RuleCondition, tag: string): RuleDefinition {
+function scopedRule(
+  id: string,
+  path: string,
+  condition: RuleCondition,
+  action: RuleDefinition['then'][number],
+): RuleDefinition {
   return {
     id,
     name: id,
@@ -36,7 +42,7 @@ function classify(id: string, path: string, condition: RuleCondition, tag: strin
         condition,
       ],
     },
-    then: [{ id: 'then', kind: 'addTag', value: tag }],
+    then: [action],
   };
 }
 
@@ -98,17 +104,17 @@ class NativeCases {
   }
   async cascade() {
     const path = this.path('cascade.md');
-    const first = classify(
+    const first = scopedRule(
       'qa-cascade-first',
       path,
       { id: 'name', kind: 'predicate', field: 'title', op: 'equals', value: 'Prepare launch' },
-      '#stage',
+      { id: 'then', kind: 'addTag', value: '#stage' },
     );
-    const second = classify(
+    const second = scopedRule(
       'qa-cascade-second',
       path,
       { id: 'stage', kind: 'predicate', field: 'tags', op: 'has', value: '#stage' },
-      '#ready',
+      { id: 'then', kind: 'addTag', value: '#ready' },
     );
     await this.enable(second);
     const before = await this.state('cascade.md');
@@ -123,7 +129,7 @@ class NativeCases {
     return { before, after, counts };
   }
   async stale() {
-    const rule = classify(
+    const rule = scopedRule(
       'qa-guarded',
       this.path('target.md'),
       {
@@ -133,7 +139,7 @@ class NativeCases {
         quantifier: 'all',
         where: { id: 'done', kind: 'predicate', field: 'category', op: 'equals', value: 'done' },
       },
-      '#allowed',
+      { id: 'then', kind: 'addTag', value: '#allowed' },
     );
     const write = this.at.write;
     let outcome: RuleWriteOutcome | undefined,
@@ -175,7 +181,7 @@ class NativeCases {
     let day = '2030-12-31';
     this.at.today = () => day;
     try {
-      const rule = classify(
+      const rule = scopedRule(
         'qa-midnight',
         this.path('day.md'),
         {
@@ -185,7 +191,7 @@ class NativeCases {
           op: 'before',
           value: { source: 'today' },
         },
-        '#late',
+        { id: 'then', kind: 'addTag', value: '#late' },
       );
       const before = await this.state('day.md');
       await this.enable(rule);
@@ -207,6 +213,26 @@ class NativeCases {
     } finally {
       this.at.today = today;
     }
+  }
+  async timer() {
+    const rule = scopedRule(
+      'qa-timer',
+      this.path('timer.md'),
+      { id: 'work', kind: 'predicate', field: 'tags', op: 'has', value: '#work' },
+      { id: 'start', kind: 'startTimer' },
+    );
+    await this.enable(rule);
+    const after = await this.state('timer.md'),
+      counts = await this.counts(rule.id);
+    const remaining = after.text.slice(fixture['timer.md'].length);
+    ensure(
+      after.text.startsWith(fixture['timer.md']) &&
+        /^[ \t]+- \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2}) →\n$/u.test(remaining) &&
+        counts[0] === 1,
+      'timer was not started exactly once under the eligible task: ' +
+        JSON.stringify({ after, counts }),
+    );
+    return { after, counts };
   }
   async replay() {
     const snapshot = async () =>
@@ -256,12 +282,13 @@ export async function runNativeLifecycle(cfg: Config) {
     const cascade = await h.cascade(),
       stale = await h.stale(),
       rollover = await h.rollover(),
+      timer = await h.timer(),
       replay = await h.replay();
     ensure(
       JSON.stringify(sentinel) === JSON.stringify(await h.state('sentinel.md')),
       'sentinel changed',
     );
-    return { cascade, stale, rollover, replay, sentinel };
+    return { cascade, stale, rollover, timer, replay, sentinel };
   } finally {
     for (const row of plugin.rulesStore.state.rules)
       if (h.added.has(row.definition.id))
