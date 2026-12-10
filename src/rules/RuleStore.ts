@@ -8,6 +8,7 @@ import {
   type RuleFolder,
   type StoredRule,
 } from './ruleFile';
+import { moveRuleItem, type RuleOrderSide } from './ruleOrder';
 import type { RuleDefinition, RuleIssue } from './ruleSchema';
 
 /** Storage is bound to the single plugin-owned automation.json in the composition root. */
@@ -376,6 +377,13 @@ export class RulesStore {
       { ...entry, enabled, revision: entry.revision + 1 },
       'rules',
     );
+  }
+
+  async moveRule(id: string, anchorId: string, side: RuleOrderSide): Promise<void> {
+    const current = this.file_abyssPrivate;
+    const rules = moveRuleItem(current.rules, this.get(id), this.get(anchorId), side);
+    if (rules !== current.rules) await this.changed_abyssPrivate({ ...current, rules }, 'rules');
+    else if (!this.state.saved) await this.save();
   }
 
   async removeRule(id: string, expected: number): Promise<void> {

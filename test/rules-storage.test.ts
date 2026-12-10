@@ -64,6 +64,78 @@ describe('Rules configuration', () => {
     expect(JSON.parse(h.bytes() ?? 'null')).toHaveProperty('groups', []);
   });
 
+  it('moves stored entries by their current IDs without revising definitions or losing a concurrent edit', async () => {
+    const entries = ['one', 'two', 'three'].map((id, i) => ({
+      definition: { ...rule(), id },
+      revision: i + 1,
+      enabled: true,
+      runCount: i,
+      extension: id,
+    }));
+    const h = setup(JSON.stringify({ version: 1, groups: [], rules: entries, vendor: 'keep' }));
+    await h.store.load();
+    const before = h.store.state.rules;
+    const editing = h.store.editRule({ ...rule('Updated'), id: 'two' }, 2);
+    const moving = h.store.moveRule('three', 'one', 'before');
+    await Promise.all([editing, moving]);
+    const expected = [
+      entries[2],
+      entries[0],
+      {
+        ...entries[1],
+        revision: 3,
+        definition: { ...rule('Updated'), id: 'two' },
+      },
+    ];
+    expect(JSON.parse(h.bytes() ?? 'null')).toEqual({
+      version: 1,
+      groups: [],
+      vendor: 'keep',
+      rules: expected,
+    });
+    expect(before.map((r) => [r.definition.id, r.revision])).toEqual([
+      ['one', 1],
+      ['two', 2],
+      ['three', 3],
+    ]);
+    const reopened = setup(h.bytes());
+    await reopened.store.load();
+    expect(reopened.store.state.rules).toEqual(expected);
+    const calls = h.write.mock.calls.length;
+    await h.store.moveRule('three', 'one', 'before');
+    await h.store.moveRule('one', 'one', 'after');
+    await expect(h.store.moveRule('gone', 'one', 'after')).rejects.toThrow();
+    await expect(h.store.moveRule('one', 'gone', 'before')).rejects.toThrow();
+    expect(h.write).toHaveBeenCalledTimes(calls);
+  });
+  it('keeps a failed move pending for retry with the next counter update', async () => {
+    const h = setup();
+    await h.store.load();
+    await h.store.addRule(rule(), [{ ...rule(), id: 'second' }]);
+    const original = h.bytes();
+    h.write.mockRejectedValueOnce(Error('Disk full'));
+    await expect(h.store.moveRule('reading', 'second', 'after')).rejects.toThrow('Disk full');
+    expect(h.bytes()).toEqual(original);
+    expect(h.store.state.saved).toBe(false);
+    await h.store.recordFixes(new Map([['reading', 1]]));
+    const reopened = setup(h.bytes());
+    await reopened.store.load();
+    expect(reopened.store.state.rules.map((r) => [r.definition.id, r.runCount])).toEqual([
+      ['second', 0],
+      ['reading', 1],
+    ]);
+  });
+  it('retries a repeated move when its earlier save failed', async () => {
+    const h = setup();
+    await h.store.load();
+    await h.store.addRule(rule(), [{ ...rule(), id: 'two' }]);
+    h.write.mockRejectedValueOnce(Error('Disk full'));
+    await expect(h.store.moveRule('two', 'reading', 'before')).rejects.toThrow('Disk full');
+    await h.store.moveRule('two', 'reading', 'before');
+    const reopened = setup(h.bytes());
+    await reopened.store.load();
+    expect(reopened.store.state.rules.map((r) => r.definition.id)).toEqual(['two', 'reading']);
+  });
   it('creates a group and assigns its first rule in one save, then removes only the abandoned group', async () => {
     const h = setup();
     await h.store.load();
