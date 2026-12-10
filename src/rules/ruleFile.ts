@@ -7,6 +7,8 @@ export interface RuleFolder {
 }
 
 export interface PendingRuleArchive {
+  readonly sourceDigest?: string;
+  readonly sourceLength?: number;
   readonly token: string;
   readonly source: string;
   readonly line: number;
@@ -128,6 +130,8 @@ function pendingArchive(value: unknown): value is PendingRuleArchive {
     value['token'].length > 0 &&
     string(value['source']) &&
     natural(value['line']) &&
+    optionalText(value['sourceDigest']) &&
+    (value['sourceLength'] === undefined || natural(value['sourceLength'])) &&
     string(value['destination'])
   );
 }

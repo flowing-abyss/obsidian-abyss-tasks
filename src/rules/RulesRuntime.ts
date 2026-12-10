@@ -1,4 +1,5 @@
-import type { TaskAcceptedOccurrenceChange, TaskSnapshot } from '../tasks';
+import type { TaskAcceptedOccurrenceChange, TaskNodeRef, TaskSnapshot } from '../tasks';
+import { RuleArchiveSources, type ArchiveWitness } from './RuleArchiveSources';
 import type { RuleCompute } from './RuleComputer';
 import { RuleFactIndex } from './RuleFactIndex';
 import { RuleRunOccurrences } from './RuleRunOccurrences';
@@ -104,6 +105,7 @@ function tally(wave: Wave, intent: RuleIntent, occurrence: string): void {
 /** Coalesces accepted Markdown changes. No parsing, worker or traversal runs in an index callback. */
 export class RulesRuntime {
   private readonly index: RuleFactIndex;
+  private readonly archiveSources: RuleArchiveSources;
   private readonly dirty = new Map<string, boolean>();
   private readonly archiveTokens = new Set<string>();
   private globalReads = new Set<string>();
@@ -126,6 +128,7 @@ export class RulesRuntime {
   private previous: RuleRunReport = emptyReport;
   constructor(private readonly ports: RuntimePorts) {
     this.index = new RuleFactIndex(ports.resolve);
+    this.archiveSources = new RuleArchiveSources(ports);
     this.unsubscribe = ports.store.subscribe((event) => {
       if (event === 'rules' || event === 'storage') this.configure();
       if (event === 'archive' && this.work === undefined) {
@@ -474,16 +477,19 @@ export class RulesRuntime {
   private archiveJournal(
     entry: StoredRule,
     target: RuleFact,
+    witness: ArchiveWitness | undefined,
   ): RuleArchiveJournal & { destination?: string; close(): void } {
     let token: string | undefined;
     const journal: RuleArchiveJournal & { destination?: string; close(): void } = {
       before: async (path) => {
+        if (witness === undefined) throw Error('The archive source could not be identified.');
         token = this.ports.id();
         this.archiveTokens.add(token);
         journal.destination = path;
         await this.ports.store.beginArchive(entry.definition.id, entry.revision, {
           token,
           source: target.filePath,
+          ...witness,
           line: target.line,
           destination: path,
         });
@@ -508,12 +514,16 @@ export class RulesRuntime {
     );
     const target = this.index.get(intent.targetId);
     if (entry === undefined || target === undefined) return false;
-    if (this.archiveHeld(intent, target, wave)) return false;
     const ref = this.index.ref(target);
     if (ref === undefined || !this.current(ctx, group)) return false;
+    let witness: ArchiveWitness | undefined;
+    if (intent.field === 'archive') {
+      witness = await this.archiveWitness(intent.ruleId, ref, wave);
+      if (witness === undefined) return false;
+    }
     const occurrence = wave.occurrences.token(ref);
     if (!canAttempt(wave, intent, occurrence)) return false;
-    const journal = this.archiveJournal(entry, target);
+    const journal = this.archiveJournal(entry, target, witness);
     const guard = (): boolean =>
       this.canRead(intent.ruleId) &&
       this.current(ctx, group, journal.destination) &&
@@ -532,17 +542,28 @@ export class RulesRuntime {
     if (replan) return true;
     return this.changedOutside(ctx.stamp, target.filePath, journal.destination);
   }
-  private archiveHeld(intent: RuleIntent, target: RuleFact, wave: Wave): boolean {
-    if (
-      intent.field !== 'archive' ||
-      !this.ports.store.state.rules.some((rule) => rule.pendingArchive?.source === target.filePath)
-    )
-      return false;
-    wave.issues.set(
-      intent.ruleId,
-      `Inspect the pending archive from ${target.filePath} before archiving more tasks from this file.`,
-    );
-    return true;
+  private async archiveWitness(
+    ruleId: string,
+    ref: TaskNodeRef,
+    wave: Wave,
+  ): Promise<ArchiveWitness | undefined> {
+    if (ref.type !== 'task') return undefined;
+    const witness = await this.archiveSources.capture(ref.ref);
+    if (witness === undefined) return undefined;
+    for (const rule of this.ports.store.state.rules) {
+      const marker = rule.pendingArchive;
+      if (
+        marker === undefined ||
+        !(await this.archiveSources.holds(marker, ref.ref.filePath, witness, this.clock))
+      )
+        continue;
+      wave.issues.set(
+        ruleId,
+        `Inspect the pending archive from ${marker.source} before archiving this task.`,
+      );
+      return undefined;
+    }
+    return witness;
   }
   private accept(
     outcome: RuleWriteOutcome,

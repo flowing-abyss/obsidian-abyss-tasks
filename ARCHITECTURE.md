@@ -131,8 +131,11 @@ once per reconciliation pass. Task data and worker results live in memory.
 
 [RulesStore](src/rules/RuleStore.ts) serializes writes to `automation.json` and verifies the previous
 contents. A manually edited enabled rule pauses while its conditions or actions change. Closing a
-valid draft resumes it. A pending archive records the source, destination and operation token.
-Every archive rule holds that source file until the user inspects an uncertain copy and resumes it.
+valid draft resumes it. A pending archive records the source, destination, operation token, and the length and
+SHA-256 digest of the accepted task block. Until the user inspects the copy and resumes the rule,
+automatic archives hold the source file and matching blocks at other paths. Other sources can
+proceed when the original block is identifiable. An older marker without a digest, or a block
+that can no longer be found, holds all automatic archives until inspection.
 
 The [Rules surface](src/panels/rules/RulesSurface.ts) owns the list, open editor and its edit lease.
 The right pane builds one synthetic task family from the draft and previews it with the same

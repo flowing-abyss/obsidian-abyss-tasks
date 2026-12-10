@@ -68,6 +68,7 @@ async function fixture(
   await store.load();
   return {
     h,
+    bytes: () => bytes,
     native,
     write,
     store,
@@ -135,7 +136,7 @@ it('preserves canonical ambiguity for byte-identical archive sources', async () 
   expect(f.store.state.rules[0]?.runCount).toBe(0);
 });
 
-it('holds a source with an interrupted copy across a cold start and an overlapping archive rule', async () => {
+it('holds legacy unwitnessed archive sources until inspection across a cold start', async () => {
   const definition = expectDefined(ruleExamples[12]);
   const first = {
     definition,
@@ -162,9 +163,9 @@ it('holds a source with an interrupted copy across a cold start and an overlappi
   );
   await f.runtime.runAll();
   expect(await f.h.read(path)).toBe(`# A line inserted by sync\n${row}`);
-  expect(await f.h.read('another.md')).toBe('');
+  expect(await f.h.read('another.md')).toBe('- [x] Independent #archive\n');
   expect((await f.h.read(archive)).split(row)).toHaveLength(2);
-  expect(f.store.state.rules.map((r) => r.runCount)).toEqual([0, 1]);
+  expect(f.store.state.rules.map((r) => r.runCount)).toEqual([0, 0]);
   expect((await f.runtime.runAll()).changed).toBe(0);
   await expect(f.store.removeRule(definition.id, 1)).rejects.toThrow(/archive/iu);
   await f.h.external(path, '# Archive copy inspected\n');
@@ -173,6 +174,51 @@ it('holds a source with an interrupted copy across a cold start and an overlappi
   expect((await f.h.read(archive)).split(row)).toHaveLength(2);
 });
 
+it.each(['renamed', 'missing'] as const)(
+  'uses the interrupted native archive witness after the source is %s offline',
+  async (location) => {
+    const definition = expectDefined(ruleExamples[12]);
+    const source = '- [x] Copy #archive\n\t- [ ] Keep this subtree\n';
+    const independent = '- [x] Copy #archive\n\t- [ ] Distinct subtree\n';
+    const initial = await fixture(source);
+    let current = true;
+    const process = initial.h.app.vault.process.bind(initial.h.app.vault);
+    vi.spyOn(initial.h.app.vault, 'process').mockImplementation(async (file, callback) => {
+      if (file.path === path) current = false;
+      return process(file, callback);
+    });
+    initial.write.mockImplementation(async (...[intent, ref, comment, guard, journal]) =>
+      initial.native(intent, ref, comment, () => guard() && current, journal),
+    );
+    await initial.enable(definition);
+    const bytes = expectDefined(initial.bytes());
+    const marker = expectDefined(initial.store.state.rules[0]?.pendingArchive);
+    expect(await initial.h.read(path)).toBe(source);
+    const copied = await initial.h.read(archive);
+    expect(copied).toContain(source);
+    expect(bytes).not.toContain('Keep this subtree');
+    initial.runtime.dispose();
+    initial.store.dispose();
+    const relocated = 'renamed.md';
+    const f = await fixture('# Old path reused\n', bytes, {
+      ...(location === 'renamed' && { [relocated]: source }),
+      'unrelated.md': independent,
+      [archive]: copied,
+    });
+    await f.enable({ ...definition, id: 'another-archive' });
+    if (location === 'renamed') {
+      expect(await f.h.read(relocated)).toBe(source);
+      expect(await f.h.read('unrelated.md')).toBe('');
+      expect(await f.h.read(archive)).toBe(copied + independent);
+    } else {
+      expect(await f.h.read('unrelated.md')).toBe(independent);
+      expect(await f.h.read(archive)).toBe(copied);
+    }
+    expect(f.store.state.rules.map((r) => r.runCount)).toEqual([0, location === 'renamed' ? 1 : 0]);
+    expect((await f.runtime.runAll()).changed).toBe(0);
+    expect(marker.sourceDigest).toMatch(/^[0-9a-f]{64}$/u);
+  },
+);
 it('rechecks collateral conditions on another root in the edited file', async () => {
   const f = await fixture('- [ ] Plan 🆔 plan\n- [ ] Work ⛔ plan');
   f.write.mockImplementationOnce(async (...args) => {
