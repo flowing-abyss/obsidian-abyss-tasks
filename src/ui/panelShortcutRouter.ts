@@ -81,6 +81,9 @@ function dispatchAction(actions: PanelNavigationActions, action: ShortcutActionI
     openProjects: () => {
       actions.openProjects();
     },
+    openRules: () => {
+      actions.openRules();
+    },
     openStatistics: () => {
       actions.openStatistics();
     },
@@ -94,6 +97,18 @@ function dispatchAction(actions: PanelNavigationActions, action: ShortcutActionI
 export class PanelShortcutRouter {
   private destroyed = false;
   private readonly onKeyDown: (event: KeyboardEvent) => void;
+  private readonly onNativeBack = (event: Event): void => {
+    if (
+      event.defaultPrevented ||
+      !this.options.isActive() ||
+      this.options.nativeHostBlocks() ||
+      this.options.dismissNativeBack?.() !== true
+    )
+      return;
+    if (event.cancelable) event.preventDefault();
+    // Android dispatches a non-bubbling, non-cancelable backbutton on the document.
+    event.stopImmediatePropagation();
+  };
 
   constructor(
     private readonly options: {
@@ -107,18 +122,27 @@ export class PanelShortcutRouter {
       readonly registry: InteractionRegistry<ShortcutActionId>;
       readonly localSearchTarget?: () => LocalSearchFocusTarget | undefined;
       readonly nativeHostBlocks: () => boolean;
+      readonly dismissNativeBack?: () => boolean;
     },
   ) {
     this.onKeyDown = (event) => {
       this.route(event);
     };
     options.ownerDocument.addEventListener('keydown', this.onKeyDown, true);
+    if (options.dismissNativeBack !== undefined)
+      options.ownerDocument.defaultView?.addEventListener('backbutton', this.onNativeBack, true);
   }
 
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
     this.options.ownerDocument.removeEventListener('keydown', this.onKeyDown, true);
+    if (this.options.dismissNativeBack !== undefined)
+      this.options.ownerDocument.defaultView?.removeEventListener(
+        'backbutton',
+        this.onNativeBack,
+        true,
+      );
   }
 
   private route(event: KeyboardEvent): void {

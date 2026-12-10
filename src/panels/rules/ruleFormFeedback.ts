@@ -1,4 +1,5 @@
 import type { RuleIssue } from '../../rules/ruleSchema';
+import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { RuleIssueButton } from './RuleIssueButton';
 
 interface Row {
@@ -10,6 +11,7 @@ interface Row {
 
 export class RuleFormFeedback {
   private readonly rows = new Map<string, Row>();
+  constructor(private readonly ownership?: InteractionOwnershipPort) {}
   register(path: string, host: HTMLElement, label: string, controls: readonly HTMLElement[]): void {
     this.rows.set(path, { host, label, controls });
   }
@@ -24,7 +26,7 @@ export class RuleFormFeedback {
     for (const [path, row] of this.rows) {
       const list = messages.get(path);
       if (list !== undefined) {
-        row.issue ??= new RuleIssueButton(row.host, row.label, row.controls);
+        row.issue ??= new RuleIssueButton(row.host, row.label, this.ownership, row.controls);
         row.issue.update(list);
       } else if (row.issue !== undefined) {
         row.issue.dispose();

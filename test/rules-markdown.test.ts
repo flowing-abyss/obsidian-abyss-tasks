@@ -56,7 +56,26 @@ async function harness(
   return { ...h, target, journal };
 }
 
+it('explains why an empty replacement cannot erase the entire task title', async () => {
+  const h = await harness({ 'Tasks.md': '- [ ] Draft' });
+  expect(await h.target('Draft', { field: 'title', before: 'Draft', after: '' })).toEqual({
+    state: 'skipped',
+    message: 'Keep a nonempty task title on a single line.',
+  });
+});
+
 describe('rule writes through the task application', () => {
+  it.each(['revision-changed', 'semantics-changed'] as const)(
+    'leaves transient %s out of user-facing run diagnostics',
+    async (reason) => {
+      const h = await harness({ 'a.md': '- [ ] A\n' });
+      vi.spyOn(h.service, 'setCheckedStatus').mockResolvedValueOnce({ type: 'rejected', reason });
+      expect(await h.target('A', { field: 'status', before: ' ', after: 'x' })).toEqual({
+        state: 'stale',
+      });
+      expect(await h.read('a.md')).toBe('- [ ] A\n');
+    },
+  );
   it('retains the exact Markdown for stale, mismatched and already stopped timer requests', async () => {
     const original = '- [ ] Root\n  - [ ] Child\n';
     const h = await harness({ 'a.md': original });

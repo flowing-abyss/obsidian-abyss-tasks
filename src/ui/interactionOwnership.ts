@@ -39,13 +39,21 @@ export class InteractionRegistry<
     return owner;
   }
 
-  dismissLatest(): boolean {
+  private latestDismissal(topOnly: boolean): InteractionOwnerOptions<Action>['dismiss'] {
     for (const owner of [...this.owners].reverse()) {
-      if (owner.dismiss?.element.isConnected !== true) continue;
-      owner.dismiss.close();
-      return true;
+      if (owner.dismiss?.element.isConnected === true) return owner.dismiss;
+      if (topOnly && owner.dismiss === undefined && owner.blocksShortcuts) break;
     }
-    return false;
+    return undefined;
+  }
+
+  /** A scoped Back can close only the top interaction shared by the panel and that scope. */
+  dismissLatest<ChildAction extends string>(scope?: InteractionRegistry<ChildAction>): boolean {
+    const target = this.latestDismissal(scope !== undefined);
+    if (target === undefined || (scope !== undefined && scope.latestDismissal(true) !== target))
+      return false;
+    target.close();
+    return true;
   }
 
   allows(action: Action): boolean {

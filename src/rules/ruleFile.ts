@@ -129,7 +129,9 @@ function named(value: unknown): value is Record<string, unknown> {
 }
 
 function ruleFolder(value: unknown): value is RuleFolder {
-  return named(value) && optionalText(value['icon']);
+  if (!named(value) || !optionalText(value['icon'])) return false;
+  if (value['icon'] === '') delete value['icon'];
+  return true;
 }
 
 function pendingArchive(value: unknown): value is PendingRuleArchive {

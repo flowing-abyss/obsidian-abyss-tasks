@@ -2,6 +2,8 @@ import { setIcon } from 'obsidian';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
 import { createControlName, writeOptionalAttribute, writeText } from '../../ui/guardedDomWrites';
 
+import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
+
 interface IssueAction {
   label: string;
   run(): void;
@@ -20,6 +22,7 @@ export class RuleIssueButton {
   constructor(
     host: HTMLElement,
     private readonly label: string,
+    private readonly ownership: InteractionOwnershipPort | undefined,
     private readonly controls: readonly HTMLElement[] = [],
   ) {
     this.trigger = host.createEl('button', {
@@ -70,6 +73,7 @@ export class RuleIssueButton {
     this.popup = openAnchoredPopover({
       owner,
       boundary: owner,
+      ownership: this.ownership,
       anchor: this.trigger,
       preferred: 'below-end',
       cls: 'abyss-rule-issue-popover',

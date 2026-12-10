@@ -2,6 +2,7 @@ import { setIcon } from 'obsidian';
 import type { TaskPriority } from '../../tasks';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
 import { createControlName } from '../../ui/guardedDomWrites';
+import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { renderPriorityFlag } from '../../ui/priorityFlag';
 import { createViewOptionButton } from '../../ui/ViewOptionsPopover';
 
@@ -51,8 +52,11 @@ export function displayChoice(button: HTMLButtonElement, value: string, label: s
 }
 function decorateChoice(caption: HTMLElement | null, choice: Choice | undefined): void {
   if (caption === null || choice === undefined) return;
-  if (choice.priority !== undefined) caption.prepend(renderPriorityFlag(caption, choice.priority));
-  else if (choice.icon !== undefined) {
+  if (choice.priority !== undefined) {
+    const flag = renderPriorityFlag(caption, choice.priority);
+    flag.addClass('abyss-rule-choice-icon');
+    caption.prepend(flag);
+  } else if (choice.icon !== undefined) {
     const mark = caption.createSpan({
       cls: 'abyss-rule-choice-icon',
       attr: { 'aria-hidden': 'true' },
@@ -150,6 +154,7 @@ export class RulePickerPage {
 /** All rule choices share one owner-bound popover and its dismissal/focus behavior. */
 export class RuleChoicePicker {
   private active: AnchoredPopover | undefined;
+  constructor(private readonly ownership?: InteractionOwnershipPort) {}
   close(): void {
     this.active?.close(false);
   }
@@ -165,6 +170,7 @@ export class RuleChoicePicker {
       this.active = openAnchoredPopover({
         owner,
         boundary: owner,
+        ownership: this.ownership,
         anchor: button,
         preferred: 'below-start',
         cls: 'abyss-rule-picker',

@@ -85,7 +85,8 @@ export class CompactPaneAccess {
     const compact = this.#compactPaneElements;
     if (compact === undefined) return;
     controls.prepend(compact.leftButton);
-    controls.append(compact.rightButton);
+    if (this.#options.mode() === 'rules') header.prepend(compact.rightButton);
+    else controls.append(compact.rightButton);
     this.#syncButtonAvailability();
     this.#observeCompactHeader(header);
   }

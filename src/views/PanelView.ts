@@ -1230,13 +1230,21 @@ export class PanelView extends ItemView {
       ownerElement: this.contentEl,
       isActive: () => this.ownsPanelShortcuts_abyssPrivate(),
       isActionAvailable: (action) =>
-        action !== 'openStatistics' || this.statisticsSource_abyssPrivate !== undefined,
+        (action !== 'openStatistics' || this.statisticsSource_abyssPrivate !== undefined) &&
+        (action !== 'openRules' || this.rules_abyssPrivate !== undefined),
       settings: () => this.settings_abyssPrivate.shortcuts,
       platform: { mod: Platform.isMacOS ? 'meta' : 'ctrl' },
       actions: this.panelNavigation_abyssPrivate,
       registry: interactionRegistry,
       nativeHostBlocks: () => nativeInteractionBlocksPanelShortcuts(this.contentEl.ownerDocument),
       localSearchTarget: () => this.center_abyssPrivate.localSearchTarget(),
+      ...(Platform.isAndroidApp &&
+        this.rules_abyssPrivate !== undefined && {
+          dismissNativeBack: () => {
+            const scope = this.rulesSurface_abyssPrivate?.popovers;
+            return scope !== undefined && interactionRegistry.dismissLatest(scope);
+          },
+        }),
     });
     this.shortcutDocument_abyssPrivate = ownerDocument;
   }
@@ -1284,6 +1292,7 @@ export class PanelView extends ItemView {
     this.inspectorContent_abyssPrivate = saved;
     this.rulesSurface_abyssPrivate = new RulesSurface({
       app: this.app,
+      ownership: this.interactionRegistry_abyssPrivate,
       center: elements.center,
       right: elements.right,
       services,

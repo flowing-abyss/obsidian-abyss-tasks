@@ -255,7 +255,7 @@ function replacementIssue(input: Input, ctx: Validation): string | undefined {
     value = input['value'];
   const capture = typeof id === 'string' ? ctx.captures.get(id) : undefined;
   if (capture === undefined)
-    return 'In Find in, choose or add a title, description or comment condition with a valid match.';
+    return 'Choose a title, description or comment under “Find in” and enter the text or pattern to match.';
   if (!capture.consumes) return 'Use a search pattern that always matches at least one character.';
   if (!str(value)) return `Use at most ${String(c.limits.text)} characters in the replacement.`;
   if (!validReplacement(capture, value))

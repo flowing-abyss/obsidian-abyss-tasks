@@ -275,6 +275,33 @@ afterEach(() => {
 });
 
 describe('PanelView interaction ownership categories', () => {
+  it('only dismisses a scoped popup at the top of the panel’s active owners', () => {
+    const panel = new InteractionRegistry<'navigate'>();
+    const rules = new InteractionRegistry(panel);
+    const inspector = new InteractionRegistry(panel);
+    const rulesClose = vi.fn(),
+      inspectorClose = vi.fn();
+    const own = rules.acquire({
+      blocksShortcuts: true,
+      dismiss: { element: document.body.createDiv(), close: rulesClose },
+    });
+    const overlay = inspector.acquire({
+      blocksShortcuts: true,
+      dismiss: { element: document.body.createDiv(), close: inspectorClose },
+    });
+    expect(panel.dismissLatest(rules)).toBe(false);
+    expect(inspectorClose).not.toHaveBeenCalled();
+    overlay.release();
+    const editing = panel.acquire({ blocksShortcuts: true });
+    expect(panel.dismissLatest(rules)).toBe(false);
+    expect(rulesClose).not.toHaveBeenCalled();
+    editing.release();
+    expect(panel.dismissLatest(rules)).toBe(true);
+    expect(rulesClose).toHaveBeenCalledOnce();
+    own.release();
+    expect(panel.dismissLatest(rules)).toBe(false);
+  });
+
   it.each(categories)(
     'blocks semantic navigation from a non-editable control in the $category',
     (category) => {

@@ -419,8 +419,13 @@ describe('CalendarSettingsTab — custom statuses section', () => {
     const results = Array.from(
       card.querySelectorAll<HTMLButtonElement>('.abyss-status-icon-result'),
     );
-    const clear = expectDefined(results.find((result) => result.title === 'No icon'));
-    const selected = expectDefined(results.find((result) => result.title === 'alert-triangle'));
+    expect(
+      results.some((result) => result.hasAttribute('title') && result.hasAttribute('aria-label')),
+    ).toBe(false);
+    const clear = expectDefined(results.find((result) => result.ariaLabel === 'Clear icon'));
+    const selected = expectDefined(
+      results.find((result) => result.ariaLabel === 'Select icon alert-triangle'),
+    );
     expect(clear).toBeInstanceOf(HTMLButtonElement);
     expect(clear.tabIndex).toBe(0);
     expect(clear.getAttribute('aria-pressed')).toBe('false');
@@ -433,7 +438,7 @@ describe('CalendarSettingsTab — custom statuses section', () => {
 
     const cleared = expectDefined(
       Array.from(card.querySelectorAll<HTMLButtonElement>('.abyss-status-icon-result')).find(
-        (result) => result.title === 'No icon',
+        (result) => result.ariaLabel === 'Clear icon',
       ),
     );
     expect(status.icon).toBe('');
@@ -442,7 +447,7 @@ describe('CalendarSettingsTab — custom statuses section', () => {
 
     const icon = expectDefined(
       Array.from(card.querySelectorAll<HTMLButtonElement>('.abyss-status-icon-result')).find(
-        (result) => result.title === 'alert-triangle',
+        (result) => result.ariaLabel === 'Select icon alert-triangle',
       ),
     );
     icon.focus();
@@ -450,7 +455,7 @@ describe('CalendarSettingsTab — custom statuses section', () => {
 
     const reselected = expectDefined(
       Array.from(card.querySelectorAll<HTMLButtonElement>('.abyss-status-icon-result')).find(
-        (result) => result.title === 'alert-triangle',
+        (result) => result.ariaLabel === 'Select icon alert-triangle',
       ),
     );
     expect(status.icon).toBe('alert-triangle');

@@ -4466,26 +4466,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   fill: currentcolor;
 }
 
-.abyss-priority-option[data-priority='A'] .abyss-priority-option-flag {
-  color: var(--abyss-priority-a);
-}
-
-.abyss-priority-option[data-priority='B'] .abyss-priority-option-flag {
-  color: var(--abyss-priority-b);
-}
-
-.abyss-priority-option[data-priority='C'] .abyss-priority-option-flag {
-  color: var(--abyss-priority-c);
-}
-
-.abyss-priority-option[data-priority='E'] .abyss-priority-option-flag {
-  color: var(--abyss-priority-e);
-}
-
-.abyss-priority-option[data-priority='F'] .abyss-priority-option-flag {
-  color: var(--abyss-priority-f);
-}
-
 .abyss-priority-option:hover {
   background: var(--background-modifier-hover);
 }
@@ -4743,23 +4723,23 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
    document.body, OUTSIDE `.abyss-panel-view` (see TaskModal.ts) — there the
    panel-scoped --abyss-priority-* custom properties are undefined, so without a
    fallback the chip rendered with no color at all (Round 4 Task 41). */
-.abyss-priority-chip[data-priority='A'] {
+:is(.abyss-priority-chip, .abyss-priority-option-flag)[data-priority='A'] {
   color: var(--abyss-priority-a, var(--color-red));
 }
 
-.abyss-priority-chip[data-priority='B'] {
+:is(.abyss-priority-chip, .abyss-priority-option-flag)[data-priority='B'] {
   color: var(--abyss-priority-b, var(--color-orange));
 }
 
-.abyss-priority-chip[data-priority='C'] {
+:is(.abyss-priority-chip, .abyss-priority-option-flag)[data-priority='C'] {
   color: var(--abyss-priority-c, var(--color-yellow));
 }
 
-.abyss-priority-chip[data-priority='E'] {
+:is(.abyss-priority-chip, .abyss-priority-option-flag)[data-priority='E'] {
   color: var(--abyss-priority-e, var(--color-blue));
 }
 
-.abyss-priority-chip[data-priority='F'] {
+:is(.abyss-priority-chip, .abyss-priority-option-flag)[data-priority='F'] {
   color: var(--abyss-priority-f, var(--color-purple));
 }
 
@@ -12028,8 +12008,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
 }
 
 /* Latest-iteration differences use the text/chip itself, never an inset border. */
-:is(.abyss-command-tree, .abyss-command-projects, .abyss-command-notes, .abyss-rule-lane)
-  ins.abyss-text-difference {
+:is(.abyss-command-content, .abyss-rule-lane) ins.abyss-text-difference {
   background-color: color-mix(in srgb, var(--color-green) 9%, transparent);
   color: var(--color-green);
   text-decoration: none;
@@ -12039,8 +12018,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
 }
 
 .abyss-command-tree .abyss-task-meta-right [data-change='removed'],
-:is(.abyss-command-tree, .abyss-command-projects, .abyss-command-notes, .abyss-rule-lane)
-  del.abyss-text-difference {
+:is(.abyss-command-content, .abyss-rule-lane) del.abyss-text-difference {
   margin-inline-end: var(--size-2-1);
   color: var(--text-error);
   background-color: color-mix(in srgb, var(--text-error) 9%, transparent);
@@ -12228,12 +12206,14 @@ button.abyss-calendar-date[aria-pressed='true'] {
   min-width: 0;
 }
 
-.abyss-rule-inspector [hidden] {
+.abyss-rule-inspector [hidden],
+.abyss-rule-issue-button[hidden] {
   display: none;
 }
 
 .abyss-rule-line,
-.abyss-rule-heading {
+.abyss-rule-heading,
+.abyss-rule-replacement {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -12254,7 +12234,12 @@ button.abyss-calendar-date[aria-pressed='true'] {
 .abyss-rule-heading h3,
 .abyss-rule-lane h3 {
   font-size: var(--font-ui-small);
-  margin-block: var(--size-4-2);
+  margin-block: 0 var(--size-4-1);
+}
+
+.abyss-rule-lane:first-child {
+  border: 0;
+  padding-block-start: 0;
 }
 
 .abyss-rule-section,
@@ -12271,13 +12256,22 @@ button.abyss-calendar-date[aria-pressed='true'] {
   gap: var(--size-4-2);
 }
 
+.abyss-rule-surface h2 {
+  white-space: nowrap;
+}
+
+.abyss-rule-preview [aria-busy='true'] {
+  opacity: 0.7;
+}
+
 .abyss-rule-clauses {
   display: grid;
   gap: var(--size-4-2);
 }
 
 .abyss-rule-clauses > *,
-.abyss-rule-surface :is(.abyss-center-controls, .abyss-rule-line, .abyss-rule-choice, input) {
+.abyss-rule-surface
+  :is(.abyss-center-controls, .abyss-rule-line, .abyss-rule-choice, input, textarea) {
   min-width: 0;
   max-width: 100%;
 }
@@ -12293,17 +12287,20 @@ button.abyss-calendar-date[aria-pressed='true'] {
 
 .abyss-rule-clause {
   display: flex;
-  align-items: start;
+  align-items: center;
 }
 
+.abyss-rule-surface .abyss-center-controls,
 .abyss-rule-clause > button,
 .abyss-rule-enable {
   height: var(--input-height);
 }
 
 .abyss-rule-enable {
+  display: flex;
   align-items: center;
-  padding-inline: var(--size-4-2);
+  padding-inline: var(--size-4-1);
+  cursor: pointer;
 }
 
 .abyss-rule-body [aria-keyshortcuts] {
@@ -12324,10 +12321,14 @@ button.abyss-rule-choice {
   white-space: nowrap;
 }
 
-.abyss-rule-clauses input {
+.abyss-rule-clauses :is(input, textarea) {
   field-sizing: content;
   width: auto;
   min-width: min(8ch, 100%);
+}
+
+textarea.abyss-rule-text {
+  resize: vertical;
 }
 
 .abyss-rule-nested {
@@ -12336,7 +12337,6 @@ button.abyss-rule-choice {
 }
 
 .abyss-rule-surface :is(.abyss-rule-name, .abyss-rule-description) {
-  display: block;
   width: 100%;
   border: 0;
   box-shadow: none;
@@ -12383,7 +12383,8 @@ button.abyss-rule-open {
 }
 
 button.abyss-rule-open {
-  grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: var(--size-2-1);
   height: auto;
   text-align: start;
   padding: 0;
@@ -12426,13 +12427,12 @@ button.abyss-rule-open {
 }
 
 .abyss-rule-cards .abyss-rule-open {
-  grid-template-columns: auto minmax(0, 1fr);
   white-space: normal;
   font-weight: var(--font-semibold);
 }
 
-.abyss-rule-cards .abyss-rule-open > :last-child {
-  grid-column: 1 / -1;
+.abyss-rule-caption {
+  grid-column: 2;
   font-weight: normal;
 }
 
@@ -12460,6 +12460,31 @@ button.abyss-rule-open {
   overflow: auto;
 }
 
+.abyss-rule-replacement-field {
+  display: grid;
+  min-width: 0;
+  gap: var(--size-2-1);
+}
+
+.abyss-rule-issue-popover {
+  padding: var(--size-4-2);
+  max-width: min(28ch, var(--abyss-pop-width, 100%));
+}
+
+button.abyss-rule-issue-button {
+  color: var(--text-warning, var(--color-orange));
+}
+
+.abyss-rule-choice-icon {
+  margin-inline-end: var(--size-4-1);
+  vertical-align: middle;
+}
+
+:where(.abyss-rule-choice-icon) svg {
+  width: 1em;
+  height: 1em;
+}
+
 .abyss-rule-picker .abyss-rule-choice {
   max-width: 50%;
 }
@@ -12471,14 +12496,6 @@ button.abyss-rule-open {
 @container abyss-rules (max-width: 30rem) {
   .abyss-rule-section {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .abyss-rule-list .abyss-rule-open {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .abyss-rule-list .abyss-rule-open > :last-child {
-    display: none;
   }
 }
 
@@ -12544,7 +12561,6 @@ button.abyss-rule-open {
 }
 
 .abyss-rule-recovery,
-.abyss-rule-surface [role='alert'],
 .abyss-rule-chat [role='alert'] {
   color: var(--text-error);
 }

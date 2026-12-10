@@ -38,7 +38,7 @@ function location({ relations, predicate }: TextCondition): string {
 function field(host: HTMLElement, label: string): HTMLElement {
   const wrapper = host.createDiv({ cls: 'abyss-rule-replacement-field' });
   wrapper.createSpan({
-    cls: 'abyss-rule-replacement-label',
+    cls: 'abyss-rule-hint',
     text: label,
     attr: { 'aria-hidden': 'true' },
   });

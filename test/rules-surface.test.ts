@@ -1,4 +1,4 @@
-import { WorkspaceLeaf, type App } from 'obsidian';
+import { Platform, WorkspaceLeaf, type App } from 'obsidian';
 import { expect, it, vi } from 'vitest';
 import { AppState } from '../src/app/AppState';
 import { RailPanel } from '../src/panels/RailPanel';
@@ -8,7 +8,8 @@ import { RulesStore } from '../src/rules/RuleStore';
 import type { RulesPanelServices } from '../src/rules/RulesPanelServices';
 import { ruleExamples } from '../src/rules/ruleExamples';
 import { exampleRuleStatuses } from '../src/rules/ruleSchema';
-import { validateRule } from '../src/rules/ruleValidation';
+import * as ruleValidation from '../src/rules/ruleValidation';
+import type { RulePreview } from '../src/rules/ruleWork';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import { TagManager } from '../src/tags/TagManager';
 import { PanelView } from '../src/views/PanelView';
@@ -16,7 +17,9 @@ import { panelTitle } from '../src/views/panelTitle';
 import {
   configuredTaskApplication,
   createAppWithFiles,
+  deferred,
   expectDefined,
+  flushMicrotasks,
   freshContainer,
   useRealMoment,
 } from './helpers';
@@ -44,7 +47,7 @@ async function harness(write = vi.fn(async () => {}), saved: string | null = nul
         bytes = content;
       },
     },
-    (def) => validateRule(def, exampleRuleStatuses),
+    (def) => ruleValidation.validateRule(def, exampleRuleStatuses),
   );
   await store.load();
   const rule = expectDefined(ruleExamples[0]);
@@ -171,6 +174,57 @@ it('keeps New in the fixed capture footer across layouts and restores focus afte
   surface.dispose();
   center.remove();
 });
+it.each([
+  { phone: true, first: 'Back to rules' },
+  { phone: false, first: 'Rule name' },
+])(
+  'opens existing rules with focus on $first and selects the name for New (phone=$phone)',
+  async ({ phone, first }) => {
+    const { get, rule, surface, center } = await harness();
+    const wasPhone = Platform.isPhone;
+    Platform.isPhone = phone;
+    document.body.append(center);
+    let nameFocused = false;
+    center.addEventListener('focusin', (event) => {
+      if (event.target instanceof HTMLInputElement && event.target.hasClass('abyss-rule-name'))
+        nameFocused = true;
+    });
+    try {
+      get(rule.name).click();
+      expect(document.activeElement).toBe(get(first));
+      expect(nameFocused).toBe(!phone);
+      get('Back to rules').click();
+      get('New').click();
+      const name = get('Rule name') as HTMLInputElement;
+      expect(document.activeElement).toBe(name);
+      expect([name.selectionStart, name.selectionEnd]).toEqual([0, name.value.length]);
+    } finally {
+      Platform.isPhone = wasPhone;
+      surface.dispose();
+      center.remove();
+    }
+  },
+);
+it('validates once per editor rebuild and shares the issues between the form and preview', async () => {
+  const { get, rule, surface, right, services } = await harness();
+  const validate = vi.spyOn(ruleValidation, 'validateRule');
+  const preview = vi.spyOn(services, 'preview');
+  try {
+    get(rule.name).click();
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(preview).toHaveBeenCalledTimes(1);
+    validate.mockClear();
+    get('Remove action').click();
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(get('Add action').getAttribute('aria-invalid')).toBe('true');
+    expect(right.textContent).toContain('Complete the highlighted fields');
+    expect(preview).toHaveBeenCalledTimes(1);
+  } finally {
+    preview.mockRestore();
+    validate.mockRestore();
+    surface.dispose();
+  }
+});
 it('shows execution order across groups and moves only the chosen rule in both layouts and a group filter', async () => {
   const definition = expectDefined(ruleExamples[0]);
   const ids = ['first', 'middle', 'last'];
@@ -253,6 +307,28 @@ it('returns from a field choice to the same group when its children also have ad
     center.remove();
   }
 });
+it('renders only authored descriptions aligned with the title in either layout', async () => {
+  const { get, rule, store, surface, center } = await harness();
+  try {
+    const other = expectDefined(ruleExamples[1]);
+    await store.addRule({ ...other, description: 'Only this rule has a description.' });
+    await store.editRule(
+      { ...rule, description: '' },
+      expectDefined(store.state.rules[0]).revision,
+    );
+    for (const layout of ['List', 'Cards']) {
+      get(layout).click();
+      const entries = center.querySelectorAll('.abyss-rule-open');
+      expect(entries[0]?.textContent).toBe(rule.name);
+      expect(entries[1]?.querySelector('.abyss-rule-caption')?.textContent).toBe(
+        'Only this rule has a description.',
+      );
+    }
+  } finally {
+    surface.dispose();
+  }
+});
+
 it('toggles from the full editor switch surface with a click or the keyboard', async () => {
   const { get, rule, store, surface } = await harness();
   try {
@@ -521,12 +597,7 @@ it('highlights only the link and changes the two matches without marking interve
   ).toEqual(['abc - def', 'abc - def']);
 });
 
-it('reconstructs the open rule when returning via the native rail and keeps task details out of its inspector', async () => {
-  const { services, surface, store, rule, chatState, attach, send } = await harness();
-  const other = expectDefined(ruleExamples[1]);
-  await store.addRule(other);
-  chatState.available = true;
-  surface.dispose();
+async function mountRulesPanel(services: RulesPanelServices) {
   const app = await createAppWithFiles({ 'Tasks.md': '- [ ] Example\n' });
   const settings = structuredClone(DEFAULT_SETTINGS),
     tasks = configuredTaskApplication(app, settings, { authority: true });
@@ -557,6 +628,191 @@ it('reconstructs the open rule when returning via the native rail and keeps task
   );
   const by = (label: string) => ruleControl(view.contentEl, label);
   await view.onOpen();
+  return { app, view, by };
+}
+
+function showGeometry(element: HTMLElement): void {
+  const bounds = new DOMRect(0, 0, 800, 600);
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(bounds);
+  vi.spyOn(element, 'getClientRects').mockReturnValue(
+    Object.assign([bounds], { item: () => bounds }),
+  );
+}
+
+async function presentRulesPanel() {
+  const { services, surface } = await harness();
+  surface.dispose();
+  const { app, view, by } = await mountRulesPanel(services);
+  const leaf = { active: true };
+  const lookup = vi
+    .spyOn(app.workspace, 'getActiveViewOfType')
+    .mockImplementation((type) => (type === PanelView && leaf.active ? view : null));
+  showGeometry(view.containerEl);
+  showGeometry(view.contentEl);
+  document.body.append(view.containerEl);
+  const close = async (): Promise<void> => {
+    await view.onClose();
+    view.containerEl.remove();
+    lookup.mockRestore();
+  };
+  return { view, by, leaf, close };
+}
+
+it('keeps panel shortcuts inside open rule popovers and restores the trigger on Escape', async () => {
+  const { view, by, close } = await presentRulesPanel();
+  const key = (target: HTMLElement, key: string, code: string): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+  try {
+    by('Tasks').click();
+    view.contentEl.tabIndex = -1;
+    view.contentEl.focus();
+    expect(key(view.contentEl, 'r', 'KeyR').defaultPrevented).toBe(true);
+    by('New').click();
+    for (const label of ['Group issue', 'Rule group', 'Add condition']) {
+      const trigger = by(label);
+      trigger.click();
+      const popup = expectDefined(
+        view.contentEl.querySelector<HTMLElement>('.abyss-popover[role="dialog"]'),
+      );
+      popup.focus();
+      expect(key(popup, 'r', 'KeyR').defaultPrevented).toBe(false);
+      expect(key(popup, 't', 'KeyT').defaultPrevented).toBe(false);
+      expect(popup.isConnected).toBe(true);
+      expect(key(popup, 'Escape', 'Escape').defaultPrevented).toBe(true);
+      expect(popup.isConnected).toBe(false);
+      expect(document.activeElement).toBe(trigger);
+    }
+    view.contentEl.focus();
+    expect(key(view.contentEl, 't', 'KeyT').defaultPrevented).toBe(true);
+    expect(view.contentEl.querySelector('.abyss-rule-surface')).toBeNull();
+    expect(key(view.contentEl, 'r', 'KeyR').defaultPrevented).toBe(true);
+    expect(by('Rule name')).toBeDefined();
+  } finally {
+    await close();
+  }
+});
+
+it('dismisses only the active leaf’s top Rules popup on Android Back and lets the next press reach Obsidian', async () => {
+  const android = vi.spyOn(Platform, 'isAndroidApp', 'get').mockReturnValue(true);
+  const { by, leaf, close } = await presentRulesPanel();
+  const modal = createDiv({ cls: 'modal-container' });
+  showGeometry(modal);
+  const hostBack = vi.fn();
+  const removeListener = vi.spyOn(window, 'removeEventListener');
+  document.addEventListener('backbutton', hostBack);
+  const handled = (): boolean => {
+    hostBack.mockClear();
+    document.dispatchEvent(new Event('backbutton', { bubbles: false, cancelable: false }));
+    return hostBack.mock.calls.length === 0;
+  };
+  try {
+    by('Rules').click();
+    by('New').click();
+    const issue = by('Group issue');
+    issue.click();
+    leaf.active = false;
+    expect(handled()).toBe(false);
+    leaf.active = true;
+    document.body.append(modal);
+    expect(handled()).toBe(false);
+    expect(issue.getAttribute('aria-expanded')).toBe('true');
+    modal.remove();
+    expect(handled()).toBe(true);
+    expect(document.activeElement).toBe(issue);
+    expect(handled()).toBe(false);
+    for (const label of ['Rule group', 'Add condition']) {
+      const control = by(label);
+      control.click();
+      expect(handled()).toBe(true);
+      expect(control.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(control);
+    }
+    by('Tasks').click();
+    expect(handled()).toBe(false);
+  } finally {
+    modal.remove();
+    await close();
+    document.removeEventListener('backbutton', hostBack);
+    android.mockRestore();
+  }
+  expect(removeListener).toHaveBeenCalledWith('backbutton', expect.any(Function), true);
+  removeListener.mockRestore();
+});
+
+it.each(['resolved', 'rejected'] as const)(
+  'keeps the active preview while the same rule is computed and ignores a late %s result after switching rules',
+  async (late) => {
+    const h = await harness();
+    const other = expectDefined(ruleExamples[1]);
+    const preview = vi.spyOn(h.services, 'preview');
+    const earlier = deferred<void>();
+    const latest = deferred<RulePreview>();
+    const result: RulePreview = {
+      evaluation: { matched: false, evidence: [], intents: [], skipped: [] },
+      before: [],
+      after: [],
+      stable: true,
+    };
+    try {
+      await h.store.addRule(other);
+      h.get(h.rule.name).click();
+      const sample = expectDefined(h.right.querySelector('.abyss-rule-preview > [aria-live]'));
+      await vi.waitFor(() => {
+        expect(sample.textContent).toContain('The sample needs no changes.');
+      });
+      const rendered = [...sample.childNodes];
+      preview.mockClear();
+      const entry = expectDefined(h.store.state.rules[0]);
+      const renamed = await h.store.editRule(
+        { ...entry.definition, name: 'New display name', description: 'Updated description' },
+        entry.revision,
+      );
+      await h.store.putGroup(
+        { id: 'preview-group', name: 'Preview group' },
+        { ruleId: renamed.definition.id, revision: renamed.revision },
+      );
+      expect(preview).not.toHaveBeenCalled();
+      const grouped = expectDefined(h.store.state.rules[0]);
+      preview.mockImplementationOnce(async () => {
+        await earlier.promise;
+        if (late === 'rejected') throw Error('Stale preview');
+        return result;
+      });
+      await h.store.editRule({ ...grouped.definition, then: other.then }, grouped.revision);
+      expect(sample.getAttribute('aria-busy')).toBe('true');
+      expect(rendered.every((node) => sample.contains(node))).toBe(true);
+      const previousSignal = expectDefined(preview.mock.lastCall)[1];
+      h.get('Back to rules').click();
+      preview.mockImplementationOnce(() => latest.promise);
+      h.get(other.name).click();
+      expect(previousSignal.aborted).toBe(true);
+      expect(sample.textContent).toBe('');
+      expect(sample.getAttribute('aria-busy')).toBe('true');
+      earlier.resolve();
+      await flushMicrotasks();
+      expect(sample.textContent).toBe('');
+      expect(sample.getAttribute('aria-busy')).toBe('true');
+      latest.resolve(result);
+      await vi.waitFor(() => {
+        expect(sample.textContent).toContain('The sample does not satisfy this rule.');
+        expect(sample.getAttribute('aria-busy')).toBe('false');
+      });
+    } finally {
+      h.surface.dispose();
+    }
+  },
+);
+
+it('reconstructs the open rule when returning via the native rail and keeps task details out of its inspector', async () => {
+  const { services, surface, store, rule, chatState, attach, send } = await harness();
+  const other = expectDefined(ruleExamples[1]);
+  await store.addRule(other);
+  chatState.available = true;
+  surface.dispose();
+  const { view, by } = await mountRulesPanel(services);
   try {
     by('Rules').click();
     by(rule.name).click();
@@ -595,35 +851,88 @@ it('uses a keyboard-operable native toggle and rolls it back when an invalid dra
   expect(store.state.rules.find((entry) => entry.definition.id === 'fresh')?.enabled).toBe(false);
   surface.dispose();
 });
-it('preserves the retry control after a failed autosave promise rejects', async () => {
+it('keeps storage recovery in the header popover while preserving an unsaved input', async () => {
   const write = vi.fn(async () => {});
-  const { get, surface, rule, store } = await harness(write);
-  get(rule.name).click();
-  write.mockRejectedValueOnce(Error('write failed'));
-  const name = get('Rule name') as HTMLInputElement;
-  name.value = 'Retry me';
-  name.dispatchEvent(new Event('input'));
-  await vi.waitFor(() => {
-    expect(store.state.error).toBe('write failed');
-  });
-  expect(get('Retry')).toBeDefined();
-  get('Retry').click();
-  await vi.waitFor(() => {
-    expect(store.state.saved).toBe(true);
-  });
-  expect(get('Rule name')).toBe(name);
-  surface.dispose();
+  const { get, surface, rule, store, center } = await harness(write);
+  document.body.append(center);
+  try {
+    get(rule.name).click();
+    write.mockRejectedValueOnce(Error('write failed'));
+    const name = get('Rule name') as HTMLInputElement;
+    name.value = 'Retry me';
+    name.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => {
+      expect(store.state.error).toBe('write failed');
+    });
+    const indicator = get('Rule notices');
+    expect(indicator.hidden).toBe(false);
+    expect(center.querySelector('.abyss-rule-body [role="alert"]')).toBeNull();
+    indicator.click();
+    const popup = expectDefined(
+      document.body.querySelector<HTMLElement>('.abyss-rule-issue-popover'),
+    );
+    expect(popup.textContent).toContain('write failed');
+    get('Retry', popup).click();
+    await vi.waitFor(() => {
+      expect(store.state.saved).toBe(true);
+    });
+    expect(indicator.hidden).toBe(true);
+    expect(get('Rule name')).toBe(name);
+  } finally {
+    surface.dispose();
+    center.remove();
+  }
 });
-it('reports current rule conflicts in place without replacing a focused editor control', async () => {
+it('keeps current rule diagnostics in an anchored explanation without displacing focused fields', async () => {
   const { rule, runtime, get, center, surface } = await harness();
-  get(rule.name).click();
-  const name = get('Rule name');
-  name.focus();
-  runtime.status.report.issues.push({ ruleId: rule.id, message: 'Conflicting due dates.' });
-  runtime.notify();
-  expect(center.textContent).toContain('Conflicting due dates.');
-  expect(get('Rule name')).toBe(name);
-  surface.dispose();
+  document.body.append(center);
+  try {
+    get(rule.name).click();
+    const name = get('Rule name');
+    name.focus();
+    runtime.status.report.issues.push({ ruleId: rule.id, message: 'Conflicting due dates.' });
+    runtime.notify();
+    expect(document.activeElement).toBe(name);
+    expect(
+      center
+        .querySelector('.abyss-rule-surface')
+        ?.firstElementChild?.matches('.abyss-center-header'),
+    ).toBe(true);
+    expect(document.querySelector('.abyss-rule-issue-popover')).toBeNull();
+    get('Rule notices').click();
+    expect(document.querySelector('.abyss-rule-issue-popover')?.textContent).toContain(
+      'Conflicting due dates.',
+    );
+  } finally {
+    surface.dispose();
+    center.remove();
+  }
+});
+it('inherits the selected group icon in both library layouts and the attached chat rule', async () => {
+  const { store, rule, center, right, get, surface } = await harness();
+  try {
+    const original = () =>
+      center.querySelector('.abyss-rule-open [data-icon]')?.getAttribute('data-icon');
+    expect(original()).toBe('workflow');
+    await store.putGroup(
+      { id: 'release', name: 'Release', icon: 'book-open' },
+      { ruleId: rule.id, revision: expectDefined(store.state.rules[0]).revision },
+    );
+    expect(original()).toBe('book-open');
+    get('Cards').click();
+    expect(original()).toBe('book-open');
+    get(rule.name).click();
+    get('Chat', right).click();
+    expect(right.querySelector('.abyss-filter-chip [data-icon]')?.getAttribute('data-icon')).toBe(
+      'book-open',
+    );
+    await store.putGroup({ id: 'release', name: 'Release', icon: 'calendar' });
+    expect(right.querySelector('.abyss-filter-chip [data-icon]')?.getAttribute('data-icon')).toBe(
+      'calendar',
+    );
+  } finally {
+    surface.dispose();
+  }
 });
 
 it('cancels a detached chat turn when leaving its editor', async () => {

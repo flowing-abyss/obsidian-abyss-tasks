@@ -9,6 +9,7 @@ export const SHORTCUT_ACTIONS = [
   { id: 'openCalendarWeek', label: 'Calendar: week', defaultValue: 'W' },
   { id: 'openCalendarMonth', label: 'Calendar: month', defaultValue: 'M' },
   { id: 'openProjects', label: 'Projects', defaultValue: 'P' },
+  { id: 'openRules', label: 'Rules', defaultValue: 'R' },
   { id: 'openStatistics', label: 'Analysis', defaultValue: 'A' },
   { id: 'openSearch', label: 'Search', defaultValue: 'S' },
 ] as const;
@@ -249,25 +250,18 @@ export function migrateShortcuts(raw: Record<string, unknown>): void {
 
   const shortcuts = stored as Record<string, unknown>;
   const defaults = defaultShortcuts();
-  const plainAIsClaimed = SHORTCUT_ACTION_IDS.some((action) => {
-    if (action === 'openStatistics') return false;
-    const value = shortcuts[action];
-    if (typeof value !== 'string') return false;
-    return value.split('|').some((fragment) => {
-      // Any modifier excludes plain A, so the Mod platform choice is immaterial here.
-      const parsed = parseShortcut(action, fragment, { mod: 'ctrl' });
-      return (
-        parsed?.code === 'KeyA' &&
-        !parsed.modifiers.alt &&
-        !parsed.modifiers.ctrl &&
-        !parsed.modifiers.meta &&
-        !parsed.modifiers.shift
-      );
-    });
-  });
+  const claimed = new Set(
+    SHORTCUT_ACTION_IDS.flatMap((action) => {
+      const value = shortcuts[action];
+      return typeof value === 'string'
+        ? value.split('|').map((key) => key.trim().toUpperCase())
+        : [];
+    }),
+  );
   for (const action of SHORTCUT_ACTION_IDS) {
     if (typeof shortcuts[action] !== 'string') {
-      shortcuts[action] = action === 'openStatistics' && plainAIsClaimed ? '' : defaults[action];
+      const introduced = action === 'openStatistics' || action === 'openRules';
+      shortcuts[action] = introduced && claimed.has(defaults[action]) ? '' : defaults[action];
     }
   }
 }

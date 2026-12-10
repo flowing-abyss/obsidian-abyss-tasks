@@ -63,7 +63,6 @@ export function renderIconPicker(
       cls: 'abyss-status-icon-result',
       attr: {
         type: 'button',
-        title: clear ? 'No icon' : icon,
         'data-icon': icon,
         'aria-label': clear ? 'Clear icon' : `Select icon ${icon}`,
         'aria-pressed': String(icon === selected),

@@ -40,7 +40,18 @@ export type RuleTaskWriter = (...args: WriterArguments) => Promise<RuleWriteOutc
 function invalidOutcome(result: Extract<TaskCommandResult, { type: 'invalid' }>): RuleWriteOutcome {
   if (result.issues.some((issue) => issue.code === 'invalid-target' && issue.field === 'target'))
     return { state: 'stale' };
-  return { state: 'skipped', message: result.issues.map((issue) => issue.code).join(', ') };
+  const code = result.issues[0]?.code;
+  if (code === 'invalid-title')
+    return { state: 'skipped', message: 'Keep a nonempty task title on a single line.' };
+  if (code === 'inverted-span')
+    return { state: 'skipped', message: 'The start date must be on or before the due date.' };
+  if (code === 'unsafe-comment-continuation')
+    return { state: 'skipped', message: 'Use a separate inline-code span on each comment line.' };
+  return {
+    state: 'skipped',
+    message:
+      'Check the source task and this action. The requested change would produce invalid task Markdown.',
+  };
 }
 function outcome(result: TaskCommandResult): RuleWriteOutcome {
   if (result.type === 'ok') return { state: result.changed ? 'changed' : 'unchanged' };
@@ -62,14 +73,32 @@ function outcome(result: TaskCommandResult): RuleWriteOutcome {
   return result.type === 'invalid' ? invalidOutcome(result) : { state: 'stale' };
 }
 function statusOutcome(status: TaskStatusMutationOutcome): RuleWriteOutcome {
-  if (status.type === 'rejected')
-    return {
-      state:
-        status.reason === 'revision-changed' || status.reason === 'semantics-changed'
-          ? 'stale'
-          : 'skipped',
-      message: status.reason,
-    };
+  if (status.type === 'rejected') {
+    switch (status.reason) {
+      case 'revision-changed':
+      case 'semantics-changed':
+        return { state: 'stale' };
+      case 'missing-default-status':
+        return {
+          state: 'skipped',
+          message: 'Choose a default status for this status type in Settings.',
+        };
+      case 'unsupported-status':
+        return { state: 'skipped', message: 'Choose a status that exists in this vault.' };
+      case 'source-unavailable':
+        return { state: 'skipped', message: 'The task’s source note is unavailable.' };
+      case 'incomplete-read':
+        return {
+          state: 'skipped',
+          message: 'Waiting for the task index to finish reading the vault.',
+        };
+      case 'unsupported-precondition':
+        return {
+          state: 'skipped',
+          message: 'The task’s status could not be verified before the change.',
+        };
+    }
+  }
   return outcome(status.result);
 }
 

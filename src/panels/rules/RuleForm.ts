@@ -12,6 +12,7 @@ import {
   type RuleStatusCatalog,
 } from '../../rules/ruleSchema';
 import { rulePredicates, validateRule } from '../../rules/ruleValidation';
+import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { ViewModeSwitcher } from '../../ui/ViewModeSwitcher';
 import { choiceButton, displayChoice, RuleChoicePicker } from './ruleChoicePicker';
 import { addButton, choices, icon, ruleLabel } from './ruleFormControls';
@@ -24,6 +25,7 @@ import { actionValue, predicateValue } from './ruleValueControls';
 
 export interface RuleFormOptions {
   readonly initialIssues?: readonly RuleIssue[];
+  readonly ownership?: InteractionOwnershipPort | undefined;
   read(): RuleDefinition;
   statuses(): RuleStatusCatalog;
   id(): string;
@@ -53,13 +55,15 @@ function moveById<T extends { id: string }>(
   );
 }
 class RuleForm {
-  readonly feedback = new RuleFormFeedback();
+  readonly feedback: RuleFormFeedback;
   private readonly remaining_abyssPrivate: number;
-  private readonly picker_abyssPrivate = new RuleChoicePicker();
+  private readonly picker_abyssPrivate: RuleChoicePicker;
   constructor(
     private readonly options_abyssPrivate: RuleFormOptions,
     private readonly order: RuleReorder,
   ) {
+    this.feedback = new RuleFormFeedback(options_abyssPrivate.ownership);
+    this.picker_abyssPrivate = new RuleChoicePicker(options_abyssPrivate.ownership);
     this.remaining_abyssPrivate =
       ruleCatalog.limits.nodes - nodeCount(options_abyssPrivate.read().when);
   }

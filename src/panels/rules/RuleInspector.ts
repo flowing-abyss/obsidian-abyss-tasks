@@ -1,4 +1,4 @@
-import { Menu, setIcon } from 'obsidian';
+import { Menu } from 'obsidian';
 import type { RuleDefinition } from '../../rules/ruleSchema';
 import type {
   RuleChatApi,
@@ -47,6 +47,7 @@ export class RuleInspector {
   private readonly context_abyssPrivate: HTMLButtonElement;
   private readonly contextLabel_abyssPrivate: HTMLElement;
   private readonly contextIcon_abyssPrivate: HTMLElement;
+  private readonly ruleIcon: HTMLElement;
   private transcript_abyssPrivate: readonly RuleChatMessage[] | undefined;
   private rendered_abyssPrivate = 0;
   private readonly prompt_abyssPrivate: HTMLTextAreaElement;
@@ -54,6 +55,7 @@ export class RuleInspector {
   private readonly send_abyssPrivate: HTMLButtonElement;
   private readonly tabs: ViewModeSwitcher<'preview' | 'chat'>;
   private pending_abyssPrivate: AbortController | undefined;
+  private previewSignature: string | undefined;
   constructor(
     host: HTMLElement,
     private readonly services_abyssPrivate: RulesPanelServices,
@@ -94,7 +96,7 @@ export class RuleInspector {
       cls: 'abyss-filter-chip',
       attr: { type: 'button' },
     });
-    setIcon(this.context_abyssPrivate.createSpan(), 'workflow');
+    this.ruleIcon = this.context_abyssPrivate.createSpan({ attr: { 'aria-hidden': 'true' } });
     this.contextLabel_abyssPrivate = this.context_abyssPrivate.createSpan();
     this.contextIcon_abyssPrivate = this.context_abyssPrivate.createSpan();
     this.context_abyssPrivate.onclick = () => {
@@ -270,11 +272,12 @@ export class RuleInspector {
     writeIcon(this.contextIcon_abyssPrivate, attached ? 'x' : 'plus');
     writeOptionalAttribute(this.context_abyssPrivate, 'aria-label', attached ? label : undefined);
   }
-  setRule(rule: RuleDefinition | undefined, editing: boolean): void {
+  setRule(rule: RuleDefinition | undefined, editing: boolean, valid?: boolean): void {
     const old = this.rule_abyssPrivate;
     const id = rule?.id;
     const changed = old?.id !== id;
     const scopeChanged = changed || editing !== this.editing_abyssPrivate;
+    this.updateRuleIcon(rule?.groupId);
     this.rule_abyssPrivate = rule;
     this.editing_abyssPrivate = editing;
     if (scopeChanged) {
@@ -284,23 +287,43 @@ export class RuleInspector {
       );
     }
     this.updateChat_abyssPrivate();
-    if (old !== rule) this.preview_abyssPrivate();
+    if (old !== rule) this.preview_abyssPrivate(valid, changed);
   }
-  private preview_abyssPrivate(): void {
+  private updateRuleIcon(groupId: string | undefined): void {
+    const group = this.services_abyssPrivate.store.state.groups.find((g) => g.id === groupId);
+    writeIcon(this.ruleIcon, group?.icon ?? 'workflow');
+  }
+  private preview_abyssPrivate(knownValid?: boolean, changedRule = false): void {
+    const rule = this.rule_abyssPrivate;
+    if (
+      rule === undefined ||
+      !(knownValid ?? validateRule(rule, this.services_abyssPrivate.statuses()).length === 0)
+    ) {
+      this.clearPreview(rule);
+      return;
+    }
+    const signature = JSON.stringify([rule.id, rule.when, rule.then]);
+    if (signature === this.previewSignature) return;
+    if (changedRule || this.previewSignature === undefined) this.comparison_abyssPrivate.empty();
+    this.previewSignature = signature;
+    this.pending_abyssPrivate?.abort();
+    this.computePreview(rule);
+  }
+  private clearPreview(rule: RuleDefinition | undefined): void {
     this.pending_abyssPrivate?.abort();
     this.pending_abyssPrivate = undefined;
-    const rule = this.rule_abyssPrivate;
-    if (rule === undefined) {
-      this.comparison_abyssPrivate.setText('Open a rule to preview its changes.');
-      return;
-    }
-    const issue = validateRule(rule, this.services_abyssPrivate.statuses())[0];
-    if (issue !== undefined) {
-      this.comparison_abyssPrivate.setText(issue.message);
-      return;
-    }
+    this.previewSignature = undefined;
+    writeAttribute(this.comparison_abyssPrivate, 'aria-busy', 'false');
+    this.comparison_abyssPrivate.setText(
+      rule === undefined
+        ? 'Open a rule to preview its changes.'
+        : 'Complete the highlighted fields to preview this rule.',
+    );
+  }
+  private computePreview(rule: RuleDefinition): void {
     const controller = new AbortController();
     this.pending_abyssPrivate = controller;
+    writeAttribute(this.comparison_abyssPrivate, 'aria-busy', 'true');
     this.services_abyssPrivate
       .preview(rule, controller.signal)
       .then((result) => {
@@ -313,6 +336,11 @@ export class RuleInspector {
           this.comparison_abyssPrivate.setText(
             cause instanceof Error ? cause.message : 'Could not preview rule.',
           );
+      })
+      .finally(() => {
+        if (controller.signal.aborted) return;
+        this.pending_abyssPrivate = undefined;
+        writeAttribute(this.comparison_abyssPrivate, 'aria-busy', 'false');
       });
   }
   dispose(): void {

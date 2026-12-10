@@ -82,3 +82,31 @@ it('defers header resize writes out of observer delivery and cancels them on rep
     layout.remove();
   }
 });
+
+it('puts the Rules drawer control at the leading edge and returns it to task controls on navigation', () => {
+  const layout = document.body.createDiv();
+  let mode: 'rules' | 'tasks' = 'rules';
+  const access = new CompactPaneAccess({
+    mode: () => mode,
+    hasSelectedTask: () => false,
+    captureState: () => undefined,
+    allowsPaneInteraction: () => true,
+  });
+  const left = layout.createDiv(),
+    right = layout.createDiv(),
+    leftButton = layout.createEl('button'),
+    rightButton = layout.createEl('button');
+  const header = layout.createDiv(),
+    controls = header.createDiv();
+  try {
+    access.mount({ layout, left, right, leftButton, rightButton });
+    access.attachHeader(header, controls);
+    expect(header.firstElementChild).toBe(rightButton);
+    mode = 'tasks';
+    access.attachHeader(header, controls);
+    expect(controls.lastElementChild).toBe(rightButton);
+  } finally {
+    access.reset();
+    layout.remove();
+  }
+});

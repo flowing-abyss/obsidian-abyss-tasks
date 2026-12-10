@@ -25,6 +25,12 @@ describe('migrateSettings', () => {
     expect(raw).toEqual(once);
   });
 
+  it('preserves a user’s existing R shortcut when introducing Rules', () => {
+    const raw: Record<string, unknown> = { shortcuts: { openSearch: 'Alt 8 | r' } };
+    migrateSettings(raw);
+    expect(raw['shortcuts']).toMatchObject({ openSearch: 'Alt 8 | r', openRules: '' });
+  });
+
   it('creates a complete shortcut collection when legacy settings have none', () => {
     const raw: Record<string, unknown> = {};
 

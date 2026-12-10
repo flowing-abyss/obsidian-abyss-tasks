@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { RuleGroupModal } from '../src/panels/rules/RuleGroupModal';
 import { RulesStore } from '../src/rules/RuleStore';
 import { ruleExamples } from '../src/rules/ruleExamples';
-import type { RuleFolder } from '../src/rules/ruleFile';
+import { readRuleFile, type RuleFolder } from '../src/rules/ruleFile';
 import { createAppWithFiles, expectDefined } from './helpers';
 import { ruleControl } from './support/ruleControl';
 
@@ -58,4 +58,10 @@ it('chooses, reopens and clears a group icon without changing the rule or other 
     definition: { ...rule.definition, groupId: group.id },
     revision: rule.revision + 1,
   });
+});
+
+it('reads an explicitly empty group icon as the default without dropping group extensions', () => {
+  const group = { id: 'release', name: 'Release', extension: 7 };
+  const raw = JSON.stringify({ version: 1, groups: [{ ...group, icon: '' }], rules: [] });
+  expect(readRuleFile(raw).groups).toEqual([group]);
 });

@@ -225,6 +225,7 @@ describe('PanelShortcutRouter', () => {
     ['openCalendarWeek', 'KeyW', 'openCalendarView', 'week'],
     ['openCalendarMonth', 'KeyM', 'openCalendarView', 'month'],
     ['openProjects', 'KeyP', 'openProjects', undefined],
+    ['openRules', 'KeyR', 'openRules', undefined],
     ['openStatistics', 'KeyA', 'openStatistics', undefined],
     ['openSearch', 'KeyS', 'openSearch', undefined],
   ] as const)(

@@ -41,7 +41,7 @@ releases plugin-owned services on unload. A new view receives the existing servi
 | Task hierarchy, fields, comments, dependencies, time entries | Vault Markdown. The index, search results, forecasts, and totals can be rebuilt.                                                  |
 | Project membership and properties                            | Project notes and configured membership rules. Each panel's ProjectStore derives its project list and statistics.                 |
 | Configuration and saved views                                | Static preferences in `data.json` and versioned view preferences in `state.json`. Both contribute to the runtime settings object. |
-| Rule definitions, groups and confirmed run counts            | The plugin directory’s versioned `automation.json`, owned by RulesStore.                                                          |
+| Rule definitions, groups and confirmed run counts            | The plugin directory’s versioned `rules.JSON`, owned by RulesStore.                                                               |
 | Current navigation, selection, inspector drafts and undo     | The view's AppState and interaction controllers. Their lifetime is the open view.                                                 |
 | Command conversations, proposals, write journal              | Session files in the plugin directory, managed by CommandSessionStore. They survive reopening.                                    |
 | Credentials                                                  | Obsidian SecretStorage. Settings hold provider choices and secret bindings.                                                       |
@@ -119,10 +119,10 @@ When simulated text changes introduce note links, the planner asks the host to r
 destinations from their source files before checking for cycles.
 [Language tests](test/rules-language.test.ts) · [Examples](test/rules-examples.test.ts)
 
-[RuleTaskWriter](src/rules/RuleTaskWriter.ts) resolves the exact occurrence and compares its current field with the evaluator's before value. Text, tag and planning edits use a one-shot prepared Markdown edit. The repository checks the rule and its related observations inside the file transform. Status uses the strict status command, including its dependency, recurrence and timer behavior. Conditional timer starts and stops share the manual tracking queue. Each matched occurrence can start its own timer. A stop closes only that occurrence's entries. Before archiving, the writer awaits a durable pending marker. It retains that marker if the copy or removal is uncertain. Source removal checks the rule again and requires the destination copy to remain current. [Markdown and queue tests](test/rules-markdown.test.ts)
+[RuleTaskWriter](src/rules/RuleTaskWriter.ts) resolves the exact occurrence and compares its current field with the evaluator's before value. Text, tag and planning edits use a one-shot prepared Markdown edit. The repository checks the rule and its related observations inside the file transform. Status uses the strict status command for dependency and recurrence checks. Conditional timer starts and stops share the manual tracking queue. Each matched occurrence can start its own timer. A stop closes only that occurrence's entries. Before archiving, the writer awaits a durable pending marker. It retains that marker if the copy or removal is uncertain. Source removal checks the rule again and requires the destination copy to remain current. [Markdown and queue tests](test/rules-markdown.test.ts)
 
 [RulesRuntime](src/rules/RulesRuntime.ts) waits for the initial task scan and reads enabled rules in
-their `automation.json` array order. The [planner](src/rules/ruleReconciliation.ts) evaluates each
+their `rules.JSON` array order. The [planner](src/rules/ruleReconciliation.ts) evaluates each
 rule against the preceding rule’s projected results. It folds overlapping field assignments and
 individual tag changes before issuing native commands. A later rule can read an intermediate value.
 If a later rule enables an earlier one, the planner follows that field through subsequent passes
@@ -140,7 +140,7 @@ an earlier native result requires confirmation from the writer. A confirmed, sou
 change can carry the rest of the plan forward. An external edit or a collateral change to the
 observed facts requires a fresh plan. Run all waits for pending rule saves and joins an active
 automatic sweep. Their shared occurrence witnesses count each confirmed rule/target pair once.
-A status change counts even if its timer cleanup fails. [Runtime tests](test/rules-runtime.test.ts)
+[Runtime tests](test/rules-runtime.test.ts)
 
 The [vault preview](src/rules/ruleVaultPreview.ts) takes its own snapshot and evaluates the draft
 at its saved position among enabled rules. A new draft runs last. The result lists matches at the
@@ -148,11 +148,16 @@ draft’s first turn and the targets its actions would change across the cascade
 disabled. Changes to the evidence or rule order invalidate a preview in progress. Opening a result
 checks the indexed occurrence and current note bytes before revealing its source line.
 
-[RulesStore](src/rules/RuleStore.ts) serializes writes to `automation.json` and verifies the previous
-contents. Moving a rule changes its position in that array. The list and card layouts show this
+[RulesStore](src/rules/RuleStore.ts) serializes writes to `rules.JSON` and checks the previous contents.
+On upgrade, the adapter copies the original bytes from `automation.json`, verifies both files and
+moves the old source through `automation.json.migrating` into the vault trash. A restart can finish
+an interrupted move. Conflicting versions stay available for recovery. To return to an older build,
+disable the plugin and rename the current `rules.JSON` to `automation.json`.
+Moving a rule changes its position in that array. The list and card layouts show this
 same order, including when a group filter is active. Moving an action or condition reorders
 siblings within its block. The store removes groups without members on load and after rule edits.
-Creating a group and assigning its first rule share one save. A manually edited enabled rule pauses
+Creating a group and assigning its first rule share one save. The optional group icon is inherited
+by every rule in the group. A manually edited enabled rule pauses
 while its conditions or actions change. Closing a valid draft resumes it. A pending archive
 records the source, destination, operation token, and the length and
 SHA-256 digest of the accepted task block. Until the user inspects the copy and resumes the rule,
@@ -161,6 +166,8 @@ proceed when the original block is identifiable. An older marker without a diges
 that can no longer be found, holds all automatic archives until inspection.
 
 The [Rules surface](src/panels/rules/RulesSurface.ts) owns the list, open editor and its edit lease.
+Android Back dismisses a rule picker or validation message only when it is the active panel’s top
+interaction. Closing it returns focus to the control that opened it.
 The right pane builds one synthetic task family from the draft and previews it with the same
 [evaluator](src/rules/rulePreview.ts) used for vault tasks. It highlights matching conditions in the
 original sample and shows changed text on either side. [Rules chat](src/ai/rules/RuleChatSession.ts) uses the connection and model
@@ -200,17 +207,13 @@ After creation, the view can reveal the accepted task. If the write outcome is u
 user needs to inspect the destination before retrying.
 [Capture controller](src/ui/taskCapture/TaskCaptureController.ts) · [Capture tests](test/task-capture-controller.test.ts)
 
-Completion can affect more than the checkbox. The application checks dependencies, applies the
-configured recurrence behavior, and closes affected running timers through the tracking service.
-A failed timer follow-up can leave the status change committed. Use the existing status command
-from every surface that changes completion, and report the actual effects. Changing a checkbox
-directly in Markdown causes the index to reread it without replaying those command side effects.
-
-Manual starts and rule actions share the same tracking service. A task can have one running
-session while other tasks continue tracking independently. The activity rail lists active tasks
-across dates and can pause each individually. Completion closes sessions on the affected tasks,
-including descendants whose status changed.
-[Dependency service](src/tasks/application/TaskDependencyService.ts) · [Status follow-up tests](test/tasks/task-status-follow-up.test.ts)
+The status command checks dependencies and applies the configured recurrence behavior. A checkbox
+edit in Markdown reaches the Rules engine through the task index. Each running timer belongs to
+its task occurrence and continues across status changes. Manual tracking and the Rules actions
+**Start timer** and **Stop timer** share the same tracking service. A rule can stop a task’s timer
+when it enters any completed status. The activity rail lists concurrent timers across dates and
+can pause them individually.
+[Dependency service](src/tasks/application/TaskDependencyService.ts) · [Status and timer tests](test/tasks/task-status-tracking.test.ts)
 
 ### Move, archive, or change which component writes
 

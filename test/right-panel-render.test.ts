@@ -1424,7 +1424,10 @@ describe('RightPanel.renderTask', () => {
   // always present. Guard the fallback so this can't silently regress.
   it('priority chip color rule in styles.css falls back to a global color var (works outside .abyss-panel-view)', async () => {
     const css = await stylesCss();
-    const rule = /\.abyss-priority-chip\[data-priority='A'\]\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
+    const rule =
+      /:is\(\.abyss-priority-chip,\s*\.abyss-priority-option-flag\)\[data-priority='A'\]\s*\{([^}]*)\}/u.exec(
+        css,
+      )?.[1] ?? '';
     expect(rule).toMatch(/var\(--abyss-priority-a,\s*var\(--color-red\)\)/);
   });
 

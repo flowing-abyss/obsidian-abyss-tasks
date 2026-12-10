@@ -24,6 +24,7 @@ describe('shortcut defaults', () => {
       openCalendarWeek: 'W',
       openCalendarMonth: 'M',
       openProjects: 'P',
+      openRules: 'R',
       openStatistics: 'A',
       openSearch: 'S',
     });
