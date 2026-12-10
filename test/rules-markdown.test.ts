@@ -312,3 +312,26 @@ describe('rule writes through the task application', () => {
     }
   });
 });
+it('renews a physically matching archive proof invalidated by a host metadata echo before source removal', async () => {
+  const h = await harness({ 'a.md': '- [x] A\n', 'tasks/archive.md': '# Archive\n' });
+  const retain = h.index.retainsCommittedSource.bind(h.index);
+  let renewed = false;
+  vi.spyOn(h.index, 'retainsCommittedSource').mockImplementation((path, file, bytes) =>
+    path === 'tasks/archive.md' && !renewed ? false : retain(path, file, bytes),
+  );
+  const reconcile = h.index.reconcileCommittedSource.bind(h.index);
+  vi.spyOn(h.index, 'reconcileCommittedSource').mockImplementation(
+    async (path, file, content, install) => {
+      const accepted = await reconcile(path, file, content, install);
+      if (install === undefined && path === 'tasks/archive.md' && content.includes('[x] A'))
+        renewed = accepted;
+      return accepted;
+    },
+  );
+  expect((await h.target('A', { field: 'archive', before: false, after: true })).state).toBe(
+    'changed',
+  );
+  expect(renewed).toBe(true);
+  expect(await h.read('a.md')).not.toContain('[x] A');
+  expect((await h.read('tasks/archive.md')).split('[x] A')).toHaveLength(2);
+});

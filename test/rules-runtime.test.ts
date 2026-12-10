@@ -326,9 +326,11 @@ it('counts a checked write acknowledged just after unload, preserving other owne
   const next = f.reopen();
   await next.load();
   await next.putGroup({ id: 'extra', name: 'New group' });
-  next.dispose();
   release();
   await f.runtime.idle();
+  await next.putGroup({ id: 'another', name: 'Another group' });
+  expect(next.state.rules[0]?.runCount).toBe(1);
+  next.dispose();
   expect(f.bytes()).toContain('New group');
   expect(f.bytes()).toContain('"runCount": 1');
 });

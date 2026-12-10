@@ -47,6 +47,25 @@ function withFixCounts(file: RuleFile, increments: ReadonlyMap<string, number>):
   return rules.some((entry, index) => entry !== file.rules[index]) ? { ...file, rules } : file;
 }
 
+function countsSince(
+  expected: string | null,
+  actual: string | null,
+): Map<string, number> | undefined {
+  if (expected === actual) return undefined;
+  const before = readRuleFile(expected),
+    after = readRuleFile(actual);
+  const omitCounts = (file: RuleFile): string =>
+    JSON.stringify({ ...file, rules: file.rules.map((r) => ({ ...r, runCount: 0 })) });
+  if (omitCounts(before) !== omitCounts(after)) return undefined;
+  const increments = new Map<string, number>();
+  for (const [index, entry] of after.rules.entries()) {
+    const increase = entry.runCount - (before.rules[index]?.runCount ?? 0);
+    if (increase < 0) return undefined;
+    if (increase > 0) increments.set(entry.definition.id, increase);
+  }
+  return increments.size > 0 ? increments : undefined;
+}
+
 export class RulesStore {
   private file = freezeTree(emptyRuleFile());
   private raw: string | null = null;
@@ -125,10 +144,8 @@ export class RulesStore {
     const work = this.tail.then(async () => {
       if (requested <= this.savedVersion) return;
       const writing = this.version;
-      const content = `${JSON.stringify(this.file, null, 2)}\n`;
       try {
-        await this.port.write(this.raw, content);
-        this.raw = content;
+        this.raw = await this.writeCurrent(this.file);
         this.savedVersion = writing;
         this.error = undefined;
       } catch (cause) {
@@ -144,6 +161,24 @@ export class RulesStore {
       () => undefined,
     );
     return work;
+  }
+
+  private async writeCurrent(file: RuleFile): Promise<string> {
+    const text = `${JSON.stringify(file, null, 2)}\n`;
+    try {
+      await this.port.write(this.raw, text);
+      return text;
+    } catch (cause) {
+      // A late acknowledgement can increment counters after this instance loaded. Preserve only
+      // verified positive deltas; unrelated on-disk edits must still surface as a conflict.
+      const current = await this.port.read(),
+        delta = countsSince(this.raw, current);
+      if (delta === undefined) throw cause;
+      const merged = `${JSON.stringify(withFixCounts(file, delta), null, 2)}\n`;
+      await this.port.write(current, merged);
+      this.file = freezeTree(withFixCounts(this.file, delta));
+      return merged;
+    }
   }
 
   async retry(): Promise<void> {

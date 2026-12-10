@@ -1,5 +1,5 @@
 import { TFile, type App } from 'obsidian';
-import { sameNoteFileStamp } from '../../../markdown/noteFileStamp';
+import { sameNoteFileStamp, type NoteFileStamp } from '../../../markdown/noteFileStamp';
 import { compileNotePathPattern } from '../../../markdown/notePathPattern';
 import { readVaultText, reconcileOwnedNote } from '../../../markdown/readVaultText';
 import { rebaseMarkdownSourceReferences } from '../../../markdown/sourceReferences';
@@ -1932,6 +1932,7 @@ export class ObsidianTaskRepository implements TaskRepository {
 
   private async proveArchiveTarget_abyssPrivate(
     receipt: ArchiveReceipt,
+    renew = false,
   ): Promise<ArchiveTargetProof> {
     const target = this.app_abyssPrivate.vault.getAbstractFileByPath(receipt.targetPath);
     if (!(target instanceof TFile)) {
@@ -1952,19 +1953,37 @@ export class ObsidianTaskRepository implements TaskRepository {
         (block) =>
           block.line === receipt.targetBlock.line && block.source === receipt.targetBlock.source,
       );
-    return content === receipt.targetContentAfter && occurrence
-      ? {
-          type: 'proven',
-          current: () =>
-            this.isCurrentFile_abyssPrivate(target, receipt.targetPath) &&
-            sameNoteFileStamp(readStamp, target.stat) &&
-            this.state_abyssPrivate?.retainsCommittedSource?.(
-              receipt.targetPath,
-              target,
-              content,
-            ) === true,
-        }
-      : { type: 'result', result: this.partialArchive_abyssPrivate(receipt, 'conflict') };
+    if (content !== receipt.targetContentAfter || !occurrence)
+      return { type: 'result', result: this.partialArchive_abyssPrivate(receipt, 'conflict') };
+    return await this.archiveCopyProof_abyssPrivate(receipt, target, content, {
+      stamp: readStamp,
+      renew,
+    });
+  }
+
+  private async archiveCopyProof_abyssPrivate(
+    receipt: ArchiveReceipt,
+    target: TFile,
+    content: string,
+    options: { stamp: NoteFileStamp; renew: boolean },
+  ): Promise<ArchiveTargetProof> {
+    const path = receipt.targetPath;
+    const retains = (): boolean =>
+      this.state_abyssPrivate?.retainsCommittedSource?.(path, target, content) === true;
+    if (
+      options.renew &&
+      !retains() &&
+      (await this.state_abyssPrivate?.reconcileCommittedSource?.(path, target, content)) !== true
+    ) {
+      return { type: 'result', result: this.partialArchive_abyssPrivate(receipt, 'conflict') };
+    }
+    return {
+      type: 'proven',
+      current: () =>
+        this.isCurrentFile_abyssPrivate(target, path) &&
+        sameNoteFileStamp(options.stamp, target.stat) &&
+        retains(),
+    };
   }
 
   private async resumeArchiveSource_abyssPrivate(
@@ -2003,7 +2022,7 @@ export class ObsidianTaskRepository implements TaskRepository {
     if (current !== undefined) {
       // The rule ignores its own archive publication. Prove the physical copy before removing
       // the original, then recheck its identity and stamp inside the source transform.
-      const copy = await this.proveArchiveTarget_abyssPrivate(receipt);
+      const copy = await this.proveArchiveTarget_abyssPrivate(receipt, true);
       if (copy.type !== 'proven') return this.partialArchive_abyssPrivate(receipt, 'conflict');
       guard = () => current() && copy.current();
     }
