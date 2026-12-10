@@ -1,8 +1,13 @@
 diff --git a/dist/experimental-decision/index.js b/dist/experimental-decision/index.js
-index 6ebac62f1cc35e0fbd2a6bcd9649df51f033696b..da01582f39e2e1bf7fb0e8ab07a3de4113c55da0 100644
+index 6ebac62f1cc35e0fbd2a6bcd9649df51f033696b..801746b0a102ae996d02b1283ec6679f590b9555 100644
 --- a/dist/experimental-decision/index.js
 +++ b/dist/experimental-decision/index.js
-@@ -458,6 +458,10 @@ function addPattern(schema, regex, message, refs) {
+@@ -1,3 +1,4 @@
++import { safeParseJSON as sharedSafeParseJSON } from "@ai-sdk/provider-utils";
+ import { Experimental_DecisionUnsupportedQuestionTypeError, InvalidArgumentError, InvalidResponseDataError, JSONParseError, TypeValidationError, UnsupportedFunctionalityError } from "@ai-sdk/provider";
+ import { WORKFLOW_DESERIALIZE, WORKFLOW_SERIALIZE } from "@workflow/serde";
+ import { safeParseAsync } from "zod/v4";
+@@ -458,6 +459,10 @@ function addPattern(schema, regex, message, refs) {
  }
  function stringifyRegExpWithFlags(regex, refs) {
  	if (!refs.applyRegexFlags || !regex.flags) return regex.source;
@@ -13,7 +18,7 @@ index 6ebac62f1cc35e0fbd2a6bcd9649df51f033696b..da01582f39e2e1bf7fb0e8ab07a3de41
  	const flags = {
  		i: regex.flags.includes("i"),
  		m: regex.flags.includes("m"),
-@@ -492,15 +496,6 @@ function stringifyRegExpWithFlags(regex, refs) {
+@@ -492,15 +497,6 @@ function stringifyRegExpWithFlags(regex, refs) {
  				continue;
  			}
  		}
@@ -29,11 +34,25 @@ index 6ebac62f1cc35e0fbd2a6bcd9649df51f033696b..da01582f39e2e1bf7fb0e8ab07a3de41
  		if (flags.s && source[i] === ".") {
  			pattern += inCharGroup ? `${source[i]}\r\n` : `[${source[i]}\r\n]`;
  			continue;
+@@ -1299,7 +1295,7 @@ var DecisionLanguageModel = class DecisionLanguageModel {
+ 			message: `Decision did not complete: ${result.finishReason.unified}.`
+ 		});
+ 		const text = result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+-		const parsed = await safeParseJSON({ text });
++		const parsed = await sharedSafeParseJSON({ text });
+ 		if (!parsed.success) throw new InvalidResponseDataError({
+ 			data: text,
+ 			message: "Decision did not return valid JSON."
 diff --git a/dist/experimental-evaluation/index.js b/dist/experimental-evaluation/index.js
-index 59afb58157f62c52b69f16aeebd4c755313a399d..b6338494829ccc86e1f9fef0607c39370efcf4a1 100644
+index 59afb58157f62c52b69f16aeebd4c755313a399d..e5e6c2e9f4b10930490c8f1194bc51b8910b5971 100644
 --- a/dist/experimental-evaluation/index.js
 +++ b/dist/experimental-evaluation/index.js
-@@ -458,6 +458,10 @@ function addPattern(schema, regex, message, refs) {
+@@ -1,3 +1,4 @@
++import { safeParseJSON as sharedSafeParseJSON } from "@ai-sdk/provider-utils";
+ import { Experimental_DecisionUnsupportedQuestionTypeError, InvalidArgumentError, InvalidResponseDataError, JSONParseError, TypeValidationError, UnsupportedFunctionalityError } from "@ai-sdk/provider";
+ import { WORKFLOW_DESERIALIZE, WORKFLOW_SERIALIZE } from "@workflow/serde";
+ import { safeParseAsync } from "zod/v4";
+@@ -458,6 +459,10 @@ function addPattern(schema, regex, message, refs) {
  }
  function stringifyRegExpWithFlags(regex, refs) {
  	if (!refs.applyRegexFlags || !regex.flags) return regex.source;
@@ -44,7 +63,7 @@ index 59afb58157f62c52b69f16aeebd4c755313a399d..b6338494829ccc86e1f9fef0607c3937
  	const flags = {
  		i: regex.flags.includes("i"),
  		m: regex.flags.includes("m"),
-@@ -492,15 +496,6 @@ function stringifyRegExpWithFlags(regex, refs) {
+@@ -492,15 +497,6 @@ function stringifyRegExpWithFlags(regex, refs) {
  				continue;
  			}
  		}
@@ -60,11 +79,25 @@ index 59afb58157f62c52b69f16aeebd4c755313a399d..b6338494829ccc86e1f9fef0607c3937
  		if (flags.s && source[i] === ".") {
  			pattern += inCharGroup ? `${source[i]}\r\n` : `[${source[i]}\r\n]`;
  			continue;
+@@ -1299,7 +1295,7 @@ const Experimental_EvaluationLanguageModel = class DecisionLanguageModel {
+ 			message: `Decision did not complete: ${result.finishReason.unified}.`
+ 		});
+ 		const text = result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+-		const parsed = await safeParseJSON({ text });
++		const parsed = await sharedSafeParseJSON({ text });
+ 		if (!parsed.success) throw new InvalidResponseDataError({
+ 			data: text,
+ 			message: "Decision did not return valid JSON."
 diff --git a/dist/experimental-extraction/index.js b/dist/experimental-extraction/index.js
-index 2276754fedccc8826150994f7f2d9c27d91dda85..d8c0cd53ef75facd8e6ff4691ace050d66c830e0 100644
+index 2276754fedccc8826150994f7f2d9c27d91dda85..c1e1bf9f905bf4f755368a4b2920c4a46a3ad2c4 100644
 --- a/dist/experimental-extraction/index.js
 +++ b/dist/experimental-extraction/index.js
-@@ -466,6 +466,10 @@ function addPattern(schema, regex, message, refs) {
+@@ -1,3 +1,4 @@
++import { safeParseJSON as sharedSafeParseJSON } from "@ai-sdk/provider-utils";
+ import { Experimental_ExtractionUnsupportedFieldTypeError, InvalidArgumentError, InvalidResponseDataError, JSONParseError, TypeValidationError, UnsupportedFunctionalityError } from "@ai-sdk/provider";
+ import { WORKFLOW_DESERIALIZE, WORKFLOW_SERIALIZE } from "@workflow/serde";
+ import { safeParseAsync } from "zod/v4";
+@@ -466,6 +467,10 @@ function addPattern(schema, regex, message, refs) {
  }
  function stringifyRegExpWithFlags(regex, refs) {
  	if (!refs.applyRegexFlags || !regex.flags) return regex.source;
@@ -75,7 +108,7 @@ index 2276754fedccc8826150994f7f2d9c27d91dda85..d8c0cd53ef75facd8e6ff4691ace050d
  	const flags = {
  		i: regex.flags.includes("i"),
  		m: regex.flags.includes("m"),
-@@ -500,15 +504,6 @@ function stringifyRegExpWithFlags(regex, refs) {
+@@ -500,15 +505,6 @@ function stringifyRegExpWithFlags(regex, refs) {
  				continue;
  			}
  		}
@@ -91,6 +124,15 @@ index 2276754fedccc8826150994f7f2d9c27d91dda85..d8c0cd53ef75facd8e6ff4691ace050d
  		if (flags.s && source[i] === ".") {
  			pattern += inCharGroup ? `${source[i]}\r\n` : `[${source[i]}\r\n]`;
  			continue;
+@@ -1374,7 +1370,7 @@ var ExtractionLanguageModel = class ExtractionLanguageModel {
+ 			message: `Extraction did not complete: ${result.finishReason.unified}.`
+ 		});
+ 		const text = result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+-		const parsed = await safeParseJSON({ text });
++		const parsed = await sharedSafeParseJSON({ text });
+ 		if (!parsed.success) throw new InvalidResponseDataError({
+ 			data: text,
+ 			message: "Extraction did not return valid JSON."
 diff --git a/dist/index.js b/dist/index.js
 index 6a690d2b25464d314c12ce301ac90350fde55a7d..7938b6df9771d94673fc85a8399cd38a6b827f03 100644
 --- a/dist/index.js

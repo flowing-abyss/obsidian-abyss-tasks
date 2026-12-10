@@ -272,7 +272,7 @@ function providerUtilsNotices() {
     );
   return [
     {
-      attribution: `Package: @ai-sdk/provider-utils@${pkg.version}\nLicense: ${pkg.license}\nModified by Abyss Tasks: legacy multiline regex flag expansion explicitly rejects unsupported lookbehind; see the pinned pnpm patch.\nShared notice source: installed ai@${shared.pkg.version}/LICENSE; https://github.com/vercel/ai/blob/@ai-sdk/provider-utils@${pkg.version}/LICENSE`,
+      attribution: `Package: @ai-sdk/provider-utils@${pkg.version}\nLicense: ${pkg.license}\nModified by Abyss Tasks: legacy multiline regex flag expansion explicitly rejects unsupported lookbehind. Experimental adapters share the package JSON parser. See the pinned pnpm patch.\nShared notice source: installed ai@${shared.pkg.version}/LICENSE; https://github.com/vercel/ai/blob/@ai-sdk/provider-utils@${pkg.version}/LICENSE`,
       license: installedLicense(shared.directory, 'LICENSE'),
     },
     {
