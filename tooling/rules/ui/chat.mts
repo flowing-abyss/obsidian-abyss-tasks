@@ -1,5 +1,16 @@
-import { requireValue, type Config } from '../host.mts';
-import { byName, collection, plugin, saved, screenshot, storedFile } from './evidence.mts';
+import { ownerWindow, requireValue, type Config } from '../host.mts';
+import { automation } from '../matrix.mts';
+import { secondEditor } from './authoringGuards.mts';
+import {
+  allFiles,
+  byName,
+  cases,
+  collection,
+  plugin,
+  saved,
+  screenshot,
+  storedFile,
+} from './evidence.mts';
 import {
   click,
   control,
@@ -7,6 +18,7 @@ import {
   menuItem,
   named,
   panel,
+  pause,
   press,
   typeValue,
   waitFor,
@@ -17,7 +29,11 @@ const log = () =>
     panel().querySelector<HTMLElement>('[role="log"][aria-label="Conversation"]'),
     'Chat log',
   );
-type ToolStep = { tool: string; input: Record<string, unknown> };
+type ToolStep = {
+  tool: string;
+  input: Record<string, unknown>;
+  hold?: (signal: AbortSignal | undefined) => Promise<void>;
+};
 type CapturedCall = { tool: string; prompt: string };
 const reply = (text: string) => ({ tool: 'reply', input: { text } });
 function transport(steps: ToolStep[], payloads: CapturedCall[]) {
@@ -26,10 +42,11 @@ function transport(steps: ToolStep[], payloads: CapturedCall[]) {
     provider: 'native-qa-memory',
     modelId: 'local-rule-test',
     supportedUrls: {},
-    async doGenerate(options: { prompt: unknown }) {
+    async doGenerate(options: { prompt: unknown; abortSignal?: AbortSignal }) {
       const step = steps.shift();
       ensure(step, 'Unexpected deterministic model call');
       payloads.push({ tool: step.tool, prompt: JSON.stringify(options.prompt) });
+      await step.hold?.(options.abortSignal);
       return {
         content: [
           {
@@ -59,6 +76,148 @@ async function send(text: string, answer: string) {
     'native chat answer ' + answer,
     15000,
   );
+}
+// Hold an otherwise valid SDK apply response until the native interaction has invalidated it.
+function delayedApply() {
+  let signal: AbortSignal | undefined,
+    release: (() => void) | undefined,
+    resumed = false;
+  const step: ToolStep = {
+    tool: 'apply_rule',
+    input: { token: 'checked-1', explanation: 'Applied delayed edit.' },
+    async hold(active) {
+      signal = active;
+      await new Promise<void>((resolve, reject) => {
+        const timeout = ownerWindow.setTimeout(
+          () => reject(Error('QA apply response timed out')),
+          20000,
+        );
+        release = () => {
+          ownerWindow.clearTimeout(timeout);
+          resolve();
+        };
+      });
+      resumed = true;
+    },
+  };
+  return {
+    step,
+    started: () => release !== undefined,
+    aborted: () => signal?.aborted === true,
+    released: () => resumed,
+    release: () => release?.(),
+  };
+}
+function snapshot(cfg: Config) {
+  return { automation: automation(cfg), notes: allFiles(cfg, cases(cfg)) };
+}
+async function waitForCheck(payloads: CapturedCall[], hold: ReturnType<typeof delayedApply>) {
+  await waitFor(hold.started, 'provider received checked draft');
+  const prompt = payloads[payloads.length - 1]?.prompt ?? '';
+  ensure(
+    prompt.includes('checked-1') && prompt.includes('check_rule'),
+    'Delayed apply had no locally checked token',
+  );
+}
+async function staleRevision(
+  cfg: Config,
+  ruleName: string,
+  steps: ToolStep[],
+  payloads: CapturedCall[],
+) {
+  const hold = delayedApply(),
+    before = requireValue(byName(ruleName), 'attached revision');
+  steps.push(
+    { tool: 'check_rule', input: { patch: JSON.stringify({ name: 'Unwanted stale name' }) } },
+    hold.step,
+    ...Array.from({ length: 4 }, () => reply('Recheck the edited rule.')),
+  );
+  await typeValue('Message', 'Change the attached draft name.');
+  await press('Send');
+  try {
+    await waitForCheck(payloads, hold);
+    const split = await secondEditor(ruleName);
+    try {
+      await typeValue('Rule description', 'Newer edit in second panel', () => split.root);
+    } finally {
+      split.close();
+    }
+    await waitFor(
+      () => saved() && byName(ruleName)?.definition.description === 'Newer edit in second panel',
+      'second panel metadata persisted',
+    );
+    const latest = requireValue(byName(ruleName), 'revised rule'),
+      baseline = snapshot(cfg);
+    ensure(latest.revision > before.revision, 'Second panel did not advance revision');
+    hold.release();
+    await waitFor(
+      () => named(panel(), 'Send')?.getAttribute('aria-busy') === 'false',
+      'stale apply finished',
+    );
+    const response = payloads[payloads.length - 1];
+    ensure(
+      response?.tool === 'reply' && response.prompt.includes('The attached rule has changed'),
+      'Stale checked edit was not rejected by the rule tool',
+    );
+    ensure(
+      !byName('Unwanted stale name') && JSON.stringify(snapshot(cfg)) === JSON.stringify(baseline),
+      'Stale turn changed rule storage, counts or Markdown',
+    );
+    ensure(
+      steps.every((step) => step.tool === 'reply'),
+      'Unexpected pending stale tool',
+    );
+    steps.length = 0;
+    return {
+      checkedRevision: before.revision,
+      retainedRevision: latest.revision,
+      unchangedAutomation: baseline.automation,
+    };
+  } finally {
+    hold.release();
+  }
+}
+async function cancelledApply(
+  cfg: Config,
+  steps: ToolStep[],
+  payloads: CapturedCall[],
+  patch: Record<string, unknown>,
+) {
+  await press('Remove rule from context');
+  const hold = delayedApply(),
+    target = 'Cancelled late QA draft',
+    baseline = snapshot(cfg);
+  steps.push(
+    { tool: 'check_rule', input: { patch: JSON.stringify({ ...patch, name: target }) } },
+    hold.step,
+  );
+  await typeValue('Message', 'Create the delayed native draft.');
+  await press('Send');
+  try {
+    await waitForCheck(payloads, hold);
+    ensure(
+      named(panel(), 'Send')?.getAttribute('aria-busy') === 'true',
+      'Delayed detached turn never started',
+    );
+    await press('Back to rules');
+    await waitFor(hold.aborted, 'navigation aborted the detached provider request');
+    hold.release();
+    await waitFor(hold.released, 'late response actually released');
+    await pause(80);
+    await plugin().rulesRuntime.idle();
+    ensure(
+      !byName(target) && JSON.stringify(snapshot(cfg)) === JSON.stringify(baseline),
+      'Cancelled detached apply persisted a rule, task change or count',
+    );
+    ensure(!steps.length, 'Unexpected deterministic provider step remaining');
+    return {
+      lateResponseReleased: true,
+      requestAborted: true,
+      unchangedAutomation: baseline.automation,
+    };
+  } finally {
+    hold.release();
+  }
 }
 export async function chatChecks(cfg: Config, ruleName: string, unrelatedName: string) {
   await collection(cfg);
@@ -185,7 +344,8 @@ export async function chatChecks(cfg: Config, ruleName: string, unrelatedName: s
     );
     ensure(!steps.length && payloads.length === 6, 'Unexpected native tool sequence');
     await screenshot(cfg, 'desktop-chat-edited-rule');
-    await press('Back to rules');
+    const stale = await staleRevision(cfg, createdName, steps, payloads);
+    const cancelled = await cancelledApply(cfg, steps, payloads, patch);
     await press('Delete ' + createdName);
     await waitFor(() => !byName(createdName) && saved(), 'clear disposable chat draft');
     ensure(
@@ -203,6 +363,8 @@ export async function chatChecks(cfg: Config, ruleName: string, unrelatedName: s
       existingStepsPreserved: true,
       disabledSendPrevented: true,
       assistantDraftRemoved: true,
+      stale,
+      cancelled,
     };
   } finally {
     for (const [key, descriptor] of originals) {

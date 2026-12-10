@@ -22,6 +22,7 @@ import {
   restore,
   type FilesEvidence,
 } from '../matrix.mts';
+import { authoringGuards } from './authoringGuards.mts';
 import { chatChecks } from './chat.mts';
 import {
   allFiles,
@@ -467,6 +468,7 @@ export function interactionChecks(cfg: Config) {
       requireValue(recipes[1], 'second recipe').definition.name,
     );
     save(cfg, 'chat', chat);
+    save(cfg, 'authoring-guards', await authoringGuards(cfg));
     return {
       group: authored.group,
       grouped,
