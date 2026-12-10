@@ -95,7 +95,7 @@ export interface TaskSnapshotState {
     path: string,
     file: object,
     content: string,
-    install: () => void,
+    install?: () => void,
   ): Promise<boolean>;
   /** For duplicate sources, supplied transaction occurrence lines must match the indexed population. */
   currentRoot(
