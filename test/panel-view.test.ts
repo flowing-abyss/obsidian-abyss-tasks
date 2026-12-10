@@ -6124,7 +6124,7 @@ async function openCompletionShell(
   };
 }
 
-describe('real shell completion follow-up ownership', () => {
+describe('real shell completion with running timers', () => {
   it.each(
     ['panel', 'modal'].flatMap((shell) =>
       ['Owner', 'Leaf'].flatMap((selected) =>
@@ -6134,16 +6134,19 @@ describe('real shell completion follow-up ownership', () => {
       ),
     ),
   )(
-    '$shell retains selected $selected through both publications at $duration ms eol=$eol',
+    '$shell retains selected $selected and the running timers at $duration ms eol=$eol',
     async ({ shell, selected, duration, eol }) => {
       const start = Date.parse('2026-09-05T11:59:00Z');
-      const app = await createAppWithFiles({
-        'tracked.md':
-          '\n- [ ] Root\n  - [ ] Owner\n    - [ ] Leaf\n      - 2026-09-05T11:59:00Z →\n  - [ ] Neighbor\n    - 2026-09-05T11:55:00Z →'.replaceAll(
-            '\n',
-            eol,
-          ),
-      });
+      const source = [
+        '',
+        '- [ ] Root',
+        '  - [ ] Owner',
+        '    - [ ] Leaf',
+        '      - 2026-09-05T11:59:00Z →',
+        '  - [ ] Neighbor',
+        '    - 2026-09-05T11:55:00Z →',
+      ].join(eol);
+      const app = await createAppWithFiles({ 'tracked.md': source });
       const application = configuredTaskApplication(app, DEFAULT_SETTINGS, {
         authority: true,
         clock: clockFrom(start + duration, 420),
@@ -6169,16 +6172,20 @@ describe('real shell completion follow-up ownership', () => {
           panel as unknown as { toggleTaskLike_abyssPrivate(node: typeof leafTask): Promise<void> }
         ).toggleTaskLike_abyssPrivate(leafTask);
         await flushMicrotasks(30);
-        expect(observations.length).toBeGreaterThanOrEqual(2);
-        expect(observations.every(Boolean)).toBe(true);
+        expect(observations).toEqual([true]);
         expect(surface.querySelector('.abyss-right-header')).toBe(header);
         expect(surface.querySelector('.abyss-comment-input')).toBe(input);
         expect(input.value).toBe('live draft');
         const current = expectDefined(application.index.list()[0]);
-        expect(current.subtasks[0]?.subtasks[0]?.timeEntries).toHaveLength(
-          duration < 60_000 ? 0 : 1,
-        );
+        expect(current.subtasks[0]?.subtasks[0]).toMatchObject({
+          status: 'done',
+          timeEntries: [{ state: 'running' }],
+        });
         expect(current.subtasks[1]?.timeEntries[0]?.state).toBe('running');
+        const file = expectDefined(app.vault.getFileByPath('tracked.md'));
+        expect(await app.vault.read(file)).toBe(
+          source.replace('[ ] Leaf', '[x] Leaf ✅ 2026-09-05'),
+        );
         expect(state.get('taskStack').map((node) => node.title)).toEqual(
           selected === 'Owner' ? ['Root', 'Owner'] : ['Root', 'Owner', 'Leaf'],
         );
