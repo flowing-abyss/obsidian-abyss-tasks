@@ -75,21 +75,7 @@
 
 /* Native scrollbars share theme tokens across owned panels, modals, and detached pickers.
    Keep the two deliberately scrollbar-less toolbar strips out of this policy. */
-:is(
-  .abyss-scroll-root,
-  .abyss-modal,
-  .abyss-scroll-surface,
-  .abyss-popover,
-  .abyss-popover-anchored,
-  :is(
-      .abyss-scroll-root,
-      .abyss-modal,
-      .abyss-scroll-surface,
-      .abyss-popover,
-      .abyss-popover-anchored
-    )
-    *
-):where(:not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)) {
+:is(.abyss-scroll-root, .abyss-scroll-root *):where(:not(.abyss-scroll-hidden)) {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb-bg) transparent;
 }
@@ -97,43 +83,14 @@
 @supports selector(::-webkit-scrollbar) {
   /* Standard non-auto scrollbar properties override WebKit sizing in current Chromium.
      https://developer.chrome.com/docs/css-ui/scrollbar-styling */
-  body
-    :is(
-      .abyss-scroll-root,
-      .abyss-modal,
-      .abyss-scroll-surface,
-      .abyss-popover,
-      .abyss-popover-anchored,
-      :is(
-          .abyss-scroll-root,
-          .abyss-modal,
-          .abyss-scroll-surface,
-          .abyss-popover,
-          .abyss-popover-anchored
-        )
-        *
-    ):where(:not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)) {
+  body :is(.abyss-scroll-root, .abyss-scroll-root *):where(:not(.abyss-scroll-hidden)) {
     scrollbar-width: auto;
     scrollbar-color: auto;
   }
 
   body
-    :is(
-      .abyss-scroll-root,
-      .abyss-modal,
-      .abyss-scroll-surface,
-      .abyss-popover,
-      .abyss-popover-anchored,
-      :is(
-          .abyss-scroll-root,
-          .abyss-modal,
-          .abyss-scroll-surface,
-          .abyss-popover,
-          .abyss-popover-anchored
-        )
-        *
-    ):where(
-      :not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)
+    :is(.abyss-scroll-root, .abyss-scroll-root *):where(
+      :not(.abyss-scroll-hidden)
     )::-webkit-scrollbar {
     width: var(--size-4-1);
     height: var(--size-4-1);
@@ -141,61 +98,19 @@
   }
 
   body
-    :is(
-      .abyss-scroll-root,
-      .abyss-modal,
-      .abyss-scroll-surface,
-      .abyss-popover,
-      .abyss-popover-anchored,
-      :is(
-          .abyss-scroll-root,
-          .abyss-modal,
-          .abyss-scroll-surface,
-          .abyss-popover,
-          .abyss-popover-anchored
-        )
-        *
-    ):where(
-      :not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)
+    :is(.abyss-scroll-root, .abyss-scroll-root *):where(
+      :not(.abyss-scroll-hidden)
     )::-webkit-scrollbar-track,
   body
-    :is(
-      .abyss-scroll-root,
-      .abyss-modal,
-      .abyss-scroll-surface,
-      .abyss-popover,
-      .abyss-popover-anchored,
-      :is(
-          .abyss-scroll-root,
-          .abyss-modal,
-          .abyss-scroll-surface,
-          .abyss-popover,
-          .abyss-popover-anchored
-        )
-        *
-    ):where(
-      :not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)
+    :is(.abyss-scroll-root, .abyss-scroll-root *):where(
+      :not(.abyss-scroll-hidden)
     )::-webkit-scrollbar-corner {
     background: transparent;
   }
 
   body
-    :is(
-      .abyss-scroll-root,
-      .abyss-modal,
-      .abyss-scroll-surface,
-      .abyss-popover,
-      .abyss-popover-anchored,
-      :is(
-          .abyss-scroll-root,
-          .abyss-modal,
-          .abyss-scroll-surface,
-          .abyss-popover,
-          .abyss-popover-anchored
-        )
-        *
-    ):where(
-      :not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)
+    :is(.abyss-scroll-root, .abyss-scroll-root *):where(
+      :not(.abyss-scroll-hidden)
     )::-webkit-scrollbar-thumb {
     background-color: var(--scrollbar-thumb-bg);
     border: 0;
@@ -204,61 +119,19 @@
   }
 
   body
-    :is(
-      .abyss-scroll-root,
-      .abyss-modal,
-      .abyss-scroll-surface,
-      .abyss-popover,
-      .abyss-popover-anchored,
-      :is(
-          .abyss-scroll-root,
-          .abyss-modal,
-          .abyss-scroll-surface,
-          .abyss-popover,
-          .abyss-popover-anchored
-        )
-        *
-    ):where(
-      :not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)
+    :is(.abyss-scroll-root, .abyss-scroll-root *):where(
+      :not(.abyss-scroll-hidden)
     )::-webkit-scrollbar-button {
     display: none;
   }
 
   body
-    :is(
-      .abyss-scroll-root,
-      .abyss-modal,
-      .abyss-scroll-surface,
-      .abyss-popover,
-      .abyss-popover-anchored,
-      :is(
-          .abyss-scroll-root,
-          .abyss-modal,
-          .abyss-scroll-surface,
-          .abyss-popover,
-          .abyss-popover-anchored
-        )
-        *
-    ):where(
-      :not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)
+    :is(.abyss-scroll-root, .abyss-scroll-root *):where(
+      :not(.abyss-scroll-hidden)
     )::-webkit-scrollbar-thumb:hover,
   body
-    :is(
-      .abyss-scroll-root,
-      .abyss-modal,
-      .abyss-scroll-surface,
-      .abyss-popover,
-      .abyss-popover-anchored,
-      :is(
-          .abyss-scroll-root,
-          .abyss-modal,
-          .abyss-scroll-surface,
-          .abyss-popover,
-          .abyss-popover-anchored
-        )
-        *
-    ):where(
-      :not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)
+    :is(.abyss-scroll-root, .abyss-scroll-root *):where(
+      :not(.abyss-scroll-hidden)
     )::-webkit-scrollbar-thumb:active {
     background-color: var(--scrollbar-active-thumb-bg);
   }
@@ -268,21 +141,7 @@
      input lives elsewhere. Touch and forced-color environments retain visible indicators. */
   @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
     body
-      :is(
-        .abyss-scroll-root,
-        .abyss-modal,
-        .abyss-scroll-surface,
-        .abyss-popover,
-        .abyss-popover-anchored,
-        :is(
-            .abyss-scroll-root,
-            .abyss-modal,
-            .abyss-scroll-surface,
-            .abyss-popover,
-            .abyss-popover-anchored
-          )
-          *
-      ):where(:not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)):not(
+      :is(.abyss-scroll-root, .abyss-scroll-root *):where(:not(.abyss-scroll-hidden)):not(
         :hover,
         :focus-within
       ):where(
@@ -822,15 +681,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   margin-inline: 5px var(--size-4-1);
 }
 
-.abyss-span-piece:focus-visible {
-  box-shadow: inset 0 0 0 1px
-    color-mix(
-      in srgb,
-      var(--abyss-tag-color, var(--interactive-accent)) var(--abyss-event-focus-tag-strength),
-      var(--text-normal)
-    );
-}
-
 .abyss-span-piece.is-picked-up {
   box-shadow: var(--shadow-s, none);
 }
@@ -1092,8 +942,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 /* Protect actual fragments, leaving the rest of each row open for the thin track.
    The halo gives glyphs breathing room without changing layout or hit targets. */
-.abyss-tg-block .abyss-tg-block-head > *,
-.abyss-tg-block .abyss-tg-block-toprow > * {
+.abyss-tg-block :is(.abyss-tg-block-head, .abyss-tg-block-toprow) > * {
   position: relative;
   z-index: 1;
 }
@@ -1381,12 +1230,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   white-space: nowrap;
 }
 
-.abyss-tg-span-continuation {
-  cursor: grab;
-  border-inline-start: var(--abyss-calendar-ghost-rail) dashed
-    var(--abyss-tag-color, var(--interactive-accent));
-}
-
 .abyss-tg-plain {
   border: 1px solid var(--background-modifier-border);
 }
@@ -1498,9 +1341,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   inset-inline: 0 auto;
 }
 
-.abyss-tg-body > .abyss-tg-span-edge--right,
-.abyss-mg-plain > .abyss-tg-span-edge--right,
-.abyss-mg-block-dot > .abyss-tg-span-edge--right {
+:is(.abyss-tg-body, .abyss-mg-plain, .abyss-mg-block-dot) > .abyss-tg-span-edge--right {
   inset-inline: auto 0;
 }
 
@@ -1548,13 +1389,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   min-height: calc(1.6em + 4px);
 }
 
-.abyss-tg-drag-preview {
-  position: absolute;
-  z-index: 8;
-  box-sizing: border-box;
-  pointer-events: none;
-}
-
+.abyss-tg-drag-preview,
 .abyss-tg-boundary-preview {
   position: absolute;
   z-index: 8;
@@ -1776,15 +1611,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 /* Keyboard focus and click selection both need a visibly stronger tag-aware inset than the
    resting terminal outline, without replacing the committed fill. */
-.abyss-tg-block:focus-visible {
-  box-shadow: inset 0 0 0 2px
-    color-mix(
-      in srgb,
-      var(--abyss-tag-color, var(--interactive-accent)) var(--abyss-event-focus-tag-strength),
-      var(--text-normal)
-    );
-}
-
+.abyss-tg-block:focus-visible,
 .abyss-calendar-item.is-selected {
   box-shadow: inset 0 0 0 2px
     color-mix(
@@ -1815,13 +1642,19 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   padding: var(--size-2-1) var(--size-2-3);
 }
 
-.abyss-tg-quick-add-input {
+.abyss-tg-quick-add-input,
+.abyss-tg-allday-quick-add-input,
+.abyss-mg-quick-add-input {
   width: 100%;
   border: none;
   background: transparent;
   outline: none;
-  font-size: 0.8em;
   color: var(--text-normal);
+}
+
+.abyss-tg-quick-add-input,
+.abyss-tg-allday-quick-add-input {
+  font-size: 0.8em;
 }
 
 .abyss-tg-allday-cell.is-drag-over {
@@ -1830,7 +1663,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 /* Click-to-create quick-add for the all-day/"no-time" row: fills the cell (inset matches the
    cell's own padding), same technique as .abyss-mg-quick-add (Month day cell). */
-.abyss-tg-allday-quick-add {
+.abyss-tg-allday-quick-add,
+.abyss-mg-quick-add {
   position: absolute;
   inset: 2px 4px;
   z-index: 20;
@@ -1840,15 +1674,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   border: 1px solid var(--interactive-accent);
   border-radius: 4px;
   padding: 0 var(--size-4-1);
-}
-
-.abyss-tg-allday-quick-add-input {
-  width: 100%;
-  border: none;
-  background: transparent;
-  outline: none;
-  font-size: 0.8em;
-  color: var(--text-normal);
 }
 
 /* ===== Calendar redesign: Month overview (abyss-mg-*) ===== */
@@ -1954,8 +1779,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   transition: opacity 0.1s;
 }
 
-.abyss-mg-cell:hover .abyss-mg-add-btn,
-.abyss-mg-cell:focus-within .abyss-mg-add-btn,
+.abyss-mg-cell:is(:hover, :focus-within) .abyss-mg-add-btn,
 .abyss-mg-add-btn:focus-visible {
   opacity: 1;
 }
@@ -1970,27 +1794,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   outline-offset: 1px;
 }
 
-/* Inline quick-add: fills the cell (inset matches the cell's own padding) rather than
-   floating outside it, so it's never clipped by the cell's `overflow: hidden`. */
-.abyss-mg-quick-add {
-  position: absolute;
-  inset: 2px 4px;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  background: var(--background-primary);
-  border: 1px solid var(--interactive-accent);
-  border-radius: 4px;
-  padding: 0 var(--size-4-1);
-}
-
 .abyss-mg-quick-add-input {
-  width: 100%;
-  border: none;
-  background: transparent;
-  outline: none;
   font-size: var(--abyss-calendar-item-font-size);
-  color: var(--text-normal);
 }
 
 /* Round 3: dropped the pre-existing background-color tint that used to sit alongside this
@@ -2650,8 +2455,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   pointer-events: none;
 }
 
-.abyss-group-header:hover .abyss-group-add,
-.abyss-group-header:focus-within .abyss-group-add {
+.abyss-group-header:is(:hover, :focus-within) .abyss-group-add {
   opacity: 1;
   pointer-events: auto;
 }
@@ -3641,8 +3445,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   background: transparent;
 }
 
-.abyss-cal-nav-left .abyss-cal-nav-month::before,
-.abyss-cal-nav-left .abyss-cal-nav-year::before,
+.abyss-cal-nav-left :is(.abyss-cal-nav-month, .abyss-cal-nav-year)::before,
 .abyss-cal-nav-left > .abyss-cal-nav-btn:last-child::before {
   content: '';
   position: absolute;
@@ -5065,10 +4868,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   margin-block: 0;
 }
 
-.abyss-right-desc-view .abyss-md pre,
-.abyss-right-desc-view .abyss-md code,
-:is(.abyss-search-context, .abyss-command-tree) .abyss-task-desc .abyss-md pre,
-:is(.abyss-search-context, .abyss-command-tree) .abyss-task-desc .abyss-md code {
+:is(.abyss-search-context, .abyss-command-tree) .abyss-task-desc .abyss-md :is(pre, code),
+.abyss-right-desc-view .abyss-md :is(pre, code) {
   white-space: pre-wrap;
 }
 
@@ -5301,13 +5102,16 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   justify-content: flex-start;
 }
 
+:is(.abyss-undo-row, .abyss-dep-search, .abyss-time-tracking-popover, .abyss-rail-tracking)
+  button:focus-visible,
 .abyss-dep-badge > button:focus-visible,
 .abyss-time-badge > button:focus-visible,
-:is(.abyss-subtask-remove, .abyss-dep-remove, .abyss-dep-add, .abyss-time-row-remove):focus-visible,
-.abyss-undo-row button:focus-visible,
-.abyss-dep-search button:focus-visible,
-.abyss-time-tracking-popover button:focus-visible,
-.abyss-rail-tracking button:focus-visible {
+:is(
+  .abyss-subtask-remove,
+  .abyss-dep-remove,
+  .abyss-dep-add,
+  .abyss-time-row-remove
+):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
 }
@@ -6050,7 +5854,8 @@ body.abyss-modal-open .popover.hover-popover {
   cursor: grabbing;
 }
 
-:where(.abyss-panel-view, .abyss-modal) .is-drag-over {
+:where(.abyss-panel-view, .abyss-modal) .is-drag-over,
+.abyss-drop-target {
   background: var(--background-modifier-hover);
   outline: 2px dashed var(--color-accent, var(--interactive-accent));
   outline-offset: -2px;
@@ -6084,13 +5889,6 @@ body.abyss-modal-open .popover.hover-popover {
 }
 
 /* ── Tag management: drag-to-tag ────────────────────────── */
-
-.abyss-drop-target {
-  background: var(--background-modifier-hover);
-  outline: 2px dashed var(--color-accent, var(--interactive-accent));
-  outline-offset: -2px;
-  border-radius: 4px;
-}
 
 .abyss-dragging {
   opacity: 0.5;
@@ -6675,8 +6473,7 @@ table.abyss-project-table {
   vertical-align: middle;
 }
 
-.abyss-project-table th:last-child,
-.abyss-project-table td:last-child {
+.abyss-project-table :is(th, td):last-child {
   border-right: 0;
 }
 
@@ -6747,9 +6544,11 @@ table.abyss-project-table {
   color: var(--text-normal);
 }
 
-.abyss-project-table-column-button:focus-visible,
-.abyss-project-table-cell:focus-visible,
-.abyss-project-table-group-toggle:focus-visible {
+:is(
+  .abyss-project-table-column-button,
+  .abyss-project-table-cell,
+  .abyss-project-table-group-toggle
+):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
@@ -6821,13 +6620,11 @@ table.abyss-project-table {
   white-space: nowrap;
 }
 
-.abyss-project-table-header-cell.is-align-center,
-.abyss-project-table-cell.is-align-center {
+:is(.abyss-project-table-header-cell, .abyss-project-table-cell).is-align-center {
   text-align: center;
 }
 
-.abyss-project-table-header-cell.is-align-right,
-.abyss-project-table-cell.is-align-right {
+:is(.abyss-project-table-header-cell, .abyss-project-table-cell).is-align-right {
   text-align: right;
 }
 
@@ -6956,18 +6753,15 @@ table.abyss-project-table {
   background: var(--background-secondary-alt);
 }
 
-.abyss-project-table-group-row.is-drop-target > td,
-.abyss-project-table-row.is-drop-target > td {
+:is(.abyss-project-table-group-row, .abyss-project-table-row).is-drop-target > td {
   background: color-mix(in srgb, var(--interactive-accent) 10%, var(--background-primary));
 }
 
-.abyss-project-table-group-row.is-drop-disabled > td,
-.abyss-project-table-row.is-drop-disabled > td {
+:is(.abyss-project-table-group-row, .abyss-project-table-row).is-drop-disabled > td {
   background: color-mix(in srgb, var(--text-error) 8%, var(--background-primary));
 }
 
-.abyss-project-table-group-row.is-drop-target > td,
-.abyss-project-table-group-row.is-drop-disabled > td {
+.abyss-project-table-group-row:is(.is-drop-target, .is-drop-disabled) > td {
   box-shadow: inset 0 1px var(--abyss-project-drop-color, var(--interactive-accent));
 }
 
@@ -6975,8 +6769,7 @@ table.abyss-project-table {
   box-shadow: inset 0 -1px var(--abyss-project-drop-color, var(--interactive-accent));
 }
 
-.abyss-project-table-group-row.is-drop-disabled,
-.abyss-project-table-row.is-drop-disabled {
+:is(.abyss-project-table-group-row, .abyss-project-table-row).is-drop-disabled {
   --abyss-project-drop-color: var(--text-error);
 }
 
@@ -7886,9 +7679,11 @@ button.abyss-project-table-status-pill {
   background: color-mix(in srgb, var(--interactive-accent) 8%, transparent);
 }
 
-.abyss-project-kanban-column.is-drop-disabled,
-.abyss-project-kanban-group.is-drop-disabled,
-.abyss-project-kanban-hover-group.is-drop-disabled {
+:is(
+  .abyss-project-kanban-column,
+  .abyss-project-kanban-group,
+  .abyss-project-kanban-hover-group
+).is-drop-disabled {
   cursor: not-allowed;
   opacity: 0.72;
 }
@@ -8053,8 +7848,7 @@ button.abyss-project-table-status-pill {
   );
 }
 
-.abyss-project-kanban-card:focus-visible,
-.abyss-project-kanban-cell:focus-visible {
+:is(.abyss-project-kanban-card, .abyss-project-kanban-cell):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
 }
@@ -8557,9 +8351,8 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
   fill: color-mix(in srgb, var(--background-modifier-border) 74%, transparent);
 }
 
-.abyss-project-timeline-axis button:focus-visible,
-.abyss-project-timeline-track:focus-visible,
-.abyss-project-timeline-bar:focus-visible {
+:is(.abyss-project-timeline-track, .abyss-project-timeline-bar):focus-visible,
+.abyss-project-timeline-axis button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
@@ -8860,8 +8653,7 @@ body.is-mobile
     28px;
 }
 
-.abyss-project-value-row input,
-.abyss-project-value-row select {
+.abyss-project-value-row :is(input, select) {
   min-width: 0;
 }
 
@@ -9634,7 +9426,8 @@ button.abyss-project-dashboard-property-label {
   line-height: 1;
 }
 
-.abyss-status-symbol-lock {
+.abyss-status-symbol-lock,
+.abyss-status-icon-lock {
   display: inline-flex;
   align-items: center;
   margin-left: var(--size-2-3);
@@ -9650,14 +9443,6 @@ button.abyss-project-dashboard-property-label {
 .abyss-status-symbol-locked {
   opacity: 0.6;
   cursor: not-allowed;
-}
-
-.abyss-status-icon-lock {
-  display: inline-flex;
-  align-items: center;
-  margin-left: var(--size-2-3);
-  color: var(--text-muted);
-  vertical-align: middle;
 }
 
 .abyss-status-icon-lock svg {
@@ -10563,8 +10348,7 @@ span + span.abyss-time-row-node {
   outline-offset: -1px;
 }
 
-.abyss-rail-tracking .abyss-rail-tracking-toggle:hover,
-.abyss-rail-tracking .abyss-rail-tracking-task:hover {
+.abyss-rail-tracking :is(.abyss-rail-tracking-toggle, .abyss-rail-tracking-task):hover {
   background: var(--background-modifier-hover);
 }
 
@@ -10592,10 +10376,7 @@ span + span.abyss-time-row-node {
  * a fill does not have to; the glyph inside each of these controls takes it too, so a running badge
  * or rail widget still reads as one object.
  */
-.abyss-task-time-badge.is-tracking,
-.abyss-time-badge.is-tracking,
-.abyss-time-row.is-tracking,
-.abyss-rail-tracking.is-tracking {
+:is(.abyss-task-time-badge, .abyss-time-badge, .abyss-time-row, .abyss-rail-tracking).is-tracking {
   color: var(--text-accent);
 }
 
@@ -10609,9 +10390,7 @@ span + span.abyss-time-row-node {
   border-inline-start-color: var(--interactive-accent);
 }
 
-.abyss-time-badge.is-stale,
-.abyss-time-row.is-stale,
-.abyss-rail-tracking.is-stale {
+:is(.abyss-time-badge, .abyss-time-row, .abyss-rail-tracking).is-stale {
   color: var(--text-warning, var(--color-orange));
 }
 
@@ -10777,8 +10556,7 @@ span + span.abyss-time-row-node {
   color: var(--text-accent);
 }
 
-.abyss-tracked-row.is-tracking .abyss-tracked-row-toggle,
-.abyss-tracked-row.is-tracking .abyss-tracked-row-clock {
+.abyss-tracked-row.is-tracking :is(.abyss-tracked-row-toggle, .abyss-tracked-row-clock) {
   color: var(--text-accent);
 }
 
@@ -12184,8 +11962,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
   margin: 0;
 }
 
-.abyss-command-tree [data-change='removed'],
-.abyss-command-projects [data-change='removed'] {
+:is(.abyss-command-tree, .abyss-command-projects) [data-change='removed'] {
   pointer-events: none;
 }
 
@@ -12196,8 +11973,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
   position: relative;
 }
 
-.abyss-command-tree [data-session-changed='true']::before,
-.abyss-command-projects [data-session-changed='true']::before,
+:is(.abyss-command-tree, .abyss-command-projects) [data-session-changed='true']::before,
 .abyss-command-note[data-session-changed='true'] > .abyss-command-note-title::before {
   content: '';
   position: absolute;
@@ -12423,8 +12199,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
 }
 
 .abyss-rule-line,
-.abyss-rule-heading,
-.abyss-rule-row {
+.abyss-rule-heading {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -12437,21 +12212,15 @@ button.abyss-calendar-date[aria-pressed='true'] {
   padding: var(--size-4-3);
 }
 
+.abyss-rule-body {
+  container: abyss-rules / inline-size;
+  padding-inline: var(--size-4-4);
+}
+
 .abyss-rule-heading h3,
 .abyss-rule-lane h3 {
   font-size: var(--font-ui-small);
   margin-block: var(--size-4-2);
-}
-
-.abyss-rule-line :is(input, select),
-.abyss-rule-surface select {
-  max-width: 100%;
-  min-width: 0;
-}
-
-.abyss-rule-line input {
-  flex: 0 1 14rem;
-  width: 100%;
 }
 
 .abyss-rule-section,
@@ -12460,18 +12229,61 @@ button.abyss-calendar-date[aria-pressed='true'] {
   padding-block: var(--size-4-3);
 }
 
-.abyss-rule-nested {
-  margin-inline-start: var(--size-4-3);
+:where(.abyss-rule-body) .abyss-rule-section {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--size-4-2);
 }
 
-.abyss-rule-add,
-button.abyss-rule-open {
-  display: inline-flex;
-  align-items: center;
+.abyss-rule-clauses {
+  display: grid;
+  justify-items: start;
+  gap: var(--size-4-2);
+}
+
+.abyss-rule-clauses > *,
+.abyss-rule-surface :is(select, .dropdown, input) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.abyss-rule-section .abyss-rule-line {
   gap: var(--size-4-1);
-  background: transparent;
+}
+
+.abyss-rule-surface .abyss-center-controls .dropdown {
+  max-width: 16ch;
+  text-overflow: ellipsis;
+}
+
+.abyss-rule-clause {
+  display: flex;
+  align-items: start;
+  gap: var(--size-4-1);
+}
+
+.abyss-rule-clause > .abyss-rule-line {
+  min-width: 0;
+}
+
+.abyss-rule-clauses :is(.dropdown, input),
+.abyss-rule-group-control .dropdown {
+  field-sizing: content;
+  font-size: var(--font-ui-small);
+  background-color: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
   box-shadow: none;
-  border: 0;
+}
+
+.abyss-rule-clauses input {
+  width: auto;
+  min-width: min(7ch, 100%);
+}
+
+.abyss-rule-nested {
+  border-inline-start: 2px solid var(--background-modifier-border);
+  padding-inline-start: var(--size-4-2);
 }
 
 .abyss-rule-surface :is(input.abyss-rule-name, textarea.abyss-rule-description) {
@@ -12484,33 +12296,63 @@ button.abyss-rule-open {
 }
 
 .abyss-rule-surface input.abyss-rule-name {
-  font-size: 1.25em;
+  font-size: 1.4em;
   font-weight: var(--font-semibold);
 }
 
 .abyss-rule-surface textarea.abyss-rule-description {
   color: var(--text-muted);
-  margin-block-end: var(--size-4-2);
+  margin-block: var(--size-4-1) var(--size-4-3);
   field-sizing: content;
   height: auto;
   max-height: 8em;
   resize: vertical;
 }
 
-.abyss-rule-row {
-  padding: var(--size-4-1);
-  border-radius: var(--radius-s);
+.abyss-rule-add,
+.abyss-rule-group-control {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  gap: var(--size-4-1);
 }
 
-.abyss-rule-row:hover {
+.abyss-rule-row,
+button.abyss-rule-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.abyss-rule-row {
+  border-radius: var(--radius-s);
+  padding: var(--size-4-1);
+}
+
+.abyss-rule-row:is(:hover, .is-selected) {
   background: var(--background-modifier-hover);
 }
 
 button.abyss-rule-open {
+  grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr);
   height: auto;
-  min-width: 0;
   text-align: start;
-  white-space: normal;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.abyss-rule-open span,
+.abyss-rule-cards .abyss-rule-row {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.abyss-rule-list .abyss-rule-open span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .abyss-rule-hint,
@@ -12519,20 +12361,101 @@ button.abyss-rule-open {
   color: var(--text-muted);
 }
 
-.abyss-rule-row > .abyss-rule-line {
-  margin-inline-start: auto;
+.abyss-rule-row .abyss-rule-line {
+  flex-wrap: nowrap;
+}
+
+.abyss-rule-row .abyss-rule-recovery {
+  grid-column: 1 / -1;
 }
 
 .abyss-rule-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
   gap: var(--size-4-2);
 }
 
 .abyss-rule-cards .abyss-rule-row {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   border: 1px solid var(--background-modifier-border);
-  padding: var(--size-4-2);
+  padding: var(--size-4-3);
+}
+
+.abyss-rule-cards .abyss-rule-open {
+  grid-template-columns: auto minmax(0, 1fr);
+  white-space: normal;
+  font-weight: var(--font-semibold);
+}
+
+.abyss-rule-cards .abyss-rule-open > :last-child {
+  grid-column: 1 / -1;
+  font-weight: normal;
+}
+
+.abyss-rule-cards .abyss-rule-line {
+  margin-block-start: auto;
+  padding-block-start: var(--size-4-2);
+  border-block-start: 1px solid var(--background-modifier-border);
+}
+
+.abyss-rule-cards [data-rule-count] {
+  margin-inline-end: auto;
+}
+
+.abyss-rule-surface .abyss-add-task-trigger {
+  justify-content: center;
+}
+
+.abyss-rule-picker {
+  display: grid;
+  gap: var(--size-4-1);
+  width: min(18rem, var(--abyss-pop-width, 100%));
+  max-height: var(--abyss-pop-height, 20rem);
+  overflow: auto;
+}
+
+.abyss-rule-picker input {
+  flex: 1;
+  min-width: 0;
+}
+
+.abyss-rule-picker select {
+  max-width: 50%;
+  field-sizing: content;
+}
+
+.abyss-rule-picker .clickable-icon {
+  width: 100%;
+  justify-content: start;
+  color: var(--text-normal);
+}
+
+.abyss-rule-picker [aria-current='true'].clickable-icon {
+  color: var(--text-accent);
+}
+
+@media (pointer: fine) {
+  .abyss-rule-surface .checkbox-container {
+    --toggle-s-width: var(--size-4-8);
+    --toggle-s-thumb-width: var(--size-4-3);
+    --toggle-s-thumb-height: var(--size-4-3);
+  }
+}
+
+@container abyss-rules (max-width: 30rem) {
+  .abyss-rule-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .abyss-rule-list .abyss-rule-open {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .abyss-rule-list .abyss-rule-open > :last-child {
+    display: none;
+  }
 }
 
 .abyss-rule-lane code {
@@ -12561,16 +12484,69 @@ button.abyss-rule-open {
   display: block;
 }
 
-.abyss-rule-inspector button.is-active {
-  color: var(--text-accent);
+.abyss-rule-tabs {
+  padding-block: 0;
+  gap: var(--size-4-3);
+}
+
+.abyss-rule-tabs > button {
+  align-self: stretch;
+  gap: var(--size-4-1);
+  border-radius: 0;
+  font-size: var(--font-ui-small);
+}
+
+.abyss-rule-tabs > .is-active {
+  color: var(--text-normal);
+  box-shadow: inset 0 -2px var(--interactive-accent);
 }
 
 .abyss-rule-chat [role='log'] {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.abyss-rule-message {
+  margin-block-end: var(--size-4-4);
+  line-height: var(--line-height-normal);
+}
+
+.abyss-rule-composer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--size-4-1);
+  padding: var(--size-4-2);
+}
+
+.abyss-rule-composer > button {
+  align-self: start;
+  max-width: 100%;
+}
+
+.abyss-rule-composer > button > :nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.abyss-rule-composer .abyss-capture-input {
+  padding: var(--size-4-1);
+  field-sizing: content;
+  font-size: var(--font-ui-small);
+}
+
+.abyss-rule-composer .abyss-command-toolbar {
+  align-self: end;
+  padding: 0;
+}
+
+.abyss-rule-composer button[aria-disabled='true'] {
+  color: var(--text-faint);
 }
 
 .abyss-rule-recovery,
-.abyss-rule-surface [role='alert'] {
+.abyss-rule-surface [role='alert'],
+.abyss-rule-chat [role='alert'] {
   color: var(--text-error);
 }
