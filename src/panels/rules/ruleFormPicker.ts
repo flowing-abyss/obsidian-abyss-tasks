@@ -17,7 +17,8 @@ function label(entry: Entry): string {
 }
 
 interface FieldPickerOptions {
-  fieldsOnly: boolean;
+  field: RuleField | undefined;
+  source: RuleRelation | 'self';
   canGroup: boolean;
   canScope: boolean;
   choose(entry: Entry, scope: RuleRelation | 'self'): void;
@@ -55,7 +56,7 @@ export function openFieldPicker(anchor: HTMLElement, options: FieldPickerOptions
     type: 'search',
     attr: { 'aria-label': 'Search fields', placeholder: 'Search fields…' },
   });
-  let scope: RuleRelation | 'self' = 'self';
+  let scope = options.source;
   if (options.canScope)
     select(controls, 'Task source', {
       value: scope,
@@ -71,7 +72,10 @@ export function openFieldPicker(anchor: HTMLElement, options: FieldPickerOptions
     const query = search.value.trim().toLocaleLowerCase();
     for (const [section, entries] of sections) {
       const shown = entries.filter((entry) => {
-        if ((entry === 'related' || entry === 'group') && (scope !== 'self' || options.fieldsOnly))
+        if (
+          (entry === 'related' || entry === 'group') &&
+          (scope !== 'self' || options.field !== undefined)
+        )
           return false;
         if (entry === 'group' && !options.canGroup) return false;
         return `${section} ${label(entry)}`.toLocaleLowerCase().includes(query);
@@ -85,6 +89,8 @@ export function openFieldPicker(anchor: HTMLElement, options: FieldPickerOptions
           text: name,
           attr: { type: 'button', 'aria-label': name },
         });
+        if (scope === options.source && entry === options.field)
+          button.setAttribute('aria-current', 'true');
         button.onclick = () => {
           popup.close(true);
           options.choose(entry, scope);

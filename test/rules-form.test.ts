@@ -194,13 +194,36 @@ it('searches fields when adding and changing a condition, and applies the chosen
       view.host.querySelector<HTMLElement>(`[data-rule-node="${added?.id}"]`),
     );
     open('Condition field', row);
+    picker = search('date');
+    expect(
+      expectDefined(picker.querySelector<HTMLSelectElement>('[aria-label="Task source"]')).value,
+    ).toBe('parent');
+    expect(picker.querySelector('[aria-current="true"]')?.getAttribute('aria-label')).toBe('Due');
+    select(picker, 'Task source', 'blockers');
     picker = search('comment');
     open('Comment', picker);
-    expect(view.read().when.children.slice(-1)[0]).toMatchObject({
+    const changed = view.read().when.children.slice(-1)[0];
+    expect(changed).toMatchObject({
+      id: added?.id,
       kind: 'related',
-      relation: 'parent',
-      where: { field: 'comment' },
+      relation: 'blockers',
+      quantifier: 'any',
+      where: {
+        id: added?.kind === 'related' ? added.where?.id : '',
+        kind: 'predicate',
+        field: 'comment',
+      },
     });
+    const updated = expectDefined(
+      view.host.querySelector<HTMLElement>(`[data-rule-node="${added?.id}"]`),
+    );
+    open('Condition field', updated);
+    picker = search('comment');
+    select(picker, 'Task source', 'self');
+    open('Comment', picker);
+    expect(view.read().when.children.slice(-1)[0]).toEqual(
+      changed?.kind === 'related' ? changed.where : undefined,
+    );
     expect(document.querySelector('[aria-label="Search fields"]')).toBeNull();
   } finally {
     view.host.remove();

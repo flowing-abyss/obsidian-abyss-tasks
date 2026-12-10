@@ -23,6 +23,10 @@ export interface RuleFormOptions {
   change(rule: RuleDefinition, structure: boolean): void;
 }
 const kinds = Object.keys(ruleCatalog.actions) as Array<keyof typeof ruleCatalog.actions>;
+interface FieldEdit {
+  predicate: RulePredicate;
+  related: RuleRelated | undefined;
+}
 type Edit = (c: RuleCondition) => RuleCondition | undefined;
 function nodeCount(c: RuleCondition): number {
   if (c.kind === 'group') return c.children.reduce((sum, child) => sum + nodeCount(child), 1);
@@ -52,18 +56,22 @@ class Form {
   private fieldPicker_abyssPrivate(
     button: HTMLButtonElement,
     depth: number,
-    mode: RulePredicate | 'add' | 'filter',
+    mode: FieldEdit | 'add' | 'filter',
     choose: (condition: RuleCondition) => void,
   ): void {
+    const edit = typeof mode === 'object' ? mode : undefined;
+    const replace = edit?.predicate,
+      related = edit?.related;
     button.setAttrs({ 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
     button.onclick = () => {
       this.closePicker();
-      const replace = typeof mode === 'object' ? mode : undefined;
       this.picker_abyssPrivate = openFieldPicker(button, {
-        fieldsOnly: replace !== undefined,
+        field: replace?.field,
+        source: related?.relation ?? 'self',
         canScope:
-          depth < ruleCatalog.limits.depth &&
-          this.remaining_abyssPrivate >= (replace === undefined ? 2 : 1),
+          related !== undefined ||
+          (depth < ruleCatalog.limits.depth &&
+            this.remaining_abyssPrivate >= (replace === undefined ? 2 : 1)),
         canGroup:
           mode === 'filter' && depth < ruleCatalog.limits.depth && this.remaining_abyssPrivate >= 2,
         choose: (entry, scope) => {
@@ -75,17 +83,15 @@ class Form {
           else {
             const predicate =
               replace?.field === entry ? replace : newRulePredicate(id, entry, opts.statuses());
-            choose(
-              scope === 'self'
-                ? predicate
-                : {
-                    id: opts.id(),
-                    kind: 'related',
-                    relation: scope,
-                    quantifier: 'any',
-                    where: predicate,
-                  },
-            );
+            if (scope === 'self') choose(predicate);
+            else {
+              const owner = related ?? {
+                id: opts.id(),
+                kind: 'related' as const,
+                quantifier: 'any' as const,
+              };
+              choose({ ...owner, relation: scope, where: predicate });
+            }
           }
         },
       });
@@ -99,14 +105,19 @@ class Form {
       },
     });
   }
-  private predicate(row: HTMLElement, p: RulePredicate, depth: number): void {
+  private predicate(
+    row: HTMLElement,
+    p: RulePredicate,
+    depth: number,
+    related?: RuleRelated,
+  ): void {
     const field = row.createEl('button', {
       cls: 'dropdown',
       text: ruleLabel(p.field),
       attr: { type: 'button', 'aria-label': 'Condition field' },
     });
-    this.fieldPicker_abyssPrivate(field, depth, p, (next) => {
-      this.edit_abyssPrivate(p.id, () => next);
+    this.fieldPicker_abyssPrivate(field, depth, { predicate: p, related }, (next) => {
+      this.edit_abyssPrivate(related?.id ?? p.id, () => next);
     });
     select(row, 'Condition operator', {
       options: choices(ruleCatalog.fields[p.field]),
@@ -144,7 +155,12 @@ class Form {
       },
     });
   }
-  private condition_abyssPrivate(host: HTMLElement, c: RuleCondition, depth: number): void {
+  private condition_abyssPrivate(
+    host: HTMLElement,
+    c: RuleCondition,
+    depth: number,
+    parent?: RuleRelated,
+  ): void {
     if (c.kind === 'group') {
       this.conditions(host, c, depth);
       return;
@@ -155,7 +171,7 @@ class Form {
     });
     const line = block.createDiv({ cls: 'abyss-rule-clause' });
     const row = line.createDiv({ cls: 'abyss-rule-line' });
-    if (c.kind === 'predicate') this.predicate(row, c, depth);
+    if (c.kind === 'predicate') this.predicate(row, c, depth, parent);
     else this.related(row, c);
     this.remove_abyssPrivate(line, c);
     if (c.kind === 'predicate') return;
@@ -165,7 +181,7 @@ class Form {
       this.fieldPicker_abyssPrivate(filter, depth + 1, 'filter', (where) => {
         this.edit_abyssPrivate(c.id, (current) => ({ ...current, where }));
       });
-    } else this.condition_abyssPrivate(child, c.where, depth + 1);
+    } else this.condition_abyssPrivate(child, c.where, depth + 1, c);
   }
   conditions(host: HTMLElement, g: RuleGroup, depth: number): void {
     const root = depth === 1;
