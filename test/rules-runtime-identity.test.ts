@@ -106,6 +106,168 @@ it('rechecks the match when another editor changes the same file after an ordere
   expect(f.store.state.rules[0]?.runCount).toBe(1);
 });
 
+it.each(['description', 'comment', 'descendant status'] as const)(
+  'keeps the physical child for %s after an earlier action moves its Markdown',
+  async (operation) => {
+    const field = operation === 'comment' ? 'comment' : 'description';
+    const prefix = field === 'comment' ? '- 2026-07-14:' : '- >';
+    const source = [
+      '- [ ] Parent',
+      '  - > draft',
+      '  - [ ] Bystander',
+      `    ${prefix} duplicate`,
+      '  - [ ] Eligible #pick',
+      `    ${prefix} duplicate`,
+    ];
+    const f = await fixture(source.join('\n'));
+    await f.enable({
+      id: 'moved-child',
+      name: 'Update the eligible child',
+      when: {
+        id: 'all',
+        kind: 'group',
+        match: 'all',
+        children: [
+          {
+            id: 'parent-text',
+            kind: 'predicate',
+            field: 'description',
+            op: 'contains',
+            value: 'draft',
+          },
+          {
+            id: 'child',
+            kind: 'related',
+            relation: 'children',
+            quantifier: 'any',
+            where: {
+              id: 'eligible',
+              kind: 'group',
+              match: 'all',
+              children: [
+                {
+                  id: 'name',
+                  kind: 'predicate',
+                  field: 'title',
+                  op: 'contains',
+                  value: 'Eligible',
+                },
+                { id: 'child-text', kind: 'predicate', field, op: 'contains', value: 'duplicate' },
+              ],
+            },
+          },
+        ],
+      },
+      then: [
+        { id: 'expand', kind: 'replace', conditionId: 'parent-text', value: 'one\ntwo\nthree' },
+        operation === 'descendant status'
+          ? {
+              id: 'finish',
+              kind: 'setStatus',
+              target: 'descendants',
+              value: { defaultFor: 'done' },
+            }
+          : { id: 'replace', kind: 'replace', conditionId: 'child-text', value: 'only eligible' },
+      ],
+    });
+    const output = await f.h.read(path);
+    expect(output).toContain('  - > one\n  - > two\n  - > three');
+    if (operation === 'descendant status') {
+      expect(output).toContain('[x] Bystander');
+      expect(output).toContain('[x] Eligible');
+    } else {
+      expect(output).toContain(`Bystander\n    ${prefix} duplicate`);
+      expect(output).toContain(`Eligible #pick\n    ${prefix} only eligible`);
+    }
+    expect(f.runtime.status.report.issues).toEqual([]);
+    expect(f.store.state.rules[0]?.runCount).toBe(operation === 'descendant status' ? 3 : 2);
+    expect((await f.runtime.runAll()).changed).toBe(0);
+  },
+);
+
+it('keeps all five identical matching comments when their own task’s description moves them', async () => {
+  const initial = [
+    '- [ ] Parent',
+    '  - > draft',
+    '  - 2026-07-14: keep',
+    ...Array<string>(5).fill('  - 2026-07-15: ticket'),
+  ].join('\n');
+  const f = await fixture(initial);
+  await f.enable({
+    id: 'moved-comments',
+    name: 'Update tickets',
+    when: {
+      id: 'all',
+      kind: 'group',
+      match: 'all',
+      children: [
+        { id: 'body', kind: 'predicate', field: 'description', op: 'contains', value: 'draft' },
+        { id: 'comment', kind: 'predicate', field: 'comment', op: 'contains', value: 'ticket' },
+      ],
+    },
+    then: [
+      { id: 'expand', kind: 'replace', conditionId: 'body', value: 'one\ntwo' },
+      { id: 'edit', kind: 'replace', conditionId: 'comment', value: 'checked' },
+    ],
+  });
+  expect(await f.h.read(path)).toBe(
+    initial.replace('draft', 'one\n  - > two').replaceAll('ticket', 'checked'),
+  );
+  expect(f.store.state.rules[0]?.runCount).toBe(1);
+});
+
+it.each(['removed', 'replaced', 'restored'] as const)(
+  'drops a planned child after it was %s at the same address during a write',
+  async (change) => {
+    const child = '\n  - [ ] Eligible\n    - > duplicate';
+    const f = await fixture(`- [ ] Parent\n  - > draft${child}`);
+    f.write.mockImplementationOnce(async (...args) => {
+      const result = await f.native(...args);
+      const committed = await f.h.read(path);
+      await f.h.external(path, committed.replace(child, ''));
+      if (change !== 'removed')
+        await f.h.external(
+          path,
+          change === 'restored' ? committed : committed.replace('Eligible', 'Another'),
+        );
+      return result;
+    });
+    await f.enable({
+      id: 'removed-child',
+      name: 'Update eligible child',
+      when: {
+        id: 'all',
+        kind: 'group',
+        match: 'all',
+        children: [
+          { id: 'parent', kind: 'predicate', field: 'description', op: 'contains', value: 'draft' },
+          {
+            id: 'related',
+            kind: 'related',
+            relation: 'children',
+            quantifier: 'any',
+            where: {
+              id: 'sub',
+              kind: 'predicate',
+              field: 'description',
+              op: 'contains',
+              value: 'duplicate',
+            },
+          },
+        ],
+      },
+      then: [
+        { id: 'parent-edit', kind: 'replace', conditionId: 'parent', value: 'ready' },
+        { id: 'child-edit', kind: 'replace', conditionId: 'sub', value: 'changed child' },
+      ],
+    });
+    const output = await f.h.read(path);
+    expect(output).toContain('- > ready');
+    expect(output).not.toContain('changed child');
+    expect(f.store.state.rules[0]?.runCount).toBe(1);
+  },
+);
+
 it.each([false, true])(
   'archives each adjacent occurrence once when duplicate titles are %s',
   async (duplicates) => {

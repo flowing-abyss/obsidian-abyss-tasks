@@ -71,7 +71,7 @@ describe('rule writes through the task application', () => {
       const h = await harness({ 'a.md': '- [ ] A\n' });
       vi.spyOn(h.service, 'setCheckedStatus').mockResolvedValueOnce({ type: 'rejected', reason });
       expect(await h.target('A', { field: 'status', before: ' ', after: 'x' })).toEqual({
-        state: 'stale',
+        state: reason === 'revision-changed' ? 'retryable' : 'stale',
       });
       expect(await h.read('a.md')).toBe('- [ ] A\n');
     },

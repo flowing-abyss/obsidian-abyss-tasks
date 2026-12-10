@@ -7,12 +7,13 @@ import type { RulesStore } from './RuleStore';
 import type { RuleArchiveJournal, RuleTaskWriter, RuleWriteOutcome } from './RuleTaskWriter';
 import type { RuleFact, RuleLinkResolver } from './ruleFacts';
 import { copyRuleDraft, type PendingRuleArchive, type StoredRule } from './ruleFile';
+import { localLinkTargets, resolveLocalLinks } from './ruleLinks';
 import { fieldChanges, selectChanges } from './rulePlanChanges';
 import { planWithRecovery } from './rulePlanRecovery';
 import type { RulePlan, RulePlanInput } from './ruleReconciliation';
 import type { RuleCondition, RuleDefinition, RuleIntent, RuleStatusCatalog } from './ruleSchema';
 import { factAfterIntent } from './ruleSimulation';
-import { ruleUsesToday, validateRule } from './ruleValidation';
+import { rulePredicates, ruleUsesToday, validateRule } from './ruleValidation';
 import { inspectVaultRule, type RuleVaultPreview } from './ruleVaultPreview';
 export type { RuleVaultPreview, RuleVaultTask } from './ruleVaultPreview';
 
@@ -44,6 +45,7 @@ type Wave = {
   writeCounts: (increments: ReadonlyMap<string, number>) => Promise<void>;
   issues: Map<string, string>;
   failed: Map<string, string>;
+  interrupted: Array<{ ruleId: string; pending: () => boolean }>;
   attempts: Map<string, number>;
   occurrences: RuleRunOccurrences;
 };
@@ -52,17 +54,33 @@ interface WriteContext {
   epoch: number;
   stamp: number;
   reviewed: Map<string, RuleFact>;
+  rejected: Set<string>;
+  resolveIntent(intent: RuleIntent): RuleIntent | undefined;
 }
 interface WriteGroup {
   changed: boolean;
+  applied: boolean;
   evidence: RuleFact[];
   expected: Map<string, number>;
+  committed: Map<string, () => boolean>;
+}
+type WriteResult = 'confirmed' | 'unconfirmed' | 'replan' | 'replanAfterWrite' | 'reading';
+function sameMatch(left: RuleIntent | undefined, right: RuleIntent): boolean {
+  return left?.ruleId === right.ruleId && left.sourceId === right.sourceId;
+}
+function linksRetained(fact: RuleFact, resolve: RuleLinkResolver): boolean {
+  const targets = localLinkTargets(fact.title, fact.description, fact.comments);
+  return (
+    JSON.stringify(resolveLocalLinks(targets, fact.filePath, resolve)) ===
+    JSON.stringify(fact.linkedNotes)
+  );
 }
 function canAttempt(wave: Wave, intent: RuleIntent, occurrence: string): boolean {
   const key = JSON.stringify([
     intent.ruleId,
     occurrence,
     intent.field,
+    intent.field === 'comment' ? intent.commentId : undefined,
     intent.before,
     intent.after,
   ]);
@@ -82,11 +100,15 @@ function matchesProjection(
   const expected = factAfterIntent(before, intent, resolve);
   if (expected === undefined) return false;
   const keys = Object.keys({ ...actual, ...expected }) as Array<keyof RuleFact>;
-  return keys.every((key) =>
-    key === 'linkResolutionPending'
-      ? (actual[key] === true) === (expected[key] === true)
-      : JSON.stringify(actual[key]) === JSON.stringify(expected[key]),
-  );
+  return keys.every((key) => {
+    if (key === 'linkResolutionPending') return (actual[key] === true) === (expected[key] === true);
+    if (key === 'comments')
+      return (
+        actual.comments.length === expected.comments.length &&
+        actual.comments.every((comment, index) => comment.text === expected.comments[index]?.text)
+      );
+    return JSON.stringify(actual[key]) === JSON.stringify(expected[key]);
+  });
 }
 function confirmation(outcome: RuleWriteOutcome): 'confirmed' | 'unconfirmed' {
   return outcome.state === 'changed' || outcome.state === 'unchanged' ? 'confirmed' : 'unconfirmed';
@@ -108,13 +130,13 @@ function reviewedIntent(
     ? selectChanges(intent, pass.reviewed.get(intent.targetId), fieldChanges(intent))
     : intent;
 }
-interface WriteObservation {
+interface WriteObservation extends WriteContext {
   target: RuleFact;
+  ref: TaskNodeRef;
   group: WriteGroup;
-  stamp: number;
   occurrence: string;
-  reviewed: Map<string, RuleFact>;
 }
+type WriteJournal = RuleArchiveJournal & { destination?: string; close(): void };
 function activeEntries(ports: RuntimePorts): StoredRule[] {
   const statuses = ports.statuses();
   return ports.store.state.rules.filter(
@@ -147,6 +169,14 @@ function tally(wave: Wave, intent: RuleIntent, occurrence: string): void {
   keys.add(occurrence);
   wave.counts.set(intent.ruleId, keys);
 }
+function reportInterrupted(wave: Wave): void {
+  for (const { ruleId, pending } of wave.interrupted)
+    if (!wave.issues.has(ruleId) && pending())
+      wave.issues.set(
+        ruleId,
+        'The task or its dependencies changed after part of this rule ran. Review the remaining actions.',
+      );
+}
 
 /** Coalesces accepted Markdown changes. No parsing, worker or traversal runs in an index callback. */
 export class RulesRuntime {
@@ -155,6 +185,9 @@ export class RulesRuntime {
   private readonly dirty_abyssPrivate = new Map<string, boolean>();
   private readonly archiveTokens_abyssPrivate = new Set<string>();
   private globalReads_abyssPrivate = new Set<string>();
+  private localRules_abyssPrivate = false;
+  private readsLinks_abyssPrivate = false;
+  private readonly reading_abyssPrivate = new Set<string>();
   private awaitingCoverage_abyssPrivate = false;
   private readonly retryPaths_abyssPrivate = new Set<string>();
   private readonly versions_abyssPrivate = new Map<string, number>();
@@ -272,6 +305,15 @@ export class RulesRuntime {
           .filter((r) => needsCompleteRead(r.definition))
           .map((r) => r.definition.id),
       );
+      this.readsLinks_abyssPrivate = this.active_abyssPrivate.some(({ definition }) =>
+        rulePredicates(definition.when).some((predicate) => predicate.field === 'linkedNote'),
+      );
+      this.localRules_abyssPrivate =
+        !this.readsLinks_abyssPrivate &&
+        this.globalReads_abyssPrivate.size === 0 &&
+        !this.active_abyssPrivate.some(({ definition }) =>
+          definition.then.some((action) => action.kind === 'archive'),
+        );
       this.full_abyssPrivate = this.active_abyssPrivate.length > 0;
       if (!this.full_abyssPrivate) {
         this.index_abyssPrivate.clear();
@@ -279,6 +321,7 @@ export class RulesRuntime {
         this.retryPaths_abyssPrivate.clear();
         this.retrySubjects_abyssPrivate.clear();
         this.versions_abyssPrivate.clear();
+        this.reading_abyssPrivate.clear();
       }
     }
     if (s.saved && s.error === undefined) this.schedule_abyssPrivate();
@@ -319,6 +362,9 @@ export class RulesRuntime {
     this.schedule_abyssPrivate();
   }
   sourceHealth(path: string, phase: 'pending' | 'failed' | 'settled'): void {
+    if (phase === 'pending' && this.currentWave_abyssPrivate !== undefined)
+      this.reading_abyssPrivate.add(path);
+    else this.reading_abyssPrivate.delete(path);
     this.invalidatePreview();
     if (this.disposed_abyssPrivate || this.active_abyssPrivate.length === 0) return;
     if (phase === 'settled') {
@@ -449,6 +495,7 @@ export class RulesRuntime {
       attempts: new Map(),
       occurrences: new RuleRunOccurrences(),
       failed: new Map(),
+      interrupted: [],
     };
     this.currentWave_abyssPrivate = wave;
     try {
@@ -471,8 +518,10 @@ export class RulesRuntime {
       this.recordFailure(wave, error);
     }
     const storageError = this.ports.store.state.error;
+    reportInterrupted(wave);
     if (storageError !== undefined) wave.issues.set('', storageError);
     this.currentWave_abyssPrivate = undefined;
+    this.reading_abyssPrivate.clear();
     this.work_abyssPrivate = undefined;
     this.controller_abyssPrivate = undefined;
     const report = {
@@ -548,19 +597,27 @@ export class RulesRuntime {
     for (const f of facts) this.retrySubjects_abyssPrivate.add(f.id);
   }
   private canRead_abyssPrivate(ruleId: string, wave: Wave): boolean {
-    if (!this.globalReads_abyssPrivate.has(ruleId) || this.ports.complete()) return true;
+    if (!this.globalReads_abyssPrivate.has(ruleId)) return true;
+    const message = 'Waiting for a complete vault read.';
+    if (this.ports.complete()) {
+      if (wave.issues.get(ruleId) === message) wave.issues.delete(ruleId);
+      return true;
+    }
     // A previously empty source may contain a new blocker ID.
     this.awaitingCoverage_abyssPrivate = true;
-    wave.issues.set(ruleId, 'Waiting for a complete vault read.');
+    wave.issues.set(ruleId, message);
     return false;
   }
   private readonly retrySubjects_abyssPrivate = new Set<string>();
   private group(
-    sourceId: string,
+    intent: RuleIntent,
     original: ReadonlyMap<string, RuleFact>,
     initial: ReadonlyMap<string, number>,
-  ): WriteGroup {
-    const evidence = this.index_abyssPrivate.connected([sourceId]);
+    resolveIntent: WriteContext['resolveIntent'],
+  ): WriteGroup | undefined {
+    const bound = resolveIntent(intent);
+    if (bound?.sourceId !== intent.sourceId || bound.targetId !== intent.targetId) return undefined;
+    const evidence = this.index_abyssPrivate.connected([intent.sourceId]);
     const changed = evidence.some(
       (f) =>
         initial.get(f.filePath) !== this.versions_abyssPrivate.get(f.filePath) &&
@@ -569,7 +626,9 @@ export class RulesRuntime {
     if (changed) this.requeue_abyssPrivate(evidence);
     return {
       changed,
+      applied: false,
       evidence,
+      committed: new Map(),
       expected: new Map(
         evidence.map((f) => [f.filePath, this.versions_abyssPrivate.get(f.filePath) ?? 0]),
       ),
@@ -587,37 +646,128 @@ export class RulesRuntime {
     const original = new Map(facts.map((f) => [f.id, f])),
       initial = new Map(this.versions_abyssPrivate),
       epoch = this.epoch;
-    let key = '',
-      group: WriteGroup | undefined;
+    const resolveIntent = wave.occurrences.bind(plan.intents, this.index_abyssPrivate);
+    let previous: RuleIntent | undefined, group: WriteGroup | undefined;
     for (const [position, intent] of plan.intents.entries()) {
       signal.throwIfAborted();
-      const next = JSON.stringify([intent.ruleId, intent.sourceId]);
-      if (group === undefined || key !== next) {
-        key = next;
-        group = this.group(intent.sourceId, original, initial);
+      if (!sameMatch(previous, intent)) {
+        previous = intent;
+        group = this.group(intent, original, initial, resolveIntent);
+      }
+      if (group === undefined) {
+        this.requeue_abyssPrivate(facts);
+        return;
       }
       const candidate = reviewedIntent(intent, group, conditional.has(position), {
         reviewed: original,
         rejected,
       });
       if (candidate === undefined) continue;
-      const outcome = await this.writeIntent_abyssPrivate(candidate, group, wave, {
+      const ctx = {
         signal,
         epoch,
         stamp: this.clock_abyssPrivate,
         reviewed: original,
-      });
-      if (outcome === 'unconfirmed') rejected.add(intent.targetId);
-      if (outcome === 'replan') {
+        rejected,
+        resolveIntent,
+      };
+      const outcome = await this.applyWhenReady_abyssPrivate(candidate, group, wave, ctx);
+      if (this.interrupted_abyssPrivate(outcome, group, wave, { ctx, plan, position, intent })) {
         this.requeue_abyssPrivate(facts);
         return;
       }
     }
   }
-  private changedOutside_abyssPrivate(stamp: number, path?: string, other?: string): boolean {
+  private interrupted_abyssPrivate(
+    result: WriteResult,
+    group: WriteGroup,
+    wave: Wave,
+    action: { ctx: WriteContext; plan: RulePlan; position: number; intent: RuleIntent },
+  ): boolean {
+    const { ctx, plan, position, intent } = action;
+    const replan = result === 'replan' || result === 'replanAfterWrite';
+    if (!group.applied || result === 'confirmed') return replan;
+    const unfinished: RuleIntent[] = [];
+    const first = result === 'replanAfterWrite' ? position + 1 : position;
+    const end = replan ? plan.intents.length : position + 1;
+    for (let at = first; at < end; at++) {
+      const next = plan.intents[at];
+      if (next === undefined || !sameMatch(next, intent)) break;
+      unfinished.push(next);
+    }
+    if (unfinished.length > 0)
+      wave.interrupted.push({
+        ruleId: intent.ruleId,
+        pending: () =>
+          ctx.epoch === this.epoch &&
+          unfinished.some((i) => this.missing_abyssPrivate(ctx.resolveIntent(i))),
+      });
+    return replan;
+  }
+  private missing_abyssPrivate(intent: RuleIntent | undefined): boolean {
+    if (intent === undefined) return true;
+    const fact = this.index_abyssPrivate.get(intent.targetId);
+    return fact === undefined || selectChanges(intent, fact, fieldChanges(intent)) !== undefined;
+  }
+  private async applyWhenReady_abyssPrivate(
+    intent: RuleIntent,
+    group: WriteGroup,
+    wave: Wave,
+    ctx: WriteContext,
+  ): Promise<WriteResult> {
+    for (;;) {
+      const current = ctx.resolveIntent(intent);
+      if (current === undefined) return 'replan';
+      const result = await this.writeIntent_abyssPrivate(current, group, wave, ctx);
+      if (result === 'unconfirmed') ctx.rejected.add(intent.targetId);
+      if (result !== 'reading') return result;
+      await this.waitForReads_abyssPrivate(group.committed.keys(), ctx.signal);
+      ctx.signal.throwIfAborted();
+    }
+  }
+  private pendingRead_abyssPrivate(paths: Iterable<string>): boolean {
+    for (const path of paths)
+      if (this.reading_abyssPrivate.has(path) && !this.ports.settled(path)) return true;
+    return false;
+  }
+  private async waitForReads_abyssPrivate(
+    paths: Iterable<string>,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const sources = [...paths];
+    if (!this.pendingRead_abyssPrivate(sources) || signal.aborted) return;
+    await new Promise<void>((done) => {
+      const wake = (): void => {
+        if (!signal.aborted && this.pendingRead_abyssPrivate(sources)) return;
+        this.vaultListeners_abyssPrivate.delete(wake);
+        signal.removeEventListener('abort', wake);
+        done();
+      };
+      this.vaultListeners_abyssPrivate.add(wake);
+      signal.addEventListener('abort', wake, { once: true });
+    });
+  }
+  private retains_abyssPrivate(group: WriteGroup, path: string): boolean {
+    if (!group.expected.has(path)) return this.localRules_abyssPrivate && group.committed.size > 0;
+    if (group.committed.get(path)?.() !== true) return false;
+    if (!this.readsLinks_abyssPrivate || this.dirty_abyssPrivate.get(path) !== true) return true;
+    return this.index_abyssPrivate.inFile(path).every((f) => linksRetained(f, this.ports.resolve));
+  }
+  private changedOutside_abyssPrivate(
+    stamp: number,
+    group: WriteGroup,
+    path?: string,
+    other?: string,
+  ): boolean {
     if (stamp === this.clock_abyssPrivate) return false;
     for (const [name, time] of this.versions_abyssPrivate)
-      if (time > stamp && name !== path && name !== other) return true;
+      if (
+        time > stamp &&
+        name !== path &&
+        name !== other &&
+        !this.retains_abyssPrivate(group, name)
+      )
+        return true;
     return false;
   }
   private current_abyssPrivate(
@@ -632,19 +782,21 @@ export class RulesRuntime {
       this.ports.store.state.error !== undefined
     )
       return false;
-    if (this.changedOutside_abyssPrivate(context.stamp, destination)) return false;
+    if (this.changedOutside_abyssPrivate(context.stamp, group, destination)) return false;
     return [...group.expected].every(
       ([path, version]) =>
-        (this.versions_abyssPrivate.get(path) ?? 0) === version && this.ports.settled(path),
+        this.ports.settled(path) &&
+        ((this.versions_abyssPrivate.get(path) ?? 0) === version ||
+          this.retains_abyssPrivate(group, path)),
     );
   }
   private archiveJournal_abyssPrivate(
     entry: StoredRule,
     target: RuleFact,
     witness: ArchiveWitness | undefined,
-  ): RuleArchiveJournal & { destination?: string; close(): void } {
+  ): WriteJournal {
     let token: string | undefined;
-    const journal: RuleArchiveJournal & { destination?: string; close(): void } = {
+    const journal: WriteJournal = {
       before: async (path) => {
         if (witness === undefined) throw Error('The archive source could not be identified.');
         token = this.ports.id();
@@ -672,14 +824,16 @@ export class RulesRuntime {
     group: WriteGroup,
     wave: Wave,
     ctx: WriteContext,
-  ): Promise<'confirmed' | 'unconfirmed' | 'replan'> {
+  ): Promise<WriteResult> {
     const entry = this.ports.store.state.rules.find(
       (r) => r.definition.id === intent.ruleId && r.enabled && r.pendingArchive === undefined,
     );
     const target = this.index_abyssPrivate.get(intent.targetId);
     if (entry === undefined || target === undefined) return 'unconfirmed';
     const ref = this.index_abyssPrivate.ref(target);
-    if (ref === undefined || !this.current_abyssPrivate(ctx, group)) return 'unconfirmed';
+    if (ref === undefined) return 'unconfirmed';
+    if (!this.current_abyssPrivate(ctx, group))
+      return this.pendingRead_abyssPrivate(group.committed.keys()) ? 'reading' : 'unconfirmed';
     let witness: ArchiveWitness | undefined;
     if (intent.field === 'archive') {
       witness = await this.archiveWitness_abyssPrivate(intent.ruleId, ref, wave);
@@ -688,24 +842,61 @@ export class RulesRuntime {
     const occurrence = wave.occurrences.token(ref);
     if (!canAttempt(wave, intent, occurrence)) return 'unconfirmed';
     const journal = this.archiveJournal_abyssPrivate(entry, target, witness);
-    const guard = (): boolean =>
-      this.canRead_abyssPrivate(intent.ruleId, wave) &&
-      this.current_abyssPrivate(ctx, group, journal.destination) &&
-      target.filePath !== journal.destination;
-    const comment = this.index_abyssPrivate.commentFor(target, intent);
+    return await this.checkedWrite_abyssPrivate(intent, journal, wave, {
+      ...ctx,
+      ref,
+      target,
+      group,
+      occurrence,
+    });
+  }
+  private async checkedWrite_abyssPrivate(
+    intent: RuleIntent,
+    journal: WriteJournal,
+    wave: Wave,
+    observation: WriteObservation,
+  ): Promise<WriteResult> {
+    const { target, group, ref } = observation;
+    const hold = { reading: false };
+    const guard = (): boolean => {
+      const valid =
+        this.canRead_abyssPrivate(intent.ruleId, wave) &&
+        this.current_abyssPrivate(observation, group, journal.destination) &&
+        target.filePath !== journal.destination;
+      if (!valid && this.pendingRead_abyssPrivate(group.committed.keys())) hold.reading = true;
+      return valid;
+    };
+    const comment =
+      intent.field === 'comment'
+        ? this.index_abyssPrivate.commentAt(target, intent.commentId)
+        : undefined;
+    const stamp = this.clock_abyssPrivate;
     const outcome = await this.ports.write(intent, ref, comment, guard, journal).finally(() => {
       journal.close();
     });
-    const replan = this.accept(outcome, intent, wave, {
-      target,
-      group,
-      stamp: ctx.stamp,
-      occurrence,
-      reviewed: ctx.reviewed,
-    });
-    if (replan || this.changedOutside_abyssPrivate(ctx.stamp, target.filePath, journal.destination))
-      return 'replan';
+    if (outcome.state === 'stale' && hold.reading) return 'reading';
+    if (outcome.state === 'retryable' && this.retryNativeRead_abyssPrivate(stamp, observation))
+      return 'reading';
+    const replan = await this.accept(outcome, intent, wave, observation);
+    if (
+      replan ||
+      this.changedOutside_abyssPrivate(
+        observation.stamp,
+        group,
+        target.filePath,
+        journal.destination,
+      )
+    )
+      return confirmation(outcome) === 'confirmed' ? 'replanAfterWrite' : 'replan';
     return confirmation(outcome);
+  }
+  private retryNativeRead_abyssPrivate(stamp: number, observation: WriteObservation): boolean {
+    const { group } = observation;
+    if (group.committed.size === 0 || stamp === this.clock_abyssPrivate) return false;
+    return (
+      this.pendingRead_abyssPrivate(group.committed.keys()) ||
+      (this.ports.complete() && this.current_abyssPrivate(observation, group))
+    );
   }
   private async archiveWitness_abyssPrivate(
     ruleId: string,
@@ -727,26 +918,43 @@ export class RulesRuntime {
     }
     return witness;
   }
-  private accept(
+  private async accept(
     outcome: RuleWriteOutcome,
     intent: RuleIntent,
     wave: Wave,
     observation: WriteObservation,
-  ): boolean {
-    const { target, group, stamp } = observation;
+  ): Promise<boolean> {
+    const { target, group, stamp, signal } = observation;
     if (outcome.message !== undefined) wave.issues.set(intent.ruleId, outcome.message);
     if (outcome.state === 'changed') {
+      group.applied = true;
       tally(wave, intent, observation.occurrence);
-      if (this.disposed_abyssPrivate) return true;
+      if (this.reading_abyssPrivate.has(target.filePath))
+        await this.waitForReads_abyssPrivate([target.filePath], signal);
+      if (signal.aborted) return true;
+      const linksChanged = this.linksChanged_abyssPrivate(observation);
       this.requeue_abyssPrivate(
         this.index_abyssPrivate.replace(target.filePath, this.ports.roots(target.filePath)),
       );
       group.expected.set(target.filePath, this.versions_abyssPrivate.get(target.filePath) ?? 0);
-      return this.continueWrite(outcome, intent, wave, observation);
+      return linksChanged || this.continueWrite(outcome, intent, wave, observation);
     }
-    if (outcome.state === 'stale' && this.clock_abyssPrivate !== stamp)
+    if (
+      (outcome.state === 'stale' || outcome.state === 'retryable') &&
+      this.clock_abyssPrivate !== stamp
+    )
       this.requeue_abyssPrivate(group.evidence);
     return false;
+  }
+  private linksChanged_abyssPrivate(observation: WriteObservation): boolean {
+    return (
+      this.readsLinks_abyssPrivate &&
+      observation.group.evidence.some(
+        (f) =>
+          this.dirty_abyssPrivate.get(f.filePath) === true &&
+          !linksRetained(observation.reviewed.get(f.id) ?? f, this.ports.resolve),
+      )
+    );
   }
   private continueWrite(
     outcome: RuleWriteOutcome,
@@ -756,14 +964,18 @@ export class RulesRuntime {
   ): boolean {
     const { target } = observation;
     // The next action needs both the native candidate and the same physical occurrence.
-    if (
-      outcome.retainsSource?.() !== true ||
-      !wave.occurrences.retains(this.index_abyssPrivate.ref(target), observation.occurrence)
-    )
-      return true;
+    const retains = (): boolean =>
+      outcome.retainsSource?.() === true &&
+      wave.occurrences.retains(this.index_abyssPrivate.ref(target), observation.occurrence);
+    observation.group.committed.delete(target.filePath);
+    if (!retains()) return true;
     const observed = this.index_abyssPrivate.get(target.id);
-    if (observed !== undefined && matchesProjection(target, observed, intent, this.ports.resolve))
+    if (observed === undefined) return true;
+    if (matchesProjection(target, observed, intent, this.ports.resolve))
       observation.reviewed.set(target.id, observed);
+    // Completing a task can also stamp today's date. A later rule must review that native change.
+    else if (intent.field !== 'status' || observed.status !== intent.after) return true;
+    observation.group.committed.set(target.filePath, retains);
     return false;
   }
   dispose(): void {
@@ -779,6 +991,7 @@ export class RulesRuntime {
     this.index_abyssPrivate.clear();
     this.dirty_abyssPrivate.clear();
     this.versions_abyssPrivate.clear();
+    this.reading_abyssPrivate.clear();
     this.retrySubjects_abyssPrivate.clear();
   }
 }

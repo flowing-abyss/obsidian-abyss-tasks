@@ -6,8 +6,6 @@ import {
   type RuleProjection,
 } from './ruleFacts';
 
-import type { RuleIntent } from './ruleSchema';
-
 type LinkMap = Map<string, Set<string>>;
 function membership(map: LinkMap, key: string, value: string, add: boolean): void {
   const entries = map.get(key);
@@ -56,9 +54,8 @@ export class RuleFactIndex {
   ref(fact: RuleFact): TaskNodeRef | undefined {
     return this.files_abyssPrivate.get(fact.filePath)?.refs.get(fact.id);
   }
-  commentFor(fact: RuleFact, intent: RuleIntent): CommentRef | undefined {
-    if (intent.field !== 'comment') return undefined;
-    return this.files_abyssPrivate.get(fact.filePath)?.commentRefs.get(intent.commentId);
+  commentAt(fact: RuleFact, id: string): CommentRef | undefined {
+    return this.files_abyssPrivate.get(fact.filePath)?.commentRefs.get(id);
   }
   hasLinks(path: string): boolean {
     return (this.files_abyssPrivate.get(path)?.names.size ?? 0) > 0;

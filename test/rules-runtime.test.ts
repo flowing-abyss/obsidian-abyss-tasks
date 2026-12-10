@@ -898,6 +898,316 @@ it('finishes ordered actions even when the first change removes the original mat
   expect(await f.h.read('Tasks.md')).not.toContain('#apply');
   expect(f.store.state.rules[0]?.runCount).toBe(1);
 });
+it.each(['priority', 'stop', 'descendant'] as const)(
+  'finishes a one-shot %s action after the host republishes the identical Markdown',
+  async (kind) => {
+    const path = 'Tasks.md';
+    const child = kind === 'descendant';
+    const task = child
+      ? '- [ ] Scoped\n  - [ ] Child\n    - > A draft.'
+      : '- [ ] Scoped\n  - > A draft.\n  - 2026-08-01T10:00:00Z →';
+    const f = await fixture({ [path]: task });
+    const capture = {
+      id: 'find',
+      kind: 'predicate',
+      field: 'description',
+      op: 'contains',
+      value: 'draft',
+    } as const;
+    const rule: RuleDefinition = {
+      id: 'once',
+      name: 'Apply once',
+      when: {
+        id: 'when',
+        kind: 'group',
+        match: 'all',
+        children: [
+          { id: 'path', kind: 'predicate', field: 'filePath', op: 'equals', value: path },
+          { id: 'name', kind: 'predicate', field: 'title', op: 'equals', value: 'Scoped' },
+          child
+            ? {
+                id: 'child',
+                kind: 'related',
+                relation: 'children',
+                quantifier: 'any',
+                where: capture,
+              }
+            : capture,
+        ],
+      },
+      then: [
+        { id: 'replace', kind: 'replace', conditionId: 'find', value: 'ready' },
+        kind === 'stop'
+          ? { id: 'stop', kind: 'stopTimer' }
+          : { id: 'high', kind: 'setPriority', value: 'B' },
+      ],
+    };
+    const native = createRuleTaskWriter(f.h.service);
+    f.writer.mockImplementation(async (...args) => {
+      if (args[0].field !== 'description') await f.h.external(path, await f.h.read(path));
+      return await native(...args);
+    });
+    await f.enable(rule);
+    await f.runtime.idle();
+    const markdown = await f.h.read(path);
+    expect(markdown).toContain('A ready.');
+    if (kind === 'stop') expect(markdown).toContain('→ 2026-');
+    else expect(markdown).toContain('Scoped ⏫');
+    expect(f.store.state.rules[0]?.runCount).toBe(child ? 2 : 1);
+    expect(f.runtime.status.report.issues).toEqual([]);
+  },
+);
+it.each(['same', 'edited', 'disabled rule'] as const)(
+  'waits for a pending reread and checks the %s Markdown before continuing a one-shot match',
+  async (kind) => {
+    const path = 'Tasks.md';
+    const f = await fixture({ [path]: '- [ ] Scoped #apply' });
+    const pending = deferred<string>(),
+      attempted = deferred<string>();
+    const file = expectDefined(f.h.app.vault.getFileByPath(path));
+    const native = createRuleTaskWriter(f.h.service);
+    const read = vi.spyOn(f.h.app.vault, 'read');
+    f.writer.mockImplementationOnce(native).mockImplementationOnce(async (...args) => {
+      const bytes = await f.h.read(path);
+      read.mockImplementationOnce(() => pending.promise);
+      f.h.app.metadataCache.trigger('changed', file, 'awaiting verification', {});
+      const outcome = await native(...args);
+      attempted.resolve(bytes);
+      return outcome;
+    });
+    await f.enable({
+      id: 'once',
+      name: 'Apply once',
+      when: {
+        id: 'when',
+        kind: 'group',
+        match: 'all',
+        children: [{ id: 'apply', kind: 'predicate', field: 'tags', op: 'has', value: '#apply' }],
+      },
+      then: [
+        { id: 'untag', kind: 'removeTag', value: '#apply' },
+        { id: 'flag', kind: 'setPriority', value: 'B' },
+      ],
+    });
+    const echo = await attempted.promise;
+    const bytes = kind === 'edited' ? echo.replace('Scoped', 'Other task') : echo;
+    await flushMicrotasks();
+    try {
+      expect(await f.h.read(path)).toBe(echo);
+      if (kind === 'disabled rule') {
+        await f.store.setEnabled('once', expectDefined(f.store.state.rules[0]).revision, false);
+        await f.runtime.idle();
+      }
+      await f.h.app.vault.modify(file, bytes);
+    } finally {
+      pending.resolve(bytes);
+      await flushMicrotasks();
+      read.mockRestore();
+    }
+    await f.runtime.idle();
+    expect(await f.h.read(path)).toBe(kind === 'same' ? '- [ ] Scoped ⏫' : bytes);
+    expect(f.store.state.rules[0]?.runCount).toBe(1);
+  },
+);
+it.each(['incomplete-read', 'revision-changed', 'persistent incomplete-read'] as const)(
+  'rechecks a native %s status refusal after an earlier action consumed the match',
+  async (kind) => {
+    const path = 'Tasks.md';
+    const f = await fixture({ [path]: '- [ ] Scoped #apply\n  - [ ] Child' });
+    const status = vi.spyOn(f.h.service, 'setCheckedStatus');
+    if (kind === 'persistent incomplete-read')
+      status.mockResolvedValue({ type: 'rejected', reason: 'incomplete-read' });
+    else
+      status.mockImplementationOnce(async () => {
+        await f.h.external(path, await f.h.read(path));
+        return { type: 'rejected', reason: kind };
+      });
+    await f.enable({
+      id: 'once',
+      name: 'Apply once',
+      when: {
+        id: 'when',
+        kind: 'group',
+        match: 'all',
+        children: [{ id: 'p', kind: 'predicate', field: 'tags', op: 'has', value: '#apply' }],
+      },
+      then: [
+        { id: 'untag', kind: 'removeTag', value: '#apply' },
+        { id: 'child', kind: 'setStatus', target: 'descendants', value: { defaultFor: 'done' } },
+        { id: 'flag', kind: 'setPriority', value: 'B' },
+      ],
+    });
+    await f.runtime.idle();
+    const bytes = await f.h.read(path);
+    expect(bytes).toContain('Scoped ⏫');
+    if (kind === 'persistent incomplete-read') {
+      expect(status).toHaveBeenCalledTimes(1);
+      expect(bytes).toContain('[ ] Child');
+      expect(f.runtime.status.report.issues[0]?.message).toContain('reading');
+    } else {
+      expect(status).toHaveBeenCalledTimes(2);
+      expect(bytes).toContain('[x] Child');
+      expect(f.runtime.status.report.issues).toEqual([]);
+    }
+  },
+);
+it('keeps native timer, descendant status and priority actions when Markdown is republished between each write', async () => {
+  const path = 'Tasks.md';
+  const f = await fixture({ [path]: '- [ ] Scoped\n    - > draft details\n  - [ ] Child' });
+  const native = createRuleTaskWriter(f.h.service);
+  f.writer.mockImplementation(async (...args) => {
+    if (args[0].field !== 'description') {
+      await f.h.external(path, await f.h.read(path));
+      f.runtime.linkResolved(path);
+    }
+    return await native(...args);
+  });
+  await f.enable({
+    id: 'mixed',
+    name: 'Apply once',
+    when: {
+      id: 'when',
+      kind: 'group',
+      match: 'all',
+      children: [
+        { id: 'text', kind: 'predicate', field: 'description', op: 'contains', value: 'draft' },
+      ],
+    },
+    then: [
+      { id: 'rewrite', kind: 'replace', conditionId: 'text', value: 'ready' },
+      { id: 'track', kind: 'startTimer' },
+      { id: 'complete', kind: 'setStatus', target: 'descendants', value: { defaultFor: 'done' } },
+      { id: 'flag', kind: 'setPriority', value: 'B' },
+    ],
+  });
+  await f.runtime.idle();
+  const markdown = await f.h.read(path);
+  expect(markdown).toContain('> ready details');
+  expect(f.h.index.activeEntries().map((entry) => entry.title)).toEqual(['Scoped']);
+  expect(markdown).toContain('[x] Child');
+  expect(markdown).toContain('Scoped ⏫');
+  expect(f.store.state.rules[0]?.runCount).toBe(2);
+  expect(f.runtime.status.report.issues).toEqual([]);
+});
+it.each(['source', 'link', 'link before write acknowledgement'] as const)(
+  'rejects remaining actions after a genuine %s change',
+  async (kind) => {
+    const path = 'Tasks.md';
+    const f = await fixture({ [path]: '- [ ] Scoped #apply\n  - > A [[Doc]].' });
+    f.resolve.mockReturnValue('Project/Doc.md');
+    const native = createRuleTaskWriter(f.h.service);
+    f.writer.mockImplementation(async (...args) => {
+      if (args[0].field === 'priority' && kind !== 'link before write acknowledgement') {
+        if (kind === 'source')
+          await f.h.external(path, (await f.h.read(path)).replace('Scoped', 'Other task'));
+        else {
+          f.resolve.mockReturnValue('Other/Doc.md');
+          f.runtime.linkResolved(path);
+        }
+      }
+      const outcome = await native(...args);
+      if (args[0].field === 'tags' && kind === 'link before write acknowledgement') {
+        f.resolve.mockReturnValue('Other/Doc.md');
+        f.runtime.linkResolved(path);
+      }
+      return outcome;
+    });
+    await f.enable({
+      id: 'once',
+      name: 'Apply once',
+      when: {
+        id: 'when',
+        kind: 'group',
+        match: 'all',
+        children: [
+          { id: 'apply', kind: 'predicate', field: 'tags', op: 'has', value: '#apply' },
+          {
+            id: 'link',
+            kind: 'predicate',
+            field: 'linkedNote',
+            op: 'underFolder',
+            value: 'Project',
+          },
+        ],
+      },
+      then: [
+        { id: 'untag', kind: 'removeTag', value: '#apply' },
+        { id: 'flag', kind: 'setPriority', value: 'B' },
+      ],
+    });
+    await f.runtime.idle();
+    const markdown = await f.h.read(path);
+    expect(markdown).not.toContain('#apply');
+    expect(markdown).not.toContain('⏫');
+    expect(f.store.state.rules[0]?.runCount).toBe(1);
+    expect(f.runtime.status.report.issues).toEqual([
+      {
+        ruleId: 'once',
+        message:
+          'The task or its dependencies changed after part of this rule ran. Review the remaining actions.',
+      },
+    ]);
+  },
+);
+it.each(['before acknowledgement', 'during next write'] as const)(
+  'finishes a local one-shot match when an independent file changes %s',
+  async (timing) => {
+    const f = await fixture({ 'A.md': '- [ ] Scoped #apply', 'Z.md': '- [ ] Other task' });
+    const native = createRuleTaskWriter(f.h.service);
+    f.writer.mockImplementation(async (...args) => {
+      if (args[0].field === 'priority' && timing === 'during next write')
+        await f.h.external('Z.md', '- [ ] Edited unrelated task');
+      const outcome = await native(...args);
+      if (args[0].field === 'tags' && timing === 'before acknowledgement')
+        await f.h.external('Z.md', '- [ ] Edited unrelated task');
+      return outcome;
+    });
+    await f.enable({
+      id: 'once',
+      name: 'Apply once',
+      when: {
+        id: 'when',
+        kind: 'group',
+        match: 'all',
+        children: [{ id: 'apply', kind: 'predicate', field: 'tags', op: 'has', value: '#apply' }],
+      },
+      then: [
+        { id: 'untag', kind: 'removeTag', value: '#apply' },
+        { id: 'flag', kind: 'setPriority', value: 'B' },
+      ],
+    });
+    await f.runtime.idle();
+    expect(await f.h.read('A.md')).toBe('- [ ] Scoped ⏫');
+    expect(await f.h.read('Z.md')).toBe('- [ ] Edited unrelated task');
+    expect(f.store.state.rules[0]?.runCount).toBe(1);
+  },
+);
+it('clears an interrupted action from the report when a fresh match finishes it', async () => {
+  const path = 'Tasks.md';
+  const f = await fixture({ [path]: '- [ ] Scoped #apply\n- [ ] Other' });
+  const native = createRuleTaskWriter(f.h.service);
+  f.writer.mockImplementationOnce(native).mockImplementationOnce(async (...args) => {
+    await f.h.external(path, (await f.h.read(path)).replace('Other', 'Updated'));
+    return await native(...args);
+  });
+  await f.enable({
+    id: 'apply',
+    name: 'Apply',
+    when: {
+      id: 'when',
+      kind: 'group',
+      match: 'all',
+      children: [{ id: 'p', kind: 'predicate', field: 'tags', op: 'has', value: '#apply' }],
+    },
+    then: [
+      { id: 'tag', kind: 'addTag', value: '#checked' },
+      { id: 'flag', kind: 'setPriority', value: 'B' },
+    ],
+  });
+  await f.runtime.idle();
+  expect(await f.h.read(path)).toContain('⏫');
+  expect(f.runtime.status.report.issues).toEqual([]);
+});
 it('discards a scheduled write when another file introduces a duplicate blocker ID', async () => {
   const f = await fixture({
     'Plan.md': '- [ ] Design 🆔 plan 📅 2026-12-12',

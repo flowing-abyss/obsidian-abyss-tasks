@@ -24,7 +24,8 @@ export interface RuleArchiveJournal {
   settled(): Promise<void>;
 }
 export interface RuleWriteOutcome {
-  readonly state: 'changed' | 'unchanged' | 'stale' | 'skipped' | 'partial' | 'failed';
+  readonly state:
+    'changed' | 'unchanged' | 'stale' | 'retryable' | 'skipped' | 'partial' | 'failed';
   readonly message?: string;
   readonly retainsSource?: () => boolean;
 }
@@ -72,10 +73,14 @@ function outcome(result: TaskCommandResult): RuleWriteOutcome {
     };
   return result.type === 'invalid' ? invalidOutcome(result) : { state: 'stale' };
 }
-function statusOutcome(status: TaskStatusMutationOutcome): RuleWriteOutcome {
+function statusOutcome(
+  status: TaskStatusMutationOutcome,
+  current: () => boolean,
+): RuleWriteOutcome {
   if (status.type === 'rejected') {
     switch (status.reason) {
       case 'revision-changed':
+        return { state: current() ? 'retryable' : 'stale' };
       case 'semantics-changed':
         return { state: 'stale' };
       case 'missing-default-status':
@@ -89,7 +94,7 @@ function statusOutcome(status: TaskStatusMutationOutcome): RuleWriteOutcome {
         return { state: 'skipped', message: 'The task’s source note is unavailable.' };
       case 'incomplete-read':
         return {
-          state: 'skipped',
+          state: 'retryable',
           message: 'Waiting for the task index to finish reading the vault.',
         };
       case 'unsupported-precondition':
@@ -214,7 +219,10 @@ async function writeReviewed(
   if (intent.field === 'running')
     return outcome(await service.setOwnedTracking(target, intent.after, current));
   if (intent.field === 'status')
-    return statusOutcome(await service.setCheckedStatus(root, target, intent.after, current));
+    return statusOutcome(
+      await service.setCheckedStatus(root, target, intent.after, current),
+      current,
+    );
   const command = commandFor(intent, target, comment);
   if (command === undefined) return { state: 'stale' };
   const plan = await service.prepare(root, [command]);

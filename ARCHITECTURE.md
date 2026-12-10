@@ -135,12 +135,15 @@ Startup catch-up and Run all send batches to a dedicated worker. Small edits wit
 use the same planner locally. A day change rechecks rules that use today. Status and blocker rules
 wait for a complete vault read and run again when an unread source becomes available.
 
-The runtime checks eligibility and source evidence inside each write. A later action that relies on
-an earlier native result requires confirmation from the writer. A confirmed, source-preserving
-change can carry the rest of the plan forward. An external edit or a collateral change to the
-observed facts requires a fresh plan. Run all waits for pending rule saves and joins an active
-automatic sweep. Their shared occurrence witnesses count each confirmed rule/target pair once.
-[Runtime tests](test/rules-runtime.test.ts)
+The runtime checks eligibility and source evidence inside each write. Before the first action it
+captures the source and target occurrences for the whole plan. If a multiline replacement moves a
+subtask, later actions follow the index’s confirmation of that same subtask at its new position.
+Comment replacements also verify the original comment Markdown within its owner. A repeated index
+notification can continue the same rule once the writer confirms its accepted contents. Changes to the
+evidence require a fresh plan. If an external edit interrupts a rule after its first write,
+the runtime reports any remaining actions it could not confirm. Run all waits for pending rule saves
+and joins an active automatic sweep. Their shared occurrence witnesses count each confirmed rule/target pair once.
+[Runtime tests](test/rules-runtime.test.ts) · [Occurrence identity tests](test/rules-runtime-identity.test.ts)
 
 The [vault preview](src/rules/ruleVaultPreview.ts) takes its own snapshot and evaluates the draft
 at its saved position among enabled rules. A new draft runs last. The result lists matches at the
