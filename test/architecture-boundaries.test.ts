@@ -32,11 +32,17 @@ interface AllowedWriter {
     | 'project creation scaffold'
     | 'project metadata'
     | 'vault-wide tag rename'
-    | 'command history persistence';
+    | 'command history persistence'
+    | 'rule definition persistence';
   readonly reason: string;
 }
 
 const ALLOWED_WRITER_CALLS: Record<string, AllowedWriter> = {
+  'src/rules/ObsidianRuleStorage.ts#ObsidianRuleStorage.replace#process#1': {
+    mutation: 'rule definition persistence',
+    reason:
+      'Compares previous bytes inside one transaction on the plugin-owned automation.json only.',
+  },
   'src/main.ts#TaskCalendarPlugin.commandSessionStorage#process#1': {
     mutation: 'command history persistence',
     reason:

@@ -1,0 +1,285 @@
+import {
+  copyRuleEdit,
+  emptyRuleFile,
+  readRuleFile,
+  type PendingRuleArchive,
+  type RuleFile,
+  type RuleFolder,
+  type StoredRule,
+} from './ruleFile';
+import type { RuleDefinition, RuleIssue } from './ruleSchema';
+
+/** Storage is bound to the single plugin-owned automation.json in the composition root. */
+export interface RuleStoragePort {
+  read(): Promise<string | null>;
+  write(expected: string | null, content: string): Promise<void>;
+}
+
+export interface RulesStoreState extends RuleFile {
+  readonly ready: boolean;
+  readonly saved: boolean;
+  readonly error?: string;
+}
+
+export type RulesStoreEvent = 'rules' | 'groups' | 'counts' | 'archive' | 'storage';
+
+function freezeTree<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) freezeTree(child);
+  }
+  return value;
+}
+
+function failure(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+export class RulesStore {
+  private file = freezeTree(emptyRuleFile());
+  private raw: string | null = null;
+  private ready = false;
+  private closed = false;
+  private error: string | undefined;
+  private version = 0;
+  private savedVersion = 0;
+  private tail = Promise.resolve();
+  private loading: Promise<void> | undefined;
+  private readonly editors = new Map<string, symbol>();
+  private readonly listeners = new Set<(event: RulesStoreEvent) => void>();
+
+  constructor(
+    private readonly port: RuleStoragePort,
+    private readonly validate: (rule: RuleDefinition) => readonly RuleIssue[],
+  ) {}
+
+  get state(): RulesStoreState {
+    return {
+      ...this.file,
+      ready: this.ready && !this.closed,
+      saved: this.version === this.savedVersion,
+      ...(this.error === undefined ? {} : { error: this.error }),
+    };
+  }
+
+  subscribe(listener: (event: RulesStoreEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  load(): Promise<void> {
+    if (this.ready) return Promise.resolve();
+    this.loading ??= this.read().finally(() => {
+      this.loading = undefined;
+    });
+    return this.loading;
+  }
+
+  private async read(): Promise<void> {
+    try {
+      const bytes = await this.port.read();
+      const file = readRuleFile(bytes);
+      if (this.closed) return;
+      this.file = freezeTree(file);
+      this.raw = bytes;
+      this.ready = true;
+      this.error = undefined;
+    } catch (cause) {
+      this.error = failure(cause);
+      throw cause;
+    } finally {
+      this.notify('storage');
+    }
+  }
+
+  private requireReady(): void {
+    if (this.closed || !this.ready) throw Error(this.error ?? 'Rules are not available.');
+  }
+
+  private notify(event: RulesStoreEvent): void {
+    for (const listener of this.listeners) listener(event);
+  }
+
+  private changed(file: RuleFile, event: RulesStoreEvent): Promise<void> {
+    this.file = freezeTree(file);
+    this.version++;
+    // Disabling or deleting a rule takes effect before a pending worker can commit.
+    this.notify(event);
+    return this.save();
+  }
+
+  private save(): Promise<void> {
+    const requested = this.version;
+    const work = this.tail.then(async () => {
+      if (requested <= this.savedVersion) return;
+      const writing = this.version;
+      const content = `${JSON.stringify(this.file, null, 2)}\n`;
+      try {
+        await this.port.write(this.raw, content);
+        this.raw = content;
+        this.savedVersion = writing;
+        this.error = undefined;
+      } catch (cause) {
+        this.error = failure(cause);
+        throw cause;
+      } finally {
+        this.notify('storage');
+      }
+    });
+    // The returned operation rejects. Later operations must still be able to retry.
+    this.tail = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    return work;
+  }
+
+  async retry(): Promise<void> {
+    if (!this.ready) return this.load();
+    this.requireReady();
+    await this.save();
+  }
+
+  private get(id: string, revision?: number): StoredRule {
+    this.requireReady();
+    const entry = this.file.rules.find((item) => item.definition.id === id);
+    if (entry === undefined || (revision !== undefined && entry.revision !== revision)) {
+      throw Error('This rule changed. Reopen its current version.');
+    }
+    return entry;
+  }
+
+  private assertValid(definition: RuleDefinition): void {
+    const issue = this.validate(definition)[0];
+    if (issue !== undefined) throw Error(issue.message);
+  }
+
+  private async replace(entry: StoredRule, event: RulesStoreEvent): Promise<StoredRule> {
+    await this.changed(
+      {
+        ...this.file,
+        rules: this.file.rules.map((item) =>
+          item.definition.id === entry.definition.id ? entry : item,
+        ),
+      },
+      event,
+    );
+    return entry;
+  }
+
+  async addRule(definition: RuleDefinition): Promise<StoredRule> {
+    this.requireReady();
+    if (this.file.rules.some((entry) => entry.definition.id === definition.id))
+      throw Error('This rule already exists.');
+    const entry = {
+      definition: structuredClone(definition),
+      revision: 1,
+      enabled: false,
+      runCount: 0,
+    };
+    await this.changed({ ...this.file, rules: [...this.file.rules, entry] }, 'rules');
+    return entry;
+  }
+
+  /** A symbol identifies a manual editor. A complete assistant edit is validated immediately. */
+  async editRule(
+    definition: RuleDefinition,
+    expected: number,
+    editor?: symbol,
+  ): Promise<StoredRule> {
+    const entry = this.get(definition.id, expected);
+    if (editor === undefined) this.assertValid(definition);
+    const semanticsChanged =
+      JSON.stringify([entry.definition.when, entry.definition.then]) !==
+      JSON.stringify([definition.when, definition.then]);
+    const activeEditor = this.editors.get(definition.id);
+    if (semanticsChanged && activeEditor !== undefined && activeEditor !== editor) {
+      throw Error('This rule is being edited in another view.');
+    }
+    const pause = semanticsChanged && entry.enabled && editor !== undefined;
+    if (pause) this.editors.set(definition.id, editor);
+    const updated = copyRuleEdit(entry.definition, definition);
+    return await this.replace(
+      {
+        ...entry,
+        definition: updated,
+        revision: entry.revision + 1,
+        enabled: entry.enabled && !pause,
+      },
+      'rules',
+    );
+  }
+
+  async finishEditing(id: string, editor: symbol): Promise<void> {
+    if (this.editors.get(id) !== editor) return;
+    const entry = this.get(id);
+    this.editors.delete(id);
+    if (this.validate(entry.definition).length === 0)
+      await this.setEnabled(id, entry.revision, true);
+  }
+
+  async setEnabled(id: string, expected: number, enabled: boolean): Promise<StoredRule> {
+    const entry = this.get(id, expected);
+    if (enabled) this.assertValid(entry.definition);
+    this.editors.delete(id);
+    return await this.replace({ ...entry, enabled, revision: entry.revision + 1 }, 'rules');
+  }
+
+  async removeRule(id: string, expected: number): Promise<void> {
+    this.get(id, expected);
+    this.editors.delete(id);
+    await this.changed(
+      { ...this.file, rules: this.file.rules.filter((entry) => entry.definition.id !== id) },
+      'rules',
+    );
+  }
+
+  async putGroup(group: RuleFolder): Promise<void> {
+    this.requireReady();
+    if (group.id.length === 0 || group.name.trim().length === 0) throw Error('Enter a group name.');
+    const current = this.file.groups.find((item) => item.id === group.id);
+    const next = { ...current, ...group, name: group.name.trim() };
+    const groups =
+      current === undefined
+        ? [...this.file.groups, next]
+        : this.file.groups.map((item) => (item === current ? next : item));
+    await this.changed({ ...this.file, groups }, 'groups');
+  }
+
+  async recordFixes(increments: ReadonlyMap<string, number>): Promise<void> {
+    this.requireReady();
+    const rules = this.file.rules.map((entry) => {
+      const amount = increments.get(entry.definition.id);
+      if (amount === undefined || amount === 0) return entry;
+      const runCount = entry.runCount + amount;
+      if (!Number.isSafeInteger(amount) || amount < 0 || !Number.isSafeInteger(runCount))
+        throw Error('Invalid rule fix count.');
+      return { ...entry, runCount };
+    });
+    if (rules.some((entry, index) => entry !== this.file.rules[index]))
+      await this.changed({ ...this.file, rules }, 'counts');
+  }
+
+  async beginArchive(id: string, expected: number, pending: PendingRuleArchive): Promise<void> {
+    const entry = this.get(id, expected);
+    if (!entry.enabled || entry.pendingArchive !== undefined)
+      throw Error('This archive is paused or awaiting recovery.');
+    await this.replace({ ...entry, pendingArchive: { ...pending } }, 'archive');
+  }
+
+  /** Called after a confirmed native result or explicit inspection of the same pending copy. */
+  async resumeArchive(id: string, token: string): Promise<void> {
+    const entry = this.get(id);
+    if (entry.pendingArchive?.token !== token)
+      throw Error('The pending archive changed. Reopen the rule.');
+    const resumed = { ...entry };
+    delete resumed.pendingArchive;
+    await this.replace(resumed, 'archive');
+  }
+
+  dispose(): void {
+    this.closed = true;
+    this.editors.clear();
+    this.listeners.clear();
+  }
+}

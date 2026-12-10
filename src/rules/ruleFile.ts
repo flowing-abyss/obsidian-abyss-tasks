@@ -1,0 +1,280 @@
+import { ruleCatalog, type RuleDefinition } from './ruleSchema';
+
+export interface RuleFolder {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+}
+
+export interface PendingRuleArchive {
+  readonly token: string;
+  readonly source: string;
+  readonly line: number;
+  readonly destination: string;
+}
+
+export interface StoredRule {
+  readonly definition: RuleDefinition;
+  readonly enabled: boolean;
+  readonly revision: number;
+  readonly runCount: number;
+  readonly pendingArchive?: PendingRuleArchive;
+}
+
+export interface RuleFile {
+  readonly version: 1;
+  readonly rules: readonly StoredRule[];
+  readonly groups: readonly RuleFolder[];
+}
+
+export function emptyRuleFile(): RuleFile {
+  return { version: 1, rules: [], groups: [] };
+}
+
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const definitionKeys = new Set(['id', 'name', 'description', 'groupId', 'when', 'then']);
+const expressionKeys = new Set([
+  'id',
+  'kind',
+  'op',
+  'match',
+  'children',
+  'relation',
+  'quantifier',
+  'where',
+  'field',
+  'value',
+  'mode',
+  'source',
+  'day',
+  'offset',
+  'target',
+  'conditionId',
+  'defaultFor',
+]);
+
+/** Revisions from chat contain only the known grammar. Preserve extensions of surviving nodes. */
+export function copyRuleEdit(previous: RuleDefinition, incoming: RuleDefinition): RuleDefinition {
+  const updated = structuredClone(incoming);
+  retainExtensions(previous, updated, definitionKeys);
+  return updated;
+}
+
+function retainExtensions(previous: unknown, updated: unknown, owned: ReadonlySet<string>): void {
+  if (Array.isArray(previous) && Array.isArray(updated)) {
+    retainListExtensions(previous, updated);
+    return;
+  }
+  if (
+    !object(previous) ||
+    !object(updated) ||
+    previous['kind'] !== updated['kind'] ||
+    previous['id'] !== updated['id']
+  )
+    return;
+  for (const [key, value] of Object.entries(previous)) {
+    if (owned.has(key)) {
+      retainExtensions(value, updated[key], expressionKeys);
+    } else if (!Object.prototype.hasOwnProperty.call(updated, key)) {
+      Object.defineProperty(updated, key, {
+        value,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+  }
+}
+
+function retainListExtensions(previous: unknown[], updated: unknown[]): void {
+  const nodes = new Map(previous.filter(object).map((item) => [item['id'], item]));
+  for (const item of updated.filter(object))
+    retainExtensions(nodes.get(item['id']), item, expressionKeys);
+}
+
+function identified(value: unknown): value is Record<string, unknown> {
+  return object(value) && string(value['id']);
+}
+
+function string(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+function natural(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function optionalText(value: unknown): boolean {
+  return value === undefined || string(value);
+}
+
+function ruleFolder(value: unknown): value is RuleFolder {
+  return (
+    object(value) &&
+    string(value['id']) &&
+    value['id'].length > 0 &&
+    string(value['name']) &&
+    optionalText(value['description'])
+  );
+}
+
+function pendingArchive(value: unknown): value is PendingRuleArchive {
+  return (
+    object(value) &&
+    string(value['token']) &&
+    value['token'].length > 0 &&
+    string(value['source']) &&
+    natural(value['line']) &&
+    string(value['destination'])
+  );
+}
+
+// Drafts may have empty values. Unknown grammar must survive a rollback to this plugin.
+function knownCondition(value: unknown, depth: number): boolean {
+  if (!identified(value) || depth > ruleCatalog.limits.depth) return false;
+  switch (value['kind']) {
+    case 'group':
+      return (
+        ruleCatalog.matches.some((match) => match === value['match']) &&
+        Array.isArray(value['children']) &&
+        value['children'].every((child) => knownCondition(child, depth + 1))
+      );
+    case 'related':
+      return (
+        validRelated(value) &&
+        (value['where'] === undefined || knownCondition(value['where'], depth + 1))
+      );
+    case 'predicate':
+      return knownPredicate(value);
+    default:
+      return false;
+  }
+}
+
+function validRelated(node: Record<string, unknown>): boolean {
+  return (
+    ruleCatalog.relations.some((relation) => relation === node['relation']) &&
+    ruleCatalog.quantifiers.some((q) => q === node['quantifier'])
+  );
+}
+
+function dateShape(value: unknown): boolean {
+  if (!object(value) || (value['offset'] !== undefined && typeof value['offset'] !== 'number'))
+    return false;
+  switch (value['source']) {
+    case 'fixed':
+      return string(value['day']);
+    case 'today':
+    case 'latestBlockerDue':
+      return true;
+    case 'task':
+    case 'parent':
+      return ruleCatalog.dates.some((field) => field === value['field']);
+    default:
+      return false;
+  }
+}
+
+function predicateValue(node: Record<string, unknown>): boolean {
+  const field = node['field'],
+    op = node['op'],
+    value = node['value'];
+  if (op === 'present' || op === 'empty') return value === undefined;
+  if (field === 'running') return typeof value === 'boolean';
+  if (op === 'withinNext' || ['duration', 'commentCount', 'childCount'].some((k) => k === field))
+    return typeof value === 'number';
+  if (ruleCatalog.dates.some((k) => k === field)) return dateShape(value);
+  return string(value);
+}
+
+function knownPredicate(node: Record<string, unknown>): boolean {
+  return (
+    Object.entries(ruleCatalog.fields).some(
+      ([field, ops]) => field === node['field'] && ops.some((op) => op === node['op']),
+    ) && predicateValue(node)
+  );
+}
+
+type PayloadCheck = (item: Record<string, unknown>) => boolean;
+const textValue: PayloadCheck = (item) => string(item['value']);
+const emptyPayload: PayloadCheck = () => true;
+function statusValue(value: unknown): boolean {
+  return (
+    string(value) ||
+    (object(value) && ruleCatalog.categories.some((v) => v === value['defaultFor']))
+  );
+}
+const actionShape = {
+  setDate: (item) =>
+    ruleCatalog.actions.setDate.fields.some((v) => v === item['field']) &&
+    ruleCatalog.writeModes.some((v) => v === item['mode']) &&
+    dateShape(item['source']),
+  setStatus: (item) =>
+    ruleCatalog.actions.setStatus.targets.some((v) => v === item['target']) &&
+    statusValue(item['value']),
+  setText: (item) =>
+    ruleCatalog.actions.setText.fields.some((v) => v === item['field']) && textValue(item),
+  replace: (item) => string(item['conditionId']) && textValue(item),
+  clear: (item) => ruleCatalog.actions.clear.fields.some((v) => v === item['field']),
+  setDuration: (item) => typeof item['value'] === 'number',
+  setPriority: textValue,
+  setTime: textValue,
+  addTag: textValue,
+  removeTag: textValue,
+  copyParentTags: emptyPayload,
+  startTimer: emptyPayload,
+  stopTimer: emptyPayload,
+  archive: emptyPayload,
+} satisfies Record<keyof typeof ruleCatalog.actions, PayloadCheck>;
+
+function knownAction(item: unknown): boolean {
+  return (
+    identified(item) &&
+    Object.entries(actionShape).some(([kind, check]) => kind === item['kind'] && check(item))
+  );
+}
+
+function knownDefinition(definition: unknown): boolean {
+  if (!object(definition) || !ruleFolder(definition) || !optionalText(definition['groupId']))
+    return false;
+  return (
+    object(definition['when']) &&
+    definition['when']['kind'] === 'group' &&
+    knownCondition(definition['when'], 0) &&
+    Array.isArray(definition['then']) &&
+    definition['then'].every(knownAction)
+  );
+}
+
+function storedRule(value: unknown): value is StoredRule {
+  return (
+    object(value) &&
+    typeof value['enabled'] === 'boolean' &&
+    natural(value['revision']) &&
+    natural(value['runCount']) &&
+    (value['pendingArchive'] === undefined || pendingArchive(value['pendingArchive'])) &&
+    knownDefinition(value['definition'])
+  );
+}
+
+export function readRuleFile(bytes: string | null): RuleFile {
+  if (bytes === null) return emptyRuleFile();
+  const value: unknown = JSON.parse(bytes);
+  if (!object(value) || value['version'] !== 1) throw Error('Unsupported automation.json version.');
+  const rules: unknown = value['rules'],
+    groups: unknown = value['groups'];
+  if (
+    !Array.isArray(rules) ||
+    !rules.every(storedRule) ||
+    !Array.isArray(groups) ||
+    !groups.every(ruleFolder) ||
+    new Set(rules.map((rule) => rule.definition.id)).size !== rules.length ||
+    new Set(groups.map((group) => group.id)).size !== groups.length
+  ) {
+    throw Error('Could not read rules or groups in automation.json.');
+  }
+  return { ...value, version: 1, rules, groups };
+}

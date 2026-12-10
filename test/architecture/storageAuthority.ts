@@ -21,6 +21,20 @@ export interface StorageAuthorization {
 // transactions. This adds the raw settings port and resolves the actual APIs.
 export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
   {
+    file: 'src/rules/ObsidianRuleStorage.ts',
+    owner: 'ObsidianRuleStorage.replace',
+    api: 'DataAdapter.write',
+    reason:
+      'Creates only the plugin-owned automation.json after an absence check under the adapter queue.',
+  },
+  {
+    file: 'src/rules/ObsidianRuleStorage.ts',
+    owner: 'ObsidianRuleStorage.replace',
+    api: 'DataAdapter.process',
+    reason:
+      'Compares the exact prior bytes inside the native transaction for the single Rules configuration file.',
+  },
+  {
     file: 'src/main.ts',
     owner: 'TaskCalendarPlugin.commandSessionStorage.ensureDirectory',
     api: 'DataAdapter.mkdir',

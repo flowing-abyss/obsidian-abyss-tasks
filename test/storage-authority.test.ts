@@ -235,6 +235,16 @@ for (const [file, className] of allowed) {
   sourceMap.set(repoFile(file), `${prelude}export class ${className} { ${methods.join('\n')} }`);
 }
 sourceMap.set(
+  repoFile('src/rules/ObsidianRuleStorage.ts'),
+  `${prelude}
+export class ObsidianRuleStorage {
+  async replace() {
+    await app.vault.adapter.write('automation.json', '{}');
+    await app.vault.adapter.process('automation.json', previous => previous);
+  }
+}`,
+);
+sourceMap.set(
   repoFile('src/main.ts'),
   `${prelude}
 export class TaskCalendarPlugin extends Plugin {
@@ -338,10 +348,14 @@ describe('resolved Obsidian storage authority', () => {
   it(
     'accepts every exact current owner, including the named persistence callbacks',
     () => {
-      const found = [...new Set([...allowed.map(([file]) => file), 'src/main.ts'])].flatMap(
-        accesses,
-      );
-      expect(found).toHaveLength(23);
+      const found = [
+        ...new Set([
+          ...allowed.map(([file]) => file),
+          'src/main.ts',
+          'src/rules/ObsidianRuleStorage.ts',
+        ]),
+      ].flatMap(accesses);
+      expect(found).toHaveLength(25);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,
@@ -478,7 +492,7 @@ describe('resolved Obsidian storage authority', () => {
           .map((source) => source.fileName),
       ).toEqual([]);
       const found = collectStorageAccesses(sourceProgram, sourceFiles);
-      expect(found).toHaveLength(23);
+      expect(found).toHaveLength(25);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,

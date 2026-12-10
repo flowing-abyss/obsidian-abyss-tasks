@@ -1,0 +1,225 @@
+import fc from 'fast-check';
+import { describe, expect, it, vi } from 'vitest';
+import { RulesStore, type RuleStoragePort } from '../src/rules/RuleStore';
+import type { RuleDefinition } from '../src/rules/ruleSchema';
+
+function rule(name = 'Reading'): RuleDefinition {
+  return {
+    id: 'reading',
+    name,
+    when: {
+      id: 'when',
+      kind: 'group',
+      match: 'all',
+      children: [{ id: 'title', kind: 'predicate', field: 'title', op: 'contains', value: 'read' }],
+    },
+    then: [{ id: 'tag', kind: 'addTag', value: '#reading' }],
+  };
+}
+
+function setup(initial: string | null = null) {
+  let bytes = initial;
+  const write = vi.fn<RuleStoragePort['write']>(async (expected, content) => {
+    if (expected !== bytes) throw Error('automation.json changed on disk');
+    bytes = content;
+  });
+  const store = new RulesStore({ read: async () => bytes, write }, (value) =>
+    value.then.length > 0 ? [] : [{ path: 'then', message: 'Add an action.' }],
+  );
+  return {
+    store,
+    write,
+    bytes: () => bytes,
+    external: (content: string) => {
+      bytes = content;
+    },
+  };
+}
+
+describe('Rules configuration', () => {
+  it('protects malformed action and predicate payloads while accepting empty draft values', async () => {
+    const original = rule();
+    const definition = {
+      ...original,
+      then: [{ id: 'date', kind: 'setDate', field: 'due', mode: 'set' }],
+    };
+    const h = setup(
+      JSON.stringify({
+        version: 1,
+        groups: [],
+        rules: [{ definition, revision: 1, runCount: 0, enabled: true }],
+      }),
+    );
+    await expect(h.store.load()).rejects.toThrow();
+    expect(h.write).not.toHaveBeenCalled();
+  });
+
+  it('retains the last accepted rule edit and every confirmed fix over generated save schedules', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(fc.nat(8), { minLength: 1, maxLength: 20 }), async (increments) => {
+        const h = setup();
+        await h.store.load();
+        await h.store.addRule(rule());
+        const pending: Array<Promise<unknown>> = [];
+        for (const [index, increment] of increments.entries()) {
+          const entry = h.store.state.rules[0];
+          if (entry === undefined) throw Error('Expected the authored rule');
+          pending.push(h.store.editRule(rule(`Revision ${index}`), entry.revision));
+          pending.push(h.store.recordFixes(new Map([['reading', increment]])));
+        }
+        await Promise.all(pending);
+        const reloaded = setup(h.bytes());
+        await reloaded.store.load();
+        expect(reloaded.store.state.rules[0]).toMatchObject({
+          definition: { name: `Revision ${increments.length - 1}` },
+          runCount: increments.reduce((sum, n) => sum + n, 0),
+        });
+      }),
+      { numRuns: 35 },
+    );
+  });
+  it('starts empty without writing and stores new rules disabled', async () => {
+    const h = setup();
+    await h.store.load();
+    expect(h.write).not.toHaveBeenCalled();
+    expect(h.store.state.rules).toEqual([]);
+    await h.store.addRule(rule());
+    expect(h.store.state.rules[0]).toMatchObject({ enabled: false, runCount: 0 });
+    expect(h.bytes()).toContain('"Reading"');
+  });
+
+  it('pauses immediately while typing, autosaves drafts, and reactivates a valid closed editor', async () => {
+    const h = setup();
+    await h.store.load();
+    let entry = await h.store.addRule(rule());
+    entry = await h.store.setEnabled(entry.definition.id, entry.revision, true);
+    const owner = Symbol('editor');
+    const invalid = h.store.editRule({ ...rule(), then: [] }, entry.revision, owner);
+    expect(h.store.state.rules[0]?.enabled).toBe(false);
+    const draft = await invalid;
+    const other = setup(h.bytes());
+    await other.store.load();
+    expect(other.store.state.rules[0]?.enabled).toBe(false);
+    const valid = await h.store.editRule(rule(), draft.revision, owner);
+    await h.store.finishEditing(valid.definition.id, owner);
+    expect(h.store.state.rules[0]?.enabled).toBe(true);
+    expect(h.store.state.rules[0]?.definition.then).toHaveLength(1);
+  });
+
+  it('keeps metadata live, rejects stale edits, and separates counters from edit revisions', async () => {
+    const h = setup();
+    await h.store.load();
+    const first = await h.store.addRule(rule());
+    const enabled = await h.store.setEnabled('reading', first.revision, true);
+    const renamed = await h.store.editRule(rule('Books'), enabled.revision, Symbol());
+    expect(renamed.enabled).toBe(true);
+    const counts = h.store.recordFixes(new Map([['reading', 2]]));
+    const edit = h.store.editRule(rule('Library'), renamed.revision);
+    await Promise.all([counts, edit]);
+    await expect(h.store.editRule(rule('Stale'), enabled.revision)).rejects.toThrow(/changed/i);
+    expect(h.store.state.rules[0]).toMatchObject({ definition: { name: 'Library' }, runCount: 2 });
+  });
+
+  it('restores a pending archive and requires its exact marker to clear it', async () => {
+    const h = setup();
+    await h.store.load();
+    const first = await h.store.addRule(rule());
+    const enabled = await h.store.setEnabled('reading', first.revision, true);
+    await h.store.beginArchive('reading', enabled.revision, {
+      token: 'job',
+      source: 'Tasks.md',
+      line: 7,
+      destination: 'Archive.md',
+    });
+    const second = setup(h.bytes());
+    await second.store.load();
+    expect(second.store.state.rules[0]?.pendingArchive?.source).toBe('Tasks.md');
+    await expect(second.store.resumeArchive('reading', 'previous')).rejects.toThrow();
+    await second.store.setEnabled('reading', enabled.revision, false);
+    expect(second.store.state.rules[0]?.pendingArchive).toBeDefined();
+    await second.store.resumeArchive('reading', 'job');
+    expect(second.store.state.rules[0]?.pendingArchive).toBeUndefined();
+  });
+
+  it.each([
+    '{',
+    '{"version":87,"rules":[],"groups":[]}',
+    '{"version":1,"rules":[{"id":"bad"}],"groups":[]}',
+  ])('protects unreadable bytes', async (bytes) => {
+    const h = setup(bytes);
+    await expect(h.store.load()).rejects.toThrow();
+    await expect(h.store.addRule(rule())).rejects.toThrow();
+    expect(h.store.state.error).toBeTruthy();
+    expect(h.bytes()).toBe(bytes);
+    expect(h.write).not.toHaveBeenCalled();
+  });
+
+  it('preserves extensions, does not overwrite external edits and can retry a transient failure', async () => {
+    const h = setup('{"version":1,"rules":[],"groups":[],"extension":{"v":3}}');
+    await h.store.load();
+    h.write.mockRejectedValueOnce(Error('Disk full'));
+    await expect(h.store.addRule(rule())).rejects.toThrow('Disk full');
+    expect(h.store.state.error).toBeTruthy();
+    await h.store.retry();
+    expect(JSON.parse(h.bytes() ?? 'null')).toHaveProperty('extension.v', 3);
+    const old = h.bytes();
+    h.external('external change');
+    await expect(
+      h.store.removeRule('reading', h.store.state.rules[0]?.revision ?? 0),
+    ).rejects.toThrow();
+    expect(h.bytes()).not.toBe(old);
+    expect(h.bytes()).toBe('external change');
+  });
+
+  it('retains extension fields on the definition, individual conditions and actions when an AI replaces known data', async () => {
+    const original = rule();
+    const extended = {
+      ...original,
+      vendor: 'private',
+      when: {
+        ...original.when,
+        children: original.when.children.map((node) => ({ ...node, decoration: { version: 3 } })),
+      },
+      then: original.then.map((action) => ({ ...action, external: 'kept' })),
+    };
+    const h = setup(
+      JSON.stringify({
+        version: 1,
+        groups: [],
+        rules: [{ definition: extended, enabled: false, revision: 1, runCount: 0, custom: 'kept' }],
+      }),
+    );
+    await h.store.load();
+    await h.store.editRule(rule('Edited'), 1);
+    expect(h.store.state.rules[0]).toMatchObject({
+      custom: 'kept',
+      definition: {
+        name: 'Edited',
+        vendor: 'private',
+        when: { children: [{ decoration: { version: 3 } }] },
+        then: [{ external: 'kept' }],
+      },
+    });
+  });
+
+  it('keeps an invalid closed edit disabled and does not resume a rule explicitly paused in another view', async () => {
+    const h = setup();
+    await h.store.load();
+    const created = await h.store.addRule(rule()),
+      owner = Symbol();
+    const enabled = await h.store.setEnabled('reading', created.revision, true);
+    const invalid = await h.store.editRule({ ...rule(), then: [] }, enabled.revision, owner);
+    await h.store.finishEditing('reading', owner);
+    expect(h.store.state.rules[0]?.enabled).toBe(false);
+    const repaired = await h.store.editRule(rule(), invalid.revision, owner);
+    const active = await h.store.setEnabled('reading', repaired.revision, true);
+    const changed = await h.store.editRule(
+      { ...rule(), then: [{ id: 'p', kind: 'setPriority', value: 'A' }] },
+      active.revision,
+      owner,
+    );
+    await h.store.setEnabled('reading', changed.revision, false);
+    await h.store.finishEditing('reading', owner);
+    expect(h.store.state.rules[0]?.enabled).toBe(false);
+  });
+});
