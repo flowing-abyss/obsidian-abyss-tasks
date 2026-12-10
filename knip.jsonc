@@ -9,6 +9,9 @@
     ".ai/**/*.mjs",
     "tooling/performance/cli.mts",
     "tooling/performance/native.ts",
+    "tooling/rules/matrix.mts",
+    "tooling/rules/performance.mts",
+    "tooling/rules/ui/native.mts",
   ],
   // esbuild provides these two worker bundles as virtual modules.
   "ignoreDependencies": ["abyss-task-search-worker", "abyss-rules-worker"],
@@ -20,6 +23,7 @@
     "tooling/*.mjs",
     "tooling/performance/**/*.ts",
     "tooling/performance/**/*.mts",
+    "tooling/rules/**/*.mts",
     ".ai/**/*.mjs",
   ],
   "include": ["files", "dependencies", "unlisted", "unresolved", "exports", "types", "duplicates"],

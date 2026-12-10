@@ -6,5 +6,11 @@
     "noEmit": true,
     "lib": ["ES2021", "ES2022.Intl", "DOM"]
   },
-  "include": ["*.mjs", "performance/**/*.ts", "performance/**/*.mts"]
+  "include": [
+    "*.mjs",
+    "performance/**/*.ts",
+    "performance/**/*.mts",
+    "rules/**/*.mts",
+    "../src/**/*.d.ts"
+  ]
 }
