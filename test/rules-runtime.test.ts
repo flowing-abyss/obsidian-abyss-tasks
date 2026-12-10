@@ -21,15 +21,14 @@ async function fixture(files: Record<string, string>, initialReady = true) {
     h.dispose();
   });
   let raw: string | null = null;
-  const store = new RulesStore(
-    {
-      read: async () => raw,
-      write: async (_, next) => {
-        raw = next;
-      },
+  const port = {
+    read: async () => raw,
+    write: async (expected: string | null, next: string) => {
+      if (expected !== raw) throw Error('Concurrent edit');
+      raw = next;
     },
-    validateRule,
-  );
+  };
+  const store = new RulesStore(port, validateRule);
   const resolve = vi.fn<(target: string, from: string) => string | undefined>(() => undefined);
   const paths = vi.fn(() => Object.keys(files));
   const compute = vi.fn(
@@ -74,6 +73,7 @@ async function fixture(files: Record<string, string>, initialReady = true) {
     h,
     resolve,
     bytes: () => raw,
+    reopen: () => new RulesStore(port, validateRule),
     store,
     runtime,
     paths,
@@ -280,4 +280,55 @@ it('persists confirmed targets before unload even while another checked write is
   await f.runtime.idle();
   expect(f.bytes()).toContain('"runCount": 1');
   expect(await f.h.read('Two.md')).not.toContain('#category/reading');
+});
+it('makes a released timer available across files after automatic completion', async () => {
+  const tracked = '- [ ] Handoff\n\t- 2026-07-30T09:00:00+00:00 →';
+  const f = await fixture({ 'Work.md': '- [/] Active project', 'Other.md': tracked });
+  const done: RuleDefinition = {
+    id: 'close',
+    name: 'Close',
+    when: {
+      id: 'w',
+      kind: 'group',
+      match: 'all',
+      children: [{ id: 'p', kind: 'predicate', field: 'tags', op: 'has', value: '#close' }],
+    },
+    then: [{ id: 'a', kind: 'setStatus', target: 'self', value: { defaultFor: 'done' } }],
+  };
+  await f.enable(done);
+  await f.enable(expectDefined(ruleExamples[2]));
+  await f.runtime.idle();
+  await f.h.external('Other.md', tracked.replace('Handoff', 'Handoff #close'));
+  await f.runtime.idle();
+  expect(await f.h.read('Other.md')).toContain('[x]');
+  expect(await f.h.read('Work.md')).toContain('→');
+});
+it('counts a checked write acknowledged just after unload, preserving other owners’ changes', async () => {
+  const f = await fixture({ 'One.md': '- [ ] прочитать первую' });
+  const write = createRuleTaskWriter(f.h.service);
+  let release!: () => void, entered!: () => void;
+  const waiting = new Promise<void>((r) => {
+      entered = r;
+    }),
+    barrier = new Promise<void>((r) => {
+      release = r;
+    });
+  f.writer.mockImplementationOnce(async (...args) => {
+    const result = await write(...args);
+    entered();
+    await barrier;
+    return result;
+  });
+  await f.enable(expectDefined(ruleExamples[0]));
+  await waiting;
+  f.runtime.dispose();
+  f.store.dispose();
+  const next = f.reopen();
+  await next.load();
+  await next.putGroup({ id: 'extra', name: 'New group' });
+  next.dispose();
+  release();
+  await f.runtime.idle();
+  expect(f.bytes()).toContain('New group');
+  expect(f.bytes()).toContain('"runCount": 1');
 });

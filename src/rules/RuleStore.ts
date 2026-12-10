@@ -35,6 +35,18 @@ function failure(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
+function withFixCounts(file: RuleFile, increments: ReadonlyMap<string, number>): RuleFile {
+  const rules = file.rules.map((entry) => {
+    const amount = increments.get(entry.definition.id);
+    if (amount === undefined || amount === 0) return entry;
+    const runCount = entry.runCount + amount;
+    if (!Number.isSafeInteger(amount) || amount < 0 || !Number.isSafeInteger(runCount))
+      throw Error('Invalid rule fix count.');
+    return { ...entry, runCount };
+  });
+  return rules.some((entry, index) => entry !== file.rules[index]) ? { ...file, rules } : file;
+}
+
 export class RulesStore {
   private file = freezeTree(emptyRuleFile());
   private raw: string | null = null;
@@ -248,16 +260,33 @@ export class RulesStore {
 
   async recordFixes(increments: ReadonlyMap<string, number>): Promise<void> {
     this.requireReady();
-    const rules = this.file.rules.map((entry) => {
-      const amount = increments.get(entry.definition.id);
-      if (amount === undefined || amount === 0) return entry;
-      const runCount = entry.runCount + amount;
-      if (!Number.isSafeInteger(amount) || amount < 0 || !Number.isSafeInteger(runCount))
-        throw Error('Invalid rule fix count.');
-      return { ...entry, runCount };
-    });
-    if (rules.some((entry, index) => entry !== this.file.rules[index]))
-      await this.changed({ ...this.file, rules }, 'counts');
+    const next = withFixCounts(this.file, increments);
+    if (next !== this.file) await this.changed(next, 'counts');
+  }
+
+  /** A running wave may acknowledge its last native commit after the plugin has unloaded. */
+  counterWriter(): (increments: ReadonlyMap<string, number>) => Promise<void> {
+    this.requireReady();
+    return async (increments) => {
+      if (!this.closed) {
+        await this.recordFixes(increments);
+        return;
+      }
+      await this.tail;
+      // A replacement plugin instance or sync may have edited rules while the native write finished.
+      for (let attempt = 0; ; attempt++) {
+        const raw = await this.port.read(),
+          file = readRuleFile(raw),
+          next = withFixCounts(file, increments);
+        if (next === file) return;
+        try {
+          await this.port.write(raw, `${JSON.stringify(next, null, 2)}\n`);
+          return;
+        } catch (error) {
+          if (attempt >= 2 || (await this.port.read()) === raw) throw error;
+        }
+      }
+    };
   }
 
   async beginArchive(id: string, expected: number, pending: PendingRuleArchive): Promise<void> {

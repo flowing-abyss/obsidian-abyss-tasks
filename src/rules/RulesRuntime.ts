@@ -34,6 +34,8 @@ export interface RuleRunReport {
 const emptyReport: RuleRunReport = { changed: 0, issues: [] };
 type Wave = {
   counts: Map<string, Set<string>>;
+  recorded: Map<string, number>;
+  writeCounts: (increments: ReadonlyMap<string, number>) => Promise<void>;
   issues: Map<string, string>;
   failed: Map<string, string>;
   attempts: Map<string, number>;
@@ -264,6 +266,8 @@ export class RulesRuntime {
   private async drain(signal: AbortSignal): Promise<RuleRunReport> {
     const wave: Wave = {
       counts: new Map(),
+      recorded: new Map(),
+      writeCounts: this.ports.store.counterWriter(),
       issues: new Map(),
       attempts: new Map(),
       occurrences: new RuleRunOccurrences(),
@@ -282,6 +286,7 @@ export class RulesRuntime {
       }
     } finally {
       await this.flushCounts();
+      this.currentWave = undefined;
     }
     const report = {
       changed: [...wave.counts.values()].reduce((s, t) => s + t.size, 0),
@@ -292,11 +297,16 @@ export class RulesRuntime {
   }
   private flushCounts(): Promise<void> {
     const wave = this.currentWave;
-    this.currentWave = undefined;
-    if (wave === undefined || wave.counts.size === 0) return Promise.resolve();
-    return this.ports.store.recordFixes(
-      new Map([...wave.counts].map(([id, targets]) => [id, targets.size])),
-    );
+    if (wave === undefined) return Promise.resolve();
+    const increments = new Map<string, number>();
+    for (const [id, targets] of wave.counts) {
+      const difference = targets.size - (wave.recorded.get(id) ?? 0);
+      if (difference > 0) {
+        increments.set(id, difference);
+        wave.recorded.set(id, targets.size);
+      }
+    }
+    return increments.size > 0 ? wave.writeCounts(increments) : Promise.resolve();
   }
   private timerBecameAvailable(previousRunning: number): boolean {
     return (
@@ -488,8 +498,10 @@ export class RulesRuntime {
     if (outcome.message !== undefined) wave.issues.set(intent.ruleId, outcome.message);
     if (outcome.state === 'changed') {
       tally(wave, intent, observation.occurrence);
-      if (intent.field === 'running' && !intent.after) this.full = true;
+      if (this.disposed) return true;
+      const previousRunning = this.index.runningCount;
       this.requeue(this.index.replace(target.filePath, this.ports.roots(target.filePath)));
+      if (this.timerBecameAvailable(previousRunning)) this.full = true;
       group.expected.set(target.filePath, this.versions.get(target.filePath) ?? 0);
       // The next action needs both the native candidate and the same physical occurrence.
       return (
