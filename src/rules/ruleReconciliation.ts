@@ -1,7 +1,8 @@
 import { evaluateRule } from './ruleEvaluation';
 import { createRuleWorld, type RuleFact, type RuleWorld } from './ruleFacts';
 import type { RuleLinkResolver } from './ruleLinks';
-import type { RelatedMatches } from './ruleMatching';
+import { matchCondition, type RelatedMatches } from './ruleMatching';
+import { fieldChanges, netActions, selectChanges, type FieldChange } from './rulePlanChanges';
 import type { RuleDefinition, RuleEvaluation, RuleIntent, RuleStatusCatalog } from './ruleSchema';
 import { applyRuleIntents } from './ruleSimulation';
 import { rulePredicates } from './ruleValidation';
@@ -28,63 +29,35 @@ export interface RulePlan {
   readonly inspection?: RuleInspection;
   readonly neededLinks?: readonly LinkQuery[];
   readonly intents: readonly RuleIntent[];
+  /** Positions whose projected condition or action reads an earlier native result. */
+  readonly afterAcceptance?: readonly number[];
   readonly issues: ReadonlyArray<{ ruleId: string; message: string }>;
 }
 
-type Changes = ReadonlyArray<{ key: string; before: string; after: string }>;
-function cell(intent: RuleIntent): string {
-  return JSON.stringify([
-    intent.targetId,
-    intent.field,
-    intent.field === 'comment' ? intent.commentId : '',
-  ]);
-}
-
-function changes(intent: RuleIntent): Changes {
-  const key = cell(intent);
-  if (intent.field !== 'tags')
-    return [{ key, before: JSON.stringify(intent.before), after: JSON.stringify(intent.after) }];
-  const previous = new Set(intent.before.map((tag) => tag.toLowerCase()));
-  const next = new Set(intent.after.map((tag) => tag.toLowerCase()));
-  return [...new Set([...previous, ...next])]
-    .filter((tag) => previous.has(tag) !== next.has(tag))
-    .map((tag) => ({
-      key: key + tag,
-      before: String(previous.has(tag)),
-      after: String(next.has(tag)),
-    }));
-}
-
-function independentTags(
-  current: readonly string[],
-  intent: Extract<RuleIntent, { field: 'tags' }>,
-): readonly string[] {
-  const previous = new Set(intent.before.map((tag) => tag.toLowerCase()));
-  const next = new Set(intent.after.map((tag) => tag.toLowerCase()));
-  const tags = new Map(
-    current
-      .filter((tag) => !previous.has(tag.toLowerCase()) || next.has(tag.toLowerCase()))
-      .map((tag) => [tag.toLowerCase(), tag]),
-  );
-  for (const tag of intent.after)
-    if (!previous.has(tag.toLowerCase())) tags.set(tag.toLowerCase(), tag);
-  return [...tags.values()];
-}
-
+/** Native candidates for independent tag memberships can share the same reviewed before value. */
 function simulate(
   world: RuleWorld,
   intents: readonly RuleIntent[],
   resolve?: RuleLinkResolver,
   onChange?: (intent: RuleIntent) => void,
 ): RuleWorld {
-  const tags = new Map<string, readonly string[]>();
-  const merged = intents.map((intent) => {
-    if (intent.field !== 'tags') return intent;
-    const current = tags.get(intent.targetId) ?? world.facts.get(intent.targetId)?.tags ?? [];
-    const after = independentTags(current, intent);
-    tags.set(intent.targetId, after);
-    return { ...intent, after };
-  });
+  const tags = new Map<string, RuleFact>();
+  const merged: RuleIntent[] = [];
+  for (const intent of intents) {
+    if (intent.field !== 'tags') {
+      merged.push(intent);
+      continue;
+    }
+    const original = world.facts.get(intent.targetId);
+    if (original === undefined) continue;
+    const previous = tags.get(intent.targetId);
+    const next =
+      previous === undefined ? intent : selectChanges(intent, previous, fieldChanges(intent));
+    if (next?.field === 'tags') {
+      tags.set(intent.targetId, { ...original, tags: next.after });
+      merged.push(next);
+    }
+  }
   return applyRuleIntents(world, merged, resolve, onChange);
 }
 
@@ -98,22 +71,6 @@ function orderedSubjects(world: RuleWorld, ids: readonly string[]): string[] {
     return a.line === b.line ? a.id.localeCompare(b.id) : a.line - b.line;
   });
   return facts.map((f) => f.id);
-}
-
-/** Ordered actions can read intermediate values. Commit their final value for each field. */
-function netChanges(intents: readonly RuleIntent[]): RuleIntent[] {
-  const cells = new Map<string, RuleIntent>();
-  for (const intent of intents) {
-    const key = cell(intent);
-    const previous = cells.get(key);
-    cells.set(
-      key,
-      previous === undefined
-        ? intent
-        : ({ ...previous, after: intent.after, actionId: intent.actionId } as RuleIntent),
-    );
-  }
-  return [...cells.values()].filter((i) => JSON.stringify(i.before) !== JSON.stringify(i.after));
 }
 
 interface InspectedMatches {
@@ -136,71 +93,307 @@ function inspectMatch(
   if (result.matched === true) inspect.ids.push(id);
   else if (result.matched === 'unknown') inspect.unknown++;
 }
-function* candidateIntents(
-  world: RuleWorld,
-  context: PlanContext,
-  issues: Map<string, string>,
-  inspect?: InspectedMatches,
-): Iterable<RuleIntent> {
-  const relatedMatches: RelatedMatches = new Map();
-  for (const id of context.subjects) {
+interface PassOptions {
+  context: PlanContext;
+  held: ReadonlySet<string>;
+  skipped: Map<string, { ruleId: string; message: string }>;
+  inspect?: InspectedMatches;
+}
+function noteSkips(
+  skipped: PassOptions['skipped'],
+  ruleId: string,
+  id: string,
+  result: RuleEvaluation,
+): void {
+  if (result.matched !== true) return;
+  const issue = result.skipped[0];
+  if (issue !== undefined)
+    skipped.set(JSON.stringify([ruleId, id]), { ruleId, message: issue.message });
+  else if (skipped.size > 0) skipped.delete(JSON.stringify([ruleId, id]));
+}
+function candidates(rule: RuleDefinition, world: RuleWorld, options: PassOptions): RuleIntent[] {
+  const relatedMatches: RelatedMatches = new Map(),
+    intents: RuleIntent[] = [];
+  for (const id of options.context.subjects) {
     if (!world.facts.has(id)) continue;
-    for (const rule of context.rules) {
-      const result = evaluateRule(rule, world, id, { relatedMatches });
-      inspectMatch(inspect, rule.id, id, result);
-      const skipped = result.skipped[0];
-      if (skipped !== undefined && !issues.has(rule.id)) issues.set(rule.id, skipped.message);
-      yield* netChanges(result.intents);
+    const result = evaluateRule(rule, world, id, { relatedMatches });
+    inspectMatch(options.inspect, rule.id, id, result);
+    noteSkips(options.skipped, rule.id, id, result);
+    for (const intent of netActions(result.intents)) {
+      const safe = allowedChange(intent, world, options.held);
+      if (safe !== undefined) intents.push(safe);
     }
   }
+  return intents;
 }
-
-interface CellHistory {
-  readonly seen: Set<string>;
-  current: string;
-}
-
-function conflicts(prior: string | undefined, trace: CellHistory, after: string): boolean {
-  return (
-    (prior !== undefined && prior !== after) || (trace.current !== after && trace.seen.has(after))
+function allowedChange(
+  intent: RuleIntent,
+  world: RuleWorld,
+  held: ReadonlySet<string>,
+): RuleIntent | undefined {
+  if (held.size === 0) return intent;
+  return selectChanges(
+    intent,
+    world.facts.get(intent.targetId),
+    fieldChanges(intent).filter((c) => !held.has(c.key)),
   );
 }
-
-/** Repeated values in a projected cell, or two simultaneous requirements, cannot be enforced. */
-function inspectRound(
-  intents: readonly RuleIntent[],
-  history: Map<string, CellHistory>,
-  held: Set<string>,
-  issues: Map<string, string>,
-): void {
-  const wanted = new Map<string, string>();
-  for (const intent of intents)
-    for (const change of changes(intent)) {
-      const prior = wanted.get(change.key);
-      let trace = history.get(change.key);
-      if (trace === undefined) {
-        trace = { seen: new Set([change.before]), current: change.before };
-        history.set(change.key, trace);
-      }
-      if (conflicts(prior, trace, change.after)) {
-        held.add(change.key);
-        issues.set(intent.ruleId, `Rules require conflicting values for ${intent.field}.`);
-      }
-      trace.current = change.after;
-      trace.seen.add(change.after);
-      wanted.set(change.key, change.after);
-    }
+interface Stage {
+  rule: RuleDefinition;
+  before: RuleWorld;
+  after: RuleWorld;
+  intents: RuleIntent[];
+}
+interface Write {
+  change: FieldChange;
+  intent: RuleIntent;
+  stage: Stage;
+}
+interface Cell {
+  before: string;
+  last: Write;
+  previous: Write[];
+}
+interface Round {
+  world: RuleWorld;
+  stages: Stage[];
+  cells: Map<string, Cell>;
+}
+function recordCell(cells: Round['cells'], write: Write): void {
+  const { key, before, after } = write.change,
+    cell = cells.get(key);
+  if (cell === undefined) cells.set(key, { before, last: write, previous: [] });
+  else if (cell.last.change.after !== after) {
+    cell.previous.push(cell.last);
+    cell.last = write;
+  }
+}
+function orderedRound(initial: RuleWorld, options: PassOptions): Round {
+  const round: Round = { world: initial, stages: [], cells: new Map() };
+  for (const rule of options.context.rules) {
+    const before = round.world,
+      intents = candidates(rule, before, options);
+    if (intents.length === 0) continue;
+    const after = applyRuleIntents(before, intents, options.context.links?.resolve);
+    const stage = { rule, before, after, intents };
+    round.world = after;
+    round.stages.push(stage);
+    for (const intent of intents)
+      for (const change of fieldChanges(intent)) recordCell(round.cells, { change, stage, intent });
+  }
+  return round;
 }
 
-function holdUnstable(
-  intents: readonly RuleIntent[],
-  held: Set<string>,
-  issues: Map<string, string>,
-): void {
-  for (const outstanding of intents) {
-    for (const change of changes(outstanding)) held.add(change.key);
-    issues.set(outstanding.ruleId, 'The rule did not reach a stable value.');
+function matchesIn(write: Write, world: RuleWorld): boolean {
+  const source = world.facts.get(write.intent.sourceId);
+  return (
+    source !== undefined && matchCondition(write.stage.rule.when, source, world).value === true
+  );
+}
+/** At a fixed point, writers with mutually switching conditions re-arm one another. */
+function conditionalCycle(cell: Cell): boolean {
+  if (cell.previous.length === 0) return false;
+  const writes = [...cell.previous, cell.last],
+    seen = new Set<string>();
+  for (const write of writes) {
+    if (
+      writes.every(
+        (other) => matchesIn(write, other.stage.before) && matchesIn(write, other.stage.after),
+      )
+    ) {
+      seen.clear();
+      continue;
+    }
+    seen.add(write.change.before);
+    if (seen.has(write.change.after)) return true;
   }
+  return false;
+}
+interface Observation {
+  initial: string;
+  after: string;
+  round: number;
+  intent: RuleIntent;
+}
+interface Forecast {
+  held: Set<string>;
+  issues: Map<string, string>;
+  values: Map<string, Observation>;
+}
+function hold(forecast: Forecast, key: string, intent: RuleIntent, divergent = false): void {
+  forecast.held.add(key);
+  forecast.issues.set(
+    intent.ruleId,
+    divergent
+      ? 'The rule did not reach a stable value.'
+      : `Rules require conflicting values for ${intent.field}.`,
+  );
+}
+function recordRound(round: Round, values: Forecast['values'], number: number): number {
+  let changed = 0;
+  for (const [key, cell] of round.cells) {
+    const { change, intent } = cell.last,
+      previous = values.get(key);
+    if (cell.before === change.after && previous !== undefined) continue;
+    values.set(key, {
+      initial: previous?.initial ?? cell.before,
+      after: change.after,
+      round: cell.before === change.after ? 0 : number,
+      intent,
+    });
+    if (cell.before !== change.after) changed++;
+  }
+  return changed;
+}
+function stateKey(values: Forecast['values']): string {
+  return JSON.stringify(
+    [...values].filter(([, v]) => v.initial !== v.after).map(([key, v]) => [key, v.after]),
+  );
+}
+/** Keep one earlier state to compare against as the cycle detection window doubles. */
+function repeatedState(
+  checkpoint: { key: string; round: number; span: number },
+  key: string,
+  round: number,
+): number | undefined {
+  if (key === checkpoint.key) return checkpoint.round;
+  if (round - checkpoint.round === checkpoint.span) {
+    checkpoint.key = key;
+    checkpoint.round = round;
+    checkpoint.span *= 2;
+  }
+  return undefined;
+}
+function preflight(first: Round, options: PassOptions, forecast: Forecast): void {
+  let round = first,
+    known = 0,
+    least = 0,
+    deadline = maxRuleRounds;
+  const checkpoint = { key: '[]', round: 0, span: 1 };
+  for (let n = 1; ; n++) {
+    const changed = recordRound(round, forecast.values, n);
+    if (changed === 0) {
+      holdConditionalCycles(round, forecast);
+      return;
+    }
+    if (forecast.values.size > known || changed < least) {
+      known = forecast.values.size;
+      least = changed;
+      deadline = n + maxRuleRounds;
+    }
+    if (
+      holdUnstable(forecast, n, deadline, repeatedState(checkpoint, stateKey(forecast.values), n))
+    )
+      return;
+    round = orderedRound(round.world, options);
+  }
+}
+function holdUnstable(
+  forecast: Forecast,
+  n: number,
+  deadline: number,
+  repeated: number | undefined,
+): boolean {
+  if (repeated === undefined && n < deadline) return false;
+  for (const [field, v] of forecast.values)
+    if (v.round > (repeated ?? n - 1)) hold(forecast, field, v.intent, repeated === undefined);
+  return true;
+}
+function holdConditionalCycles(round: Round, forecast: Forecast): void {
+  for (const [key, cell] of round.cells)
+    if (conditionalCycle(cell)) hold(forecast, key, cell.last.intent);
+}
+function intentId(i: RuleIntent): string {
+  return JSON.stringify([
+    i.sourceId,
+    i.targetId,
+    i.field,
+    i.actionId,
+    i.field === 'comment' ? i.commentId : '',
+  ]);
+}
+interface NativePass {
+  initial: RuleWorld;
+  first: Round;
+  forecast: Forecast;
+  intents: RuleIntent[];
+  acceptNative: boolean;
+}
+function selectCandidate(
+  native: NativePass,
+  world: RuleWorld,
+  projected: RuleIntent,
+  eligible: RuleIntent,
+): RuleIntent | undefined {
+  const actual = native.initial.facts.get(projected.targetId);
+  const allowed = new Map(fieldChanges(eligible).map((c) => [c.key, c.after]));
+  const physical: FieldChange[] = [],
+    carry: FieldChange[] = [];
+  for (const change of fieldChanges(projected)) {
+    const cell = native.first.cells.get(change.key);
+    if (cell === undefined || allowed.get(change.key) !== change.after) continue;
+    if (cell.last.intent !== projected || cell.before === change.after) {
+      carry.push(change);
+    } else if (native.forecast.values.get(change.key)?.after === change.after) {
+      physical.push(change);
+      if (native.acceptNative) carry.push(change);
+    }
+  }
+  const candidate = selectChanges(projected, actual, physical);
+  if (candidate !== undefined) native.intents.push(candidate);
+  return selectChanges(projected, world.facts.get(projected.targetId), carry);
+}
+function nativeStage(
+  native: NativePass,
+  stage: Stage,
+  world: RuleWorld,
+  options: PassOptions,
+): RuleWorld {
+  const eligible =
+    world === stage.before
+      ? undefined
+      : new Map(
+          candidates(stage.rule, world, { ...options, skipped: new Map() }).map((i) => [
+            intentId(i),
+            i,
+          ]),
+        );
+  const transient: RuleIntent[] = [];
+  for (const projected of stage.intents) {
+    const candidate = eligible === undefined ? projected : eligible.get(intentId(projected));
+    if (candidate === undefined) continue;
+    const virtual = selectCandidate(native, world, projected, candidate);
+    if (virtual !== undefined) transient.push(virtual);
+  }
+  return applyRuleIntents(world, transient, options.context.links?.resolve);
+}
+function nativeCandidates(
+  first: Round,
+  options: PassOptions,
+  forecast: Forecast,
+  acceptNative: boolean,
+): RuleIntent[] {
+  const initial = first.stages[0]?.before;
+  if (initial === undefined) return [];
+  const native: NativePass = { initial, first, forecast, intents: [], acceptNative };
+  let world = initial;
+  for (const stage of first.stages) world = nativeStage(native, stage, world, options);
+  return native.intents;
+}
+/** Replaying with and without native acceptance separates unconditional writes from guarded continuations. */
+function guardedCandidates(
+  first: Round,
+  options: PassOptions,
+  forecast: Forecast,
+): Pick<RulePlan, 'intents' | 'afterAcceptance'> {
+  const ready = nativeCandidates(first, options, forecast, false);
+  if (first.stages.length < 2) return { intents: ready };
+  const independent = new Set(ready.map((i) => JSON.stringify(i)));
+  const intents = nativeCandidates(first, options, forecast, true);
+  const afterAcceptance = intents.flatMap((intent, i) =>
+    independent.has(JSON.stringify(intent)) ? [] : [i],
+  );
+  return afterAcceptance.length === 0 ? { intents } : { intents, afterAcceptance };
 }
 
 function simulationLinks(
@@ -224,32 +417,60 @@ function simulationLinks(
   return { resolve, missing };
 }
 
-/** Commit the first safe writes only. Native acceptance supplies the next actual state. */
+function neededLinks(context: PlanContext): RulePlan | undefined {
+  const missing = context.links?.missing;
+  return missing !== undefined && missing.size > 0
+    ? { intents: [], issues: [], neededLinks: [...missing.values()] }
+    : undefined;
+}
+function inspectedRound(
+  initial: RuleWorld,
+  options: PassOptions,
+  inspect?: InspectedMatches,
+): Round {
+  if (inspect === undefined) return orderedRound(initial, options);
+  inspect.ids.length = 0;
+  inspect.unknown = 0;
+  return orderedRound(initial, { ...options, inspect });
+}
+function foldIssues(issues: Map<string, string>, skipped: PassOptions['skipped']): void {
+  for (const { ruleId, message } of skipped.values())
+    if (!issues.has(ruleId)) issues.set(ruleId, message);
+}
+/** Release guarded candidates only after the ordered projection reaches a stable result. */
 function nextPlan(initial: RuleWorld, context: PlanContext, inspect?: InspectedMatches): RulePlan {
-  let world = initial;
-  const { links } = context;
-  const issues = new Map<string, string>(),
-    held = new Set<string>(),
-    history = new Map<string, CellHistory>();
-  const first = [...candidateIntents(world, context, issues, inspect)];
-  let intents = first;
-  const allowed = (intent: RuleIntent): boolean =>
-    changes(intent).every((change) => !held.has(change.key));
-  for (let round = 0; round < maxRuleRounds && intents.length > 0; round++) {
-    inspectRound(intents, history, held, issues);
-    const safe = intents.filter(allowed);
-    if (safe.length === 0) break;
-    world = simulate(world, safe, links?.resolve);
-    if (links !== undefined && links.missing.size > 0) {
-      return { intents: [], issues: [], neededLinks: [...links.missing.values()] };
+  const held = new Set<string>(),
+    issues = new Map<string, string>();
+  for (let attempt = 0; attempt <= maxRuleRounds; attempt++) {
+    const options: PassOptions = { context, held, skipped: new Map() };
+    const first = inspectedRound(initial, options, inspect);
+    const forecast: Forecast = { held, issues, values: new Map() };
+    const previous = held.size;
+    preflight(first, options, forecast);
+    if (held.size !== previous) {
+      const missing = neededLinks(context);
+      if (missing !== undefined) return missing;
+      continue;
     }
-    intents = [...candidateIntents(world, context, new Map<string, string>())];
-    if (round + 1 === maxRuleRounds) holdUnstable(intents, held, issues);
+    foldIssues(issues, options.skipped);
+    const candidates = guardedCandidates(first, options, forecast);
+    return (
+      neededLinks(context) ?? {
+        ...candidates,
+        issues: [...issues].map(([ruleId, message]) => ({ ruleId, message })),
+      }
+    );
   }
-  return {
-    intents: first.filter(allowed),
-    issues: [...issues].map(([ruleId, message]) => ({ ruleId, message })),
-  };
+  return { intents: [], issues: [...issues].map(([ruleId, message]) => ({ ruleId, message })) };
+}
+
+function repeatedPreview(intent: RuleIntent, attempts: Map<string, number>): boolean {
+  for (const { key } of fieldChanges(intent)) {
+    const n = (attempts.get(key) ?? 0) + 1;
+    attempts.set(key, n);
+    if (n > maxRuleRounds) return true;
+  }
+  return false;
 }
 
 /** Forecast later applications of the same guarded plan without writing to any source. */
@@ -266,11 +487,12 @@ function inspectPlans(
   const observe = (intent: RuleIntent): void => {
     if (intent.ruleId === inspect.ruleId) changes.add(intent.targetId);
   };
-  for (let round = 0; ; round++) {
+  const attempts = new Map<string, number>();
+  for (;;) {
     if (plan.neededLinks !== undefined) return plan;
     for (const issue of plan.issues) issues.set(issue.ruleId, issue.message);
     if (plan.intents.length === 0) break;
-    if (round === maxRuleRounds) {
+    if (plan.intents.some((intent) => repeatedPreview(intent, attempts))) {
       issues.set(inspect.ruleId, 'The vault preview did not reach a stable value.');
       break;
     }

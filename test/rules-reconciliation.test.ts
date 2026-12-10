@@ -41,13 +41,154 @@ const input = (
 });
 
 describe('reconciling enabled rules', () => {
-  it('holds a two-rule oscillation before the first write, even if one requirement is already satisfied', () => {
+  it('uses the last matching assignment even when it already holds and leaves independent changes available', () => {
     const high = rule('high', [{ kind: 'setPriority', id: 'p', value: 'A' }]);
     const low = rule('none', [{ kind: 'setPriority', id: 'p', value: 'D' }]);
     const independent = rule('read', [{ kind: 'addTag', id: 'tag', value: '#books' }]);
-    const result = reconcileRules(input([high, low, independent]));
-    expect(result.intents.map((i) => i.field)).toEqual(['tags']);
-    expect(result.issues.some((i) => i.message.includes('priority'))).toBe(true);
+    expect(reconcileRules(input([high, low, independent]))).toMatchObject({
+      intents: [{ ruleId: 'read', field: 'tags' }],
+      issues: [],
+    });
+    expect(reconcileRules(input([low, high, independent]))).toMatchObject({
+      intents: [
+        { ruleId: 'high', field: 'priority', before: 'D', after: 'A' },
+        { ruleId: 'read', field: 'tags' },
+      ],
+      issues: [],
+    });
+  });
+  it('feeds a virtual intermediate assignment to the next condition, then commits only its final outputs', () => {
+    const high = rule('assign', [{ kind: 'setPriority', id: 'set', value: 'A' }]);
+    const consume: RuleDefinition = {
+      ...rule('consume', [{ kind: 'addTag', id: 'tag', value: '#review' }]),
+      when: {
+        ...high.when,
+        children: [{ id: 'p', kind: 'predicate', field: 'priority', op: 'equals', value: 'A' }],
+      },
+    };
+    const reset = rule('reset', [{ kind: 'setPriority', id: 'set', value: 'D' }]);
+    expect(reconcileRules(input([high, consume, reset]))).toMatchObject({
+      intents: [{ ruleId: 'consume', field: 'tags' }],
+      issues: [],
+    });
+    expect(reconcileRules(input([high, reset, consume]))).toMatchObject({
+      intents: [],
+      issues: [],
+    });
+    expect(
+      reconcileRules({ ...input([high, consume, reset]), inspectRule: 'consume' }).inspection,
+    ).toEqual({ matches: ['a'], changes: ['a'] });
+    expect(
+      reconcileRules({ ...input([high, reset, consume]), inspectRule: 'consume' }).inspection,
+    ).toEqual({ matches: [], changes: [] });
+  });
+  it('collapses a sequence of matching title replacements into one guarded native candidate', () => {
+    const rename = (before: string, after: string) =>
+      ({
+        ...rule(before, [{ kind: 'setText', field: 'title', id: 'rename', value: after }]),
+        when: {
+          ...rule('', []).when,
+          children: [
+            { id: 'title', kind: 'predicate', field: 'title', op: 'equals', value: before },
+          ],
+        },
+      }) as const;
+    expect(
+      reconcileRules(input([rename('Read', 'Draft'), rename('Draft', 'Final')])),
+    ).toMatchObject({
+      intents: [{ ruleId: 'Draft', before: 'Read', after: 'Final' }],
+      issues: [],
+    });
+    const cycle = [rename('Read', 'Draft'), rename('Draft', 'Read')];
+    const held = reconcileRules(input(cycle));
+    expect(held.intents).toEqual([]);
+    expect(held.issues.map((i) => i.message)).toEqual([expect.stringMatching(/conflict/u)]);
+  });
+  it('holds a cycle that alternates conditions on two different fields while keeping an independent write', () => {
+    const tagWhen = (op: 'has' | 'lacks') =>
+      ({ kind: 'predicate', id: 'tag', field: 'tags', op, value: '#ready' }) as const;
+    const priorityWhen = (value: 'A' | 'D') =>
+      ({ kind: 'predicate', id: 'priority', field: 'priority', op: 'equals', value }) as const;
+    const conditional = (
+      id: string,
+      test: RuleDefinition['when']['children'][number],
+      action: RuleAction,
+    ): RuleDefinition => ({
+      ...rule(id, [action]),
+      when: { ...rule(id, []).when, children: [test] },
+    });
+    const rules = [
+      conditional('raise', tagWhen('has'), { id: 'raise', kind: 'setPriority', value: 'A' }),
+      conditional('consume', priorityWhen('A'), {
+        id: 'consume',
+        kind: 'removeTag',
+        value: '#ready',
+      }),
+      conditional('lower', tagWhen('lacks'), { id: 'lower', kind: 'setPriority', value: 'D' }),
+      conditional('restore', priorityWhen('D'), { id: 'restore', kind: 'addTag', value: '#ready' }),
+      rule('other', [{ id: 'note', kind: 'setText', field: 'description', value: 'Independent' }]),
+    ];
+    const result = reconcileRules(input(rules, [{ ...task, tags: ['#ready'] }]));
+    expect(result.intents).toMatchObject([{ ruleId: 'other', field: 'description' }]);
+    expect(result.issues.some((i) => i.message.includes('conflicting'))).toBe(true);
+  });
+  it('lets a one-shot condition settle before judging a repeated projected value a cycle', () => {
+    const change = (id: string, from: string, to: string): RuleDefinition => ({
+      ...rule(id, [{ kind: 'setText', field: 'title', id: 'set', value: to }]),
+      when: {
+        ...rule(id, []).when,
+        children: [{ id: 'test', kind: 'predicate', field: 'title', op: 'equals', value: from }],
+      },
+    });
+    const first = change('first', 'Read', 'Review'),
+      other = change('once', 'Review', 'Read');
+    const once: RuleDefinition = {
+      ...other,
+      when: {
+        ...other.when,
+        children: [
+          ...other.when.children,
+          { id: 't', kind: 'predicate', field: 'tags', op: 'lacks', value: '#seen' },
+        ],
+      },
+      then: [...other.then, { id: 'tag', kind: 'addTag', value: '#seen' }],
+    };
+    const plan = reconcileRules(input([first, once]));
+    expect(plan.issues).toEqual([]);
+    expect(plan.intents).toMatchObject([{ ruleId: 'once', field: 'tags', after: ['#seen'] }]);
+    expect(
+      reconcileRules(input([first, once], [{ ...task, tags: ['#seen'] }])).intents,
+    ).toMatchObject([{ ruleId: 'first', field: 'title', after: 'Review' }]);
+  });
+  it('previews every reachable date on a long dependency chain', () => {
+    const propagate: RuleDefinition = {
+      ...rule('due', [
+        {
+          id: 'set',
+          kind: 'setDate',
+          field: 'due',
+          mode: 'set',
+          source: { source: 'latestBlockerDue', offset: 1 },
+        },
+      ]),
+      when: {
+        ...rule('', []).when,
+        children: [
+          { id: 'condition', kind: 'predicate', field: 'blocking', op: 'equals', value: 'blocked' },
+        ],
+      },
+    };
+    const facts = Array.from({ length: 18 }, (_, i) => ({
+      ...task,
+      id: String(i),
+      line: i,
+      dependencyId: String(i),
+      dependsOn: i === 0 ? [] : [String(i - 1)],
+      ...(i === 0 && { due: '2026-12-01' }),
+    }));
+    const preview = reconcileRules({ ...input([propagate], facts), inspectRule: propagate.id });
+    expect(preview.inspection?.changes).toEqual(facts.slice(1).map((f) => f.id));
+    expect(preview.issues).toEqual([]);
   });
   it('allows independent tag requirements and starts every matching task’s own timer', () => {
     const rules = [

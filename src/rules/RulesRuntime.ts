@@ -7,9 +7,11 @@ import type { RulesStore } from './RuleStore';
 import type { RuleArchiveJournal, RuleTaskWriter, RuleWriteOutcome } from './RuleTaskWriter';
 import type { RuleFact, RuleLinkResolver } from './ruleFacts';
 import { copyRuleDraft, type PendingRuleArchive, type StoredRule } from './ruleFile';
+import { fieldChanges, selectChanges } from './rulePlanChanges';
 import { planWithRecovery } from './rulePlanRecovery';
-import type { RulePlanInput } from './ruleReconciliation';
+import type { RulePlan, RulePlanInput } from './ruleReconciliation';
 import type { RuleCondition, RuleDefinition, RuleIntent, RuleStatusCatalog } from './ruleSchema';
+import { factAfterIntent } from './ruleSimulation';
 import { ruleUsesToday, validateRule } from './ruleValidation';
 import { inspectVaultRule, type RuleVaultPreview } from './ruleVaultPreview';
 export type { RuleVaultPreview, RuleVaultTask } from './ruleVaultPreview';
@@ -49,6 +51,7 @@ interface WriteContext {
   signal: AbortSignal;
   epoch: number;
   stamp: number;
+  reviewed: Map<string, RuleFact>;
 }
 interface WriteGroup {
   changed: boolean;
@@ -68,6 +71,49 @@ function canAttempt(wave: Wave, intent: RuleIntent, occurrence: string): boolean
   if (attempts <= 3) return true;
   wave.issues.set(intent.ruleId, 'The source kept changing during reconciliation.');
   return false;
+}
+/** A later rule can continue across our own exact transaction. Replan on any native collateral change. */
+function matchesProjection(
+  before: RuleFact,
+  actual: RuleFact,
+  intent: RuleIntent,
+  resolve: RuleLinkResolver,
+): boolean {
+  const expected = factAfterIntent(before, intent, resolve);
+  if (expected === undefined) return false;
+  const keys = Object.keys({ ...actual, ...expected }) as Array<keyof RuleFact>;
+  return keys.every((key) =>
+    key === 'linkResolutionPending'
+      ? (actual[key] === true) === (expected[key] === true)
+      : JSON.stringify(actual[key]) === JSON.stringify(expected[key]),
+  );
+}
+function confirmation(outcome: RuleWriteOutcome): 'confirmed' | 'unconfirmed' {
+  return outcome.state === 'changed' || outcome.state === 'unchanged' ? 'confirmed' : 'unconfirmed';
+}
+function reviewedIntent(
+  intent: RuleIntent,
+  group: WriteGroup,
+  dependent: boolean,
+  pass: {
+    reviewed: ReadonlyMap<string, RuleFact>;
+    rejected: Set<string>;
+  },
+): RuleIntent | undefined {
+  if (group.changed || (dependent && group.evidence.some((f) => pass.rejected.has(f.id)))) {
+    pass.rejected.add(intent.targetId);
+    return undefined;
+  }
+  return intent.field === 'tags'
+    ? selectChanges(intent, pass.reviewed.get(intent.targetId), fieldChanges(intent))
+    : intent;
+}
+interface WriteObservation {
+  target: RuleFact;
+  group: WriteGroup;
+  stamp: number;
+  occurrence: string;
+  reviewed: Map<string, RuleFact>;
 }
 function activeEntries(ports: RuntimePorts): StoredRule[] {
   const statuses = ports.statuses();
@@ -134,6 +180,7 @@ export class RulesRuntime {
     this.index_abyssPrivate = new RuleFactIndex(ports.resolve);
     this.archiveSources_abyssPrivate = new RuleArchiveSources(ports);
     this.unsubscribe_abyssPrivate = ports.store.subscribe((event) => {
+      if (event === 'rules') this.invalidatePreview();
       if (event === 'rules' || event === 'storage') this.configure_abyssPrivate();
       if (event === 'archive') this.invalidatePreview();
       if (event === 'archive' && this.work_abyssPrivate === undefined) {
@@ -218,7 +265,6 @@ export class RulesRuntime {
     if (signature !== this.signature_abyssPrivate) {
       this.signature_abyssPrivate = signature;
       this.epoch++;
-      this.invalidatePreview();
       this.controller_abyssPrivate?.abort();
       this.active_abyssPrivate = activeEntries(this.ports);
       this.globalReads_abyssPrivate = new Set(
@@ -242,6 +288,7 @@ export class RulesRuntime {
     this.schedule_abyssPrivate();
   }
   semanticsChanged(): void {
+    this.invalidatePreview();
     this.signature_abyssPrivate = '';
     this.configure_abyssPrivate();
   }
@@ -494,7 +541,7 @@ export class RulesRuntime {
       return;
     }
     for (const issue of plan.issues) wave.issues.set(issue.ruleId, issue.message);
-    await this.apply(plan.intents, facts, wave, signal);
+    await this.apply(plan, facts, wave, signal);
   }
   private requeue_abyssPrivate(facts: readonly RuleFact[]): void {
     // Force reevaluation even when a plan was displaced by an accepted change in another component.
@@ -529,32 +576,39 @@ export class RulesRuntime {
     };
   }
   private async apply(
-    intents: readonly RuleIntent[],
+    plan: RulePlan,
     facts: readonly RuleFact[],
     wave: Wave,
     signal: AbortSignal,
   ): Promise<void> {
-    if (intents.length === 0) return;
+    if (plan.intents.length === 0) return;
+    const conditional = new Set(plan.afterAcceptance),
+      rejected = new Set<string>();
     const original = new Map(facts.map((f) => [f.id, f])),
       initial = new Map(this.versions_abyssPrivate),
       epoch = this.epoch;
     let key = '',
       group: WriteGroup | undefined;
-    for (const intent of intents) {
+    for (const [position, intent] of plan.intents.entries()) {
       signal.throwIfAborted();
       const next = JSON.stringify([intent.ruleId, intent.sourceId]);
       if (group === undefined || key !== next) {
         key = next;
         group = this.group(intent.sourceId, original, initial);
       }
-      if (group.changed) continue;
-      if (
-        await this.writeIntent_abyssPrivate(intent, group, wave, {
-          signal,
-          epoch,
-          stamp: this.clock_abyssPrivate,
-        })
-      ) {
+      const candidate = reviewedIntent(intent, group, conditional.has(position), {
+        reviewed: original,
+        rejected,
+      });
+      if (candidate === undefined) continue;
+      const outcome = await this.writeIntent_abyssPrivate(candidate, group, wave, {
+        signal,
+        epoch,
+        stamp: this.clock_abyssPrivate,
+        reviewed: original,
+      });
+      if (outcome === 'unconfirmed') rejected.add(intent.targetId);
+      if (outcome === 'replan') {
         this.requeue_abyssPrivate(facts);
         return;
       }
@@ -618,30 +672,27 @@ export class RulesRuntime {
     group: WriteGroup,
     wave: Wave,
     ctx: WriteContext,
-  ): Promise<boolean> {
+  ): Promise<'confirmed' | 'unconfirmed' | 'replan'> {
     const entry = this.ports.store.state.rules.find(
       (r) => r.definition.id === intent.ruleId && r.enabled && r.pendingArchive === undefined,
     );
     const target = this.index_abyssPrivate.get(intent.targetId);
-    if (entry === undefined || target === undefined) return false;
+    if (entry === undefined || target === undefined) return 'unconfirmed';
     const ref = this.index_abyssPrivate.ref(target);
-    if (ref === undefined || !this.current_abyssPrivate(ctx, group)) return false;
+    if (ref === undefined || !this.current_abyssPrivate(ctx, group)) return 'unconfirmed';
     let witness: ArchiveWitness | undefined;
     if (intent.field === 'archive') {
       witness = await this.archiveWitness_abyssPrivate(intent.ruleId, ref, wave);
-      if (witness === undefined) return false;
+      if (witness === undefined) return 'unconfirmed';
     }
     const occurrence = wave.occurrences.token(ref);
-    if (!canAttempt(wave, intent, occurrence)) return false;
+    if (!canAttempt(wave, intent, occurrence)) return 'unconfirmed';
     const journal = this.archiveJournal_abyssPrivate(entry, target, witness);
     const guard = (): boolean =>
       this.canRead_abyssPrivate(intent.ruleId, wave) &&
       this.current_abyssPrivate(ctx, group, journal.destination) &&
       target.filePath !== journal.destination;
-    const comment =
-      intent.field === 'comment'
-        ? this.index_abyssPrivate.comment(target, intent.commentId)
-        : undefined;
+    const comment = this.index_abyssPrivate.commentFor(target, intent);
     const outcome = await this.ports.write(intent, ref, comment, guard, journal).finally(() => {
       journal.close();
     });
@@ -650,9 +701,11 @@ export class RulesRuntime {
       group,
       stamp: ctx.stamp,
       occurrence,
+      reviewed: ctx.reviewed,
     });
-    if (replan) return true;
-    return this.changedOutside_abyssPrivate(ctx.stamp, target.filePath, journal.destination);
+    if (replan || this.changedOutside_abyssPrivate(ctx.stamp, target.filePath, journal.destination))
+      return 'replan';
+    return confirmation(outcome);
   }
   private async archiveWitness_abyssPrivate(
     ruleId: string,
@@ -678,7 +731,7 @@ export class RulesRuntime {
     outcome: RuleWriteOutcome,
     intent: RuleIntent,
     wave: Wave,
-    observation: { target: RuleFact; group: WriteGroup; stamp: number; occurrence: string },
+    observation: WriteObservation,
   ): boolean {
     const { target, group, stamp } = observation;
     if (outcome.message !== undefined) wave.issues.set(intent.ruleId, outcome.message);
@@ -689,14 +742,28 @@ export class RulesRuntime {
         this.index_abyssPrivate.replace(target.filePath, this.ports.roots(target.filePath)),
       );
       group.expected.set(target.filePath, this.versions_abyssPrivate.get(target.filePath) ?? 0);
-      // The next action needs both the native candidate and the same physical occurrence.
-      return (
-        outcome.retainsSource?.() !== true ||
-        !wave.occurrences.retains(this.index_abyssPrivate.ref(target), observation.occurrence)
-      );
+      return this.continueWrite(outcome, intent, wave, observation);
     }
     if (outcome.state === 'stale' && this.clock_abyssPrivate !== stamp)
       this.requeue_abyssPrivate(group.evidence);
+    return false;
+  }
+  private continueWrite(
+    outcome: RuleWriteOutcome,
+    intent: RuleIntent,
+    wave: Wave,
+    observation: WriteObservation,
+  ): boolean {
+    const { target } = observation;
+    // The next action needs both the native candidate and the same physical occurrence.
+    if (
+      outcome.retainsSource?.() !== true ||
+      !wave.occurrences.retains(this.index_abyssPrivate.ref(target), observation.occurrence)
+    )
+      return true;
+    const observed = this.index_abyssPrivate.get(target.id);
+    if (observed !== undefined && matchesProjection(target, observed, intent, this.ports.resolve))
+      observation.reviewed.set(target.id, observed);
     return false;
   }
   dispose(): void {

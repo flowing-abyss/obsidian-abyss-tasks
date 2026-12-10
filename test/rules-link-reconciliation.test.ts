@@ -146,7 +146,13 @@ it('resolves each generated destination once per source and yields through large
     yield: pause,
     compute: async (mode, payload) => runRuleWork(mode, payload),
   });
-  expect(result.intents).toHaveLength(132);
+  expect(result.intents.filter((i) => i.field === 'title')).toHaveLength(132);
+  const dependent = (result.afterAcceptance ?? []).map((i) => result.intents[i]);
+  expect(dependent.map((i) => [i?.targetId, i?.field])).toEqual([
+    ['0', 'tags'],
+    ['130', 'tags'],
+  ]);
+  expect(result.intents).toHaveLength(134);
   expect(result.issues).toEqual([]);
   expect(resolve).toHaveBeenCalledTimes(130);
   expect(new Set(resolve.mock.calls.map(([, from]) => from))).toEqual(new Set([path]));

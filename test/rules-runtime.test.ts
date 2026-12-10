@@ -14,13 +14,17 @@ const cleanup: Array<() => void> = [];
 afterEach(() => {
   for (const stop of cleanup.splice(0).reverse()) stop();
 });
-async function fixture(files: Record<string, string>, initialReady = true) {
+async function fixture(
+  files: Record<string, string>,
+  initialReady = true,
+  initialRules: string | null = null,
+) {
   let ready = initialReady;
   const h = await publicApiHarness(files);
   cleanup.push(() => {
     h.dispose();
   });
-  let raw: string | null = null;
+  let raw = initialRules;
   const port = {
     read: async () => raw,
     write: async (expected: string | null, next: string) => {
@@ -239,7 +243,7 @@ it('previews the disabled draft against every accepted occurrence and never call
   expect(f.store.state.rules[0]).toMatchObject({ enabled: false, runCount: 0, definition: base });
 });
 
-it('lists satisfied matches separately and withholds conflicting actions in the vault preview', async () => {
+it('lists satisfied matches separately and previews a new draft after the enabled rules', async () => {
   const f = await fixture({
     'Books.md': '- [ ] прочитать первую #category/reading\n- [ ] прочитать вторую',
   });
@@ -254,10 +258,10 @@ it('lists satisfied matches separately and withholds conflicting actions in the 
     then: [{ id: 'untag', kind: 'removeTag', value: '#category/reading' }],
   });
   await f.runtime.idle();
-  const held = await f.runtime.previewVault(rule, signal);
-  expect(held.matches).toHaveLength(2);
-  expect(held.changes).toEqual([]);
-  expect(held.issues.join(' ')).toMatch(/conflict/u);
+  const last = await f.runtime.previewVault(rule, signal);
+  expect(last.matches).toHaveLength(2);
+  expect(last.changes.map((task) => task.line)).toEqual([0, 1]);
+  expect(last.issues).toEqual([]);
 });
 
 it('forecasts later target changes from a relation while listing the initial matches', async () => {
@@ -446,6 +450,268 @@ it('repairs blocked dates across files after offline changes, and scopes a later
   );
 });
 
+it('replans a reordered rule before a queued native commit and uses the saved order on reopen', async () => {
+  const path = 'Work.md',
+    markdown = '- [ ] Work';
+  const f = await fixture({ [path]: markdown }, false);
+  const base = expectDefined(ruleExamples[0]);
+  const classify = (id: string, value: 'A' | 'B'): RuleDefinition => ({
+    ...base,
+    id,
+    when: {
+      ...base.when,
+      children: [{ id: 'p', kind: 'predicate', field: 'title', op: 'equals', value: 'Work' }],
+    },
+    then: [{ id: 'assign', kind: 'setPriority', value }],
+  });
+  const a = classify('first', 'A'),
+    b = classify('second', 'B');
+  await f.enable(a);
+  await f.enable(b);
+  const entered = deferred<void>(),
+    release = deferred<void>();
+  const write = createRuleTaskWriter(f.h.service);
+  const outcomes: string[] = [];
+  f.writer.mockImplementationOnce(async (...args) => {
+    entered.resolve();
+    await release.promise;
+    const outcome = await write(...args);
+    outcomes.push(outcome.state);
+    return outcome;
+  });
+  f.makeReady();
+  await entered.promise;
+  try {
+    await f.store.moveRule(b.id, a.id, 'before');
+  } finally {
+    release.resolve();
+  }
+  await f.runtime.idle();
+  expect(outcomes).toEqual(['stale']);
+  expect(f.h.index.list({ filePath: path })[0]?.priority).toEqual('A');
+  expect(f.store.state.rules.map((r) => [r.definition.id, r.runCount])).toEqual([
+    ['second', 0],
+    ['first', 1],
+  ]);
+  expect((await f.runtime.runAll()).changed).toEqual(0);
+  const reopened = await fixture({ [path]: markdown }, true, f.bytes());
+  await reopened.runtime.idle();
+  expect(reopened.h.index.list({ filePath: path })[0]?.priority).toEqual('A');
+  expect(reopened.writer.mock.calls.map(([i]) => i.ruleId)).toEqual([a.id]);
+  await reopened.store.moveRule(b.id, a.id, 'after');
+  await reopened.runtime.idle();
+  expect(reopened.h.index.list({ filePath: path })[0]?.priority).toEqual('B');
+  expect((await reopened.runtime.runAll()).changed).toBe(0);
+});
+it.each([false, true])(
+  'retains a one-shot chain across an exact native edit (requires accepted tag removal %s)',
+  async (requiresRemoval) => {
+    const path = 'Work.md';
+    const f = await fixture({ [path]: '- [ ] Work #apply' }, false);
+    const base = expectDefined(ruleExamples[0]);
+    const first: RuleDefinition = {
+      ...base,
+      id: 'consume',
+      when: {
+        ...base.when,
+        children: [{ id: 'p', kind: 'predicate', field: 'tags', op: 'has', value: '#apply' }],
+      },
+      then: [
+        { id: 'remove', kind: 'removeTag', value: '#apply' },
+        { id: 'high', kind: 'setPriority', value: 'A' },
+      ],
+    };
+    const middle: RuleDefinition = {
+      ...base,
+      id: 'flag',
+      when: {
+        ...base.when,
+        children: [
+          { id: 'p', kind: 'predicate', field: 'priority', op: 'equals', value: 'A' },
+          ...(requiresRemoval
+            ? [
+                {
+                  id: 'removed',
+                  kind: 'predicate',
+                  field: 'tags',
+                  op: 'lacks',
+                  value: '#apply',
+                } as const,
+              ]
+            : []),
+        ],
+      },
+      then: [{ id: 'tag', kind: 'addTag', value: '#seen' }],
+    };
+    const last: RuleDefinition = {
+      ...base,
+      id: 'ordinary',
+      when: {
+        ...base.when,
+        children: [{ id: 'p', kind: 'predicate', field: 'title', op: 'equals', value: 'Work' }],
+      },
+      then: [{ id: 'reset', kind: 'setPriority', value: 'D' }],
+    };
+    await f.enable(first);
+    await f.enable(middle);
+    await f.enable(last);
+    f.makeReady();
+    await f.runtime.idle();
+    expect(await f.h.read(path)).toBe('- [ ] Work #seen');
+    expect(f.store.state.rules.map((r) => r.runCount)).toEqual([1, 1, 0]);
+    expect(f.writer.mock.calls.map(([i]) => i.field)).toEqual(['tags', 'tags']);
+    expect((await f.runtime.runAll()).changed).toBe(0);
+  },
+);
+it('invalidates an in-flight vault preview when the disabled draft moves across an enabled rule', async () => {
+  const f = await fixture({ 'Work.md': '- [ ] Work' });
+  const base = expectDefined(ruleExamples[0]);
+  const when: RuleDefinition['when'] = {
+    ...base.when,
+    children: [{ id: 'p', kind: 'predicate', field: 'title', op: 'equals', value: 'Work' }],
+  };
+  const enabled: RuleDefinition = {
+    ...base,
+    when,
+    then: [{ id: 'assign', kind: 'setPriority', value: 'A' }],
+  };
+  const draft: RuleDefinition = {
+    ...enabled,
+    id: 'draft',
+    then: [{ id: 'reset', kind: 'setPriority', value: 'D' }],
+  };
+  await f.enable(enabled);
+  await f.runtime.idle();
+  await f.store.addRule(draft);
+  const entered = deferred<void>(),
+    release = deferred<void>();
+  f.compute.mockImplementationOnce(async (mode, input) => {
+    entered.resolve();
+    await release.promise;
+    return runRuleWork(mode, input);
+  });
+  const signal = new AbortController().signal;
+  const previous = f.runtime.previewVault(draft, signal);
+  await entered.promise;
+  await f.store.moveRule(draft.id, enabled.id, 'before');
+  release.resolve();
+  await expect(previous).rejects.toThrow(/changed/u);
+  const current = await f.runtime.previewVault(draft, signal);
+  expect(current.matches).toHaveLength(1);
+  expect(current.changes).toHaveLength(0);
+  expect(current.issues).toEqual([]);
+});
+it('propagates a freshly accepted parent due date through reversed dependency paths across reopen', async () => {
+  const files = {
+    'Z-source.md': '- [ ] Parent 📅 2026-12-10\n  - [ ] Child 🆔 child 📅 2026-07-01',
+    'B-middle.md': '- [ ] Middle 🆔 middle ⛔ child 📅 2026-09-10',
+    'A-tail.md': '- [ ] Tail ⛔ middle',
+  };
+  const f = await fixture(files, false);
+  const base = expectDefined(ruleExamples[13]);
+  await f.enable({
+    ...base,
+    then: [
+      {
+        id: 'due',
+        kind: 'setDate',
+        field: 'due',
+        mode: 'set',
+        source: { source: 'latestBlockerDue', offset: 1 },
+      },
+    ],
+  });
+  await f.enable({
+    ...base,
+    id: 'child-due',
+    when: {
+      ...base.when,
+      children: [{ id: 'p', kind: 'predicate', field: 'kind', op: 'equals', value: 'subtask' }],
+    },
+    then: [
+      {
+        id: 'due',
+        kind: 'setDate',
+        field: 'due',
+        mode: 'set',
+        source: { source: 'parent', field: 'due', offset: -1 },
+      },
+    ],
+  });
+  f.makeReady();
+  await f.runtime.idle();
+  expect(await f.h.read('A-tail.md')).toContain('📅 2026-12-11');
+  expect(f.writer.mock.calls.map(([i]) => i.after)).toEqual([
+    '2026-12-09',
+    '2026-12-10',
+    '2026-12-11',
+  ]);
+  f.writer.mockClear();
+  await f.h.external(
+    'Z-source.md',
+    (await f.h.read('Z-source.md')).replace('2026-12-10', '2026-12-20'),
+  );
+  await f.runtime.idle();
+  expect(await f.h.read('B-middle.md')).toContain('📅 2026-12-20');
+  expect(await f.h.read('A-tail.md')).toContain('📅 2026-12-21');
+  expect(f.writer.mock.calls.map(([i]) => i.after)).toEqual([
+    '2026-12-19',
+    '2026-12-20',
+    '2026-12-21',
+  ]);
+  const reopened = await fixture(
+    {
+      'Z-source.md': (await f.h.read('Z-source.md')).replace('2026-12-20', '2026-12-28'),
+      'B-middle.md': await f.h.read('B-middle.md'),
+      'A-tail.md': await f.h.read('A-tail.md'),
+    },
+    true,
+    f.bytes(),
+  );
+  await reopened.runtime.idle();
+  expect(await reopened.h.read('A-tail.md')).toContain('📅 2026-12-29');
+  expect((await reopened.runtime.runAll()).changed).toBe(0);
+});
+it('withholds actions that depend on a failed native prerequisite while applying an independent tag', async () => {
+  const path = 'Work.md',
+    markdown = '- [ ] Work';
+  const f = await fixture({ [path]: markdown }, false);
+  const base = expectDefined(ruleExamples[0]);
+  const match: RuleDefinition['when'] = {
+    ...base.when,
+    children: [{ id: 'p', kind: 'predicate', field: 'title', op: 'equals', value: 'Work' }],
+  };
+  await f.enable({
+    ...base,
+    id: 'status',
+    when: match,
+    then: [{ id: 'a', kind: 'setStatus', target: 'self', value: 'x' }],
+  });
+  await f.enable({
+    ...base,
+    id: 'after',
+    when: {
+      ...match,
+      children: [{ id: 'p', kind: 'predicate', field: 'status', op: 'equals', value: 'x' }],
+    },
+    then: [{ id: 'a', kind: 'addTag', value: '#closed' }],
+  });
+  await f.enable({
+    ...base,
+    id: 'other',
+    when: match,
+    then: [{ id: 'a', kind: 'addTag', value: '#work' }],
+  });
+  const native = createRuleTaskWriter(f.h.service);
+  f.writer.mockImplementation(async (...args) =>
+    args[0].field === 'status' ? { state: 'failed', message: 'Save failed' } : native(...args),
+  );
+  f.makeReady();
+  await f.runtime.idle();
+  expect(await f.h.read(path)).toBe('- [ ] Work #work');
+  expect(f.store.state.rules.map((r) => r.runCount)).toEqual([0, 0, 1]);
+  expect(f.runtime.status.report.issues.map((i) => i.message)).toContain('Save failed');
+});
 it('counts a confirmed status change even if closing its timer fails', async () => {
   const f = await fixture({ 'Tasks.md': '- [ ] Finish\n  - 2026-08-01T10:00:00+00:00 →' }, false);
   const write = f.h.app.vault.process.bind(f.h.app.vault);

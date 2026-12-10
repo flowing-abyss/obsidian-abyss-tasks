@@ -3,6 +3,7 @@ import fc from 'fast-check';
 import { Worker } from 'node:worker_threads';
 import { expect, it } from 'vitest';
 import type { RuleFact } from '../src/rules/ruleFacts';
+import type { RulePlanInput } from '../src/rules/ruleReconciliation';
 import { exampleRuleStatuses, type RuleDefinition } from '../src/rules/ruleSchema';
 import { runRuleWork, type RuleWorkResult } from '../src/rules/ruleWork';
 import { CHILD_PROCESS_TIMEOUT_MS } from './support/timeouts';
@@ -18,6 +19,22 @@ const rule: RuleDefinition = {
   },
   then: [{ id: 'a', kind: 'addTag', value: '#reading' }],
 };
+async function streamedPlan(worker: Worker, input: RulePlanInput): Promise<RuleWorkResult> {
+  const { facts, subjects, ...header } = input;
+  const reply = new Promise<RuleWorkResult>((resolve, reject) => {
+    worker.once('message', resolve);
+    worker.once('error', reject);
+  });
+  worker.postMessage({ type: 'begin', mode: 'plan', ...header });
+  for (const [i, fact] of facts.entries())
+    worker.postMessage({ type: 'batch', facts: [fact], subjects: [subjects[i]] });
+  worker.postMessage({ type: 'finish' });
+  try {
+    return await reply;
+  } finally {
+    worker.removeAllListeners('error');
+  }
+}
 it(
   'runs the shipped worker without Obsidian and returns the same plan as the inline evaluator for streamed facts',
   async () => {
@@ -54,23 +71,42 @@ it(
               today: '2026-12-10',
               statuses: exampleRuleStatuses,
             };
-            const reply = new Promise<RuleWorkResult>((resolve, reject) => {
-              worker.once('message', resolve);
-              worker.once('error', reject);
-            });
-            worker.postMessage({
-              type: 'begin',
-              mode: 'plan',
-              ...inspection,
-              rules: [rule],
-              today: input.today,
-              statuses: input.statuses,
-            });
-            for (const fact of facts)
-              worker.postMessage({ type: 'batch', facts: [fact], subjects: [fact.id] });
-            worker.postMessage({ type: 'finish' });
-            expect(await reply).toEqual(runRuleWork('plan', input));
-            worker.removeAllListeners('error');
+            expect(await streamedPlan(worker, input)).toEqual(runRuleWork('plan', input));
+            const assign: RuleDefinition = {
+              ...rule,
+              id: 'assign',
+              then: [{ id: 'high', kind: 'setPriority', value: 'A' }],
+            };
+            const reset: RuleDefinition = {
+              ...rule,
+              id: 'reset',
+              then: [{ id: 'clear', kind: 'setPriority', value: 'D' }],
+            };
+            const consume: RuleDefinition = {
+              ...rule,
+              when: {
+                ...rule.when,
+                children: [
+                  { id: 'high', kind: 'predicate', field: 'priority', op: 'equals', value: 'A' },
+                ],
+              },
+            };
+            const affected = facts.filter((f) => f.title === 'Read').map((f) => f.id);
+            for (const [rules, targets] of [
+              [[assign, consume, reset], affected],
+              [[assign, reset, consume], []],
+            ] as const) {
+              const result = await streamedPlan(worker, { ...input, rules });
+              if (result.mode !== 'plan')
+                throw Error('Expected the shipped worker to return a plan.');
+              expect(result.plan.issues).toEqual([]);
+              if (inspect)
+                expect(result.plan.inspection).toEqual({ matches: targets, changes: targets });
+              else
+                expect(result.plan.intents.map((i) => [i.ruleId, i.targetId, i.after])).toEqual(
+                  targets.map((id) => [rule.id, id, ['#reading']]),
+                );
+            }
           },
         ),
         { numRuns: 16 },
