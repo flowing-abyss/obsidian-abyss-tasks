@@ -14,7 +14,7 @@ import {
 } from '../tooling/performance/rules/workload';
 import { expectDefined } from './helpers';
 
-const scope = '__abyss_rules_native_matrix_v1__/case';
+const scope = '__abyss_rules_native_qa__/case';
 describe('native Rules performance workload', () => {
   it('uses the real evaluator on the fixture and keeps an identical title outside the scope untouched', () => {
     const fixture = buildWorkload(scope);

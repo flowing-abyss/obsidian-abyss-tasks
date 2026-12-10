@@ -235,7 +235,7 @@ interface RulesPerformanceReport {
 }
 function isolatedPlugin(app: App, scope: string): RulesPlugin {
   check(
-    app.vault.getName() === 'dev-vault-tasks' && scope === '__abyss_rules_native_matrix_v1__/case',
+    app.vault.getName() === 'dev-vault-tasks' && scope === '__abyss_rules_native_qa__/case',
     'unexpected transaction scope',
   );
   check(app.vault.getAbstractFileByPath(scope) === null, 'fixture scope already exists');
