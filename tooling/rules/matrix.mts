@@ -467,12 +467,13 @@ function start(cfg: Config) {
   guard(cfg);
   const host = hostState(cfg),
     p = application.plugins.plugins[id];
-  const full = generateCases(cfg.scope, host.today),
-    cases = cfg.filter ? full.filter((c) => new RegExp(cfg.filter ?? '').test(c.id)) : full;
-  check(
-    cases.length > 0 && new Set(cases.map((c) => c.id)).size === cases.length,
-    'Invalid case roster',
-  );
+  const full = generateCases(cfg.scope, host.today);
+  const filter = cfg.filter ? new RegExp(cfg.filter) : undefined;
+  const selected = (name: string) => filter === undefined || filter.test(name);
+  const cases = full.filter((c) => selected(c.id));
+  const lifecycleSelected = selected('lifecycle');
+  const coldSelected = selected('cold-archive') || selected('relocated-archive');
+  check(cases.length > 0 || lifecycleSelected || coldSelected, 'No matching native cases');
   json(path.join(cfg.out, 'coverage.json'), verifyCoverage(full));
   const summary: Summary = {
     started: /* @__PURE__ */ new Date().toISOString(),
@@ -497,10 +498,12 @@ function start(cfg: Config) {
         progress(c.id);
         summary.results.push(await perform(c, cfg, p));
       }
-      if (!cfg.filter) {
+      if (lifecycleSelected) {
         progress('lifecycle');
         const lifecycle = await runNativeLifecycle(cfg);
         json(path.join(cfg.out, 'lifecycle.json'), lifecycle);
+      }
+      if (coldSelected) {
         progress('cold archive');
         await runColdArchive(cfg);
       }
@@ -508,7 +511,10 @@ function start(cfg: Config) {
       summary.runnerError = diagnostic(e);
     } finally {
       summary.finished = /* @__PURE__ */ new Date().toISOString();
-      summary.commands = p.commandRuntimes.size;
+      summary.commands = Math.max(
+        p.commandRuntimes.size,
+        application.plugins.plugins[id]?.commandRuntimes.size ?? 0,
+      );
       summary.passed =
         !summary.runnerError &&
         summary.results.length === cases.length &&

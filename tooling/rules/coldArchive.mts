@@ -1,6 +1,15 @@
-import { readRuleFile } from '../../src/rules/ruleFile';
+import { readRuleFile, type PendingRuleArchive } from '../../src/rules/ruleFile';
 import type { RuleDefinition } from '../../src/rules/ruleSchema';
-import { application, fs, hashes, ownerWindow, path, requireValue, type Config } from './host.mts';
+import {
+  application,
+  fs,
+  hashes,
+  ownerWindow,
+  path,
+  requireValue,
+  type Config,
+  type NativePlugin,
+} from './host.mts';
 import { retirePlugin } from './retire.mts';
 import { processIdentity } from './window.mts';
 
@@ -13,7 +22,6 @@ const independentTask = '- [x] Independent #qa-cold-archive\n';
 const source = '# A line inserted by sync after the copy\n' + pendingTask;
 const priorArchive = '# Archive\n' + pendingTask;
 const files = {
-  'Pending.md': source,
   'Independent.md': independentTask,
   'archive.md': priorArchive,
   'Unrelated.md': '- [x] Unrelated #unmatched\n',
@@ -45,13 +53,29 @@ function physical(file: string) {
     mtimeNs: String(fs.statSync(file, { bigint: true }).mtimeNs),
   };
 }
-function snapshot(cfg: Config) {
-  const file = (name: keyof typeof files) => physical(path.join(cfg.vault, cfg.scope, name));
+const original = {
+  report: 'cold-archive.json',
+  held: 'Pending.md',
+  independent: 'Independent.md',
+  input: independentTask,
+  other: ['Unrelated.md'],
+  count: 0,
+};
+const relocated = {
+  report: 'relocated-archive.json',
+  held: 'Renamed.md',
+  independent: 'New independent.md',
+  input: '- [x] Later independent #qa-cold-archive\n',
+  other: ['Unrelated.md', 'Independent.md', 'Pending.md'],
+  count: 1,
+};
+function snapshot(cfg: Config, phase: typeof original) {
+  const file = (name: string) => physical(path.join(cfg.vault, cfg.scope, name));
   return {
-    pending: file('Pending.md'),
-    independent: file('Independent.md'),
+    pending: file(phase.held),
+    independent: file(phase.independent),
     archive: file('archive.md'),
-    unrelated: file('Unrelated.md'),
+    unaffected: Object.fromEntries(phase.other.map((name) => [name, file(name)])),
     automation: physical(
       path.join(cfg.vault, application.vault.configDir, 'plugins', pluginId, 'automation.json'),
     ),
@@ -82,41 +106,18 @@ function inspect(snapshot: ReturnType<typeof physical>) {
   };
 }
 
-/** Reopen the real plugin on a durable partial transfer with no surviving native receipt or generation. */
-export async function runColdArchive(cfg: Config) {
-  processIdentity(cfg);
-  ensure(
-    cfg.scope === '__abyss_rules_native_qa__/case' &&
-      application.vault.getAbstractFileByPath(cfg.scope) === null,
-    'scope must be vacant',
-  );
-  const old = livePlugin();
-  ensure(old.rulesStore.state.rules.length === 0, 'prior rules remain');
-  await application.vault.createFolder(cfg.scope);
-  const pending = {
-    token: 'native-cold-partial',
-    source: cfg.scope + '/Pending.md',
-    line: 0,
-    destination: cfg.scope + '/archive.md',
-  };
-  const make = async (id: string) => {
-    const row = await old.rulesStore.addRule(rule(cfg.scope, id));
-    return await old.rulesStore.setEnabled(id, row.revision, true);
-  };
-  const a = await make(first);
-  await old.rulesStore.beginArchive(first, a.revision, pending);
-  await old.rulesStore.setEnabled(first, a.revision, false);
-  await make(second);
-  await retirePlugin();
-  ensure(!livePlugin(), 'old plugin is still installed');
-  for (const [file, text] of Object.entries(files))
-    await application.vault.create(cfg.scope + '/' + file, text);
-  const before = snapshot(cfg);
+async function exercise(
+  cfg: Config,
+  old: NativePlugin,
+  pending: PendingRuleArchive,
+  phase: typeof original,
+) {
+  const before = snapshot(cfg, phase);
   const seeded = inspect(before.automation);
   ensure(
     !seeded.firstEnabled &&
       seeded.secondEnabled &&
-      JSON.stringify(seeded.counts) === '[0,0]' &&
+      JSON.stringify(seeded.counts) === JSON.stringify([0, phase.count]) &&
       JSON.stringify(seeded.pending) === JSON.stringify(pending),
     'interrupted fixture was not saved',
   );
@@ -124,7 +125,7 @@ export async function runColdArchive(cfg: Config) {
   const listener = application.vault.on('modify', (f) => {
     if (f.path.startsWith(cfg.scope + '/')) writes.push(f.path);
   });
-  const resultPath = path.join(cfg.out, 'cold-archive.json');
+  const resultPath = path.join(cfg.out, phase.report);
   try {
     await application.plugins.enablePlugin(pluginId);
     const fresh = livePlugin();
@@ -142,26 +143,26 @@ export async function runColdArchive(cfg: Config) {
       'cold index did not become ready',
     );
     await waitFor(
-      () => physical(path.join(cfg.vault, cfg.scope, 'Independent.md')).text === '',
+      () => physical(path.join(cfg.vault, cfg.scope, phase.independent)).text === '',
       'independent file never archived',
     );
     await fresh.rulesRuntime.idle();
-    const after = snapshot(cfg);
+    const after = snapshot(cfg, phase);
     const recovered = inspect(after.automation);
     ensure(
       after.pending.text === source &&
         after.pending.mtimeNs === before.pending.mtimeNs &&
-        JSON.stringify(after.unrelated) === JSON.stringify(before.unrelated),
+        JSON.stringify(after.unaffected) === JSON.stringify(before.unaffected),
       'held source or unrelated note changed',
     );
     ensure(
-      after.archive.text === priorArchive + independentTask ||
-        after.archive.text === priorArchive + '\n' + independentTask,
+      after.archive.text === before.archive.text + phase.input ||
+        after.archive.text === before.archive.text + '\n' + phase.input,
       'archive acquired a duplicate copy or unexpected bytes',
     );
     ensure(
       after.independent.text === '' &&
-        JSON.stringify(recovered) === JSON.stringify({ ...seeded, counts: [0, 1] }),
+        JSON.stringify(recovered) === JSON.stringify({ ...seeded, counts: [0, phase.count + 1] }),
       'pending marker or counters changed unexpectedly',
     );
     const onOpen = writes.splice(0);
@@ -172,7 +173,7 @@ export async function runColdArchive(cfg: Config) {
       ensure(
         report.changed === 0 &&
           writes.length === 0 &&
-          JSON.stringify(snapshot(cfg)) === JSON.stringify(after),
+          JSON.stringify(snapshot(cfg, phase)) === JSON.stringify(after),
         'replay changed Markdown, automation, counters or mtimes',
       );
       reports.push(report);
@@ -180,6 +181,8 @@ export async function runColdArchive(cfg: Config) {
     const proof = {
       passed: true,
       freshGeneration: true,
+      heldPath: phase.held,
+      independentPath: phase.independent,
       marker: pending,
       seeded,
       recovered,
@@ -193,7 +196,7 @@ export async function runColdArchive(cfg: Config) {
     fs.writeFileSync(
       resultPath,
       JSON.stringify(
-        { passed: false, error: String(error), before, observed: snapshot(cfg), writes },
+        { passed: false, error: String(error), before, observed: snapshot(cfg, phase), writes },
         null,
         2,
       ) + '\n',
@@ -202,4 +205,65 @@ export async function runColdArchive(cfg: Config) {
   } finally {
     application.vault.offref(listener);
   }
+}
+
+/** Reopen the real plugin on a durable partial transfer with no surviving native receipt or generation. */
+export async function runColdArchive(cfg: Config) {
+  processIdentity(cfg);
+  ensure(
+    cfg.scope === '__abyss_rules_native_qa__/case' &&
+      application.vault.getAbstractFileByPath(cfg.scope) === null,
+    'scope must be vacant',
+  );
+  const old = livePlugin();
+  ensure(old.rulesStore.state.rules.length === 0, 'prior rules remain');
+  await application.vault.createFolder(cfg.scope);
+  const pendingPath = cfg.scope + '/Pending.md';
+  const originalFile = await application.vault.create(pendingPath, pendingTask);
+  const roots = old.taskIndex.ruleSources();
+  await waitFor(() => roots.roots(pendingPath).length === 1, 'source block was never accepted');
+  const block = requireValue(roots.roots(pendingPath)[0], 'original native root').source
+    .originalBlock;
+  const pending = {
+    token: 'native-cold-partial',
+    source: pendingPath,
+    line: 0,
+    destination: cfg.scope + '/archive.md',
+    sourceDigest: hashes.createHash('sha256').update(block, 'utf8').digest('hex'),
+    sourceLength: block.length,
+  };
+  // Park the accepted source outside both rules while the interrupted journal entry is established.
+  const parked = cfg.namespace + '/Cold source parked.md';
+  await application.vault.rename(originalFile, parked);
+  await waitFor(
+    () => roots.roots(pendingPath).length === 0 && roots.roots(parked).length === 1,
+    'native index still contains the original path',
+  );
+  const make = async (id: string) => {
+    const row = await old.rulesStore.addRule(rule(cfg.scope, id));
+    return await old.rulesStore.setEnabled(id, row.revision, true);
+  };
+  const a = await make(first);
+  await old.rulesStore.beginArchive(first, a.revision, pending);
+  await old.rulesStore.setEnabled(first, a.revision, false);
+  await make(second);
+  await retirePlugin();
+  ensure(!livePlugin(), 'old plugin is still installed');
+  await application.vault.rename(originalFile, pendingPath);
+  await application.vault.modify(originalFile, source);
+  for (const [file, text] of Object.entries(files))
+    await application.vault.create(cfg.scope + '/' + file, text);
+  await exercise(cfg, old, pending, original);
+
+  const firstReload = livePlugin();
+  await retirePlugin();
+  ensure(!livePlugin(), 'earlier generation survived before rename');
+  const held = requireValue(
+    application.vault.getFileByPath(pending.source),
+    'original interrupted source',
+  );
+  await application.vault.rename(held, cfg.scope + '/' + relocated.held);
+  await application.vault.create(pending.source, '# A different note at the reused source path\n');
+  await application.vault.create(cfg.scope + '/' + relocated.independent, relocated.input);
+  await exercise(cfg, firstReload, pending, relocated);
 }

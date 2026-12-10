@@ -133,7 +133,10 @@ writes restoration.json and keeps the backup location in recovery-path.txt.""",
         action="store_true",
         help="Temporarily use the dedicated foreground maximized window and restore its original placement",
     )
-    parser.add_argument("--filter", help="Optional core-matrix case ID regex")
+    parser.add_argument(
+        "--filter",
+        help="Optional case ID regex, including lifecycle or cold-archive to isolate native recovery",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--ui",
