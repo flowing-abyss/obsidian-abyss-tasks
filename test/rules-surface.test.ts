@@ -352,7 +352,10 @@ it('highlights only the link and changes the two matches without marking interve
 });
 
 it('reconstructs the open rule when returning via the native rail and keeps task details out of its inspector', async () => {
-  const { services, surface, rule } = await harness();
+  const { services, surface, store, rule, chatState, attach, send } = await harness();
+  const other = expectDefined(ruleExamples[1]);
+  await store.addRule(other);
+  chatState.available = true;
   surface.dispose();
   const app = await createAppWithFiles({ 'Tasks.md': '- [ ] Example\n' });
   const settings = structuredClone(DEFAULT_SETTINGS),
@@ -390,11 +393,25 @@ it('reconstructs the open rule when returning via the native rail and keeps task
     by(rule.name).click();
     by('Chat').click();
     expect(view.contentEl.querySelector('.abyss-right .abyss-rule-chat')).not.toBeNull();
+    by('Remove rule from context').click();
+    attach.mockClear();
     by('Tasks').click();
     expect(view.contentEl.querySelector('.abyss-rule-chat')).toBeNull();
     by('Rules').click();
     expect((by('Rule name') as HTMLInputElement).value).toBe(rule.name);
     expect(by('Chat').getAttribute('aria-pressed')).toBe('true');
+    expect(attach).not.toHaveBeenCalledWith(rule.id);
+    expect(by('Attach current rule')).toBeDefined();
+    const prompt = by('Message') as HTMLTextAreaElement;
+    prompt.value = 'Create a new rule';
+    prompt.dispatchEvent(new Event('input'));
+    by('Send').click();
+    expect(send).toHaveBeenCalledWith('Create a new rule');
+    expect(chatState.ruleId).toBeUndefined();
+    by('Back to rules').click();
+    by(other.name).click();
+    expect(chatState.ruleId).toBe(other.id);
+    expect(by('Remove rule from context')).toBeDefined();
   } finally {
     await view.onClose();
   }

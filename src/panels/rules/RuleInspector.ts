@@ -43,6 +43,7 @@ export class RuleInspector {
     host: HTMLElement,
     private readonly services_abyssPrivate: RulesPanelServices,
     actions: { configure(): void; applied(id: string): void; editor: symbol; chatTab: boolean },
+    private detached_abyssPrivate: string | undefined,
   ) {
     this.chat_abyssPrivate = services_abyssPrivate.createChat((id) => {
       actions.applied(id);
@@ -89,9 +90,7 @@ export class RuleInspector {
     this.contextLabel_abyssPrivate = this.context_abyssPrivate.createSpan();
     this.contextIcon_abyssPrivate = this.context_abyssPrivate.createSpan();
     this.context_abyssPrivate.onclick = () => {
-      if (this.chat_abyssPrivate.state.ruleId === undefined)
-        this.chat_abyssPrivate.attach(this.rule_abyssPrivate?.id);
-      else this.chat_abyssPrivate.detach();
+      this.toggleAttachment();
     };
     this.prompt_abyssPrivate = composer.createEl('textarea', {
       cls: 'abyss-capture-input',
@@ -158,6 +157,18 @@ export class RuleInspector {
         this.menu();
       }
     };
+  }
+  get detachedRuleId(): string | undefined {
+    return this.detached_abyssPrivate;
+  }
+  private toggleAttachment(): void {
+    if (this.chat_abyssPrivate.state.ruleId === undefined) {
+      this.detached_abyssPrivate = undefined;
+      this.chat_abyssPrivate.attach(this.rule_abyssPrivate?.id);
+    } else {
+      this.detached_abyssPrivate = this.rule_abyssPrivate?.id;
+      this.chat_abyssPrivate.detach();
+    }
   }
   get chatVisible(): boolean {
     return this.chatHost_abyssPrivate.hidden === false;
@@ -257,12 +268,16 @@ export class RuleInspector {
   }
   setRule(rule: RuleDefinition | undefined, editing: boolean): void {
     const old = this.rule_abyssPrivate;
-    const changed = old?.id !== rule?.id;
+    const id = rule?.id;
+    const changed = old?.id !== id;
     const scopeChanged = changed || editing !== this.editing_abyssPrivate;
     this.rule_abyssPrivate = rule;
     this.editing_abyssPrivate = editing;
     if (scopeChanged) {
-      this.chat_abyssPrivate.attach(editing ? rule?.id : undefined);
+      if (id !== this.detached_abyssPrivate) this.detached_abyssPrivate = undefined;
+      this.chat_abyssPrivate.attach(
+        editing && this.detached_abyssPrivate === undefined ? id : undefined,
+      );
     }
     if (changed) this.resetSample_abyssPrivate();
     this.updateChat_abyssPrivate();

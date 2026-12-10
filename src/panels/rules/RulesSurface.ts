@@ -18,6 +18,7 @@ export interface RulesSurfaceState {
   readonly filter: string;
   readonly format: 'list' | 'cards';
   readonly chatTab: boolean;
+  readonly detachedRuleId: string | undefined;
 }
 interface Options {
   state?: RulesSurfaceState;
@@ -158,6 +159,7 @@ export class RulesSurface {
           this.applied(id);
         },
       },
+      options_abyssPrivate.state?.detachedRuleId,
     );
     this.stop_abyssPrivate = this.store_abyssPrivate.subscribe((e) => {
       this.updated(e);
@@ -190,6 +192,7 @@ export class RulesSurface {
       format: this.format_abyssPrivate,
       filter: this.filter_abyssPrivate,
       chatTab: this.inspector_abyssPrivate.chatVisible,
+      detachedRuleId: this.inspector_abyssPrivate.detachedRuleId,
     };
   }
   private restore(state: RulesSurfaceState | undefined): void {
