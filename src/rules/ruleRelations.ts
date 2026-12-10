@@ -1,4 +1,5 @@
-import { localDate, shiftLocalDate } from '../tasks';
+import { shiftLocalDate } from '../tasks/domain/localDateMath';
+import { localDate } from '../tasks/domain/valueObjects';
 import { ruleStatus, type RuleFact, type RuleWorld } from './ruleFacts';
 import type { RuleDateSource, RuleRelation } from './ruleSchema';
 

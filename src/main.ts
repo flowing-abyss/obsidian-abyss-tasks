@@ -4,6 +4,7 @@ import {
   getLanguage,
   normalizePath,
   Notice,
+  parseLinktext,
   Plugin,
   requestUrl,
   TFile,
@@ -56,6 +57,13 @@ import { createProjectIntegrationReads, projectSemantics } from './projects/proj
 import { ProjectManager } from './projects/ProjectManager';
 import { createProjectTaskCommands } from './projects/projectTaskCommands';
 import { compileQuery, compileQueryPathProof, type CompiledQuery } from './query/evaluateQuery';
+import { ObsidianRuleStorage } from './rules/ObsidianRuleStorage';
+import { createRuleComputer, type RuleCompute } from './rules/RuleComputer';
+import type { RuleStatusCatalog } from './rules/ruleSchema';
+import { RulesRuntime } from './rules/RulesRuntime';
+import { RulesStore } from './rules/RuleStore';
+import { createRuleTaskWriter } from './rules/RuleTaskWriter';
+import { validateRule } from './rules/ruleValidation';
 import { DEFAULT_SETTINGS } from './settings/defaults';
 import {
   isViewStateWritesSuspended,
@@ -167,6 +175,9 @@ export default class TaskCalendarPlugin extends Plugin {
     TaskEditPreparationApi &
     TaskCreatePreparationApi;
   private taskIndex!: TaskIndex;
+  rulesStore: RulesStore | undefined;
+  rulesRuntime: RulesRuntime | undefined;
+  ruleComputer!: RuleCompute;
   private taskApiProvider: TaskApiProvider | undefined = undefined;
   getApi(version: number, options: { readonly consumerId: string }): ApiResultV1<TasksApiV1> {
     return (
@@ -396,7 +407,103 @@ export default class TaskCalendarPlugin extends Plugin {
       this.projectProperties,
     );
     this.initializeTaskApi(tasks, refAuthority, scheduler);
+    this.initializeRules(tasks, scheduler, () => clock.read().localDate);
     this.initializeTagManager();
+  }
+
+  ruleStatuses(): RuleStatusCatalog {
+    return this.statusCatalog.all().map((s) => ({
+      ...s,
+      name: this.settings.taskStatuses.find((def) => def.id === s.id)?.name ?? s.type,
+    }));
+  }
+
+  private initializeRules(
+    tasks: TaskApplicationService,
+    scheduler: TaskSearchScheduler,
+    today: () => string,
+  ): void {
+    const directory =
+      this.manifest.dir ?? normalizePath(`${this.app.vault.configDir}/plugins/${this.manifest.id}`);
+    const store = new RulesStore(
+      new ObsidianRuleStorage(this.app.vault.adapter, directory),
+      (rule) => validateRule(rule, this.ruleStatuses()),
+    );
+    const reads = this.taskIndex.integrationReads();
+    const report = (message: string): void => {
+      console.error('[abyss-tasks] Rules', message);
+      new Notice(message);
+    };
+    this.rulesStore = store;
+    this.ruleComputer = createRuleComputer(window);
+    const runtime: RulesRuntime = new RulesRuntime({
+      store,
+      ...this.taskIndex.ruleSources(),
+      ready: () => reads.capture().lifecycle === 'ready',
+      settled: (path) => reads.coverage({ path }).type === 'ok',
+      resolve: (target, from) =>
+        this.app.metadataCache.getFirstLinkpathDest(parseLinktext(target).path, from)?.path,
+      statuses: () => this.ruleStatuses(),
+      today,
+      yield: (signal) => scheduler.yield(signal),
+      compute: this.ruleComputer,
+      write: createRuleTaskWriter(tasks),
+      id: () => crypto.randomUUID(),
+      report,
+      observe: () => {
+        this.observeRuleSources(runtime);
+      },
+    });
+    this.rulesRuntime = runtime;
+    this.register(() => {
+      runtime.dispose();
+      store.dispose();
+    });
+    void store.load().catch((error: unknown) => {
+      report(error instanceof Error ? error.message : 'Rules could not load automation.json.');
+    });
+  }
+
+  private observeRuleSources(runtime: RulesRuntime): void {
+    const reads = this.taskIndex.integrationReads();
+    reads.activateOccurrences();
+    const sub = reads.subscribe((event) => {
+      if (event.type === 'accepted') {
+        runtime.changed(event.change.paths);
+        for (const path of event.change.paths) runtime.linkChanged(path);
+      } else if (event.type === 'health') {
+        runtime.sourceHealth(event.change.filePath, event.change.phase);
+      } else if (event.type === 'state' && event.observation.lifecycle === 'ready')
+        runtime.indexReady();
+    });
+    this.register(sub.unsubscribe);
+    this.registerEvent(
+      this.app.metadataCache.on('resolve', (file) => {
+        runtime.linkChanged(file.path);
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on('rename', (file, old) => {
+        runtime.linkChanged(old);
+        runtime.linkChanged(file.path);
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on('delete', (file) => {
+        runtime.linkChanged(file.path);
+      }),
+    );
+    this.registerDomEvent(window.document, 'visibilitychange', () => {
+      runtime.dayChanged();
+    });
+    this.registerDomEvent(window, 'focus', () => {
+      runtime.dayChanged();
+    });
+    this.registerInterval(
+      window.setInterval(() => {
+        runtime.dayChanged();
+      }, 60000),
+    );
   }
 
   private taskPreparationSources(): Pick<
@@ -796,9 +903,12 @@ export default class TaskCalendarPlugin extends Plugin {
       this.captureProjectPropertyDefinitions().catch((error: unknown) => {
         console.error('[abyss-tasks] project property capture failed unexpectedly', error);
       });
-      this.taskIndex.initialize().catch((error: unknown) => {
-        console.error('[abyss-tasks] task index initialization failed', error);
-      });
+      this.taskIndex
+        .initialize()
+        .then(() => this.rulesRuntime?.indexReady())
+        .catch((error: unknown) => {
+          console.error('[abyss-tasks] task index initialization failed', error);
+        });
     });
   }
 
@@ -854,6 +964,8 @@ export default class TaskCalendarPlugin extends Plugin {
     this.viewStatePaths.flushPendingSave();
     this.taskSearch.dispose();
     this.taskApiProvider?.dispose();
+    this.rulesRuntime?.dispose();
+    this.rulesStore?.dispose();
     this.taskIndex.destroy();
   }
 
@@ -1058,6 +1170,7 @@ export default class TaskCalendarPlugin extends Plugin {
     this.statusCatalog.replace(toStatusRules(this.settings.taskStatuses));
     this.statusRegistry.replace(this.settings.taskStatuses);
     this.taskIndex.setStatusCatalog(this.statusCatalog);
+    this.rulesRuntime?.semanticsChanged();
     this.updateTaskApiSemantics();
   }
 

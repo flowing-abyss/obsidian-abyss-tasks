@@ -11,7 +11,7 @@ export const ruleCatalog = {
     description: textOps,
     comment: textOps,
     recurrence: textOps,
-    filePath: textOps,
+    filePath: ['equals', 'contains', 'regex'],
     status: enumOps,
     category: enumOps,
     priority: enumOps,

@@ -1104,6 +1104,17 @@ export class TaskIndex
     this.integrationPaths_abyssPrivate.length = 0;
   }
 
+  /** Immutable accepted roots for a rule pass; callers never enumerate or parse the vault. */
+  ruleSources(): {
+    paths: () => Iterable<string>;
+    roots: (path: string) => readonly TaskSnapshot[];
+  } {
+    return {
+      paths: () => this.taskMap_abyssPrivate.keys(),
+      roots: (path) => this.taskMap_abyssPrivate.get(path) ?? [],
+    };
+  }
+
   integrationReads(): TaskIntegrationReadApi {
     return this.integrationProjection_abyssPrivate;
   }

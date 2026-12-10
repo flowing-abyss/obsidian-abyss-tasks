@@ -41,6 +41,7 @@ releases plugin-owned services on unload. A new view receives the existing servi
 | Task hierarchy, fields, comments, dependencies, time entries | Vault Markdown. The index, search results, forecasts, and totals can be rebuilt.                                                  |
 | Project membership and properties                            | Project notes and configured membership rules. Each panel's ProjectStore derives its project list and statistics.                 |
 | Configuration and saved views                                | Static preferences in `data.json` and versioned view preferences in `state.json`. Both contribute to the runtime settings object. |
+| Rule definitions, groups and confirmed fix counts            | The plugin directory’s versioned `automation.json`, owned by RulesStore.                                                          |
 | Current navigation, selection, inspector drafts and undo     | The view's AppState and interaction controllers. Their lifetime is the open view.                                                 |
 | Command conversations, proposals, write journal              | Session files in the plugin directory, managed by CommandSessionStore. They survive reopening.                                    |
 | Credentials                                                  | Obsidian SecretStorage. Settings hold provider choices and secret bindings.                                                       |
@@ -114,6 +115,19 @@ changes to a copy of the facts. Arbitrary regex matching requires the worker pat
 [Language tests](test/rules-language.test.ts) · [Examples](test/rules-examples.test.ts)
 
 [RuleTaskWriter](src/rules/RuleTaskWriter.ts) resolves the exact occurrence and compares its current field with the evaluator's before value. Text, tag and planning edits use a one-shot prepared Markdown edit. The repository checks the rule and its related observations inside the file transform. Status uses the strict status command, including its dependency, recurrence and timer behavior. Conditional timer starts and stops share the manual tracking queue. A start checks for other timers again at commit. A stop closes only the matched occurrence's entries. Before archiving, the writer awaits a durable pending marker. It retains that marker if the copy or removal is uncertain. Source removal checks the rule again and requires the destination copy to remain current. [Markdown and queue tests](test/rules-markdown.test.ts)
+
+[RulesRuntime](src/rules/RulesRuntime.ts) waits for the index to finish its initial scan. With enabled
+rules it projects accepted tasks, their relatives and dependency IDs. An accepted edit queues the
+affected component. Startup catch-up and Run all stream batches to a dedicated worker. Small edits
+use the same evaluator locally unless they require regex. A local day change rechecks rules that use
+today. The runtime checks source health and rule eligibility again when committing each write.
+Conflicting desired values stay untouched. Each confirmed rule/target pair increments its counter
+once per reconciliation pass. Task data and worker results live in memory.
+
+[RulesStore](src/rules/RuleStore.ts) serializes writes to `automation.json` and verifies the previous
+contents. A manually edited enabled rule pauses while its conditions or actions change. Closing a
+valid draft resumes it. A pending archive records the source, destination and operation token so
+reloading after an uncertain copy cannot append the same task again.
 
 ### Create a task or change completion behavior
 

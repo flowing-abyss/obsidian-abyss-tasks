@@ -1,4 +1,5 @@
-import { isSingleLineText, isValidTaskDescription, normalizeCommentText } from '../tasks';
+import { normalizeCommentText } from '../tasks/domain/commentText';
+import { isSingleLineText, isValidTaskDescription } from '../tasks/domain/taskTextValidation';
 import type { RuleFact } from './ruleFacts';
 import { replacementTokens } from './rulePattern';
 import { ruleCatalog, type RulePredicate, type RuleTextField } from './ruleSchema';

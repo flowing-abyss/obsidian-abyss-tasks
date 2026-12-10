@@ -1,13 +1,13 @@
-import {
-  localDate,
-  taskNodeAddress,
-  type CommentRef,
-  type LocalDate,
-  type SubtaskSnapshot,
-  type TaskNodeRef,
-  type TaskPriority,
-  type TaskSnapshot,
+import type {
+  CommentRef,
+  LocalDate,
+  SubtaskSnapshot,
+  TaskNodeRef,
+  TaskPriority,
+  TaskSnapshot,
 } from '../tasks';
+import { taskNodeAddress } from '../tasks/domain/timeTracking';
+import { localDate } from '../tasks/domain/valueObjects';
 import { localLinkTargets, resolveLocalLinks, type RuleLinkResolver } from './ruleLinks';
 import {
   exampleRuleStatuses,

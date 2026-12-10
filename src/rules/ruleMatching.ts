@@ -1,5 +1,5 @@
 import { sameTag, tagHasPrefix } from '../markdown/tagSyntax';
-import { shiftLocalDate } from '../tasks';
+import { shiftLocalDate } from '../tasks/domain/localDateMath';
 import { ruleStatus, type RuleFact, type RuleWorld } from './ruleFacts';
 import { blockage, related, resolveRuleDate } from './ruleRelations';
 import type { RuleCondition, RuleEvidence, RulePredicate } from './ruleSchema';

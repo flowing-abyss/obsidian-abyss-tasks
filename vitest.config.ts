@@ -1,17 +1,22 @@
 import { build } from 'esbuild';
 import { defineConfig } from 'vitest/config';
 
+const workerSources: Record<string, string> = {
+  'abyss-task-search-worker': 'src/tasks/infrastructure/search/taskSearch.worker.ts',
+  'abyss-rules-worker': 'src/rules/rules.worker.ts',
+};
 export default defineConfig({
   plugins: [
     {
       name: 'embedded-search-worker-test',
       resolveId(id) {
-        return id === 'abyss-task-search-worker' ? '\0abyss-task-search-worker' : undefined;
+        return Object.prototype.hasOwnProperty.call(workerSources, id) ? `\0${id}` : undefined;
       },
       async load(id) {
-        if (id !== '\0abyss-task-search-worker') return undefined;
+        const entry = id.startsWith('\0') ? workerSources[id.slice(1)] : undefined;
+        if (entry === undefined) return undefined;
         const result = await build({
-          entryPoints: ['src/tasks/infrastructure/search/taskSearch.worker.ts'],
+          entryPoints: [entry],
           bundle: true,
           platform: 'browser',
           format: 'iife',

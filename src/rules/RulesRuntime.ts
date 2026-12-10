@@ -1,0 +1,457 @@
+import type { TaskSnapshot } from '../tasks';
+import type { RuleCompute } from './RuleComputer';
+import { RuleFactIndex } from './RuleFactIndex';
+import type { RulesStore } from './RuleStore';
+import type { RuleArchiveJournal, RuleTaskWriter, RuleWriteOutcome } from './RuleTaskWriter';
+import type { RuleFact, RuleLinkResolver } from './ruleFacts';
+import type { StoredRule } from './ruleFile';
+import type { RulePlanInput } from './ruleReconciliation';
+import type { RuleIntent, RuleStatusCatalog } from './ruleSchema';
+import { ruleRequiresWorker, ruleUsesToday, validateRule } from './ruleValidation';
+
+interface RuntimePorts {
+  store: RulesStore;
+  paths(): Iterable<string>;
+  roots(path: string): readonly TaskSnapshot[];
+  settled(path: string): boolean;
+  ready(): boolean;
+  resolve: RuleLinkResolver;
+  statuses(): RuleStatusCatalog;
+  today(): string;
+  yield(signal: AbortSignal): Promise<void>;
+  compute: RuleCompute;
+  write: RuleTaskWriter;
+  id(): string;
+  report(message: string): void;
+  observe?(): void;
+}
+export interface RuleRunReport {
+  readonly changed: number;
+  readonly issues: ReadonlyArray<{ ruleId: string; message: string }>;
+}
+const emptyReport: RuleRunReport = { changed: 0, issues: [] };
+type Wave = {
+  counts: Map<string, Set<string>>;
+  issues: Map<string, string>;
+  attempts: Map<string, number>;
+};
+interface WriteContext {
+  signal: AbortSignal;
+  epoch: number;
+  stamp: number;
+}
+interface WriteGroup {
+  changed: boolean;
+  evidence: RuleFact[];
+  expected: Map<string, number>;
+}
+function canAttempt(wave: Wave, intent: RuleIntent): boolean {
+  const key = JSON.stringify([
+    intent.ruleId,
+    intent.targetId,
+    intent.field,
+    intent.before,
+    intent.after,
+  ]);
+  const attempts = (wave.attempts.get(key) ?? 0) + 1;
+  wave.attempts.set(key, attempts);
+  if (attempts <= 3) return true;
+  wave.issues.set(intent.ruleId, 'The source kept changing during reconciliation.');
+  return false;
+}
+function activeEntries(ports: RuntimePorts): StoredRule[] {
+  const statuses = ports.statuses();
+  return ports.store.state.rules.filter(
+    (r) =>
+      r.enabled &&
+      r.pendingArchive === undefined &&
+      validateRule(r.definition, statuses).length === 0,
+  );
+}
+function tally(wave: Wave, intent: RuleIntent): void {
+  const keys = wave.counts.get(intent.ruleId) ?? new Set<string>();
+  keys.add(intent.targetId);
+  wave.counts.set(intent.ruleId, keys);
+}
+
+/** Coalesces accepted Markdown changes. No parsing, worker or traversal runs in an index callback. */
+export class RulesRuntime {
+  private readonly index: RuleFactIndex;
+  private readonly dirty = new Map<string, boolean>();
+  private readonly archiveTokens = new Set<string>();
+  private readonly retryPaths = new Set<string>();
+  private readonly versions = new Map<string, number>();
+  private readonly listeners = new Set<() => void>();
+  private readonly unsubscribe: () => void;
+  private active: StoredRule[] = [];
+  private signature = '';
+  private day = '';
+  private full = false;
+  private disposed = false;
+  private observed = false;
+  private epoch = 0;
+  private clock = 0;
+  private work: Promise<RuleRunReport> | undefined;
+  private controller: AbortController | undefined;
+  private previous: RuleRunReport = emptyReport;
+  constructor(private readonly ports: RuntimePorts) {
+    this.index = new RuleFactIndex(ports.resolve);
+    this.unsubscribe = ports.store.subscribe((event) => {
+      if (event === 'rules' || event === 'storage') this.configure();
+      if (event === 'archive' && this.work === undefined) {
+        this.signature = '';
+        this.configure();
+      }
+    });
+    this.configure();
+  }
+  get status(): { running: boolean; report: RuleRunReport } {
+    return { running: this.work !== undefined, report: this.previous };
+  }
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  private notify(): void {
+    for (const listener of this.listeners) listener();
+  }
+  private configure(): void {
+    const s = this.ports.store.state;
+    if (this.disposed || !s.ready) return;
+    // Archive interlocks change eligibility for future passes, without cancelling their own write.
+    const signature = JSON.stringify(
+      s.rules
+        .filter((r) => r.enabled)
+        .map((r) => [r.definition.id, r.definition.when, r.definition.then]),
+    );
+    if (signature !== this.signature) {
+      this.signature = signature;
+      this.epoch++;
+      this.controller?.abort();
+      this.active = activeEntries(this.ports);
+      this.full = this.active.length > 0;
+      if (!this.full) {
+        this.index.clear();
+        this.dirty.clear();
+        this.retryPaths.clear();
+        this.retrySubjects.clear();
+        this.versions.clear();
+      }
+    }
+    if (s.saved && s.error === undefined) this.schedule();
+  }
+  indexReady(): void {
+    this.schedule();
+  }
+  semanticsChanged(): void {
+    this.signature = '';
+    this.configure();
+  }
+  dayChanged(): void {
+    if (this.active.some((r) => ruleUsesToday(r.definition)) && this.day !== this.ports.today()) {
+      this.full = true;
+      this.controller?.abort();
+      this.schedule();
+    }
+  }
+  changed(paths: readonly string[], links = false): void {
+    if (this.disposed || this.active.length === 0 || !this.ports.ready()) return;
+    for (const path of paths) {
+      this.versions.set(path, ++this.clock);
+      this.dirty.set(path, links || this.dirty.get(path) === true);
+    }
+    this.schedule();
+  }
+  sourceHealth(path: string, phase: 'pending' | 'failed' | 'settled'): void {
+    if (this.disposed || this.active.length === 0) return;
+    if (phase === 'settled') {
+      this.retryPaths.add(path);
+      this.changed([path]);
+    } else this.versions.set(path, ++this.clock);
+  }
+  linkChanged(path: string): void {
+    this.changed(this.index.linkedFrom(path), true);
+  }
+  async resumeArchive(ruleId: string, token: string): Promise<void> {
+    if (this.archiveTokens.has(token)) throw Error('The archive operation is still running.');
+    await this.ports.store.resumeArchive(ruleId, token);
+    this.semanticsChanged();
+  }
+  idle(): Promise<RuleRunReport> {
+    return this.work ?? Promise.resolve(emptyReport);
+  }
+  runAll(): Promise<RuleRunReport> {
+    this.full = true;
+    this.schedule();
+    return this.idle();
+  }
+  private eligible(): boolean {
+    const s = this.ports.store.state;
+    return (
+      !this.disposed &&
+      this.active.length > 0 &&
+      s.ready &&
+      s.saved &&
+      s.error === undefined &&
+      this.ports.ready()
+    );
+  }
+  private schedule(): void {
+    if (
+      this.work !== undefined ||
+      !this.eligible() ||
+      (!this.full && this.dirty.size === 0 && this.retrySubjects.size === 0)
+    )
+      return;
+    const controller = new AbortController();
+    this.controller = controller;
+    this.work = Promise.resolve()
+      .then(() => this.drain(controller.signal))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          this.ports.report(
+            error instanceof Error ? error.message : 'Could not reconcile task rules.',
+          );
+        return emptyReport;
+      })
+      .finally(() => {
+        this.work = undefined;
+        this.controller = undefined;
+        this.notify();
+        this.schedule();
+      });
+    this.notify();
+  }
+  private async hydrate(signal: AbortSignal): Promise<RuleFact[]> {
+    this.index.clear();
+    let count = 0;
+    for (const path of this.ports.paths()) {
+      signal.throwIfAborted();
+      this.index.replace(path, this.ports.roots(path), false, false);
+      if (++count % 24 === 0) await this.ports.yield(signal);
+    }
+    return this.index.all();
+  }
+  private async collect(full: boolean, signal: AbortSignal): Promise<RuleFact[]> {
+    const dirty = new Map(this.dirty);
+    this.dirty.clear();
+    const retry = [...this.retrySubjects];
+    this.retrySubjects.clear();
+    const retryPaths = [...this.retryPaths];
+    this.retryPaths.clear();
+    if (full) return await this.hydrate(signal);
+    const ids = new Set<string>(retry);
+    for (const [path, links] of dirty) {
+      for (const f of this.index.replace(path, this.ports.roots(path), links)) ids.add(f.id);
+    }
+    for (const path of retryPaths) for (const f of this.index.inFile(path)) ids.add(f.id);
+    return this.index.connected(ids);
+  }
+  private async drain(signal: AbortSignal): Promise<RuleRunReport> {
+    const wave: Wave = { counts: new Map(), issues: new Map(), attempts: new Map() };
+    try {
+      await this.ports.yield(signal);
+      if (!this.observed && !signal.aborted) {
+        this.observed = true;
+        this.ports.observe?.();
+      }
+      while (this.hasWork(signal)) {
+        await this.pass(wave, signal);
+        if (this.dirty.size > 0) await this.ports.yield(signal);
+      }
+    } finally {
+      if (!this.disposed && wave.counts.size > 0)
+        await this.ports.store.recordFixes(
+          new Map([...wave.counts].map(([id, targets]) => [id, targets.size])),
+        );
+    }
+    const report = {
+      changed: [...wave.counts.values()].reduce((s, t) => s + t.size, 0),
+      issues: [...wave.issues].map(([ruleId, message]) => ({ ruleId, message })),
+    };
+    this.previous = report;
+    return report;
+  }
+  private hasWork(signal: AbortSignal): boolean {
+    return (
+      !signal.aborted &&
+      this.eligible() &&
+      (this.full || this.dirty.size > 0 || this.retrySubjects.size > 0)
+    );
+  }
+  private async pass(wave: Wave, signal: AbortSignal): Promise<void> {
+    const full = this.full,
+      stamp = this.clock;
+    this.full = false;
+    const facts = await this.collect(full, signal);
+    if (facts.length === 0) return;
+    if (stamp !== this.clock) {
+      this.requeue(facts);
+      return;
+    }
+    this.day = this.ports.today();
+    const rules = activeEntries(this.ports).map((r) => r.definition);
+    if (rules.length === 0) return;
+    const input: RulePlanInput = {
+      facts,
+      subjects: facts.map((f) => f.id),
+      rules,
+      statuses: this.ports.statuses(),
+      today: this.day,
+      runningCount: this.index.runningCount,
+    };
+    const background = full || facts.length > 48 || rules.some(ruleRequiresWorker);
+    const result = await this.ports.compute('plan', input, background, signal);
+    signal.throwIfAborted();
+    if (result.mode !== 'plan')
+      throw Error(result.mode === 'error' ? result.message : 'Unexpected rule evaluation.');
+    if (stamp !== this.clock) {
+      this.requeue(facts);
+      return;
+    }
+    for (const issue of result.plan.issues) wave.issues.set(issue.ruleId, issue.message);
+    await this.apply(result.plan.intents, facts, wave, signal);
+  }
+  private requeue(facts: readonly RuleFact[]): void {
+    // Force reevaluation even when a plan was displaced by an accepted change in another component.
+    for (const f of facts) this.retrySubjects.add(f.id);
+  }
+  private readonly retrySubjects = new Set<string>();
+  private group(
+    sourceId: string,
+    original: ReadonlyMap<string, RuleFact>,
+    initial: ReadonlyMap<string, number>,
+  ): WriteGroup {
+    const evidence = this.index.connected([sourceId]);
+    const changed = evidence.some(
+      (f) =>
+        initial.get(f.filePath) !== this.versions.get(f.filePath) &&
+        JSON.stringify(original.get(f.id)) !== JSON.stringify(f),
+    );
+    if (changed) this.requeue(evidence);
+    return {
+      changed,
+      evidence,
+      expected: new Map(evidence.map((f) => [f.filePath, this.versions.get(f.filePath) ?? 0])),
+    };
+  }
+  private async apply(
+    intents: readonly RuleIntent[],
+    facts: readonly RuleFact[],
+    wave: Wave,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (intents.length === 0) return;
+    const original = new Map(facts.map((f) => [f.id, f])),
+      initial = new Map(this.versions),
+      epoch = this.epoch;
+    let key = '',
+      group: WriteGroup | undefined;
+    for (const intent of intents) {
+      signal.throwIfAborted();
+      const next = JSON.stringify([intent.ruleId, intent.sourceId]);
+      if (group === undefined || key !== next) {
+        key = next;
+        group = this.group(intent.sourceId, original, initial);
+      }
+      if (group.changed) continue;
+      if (await this.writeIntent(intent, group, wave, { signal, epoch, stamp: this.clock })) {
+        this.requeue(facts);
+        return;
+      }
+    }
+  }
+  private changedOutside(stamp: number, path?: string, other?: string): boolean {
+    if (stamp === this.clock) return false;
+    for (const [name, time] of this.versions)
+      if (time > stamp && name !== path && name !== other) return true;
+    return false;
+  }
+  private current(context: WriteContext, group: WriteGroup, destination?: string): boolean {
+    if (
+      this.disposed ||
+      context.signal.aborted ||
+      context.epoch !== this.epoch ||
+      this.ports.store.state.error !== undefined
+    )
+      return false;
+    if (this.changedOutside(context.stamp, destination)) return false;
+    return [...group.expected].every(
+      ([path, version]) => (this.versions.get(path) ?? 0) === version && this.ports.settled(path),
+    );
+  }
+  private archiveJournal(
+    entry: StoredRule,
+    target: RuleFact,
+  ): RuleArchiveJournal & { destination?: string; close(): void } {
+    let token: string | undefined;
+    const journal: RuleArchiveJournal & { destination?: string; close(): void } = {
+      before: async (path) => {
+        token = this.ports.id();
+        this.archiveTokens.add(token);
+        journal.destination = path;
+        await this.ports.store.beginArchive(entry.definition.id, entry.revision, {
+          token,
+          source: target.filePath,
+          line: target.line,
+          destination: path,
+        });
+      },
+      settled: async () => {
+        if (token !== undefined) await this.ports.store.resumeArchive(entry.definition.id, token);
+      },
+      close: () => {
+        if (token !== undefined) this.archiveTokens.delete(token);
+      },
+    };
+    return journal;
+  }
+  private async writeIntent(
+    intent: RuleIntent,
+    group: WriteGroup,
+    wave: Wave,
+    ctx: WriteContext,
+  ): Promise<boolean> {
+    const entry = this.ports.store.state.rules.find((r) => r.definition.id === intent.ruleId);
+    const target = this.index.get(intent.targetId);
+    if (entry?.enabled !== true || entry.pendingArchive !== undefined || target === undefined)
+      return false;
+    const ref = this.index.ref(target);
+    if (ref === undefined || !this.current(ctx, group) || !canAttempt(wave, intent)) return false;
+    const journal = this.archiveJournal(entry, target);
+    const guard = (): boolean =>
+      this.current(ctx, group, journal.destination) && target.filePath !== journal.destination;
+    const comment =
+      intent.field === 'comment' ? this.index.comment(target, intent.commentId) : undefined;
+    const outcome = await this.ports.write(intent, ref, comment, guard, journal).finally(() => {
+      journal.close();
+    });
+    this.accept(outcome, intent, wave, { target, group, stamp: ctx.stamp });
+    return this.changedOutside(ctx.stamp, target.filePath, journal.destination);
+  }
+  private accept(
+    outcome: RuleWriteOutcome,
+    intent: RuleIntent,
+    wave: Wave,
+    observation: { target: RuleFact; group: WriteGroup; stamp: number },
+  ): void {
+    const { target, group, stamp } = observation;
+    if (outcome.message !== undefined) wave.issues.set(intent.ruleId, outcome.message);
+    if (outcome.state === 'changed') {
+      tally(wave, intent);
+      if (intent.field === 'running' && !intent.after) this.full = true;
+      this.requeue(this.index.replace(target.filePath, this.ports.roots(target.filePath)));
+      group.expected.set(target.filePath, this.versions.get(target.filePath) ?? 0);
+    } else if (outcome.state === 'stale' && this.clock !== stamp) this.requeue(group.evidence);
+  }
+  dispose(): void {
+    this.disposed = true;
+    this.controller?.abort();
+    this.unsubscribe();
+    this.listeners.clear();
+    this.index.clear();
+    this.dirty.clear();
+    this.versions.clear();
+    this.retrySubjects.clear();
+  }
+}

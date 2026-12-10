@@ -120,16 +120,20 @@ const nosourcemapPlugin = {
 };
 
 /** @type {import('esbuild').Plugin} */
+const embeddedWorkers = new Map([
+  ['abyss-task-search-worker', 'src/tasks/infrastructure/search/taskSearch.worker.ts'],
+  ['abyss-rules-worker', 'src/rules/rules.worker.ts'],
+]);
 const taskSearchWorkerPlugin = {
   name: 'task-search-worker',
   setup(build) {
-    build.onResolve({ filter: /^abyss-task-search-worker$/ }, () => ({
-      path: 'abyss-task-search-worker',
+    build.onResolve({ filter: /^abyss-(?:task-search|rules)-worker$/ }, ({ path }) => ({
+      path,
       namespace: 'task-search-worker',
     }));
-    build.onLoad({ filter: /.*/, namespace: 'task-search-worker' }, async () => {
+    build.onLoad({ filter: /.*/, namespace: 'task-search-worker' }, async ({ path: name }) => {
       const worker = await esbuild.build({
-        entryPoints: ['src/tasks/infrastructure/search/taskSearch.worker.ts'],
+        entryPoints: [embeddedWorkers.get(name)],
         bundle: true,
         platform: 'browser',
         format: 'iife',
@@ -140,7 +144,7 @@ const taskSearchWorkerPlugin = {
         minify: prod,
         mangleProps: prod ? /_abyssPrivate$/ : undefined,
       });
-      const source = '/* abyss-task-search-worker */' + worker.outputFiles[0].text;
+      const source = `/* ${name} */` + worker.outputFiles[0].text;
       return {
         contents: 'export default ' + JSON.stringify(source),
         loader: 'js',

@@ -1,5 +1,6 @@
 import { normalizeTag } from '../markdown/tagSyntax';
-import { isSingleLineText, isValidTaskDescription, localDate, localTime } from '../tasks';
+import { isSingleLineText, isValidTaskDescription } from '../tasks/domain/taskTextValidation';
+import { localDate, localTime } from '../tasks/domain/valueObjects';
 import {
   ruleCatalog as c,
   type RuleCondition,
