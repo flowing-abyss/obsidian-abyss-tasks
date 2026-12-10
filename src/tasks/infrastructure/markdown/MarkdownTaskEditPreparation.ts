@@ -69,6 +69,7 @@ interface PreparationPorts {
     content: string,
     after: TaskSnapshot | null,
     nodeMap: readonly TaskNodeLineMapping[] | undefined,
+    current?: () => boolean,
   ): Promise<TaskRepositoryResult>;
 }
 
@@ -392,11 +393,11 @@ export class MarkdownTaskEditPreparation {
       partitionFields: (selections) =>
         this.partition(before, { content, after, nodeMap }, maps, selections),
       refresh: (current) => this.refresh(before, { content, after, nodeMap }, current, maps),
-      commit: async () => {
+      commit: async (current) => {
         this.family.attempted = true;
         attempt ??= Promise.resolve().then(() =>
           copies.every((copy) => copy.permitted())
-            ? this.ports.commit(content, after, nodeMap)
+            ? this.ports.commit(content, after, nodeMap, current)
             : invalidTaskTarget('source'),
         );
         return structuredClone(await attempt);

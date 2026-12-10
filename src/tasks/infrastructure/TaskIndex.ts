@@ -1441,6 +1441,7 @@ export class TaskIndex
 
   statusReadBasis(): TaskStatusReadBasisApi {
     return {
+      capture: () => this.integrationReadState_abyssPrivate.capture(),
       lease: (root, target, observation) =>
         TaskStatusReadLeaseOwner.create(
           {
@@ -3137,6 +3138,15 @@ export class TaskIndex
     const lookup = { sources, lines };
     if (this.taskMap_abyssPrivate.has(path)) this.currentRootLookups_abyssPrivate.set(path, lookup);
     return lookup;
+  }
+
+  retainsCommittedSource(path: string, file: object, content: string): boolean {
+    return (
+      file instanceof TFile &&
+      this.isFileAt_abyssPrivate(file, path) &&
+      !this.integrationReadState_abyssPrivate.isUnsettled(path, file) &&
+      sameAcceptedContent(this.acceptedStatisticsSources_abyssPrivate.get(path), file, content)
+    );
   }
 
   captureRejectedSourceInvalidation(

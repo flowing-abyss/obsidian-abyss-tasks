@@ -71,7 +71,7 @@ export type TaskEditPreparation =
       partitionFields(selections: readonly TaskFieldSelection[]): TaskEditPartition | undefined;
       refresh(current: TaskSnapshot): Promise<TaskEditPreparation | TaskEditRefreshUnavailable>;
       /** One attempt, with the same detached receipt on subsequent calls, including failures. */
-      commit(): Promise<TaskCommandResult>;
+      commit(current?: () => boolean): Promise<TaskCommandResult>;
     }
   | { readonly type: 'invalid'; readonly result: TaskCommandResult };
 

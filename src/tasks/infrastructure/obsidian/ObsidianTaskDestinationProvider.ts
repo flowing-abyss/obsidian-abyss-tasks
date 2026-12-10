@@ -224,7 +224,7 @@ export class ObsidianTaskDestinationProvider implements TaskDestinationProvider 
     const configurationCurrent = (): boolean => this.preparedConfigurationCurrent(input);
     const validate = async (): Promise<boolean> =>
       configurationCurrent() &&
-      !(await this.isExcludedDestination(destination.filePath)) &&
+      (options.allowExcluded || !(await this.isExcludedDestination(destination.filePath))) &&
       (await note.validate());
     const selection = JSON.stringify({
       destination,

@@ -45,7 +45,11 @@ export {
   type RecurrenceParseResult,
   type RecurrencePolicy,
 } from './domain/recurrence';
-export { taskCommandRootRef, taskNodeRootRef } from './domain/taskCommandTargets';
+export {
+  taskCommandRootRef,
+  taskNodeAtSourcePath,
+  taskNodeRootRef,
+} from './domain/taskCommandTargets';
 export type {
   DependencyDirection,
   TaskDependencyEligibility,
@@ -181,6 +185,7 @@ export {
 export type { TaskDateRole } from './domain/taskOccupiedDates';
 
 export type { TaskCreateRequest } from './application/TaskApplicationApi';
+export type { TaskCheckedMutationApi } from './application/TaskCheckedMutationApi';
 export type { TaskInputServices } from './application/TaskInputRecognizer';
 export { inspectTaskInput } from './domain/taskInputInspection';
 export {

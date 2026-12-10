@@ -645,15 +645,16 @@ export class NoteTemplateService {
     const verify = async (): Promise<void> => {
       if (!(await guard.validate())) throw new StaleStaticNoteError();
     };
+    const finalCheck = (): void => {
+      if (!guard.current()) throw new StaleStaticNoteError();
+    };
     try {
       await verify();
       if (state.owned !== undefined) return { path: basis.path, effects: state.effects };
       if (basis.deferredTemplate !== undefined) {
         const owned = await this.createTemplateFirstNote(
           basis.deferredTemplate,
-          () => {
-            if (!guard.current()) throw new StaleStaticNoteError();
-          },
+          finalCheck,
           (content) => {
             if (!guard.acceptsRendered(content)) throw new StaleStaticNoteError();
           },
@@ -676,6 +677,7 @@ export class NoteTemplateService {
       }
       await this.ensureFolders(basis.path, {
         check: verify,
+        finalCheck,
         attempting: () => {
           if (state.effects === 'unchanged') state.effects = 'unknown';
         },
@@ -688,6 +690,7 @@ export class NoteTemplateService {
         basis.content,
         {
           check: verify,
+          finalCheck,
           verifyTemplate: async () => {
             if (!(await this.verifyStaticTemplate(basis))) throw new StaleStaticNoteError();
           },

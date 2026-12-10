@@ -113,6 +113,8 @@ with their original and requested values. Preview and reconciliation can apply t
 changes to a copy of the facts. Arbitrary regex matching requires the worker path.
 [Language tests](test/rules-language.test.ts) · [Examples](test/rules-examples.test.ts)
 
+[RuleTaskWriter](src/rules/RuleTaskWriter.ts) resolves the exact occurrence and compares its current field with the evaluator's before value. Text, tag and planning edits use a one-shot prepared Markdown edit. The repository checks the rule and its related observations inside the file transform. Status uses the strict status command, including its dependency, recurrence and timer behavior. Conditional timer starts and stops share the manual tracking queue. A start checks for other timers again at commit. A stop closes only the matched occurrence's entries. Before archiving, the writer awaits a durable pending marker. It retains that marker if the copy or removal is uncertain. Source removal checks the rule again and requires the destination copy to remain current. [Markdown and queue tests](test/rules-markdown.test.ts)
+
 ### Create a task or change completion behavior
 
 Capture asks the application to plan a destination, such as the configured task file or today's

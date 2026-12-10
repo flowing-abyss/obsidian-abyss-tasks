@@ -79,6 +79,8 @@ export type TaskRefStageResult =
   { readonly type: 'staged'; readonly token: object } | { readonly type: 'conflict' };
 
 export interface TaskSnapshotState {
+  /** Confirm a known copy before deleting its source, including in an excluded archive note. */
+  retainsCommittedSource?(path: string, file: object, content: string): boolean;
   /** Capture a generation-guarded source invalidation for unreadable rejected staged writes. */
   captureRejectedSourceInvalidation?(
     filePath: string,

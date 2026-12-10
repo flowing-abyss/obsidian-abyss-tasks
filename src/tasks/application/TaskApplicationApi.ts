@@ -88,7 +88,7 @@ export type TaskArchiveSession =
   | {
       readonly type: 'ready';
       readonly filePath: string;
-      execute(ref: TaskRef): Promise<TaskCommandResult>;
+      execute(ref: TaskRef, current?: () => boolean): Promise<TaskCommandResult>;
     }
   | {
       readonly type: 'unavailable';

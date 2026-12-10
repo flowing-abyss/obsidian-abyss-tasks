@@ -720,6 +720,7 @@ interface MoveTargetInput {
   readonly indexedRevision: string;
   readonly archive: boolean;
   readonly archiveSource?: TaskRef;
+  readonly current?: (() => boolean) | undefined;
   readonly project?: ProjectMove | undefined;
 }
 
@@ -788,7 +789,7 @@ type ArchiveStart =
   | { readonly type: 'result'; readonly result: TaskRepositoryResult };
 
 type ArchiveTargetProof =
-  | { readonly type: 'proven' }
+  | { readonly type: 'proven'; current(): boolean }
   | { readonly type: 'absent' }
   | { readonly type: 'result'; readonly result: TaskRepositoryResult };
 
@@ -796,7 +797,7 @@ function moveRequestParts(
   request: TaskMoveRequest | TaskRef,
   legacyDestination: TaskDestination | undefined,
 ): {
-  readonly prepared: RevisionPrecondition | undefined;
+  readonly prepared: TaskMoveRequest | undefined;
   readonly ref: TaskRef;
   readonly receiptRef: TaskRef;
   readonly destination: TaskDestination | undefined;
@@ -1785,11 +1786,13 @@ export class ObsidianTaskRepository implements TaskRepository {
     if (destination == null || ref.filePath.toLowerCase() === destination.filePath.toLowerCase()) {
       return invalidTaskTarget('destination');
     }
+    const current = await this.checkedArchiveSource_abyssPrivate(request);
+    if (current?.() === false) return notFound({ type: 'task', ref });
     const previous = await this.retainedArchiveResult_abyssPrivate(
       receiptRef,
       ref,
       destination,
-      prepared?.baseRoot.source.originalBlock,
+      prepared,
     );
     if (previous !== undefined) return previous;
     const start = await this.beginArchive_abyssPrivate(ref, prepared, destination);
@@ -1803,23 +1806,51 @@ export class ObsidianTaskRepository implements TaskRepository {
       indexedRevision: source.indexedRevision,
       archive: true,
       archiveSource: receiptRef,
+      current,
     });
     if (targetResult.type !== 'committed' || targetResult.outcome.type !== 'task')
       return targetResult;
     const receipt = this.archiveReceipts_abyssPrivate.get(archiveReceiptKey(receiptRef));
     if (receipt === undefined) return this.processError_abyssPrivate(destination.filePath);
-    return await this.finishArchiveSource_abyssPrivate(source.task, receipt);
+    return await this.finishArchiveSource_abyssPrivate(source.task, receipt, current);
+  }
+
+  private async checkedArchiveSource_abyssPrivate(
+    request: TaskMoveRequest | TaskRef,
+  ): Promise<(() => boolean) | undefined> {
+    if (!('baseRoot' in request) || request.archiveCurrent === undefined) return undefined;
+    const root = request.baseRoot;
+    const acquisition = await this.acquirePreparedSource_abyssPrivate(root.ref.filePath);
+    const basis =
+      acquisition === undefined
+        ? undefined
+        : this.capturePreparedRoot_abyssPrivate(root, acquisition);
+    if (basis === undefined) return () => false;
+    const stamp = { ...basis.file.stat };
+    const current = request.archiveCurrent;
+    return () =>
+      current() &&
+      sameNoteFileStamp(stamp, basis.file.stat) &&
+      this.preparedRootCurrent_abyssPrivate(basis, basis.content);
   }
 
   private async retainedArchiveResult_abyssPrivate(
     receiptRef: TaskRef,
     currentRef: TaskRef,
     destination: TaskDestination,
-    sourceBlock: string | undefined,
+    prepared: TaskMoveRequest | undefined,
   ): Promise<TaskRepositoryResult | undefined> {
-    const lookup = this.archiveReceiptLookup_abyssPrivate(receiptRef, sourceBlock);
+    const lookup = this.archiveReceiptLookup_abyssPrivate(
+      receiptRef,
+      prepared?.baseRoot.source.originalBlock,
+    );
     if (lookup.type === 'found') {
-      return await this.resumeArchive_abyssPrivate(currentRef, destination, lookup.receipt);
+      return await this.resumeArchive_abyssPrivate(
+        currentRef,
+        destination,
+        lookup.receipt,
+        prepared?.archiveCurrent === undefined ? undefined : prepared,
+      );
     }
     if (lookup.type === 'ambiguous') {
       return {
@@ -1884,6 +1915,7 @@ export class ObsidianTaskRepository implements TaskRepository {
     ref: TaskRef,
     destination: TaskDestination,
     receipt: ArchiveReceipt,
+    checked?: TaskMoveRequest,
   ): Promise<TaskRepositoryResult> {
     if (receipt.targetPath.toLowerCase() !== destination.filePath.toLowerCase()) {
       return invalidTaskTarget('destination');
@@ -1892,9 +1924,9 @@ export class ObsidianTaskRepository implements TaskRepository {
     if (targetProof.type === 'result') return targetProof.result;
     if (targetProof.type === 'absent') {
       this.archiveReceipts_abyssPrivate.delete(archiveReceiptKey(receipt.source));
-      return await this.archiveOnce_abyssPrivate(ref, destination);
+      return await this.archiveOnce_abyssPrivate(checked ?? ref, destination);
     }
-    return await this.resumeArchiveSource_abyssPrivate(ref, receipt);
+    return await this.resumeArchiveSource_abyssPrivate(ref, receipt, checked?.archiveCurrent);
   }
 
   private async proveArchiveTarget_abyssPrivate(
@@ -1905,8 +1937,8 @@ export class ObsidianTaskRepository implements TaskRepository {
       return { type: 'result', result: this.partialArchive_abyssPrivate(receipt, 'not-found') };
     }
     let content: string;
+    const readStamp = { ...target.stat };
     try {
-      const readStamp = { ...target.stat };
       content = await readVaultText(this.app_abyssPrivate.vault, target);
       this.assertReadCurrent_abyssPrivate(target, receipt.targetPath, readStamp);
     } catch {
@@ -1920,13 +1952,24 @@ export class ObsidianTaskRepository implements TaskRepository {
           block.line === receipt.targetBlock.line && block.source === receipt.targetBlock.source,
       );
     return content === receipt.targetContentAfter && occurrence
-      ? { type: 'proven' }
+      ? {
+          type: 'proven',
+          current: () =>
+            this.isCurrentFile_abyssPrivate(target, receipt.targetPath) &&
+            sameNoteFileStamp(readStamp, target.stat) &&
+            this.state_abyssPrivate?.retainsCommittedSource?.(
+              receipt.targetPath,
+              target,
+              content,
+            ) === true,
+        }
       : { type: 'result', result: this.partialArchive_abyssPrivate(receipt, 'conflict') };
   }
 
   private async resumeArchiveSource_abyssPrivate(
     ref: TaskRef,
     receipt: ArchiveReceipt,
+    currentGuard?: () => boolean,
   ): Promise<TaskRepositoryResult> {
     const source = this.app_abyssPrivate.vault.getAbstractFileByPath(ref.filePath);
     if (!(source instanceof TFile)) {
@@ -1947,14 +1990,23 @@ export class ObsidianTaskRepository implements TaskRepository {
     }
     const current = this.snapshotFor_abyssPrivate(ref.filePath, sourceContent, located.block);
     if (current === undefined) return this.partialArchive_abyssPrivate(receipt, 'not-found');
-    return await this.finishArchiveSource_abyssPrivate(current, receipt);
+    return await this.finishArchiveSource_abyssPrivate(current, receipt, currentGuard);
   }
 
   private async finishArchiveSource_abyssPrivate(
     source: TaskSnapshot,
     receipt: ArchiveReceipt,
+    current?: () => boolean,
   ): Promise<TaskRepositoryResult> {
-    const sourceFailure = await this.removeMoveSource_abyssPrivate(source);
+    let guard = current;
+    if (current !== undefined) {
+      // The rule ignores its own archive publication. Prove the physical copy before removing
+      // the original, then recheck its identity and stamp inside the source transform.
+      const copy = await this.proveArchiveTarget_abyssPrivate(receipt);
+      if (copy.type !== 'proven') return this.partialArchive_abyssPrivate(receipt, 'conflict');
+      guard = () => current() && copy.current();
+    }
+    const sourceFailure = await this.removeMoveSource_abyssPrivate(source, undefined, guard);
     if (sourceFailure !== undefined) {
       return this.partialArchive_abyssPrivate(
         receipt,
@@ -2214,6 +2266,10 @@ export class ObsidianTaskRepository implements TaskRepository {
     transaction: MoveTargetTransaction,
     content: string,
   ): string {
+    if (input.current?.() === false) {
+      transaction.result = conflict(input.sourceTask);
+      return content;
+    }
     transaction.originalContent = content;
     const inserted = this.editor_abyssPrivate.insertRootBlock(
       content,
@@ -2317,15 +2373,25 @@ export class ObsidianTaskRepository implements TaskRepository {
   private async removeMoveSource_abyssPrivate(
     sourceTask: TaskSnapshot,
     project?: ProjectMove,
+    current?: () => boolean,
   ): Promise<SourceRemovalFailure | undefined> {
     const file = this.app_abyssPrivate.vault.getAbstractFileByPath(sourceTask.ref.filePath);
     if (!(file instanceof TFile)) return { cause: 'not-found', contentState: 'remains' };
     if (project !== undefined) return await this.removeProjectSource_abyssPrivate(project, file);
     const transaction: SourceRemovalTransaction = {};
     try {
-      await this.processFile_abyssPrivate(file, (content) =>
-        this.removeMoveSourceContent_abyssPrivate(sourceTask, transaction, content),
-      );
+      await this.processFile_abyssPrivate(file, (content) => {
+        if (current?.() === false) {
+          transaction.failure = 'conflict';
+          return content;
+        }
+        return this.removeMoveSourceContent_abyssPrivate(
+          sourceTask,
+          transaction,
+          content,
+          current !== undefined,
+        );
+      });
     } catch {
       return await this.rejectedSourceRemoval_abyssPrivate(file, sourceTask, transaction);
     }
@@ -2855,8 +2921,8 @@ export class ObsidianTaskRepository implements TaskRepository {
           command,
           command.type === 'set-status' ? true : undefined,
         ),
-      commit: (content, after, nodeMap) =>
-        this.commitPreparedRoot_abyssPrivate(basis, { content, after, nodeMap }),
+      commit: (content, after, nodeMap, current) =>
+        this.commitPreparedRoot_abyssPrivate(basis, { content, after, nodeMap, current }),
       refresh: async (current, candidate, selected) => {
         const fresh = await this.refreshPreparedRootBasis_abyssPrivate(basis, current, selected);
         if (fresh === undefined || 'type' in fresh) return fresh;
@@ -3199,9 +3265,24 @@ export class ObsidianTaskRepository implements TaskRepository {
     );
   }
 
+  private preparedCandidateCurrent_abyssPrivate(
+    basis: PreparedRootBasis,
+    content: string,
+    candidate: string,
+    current?: () => boolean,
+  ): boolean {
+    return (
+      current?.() !== false &&
+      this.preparedRootCurrent_abyssPrivate(basis, content) &&
+      this.options_abyssPrivate.preparedRootSources?.candidate(basis.source, content, candidate)
+        .type === 'ok'
+    );
+  }
+
   private preparedRootContent_abyssPrivate(
     prepared: {
       readonly basis: PreparedRootBasis;
+      readonly current?: (() => boolean) | undefined;
       readonly candidate: string;
       readonly after: TaskSnapshot | null;
       readonly nodeMap: readonly TaskNodeLineMapping[] | undefined;
@@ -3210,11 +3291,7 @@ export class ObsidianTaskRepository implements TaskRepository {
     content: string,
   ): string {
     const { basis, candidate, after } = prepared;
-    if (
-      !this.preparedRootCurrent_abyssPrivate(basis, content) ||
-      this.options_abyssPrivate.preparedRootSources?.candidate(basis.source, content, candidate)
-        .type !== 'ok'
-    ) {
+    if (!this.preparedCandidateCurrent_abyssPrivate(basis, content, candidate, prepared.current)) {
       transaction.result = invalidTaskTarget('target');
       return content;
     }
@@ -3271,6 +3348,7 @@ export class ObsidianTaskRepository implements TaskRepository {
       readonly content: string;
       readonly after: TaskSnapshot | null;
       readonly nodeMap: readonly TaskNodeLineMapping[] | undefined;
+      readonly current?: (() => boolean) | undefined;
     },
   ): Promise<TaskRepositoryResult> {
     const { content, after, nodeMap } = candidate;
@@ -3287,7 +3365,7 @@ export class ObsidianTaskRepository implements TaskRepository {
         basis.file,
         (live) =>
           this.preparedRootContent_abyssPrivate(
-            { basis, candidate: content, after, nodeMap },
+            { basis, candidate: content, after, nodeMap, current: candidate.current },
             transaction,
             live,
           ),

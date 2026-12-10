@@ -50,6 +50,7 @@ export interface TaskStatusReadLease {
   dispose(): void;
 }
 export interface TaskStatusReadBasisApi {
+  capture?(): TaskReadObservation;
   lease(
     root: TaskSnapshot,
     target: TaskNodeRef,
@@ -64,6 +65,7 @@ type TaskStatusIntent =
   | { readonly type: 'set-status'; readonly symbol: string }
   | { readonly type: 'toggle-completion' };
 export interface TaskStatusMutationRequest {
+  readonly current?: () => boolean;
   readonly root: TaskSnapshot;
   readonly target: TaskNodeRef;
   readonly observation: TaskReadObservation;

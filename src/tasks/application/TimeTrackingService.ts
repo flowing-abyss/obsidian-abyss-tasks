@@ -15,6 +15,7 @@ import type {
   TaskSnapshot,
   TaskStatus,
 } from '../domain/types';
+import { sameTaskNodeRef } from '../domain/types';
 import { invalidTaskTarget } from '../domain/validation';
 import type {
   TaskDependencyQueryApi,
@@ -22,7 +23,7 @@ import type {
   TimeTrackingQueryApi,
 } from './TaskApplicationApi';
 import type { TaskDiagnosticSink } from './TaskDependencyService';
-import type { TaskEditCommand } from './TaskRepository';
+import type { TaskEditCommand, TaskPreparedRootEdit } from './TaskRepository';
 import type { CompletionFollowUpDetails } from './TaskStatusMutationApi';
 
 /** A session shorter than this leaves no trace, so a mistaken start costs the note nothing. */
@@ -54,6 +55,33 @@ export interface TimeTrackingDependencies {
 }
 
 type NodePath = readonly number[];
+interface OwnedTrackingPorts {
+  current(): boolean;
+  prepare(root: TaskSnapshot): Promise<TaskPreparedRootEdit | undefined>;
+  finish(plan: TaskPreparedRootEdit, current: () => boolean): Promise<TaskCommandResult>;
+}
+function closeOwnedEntries(
+  initial: TaskPreparedRootEdit,
+  path: NodePath,
+  entries: readonly TimeEntrySnapshot[],
+  reading: ClockReading,
+): TaskPreparedRootEdit {
+  let plan = initial;
+  // Work upwards so that discarding a short entry cannot shift the next original entry.
+  for (const entry of entries.slice().reverse()) {
+    if (plan.type !== 'ready') break;
+    const candidate = plan.after === null ? undefined : nodeAtIndexPath(plan.after, path);
+    if (candidate === undefined) return { type: 'invalid', result: invalidTaskTarget('target') };
+    plan = plan.append({
+      type: 'close-time-entry',
+      entry: timeEntryRef(candidate.target, entry),
+      stamp: reading.atom,
+      endMs: reading.epochMs,
+      minimumMs: MINIMUM_TRACKED_MS,
+    });
+  }
+  return plan;
+}
 
 /** One running entry with the child indices that lead from its root down to its node. */
 interface RunningEntry {
@@ -248,6 +276,61 @@ export class TimeTrackingService {
     return this.serialize_abyssPrivate(
       async () => await this.startNow_abyssPrivate(parent, reading),
     );
+  }
+
+  /** A conditional start never closes a foreign entry. Close all entries of this node in one commit. */
+  setOwned(
+    parent: TaskNodeRef,
+    running: boolean,
+    reading: ClockReading,
+    ports: OwnedTrackingPorts,
+  ): Promise<TaskCommandResult> {
+    return this.serialize_abyssPrivate(async () => {
+      const resolved = this.queries_abyssPrivate.resolve(taskNodeRootRef(parent));
+      if (resolved.type !== 'exact' || !ports.current())
+        return { type: 'not-found', target: parent };
+      const root = resolved.task;
+      const path = childIndexPath(root, parent);
+      if (path === undefined) return { type: 'conflict', current: root };
+      const located = nodeAtIndexPath(root, path);
+      if (located === undefined || !sameTaskNodeRef(parent, located.target))
+        return { type: 'conflict', current: root };
+      const entries = located.node.timeEntries.filter((e) => e.state === 'running');
+      const alreadyRunning = entries.length > 0;
+      if (running === alreadyRunning)
+        return { type: 'ok', changed: false, outcome: { type: 'task', task: root } };
+      const idle = (): boolean => this.queries_abyssPrivate.activeEntries().length === 0;
+      if (running && (this.isCompleted_abyssPrivate(located.node) || !idle()))
+        return invalidTaskTarget('time-entry');
+      return await this.commitOwnedTracking_abyssPrivate(
+        { root, path, parent, entries, running, reading },
+        ports,
+        idle,
+      );
+    });
+  }
+
+  private async commitOwnedTracking_abyssPrivate(
+    action: {
+      root: TaskSnapshot;
+      path: NodePath;
+      parent: TaskNodeRef;
+      entries: readonly TimeEntrySnapshot[];
+      running: boolean;
+      reading: ClockReading;
+    },
+    ports: OwnedTrackingPorts,
+    idle: () => boolean,
+  ): Promise<TaskCommandResult> {
+    const { root, path, parent, entries, running, reading } = action;
+    let plan = await ports.prepare(root);
+    if (plan === undefined) return invalidTaskTarget('target');
+    if (plan.type === 'ready') {
+      plan = running
+        ? plan.append({ type: 'add-time-entry', parent, stamp: reading.atom })
+        : closeOwnedEntries(plan, path, entries, reading);
+    }
+    return await ports.finish(plan, () => ports.current() && (!running || idle()));
   }
 
   stopAll(reading: ClockReading): Promise<TaskCommandResult> {

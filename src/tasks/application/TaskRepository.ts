@@ -252,6 +252,7 @@ export interface TaskHierarchyRequest {
 }
 
 export interface TaskMoveRequest extends RevisionPrecondition {
+  readonly archiveCurrent?: () => boolean;
   readonly destination: TaskDestination;
 }
 
@@ -315,7 +316,7 @@ export type TaskPreparedRootEdit =
           }
         | undefined;
       refresh(current: TaskSnapshot): Promise<TaskPreparedRootEdit | TaskEditRefreshUnavailable>;
-      commit(): Promise<TaskRepositoryResult>;
+      commit(current?: () => boolean): Promise<TaskRepositoryResult>;
     }
   | { readonly type: 'invalid'; readonly result: TaskRepositoryResult };
 

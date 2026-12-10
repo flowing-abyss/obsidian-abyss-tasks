@@ -866,11 +866,16 @@ export class TaskApplicationService
       return {
         type: 'ready',
         filePath: plan.destination.filePath,
-        execute: async (ref) => {
-          return await this.executeArchiveSession_abyssPrivate(ref, plan, () => {
-            prepared ??= Promise.resolve().then(() => plan.prepare());
-            return prepared;
-          });
+        execute: async (ref, current) => {
+          return await this.executeArchiveSession_abyssPrivate(
+            ref,
+            plan,
+            () => {
+              prepared ??= Promise.resolve().then(() => plan.prepare());
+              return prepared;
+            },
+            current,
+          );
         },
       };
     } catch (error) {
@@ -890,6 +895,7 @@ export class TaskApplicationService
     ref: TaskRef,
     plan: TaskDestinationPlan,
     prepare: () => Promise<TaskDestinationResolution>,
+    current?: () => boolean,
   ): Promise<TaskCommandResult> {
     try {
       const command = { type: 'archive' as const, ref };
@@ -899,12 +905,16 @@ export class TaskApplicationService
       if (sameFilePath(ref.filePath, plan.destination.filePath)) {
         return invalidTaskTarget('destination');
       }
-      return await this.archive_abyssPrivate(
-        command,
-        resolution as ProvenResolution,
+      if (current !== undefined && (!current() || resolution.type !== 'exact'))
+        return { type: 'not-found', target: { type: 'task', ref } };
+      return await this.archive_abyssPrivate(command, resolution as ProvenResolution, {
         plan,
-        prepare(),
-      );
+        preparation:
+          current === undefined
+            ? prepare()
+            : this.prepareCheckedArchive_abyssPrivate(plan, current),
+        current,
+      });
     } catch (error) {
       this.diagnostics_abyssPrivate(
         { operation: 'archive', phase: 'unexpected', cause: 'repository-error' },
@@ -912,6 +922,23 @@ export class TaskApplicationService
       );
       return { type: 'io-error', cause: 'repository-error', contentState: 'unknown' };
     }
+  }
+
+  async setCheckedStatus(
+    root: TaskSnapshot,
+    target: TaskNodeRef,
+    symbol: string,
+    current: () => boolean,
+  ): Promise<TaskStatusMutationOutcome> {
+    const observation = this.statusReadBasis_abyssPrivate?.capture?.();
+    if (observation === undefined) return { type: 'rejected', reason: 'unsupported-precondition' };
+    return await this.mutateStatus({
+      root,
+      target,
+      observation,
+      intent: { type: 'set-status', symbol },
+      current,
+    });
   }
 
   async mutateStatus(request: TaskStatusMutationRequest): Promise<TaskStatusMutationOutcome> {
@@ -1046,10 +1073,18 @@ export class TaskApplicationService
     const validateCurrent = noop
       ? undefined
       : this.completionValidation_abyssPrivate(operation, request.target, request.root);
+    const guard = lease.guard(request.root, request.target);
     return {
       repositoryRequest: {
         ...repoRequest,
-        strictStatus: lease.guard(request.root, request.target),
+        strictStatus:
+          request.current === undefined
+            ? guard
+            : {
+                ...guard,
+                check: (context) =>
+                  request.current?.() === false ? 'revision-changed' : guard.check(context),
+              },
       },
       base: request.root,
       targetBase: request.target,
@@ -1178,6 +1213,23 @@ export class TaskApplicationService
     if (command.type === 'create')
       return await this.create_abyssPrivate(command, settings, reading);
     return await this.executeExistingCommand_abyssPrivate(command, settings, reading, { options });
+  }
+
+  async setOwnedTracking(
+    target: TaskNodeRef,
+    running: boolean,
+    current: () => boolean,
+  ): Promise<TaskCommandResult> {
+    const reading = captureClock(this.clock_abyssPrivate);
+    if (!('atom' in reading)) return invalidTaskTarget('time-entry');
+    return await this.tracking_abyssPrivate.setOwned(target, running, reading, {
+      current,
+      prepare: async (root) => await this.repository_abyssPrivate.prepareRootEdit?.(root),
+      finish: async (plan, guard) =>
+        plan.type === 'invalid'
+          ? this.terminalRepositoryResult_abyssPrivate(plan.result)
+          : await this.commitRootPreparation_abyssPrivate(plan, guard),
+    });
   }
 
   private async track_abyssPrivate(
@@ -1495,20 +1547,40 @@ export class TaskApplicationService
     );
   }
 
+  private async prepareCheckedArchive_abyssPrivate(
+    plan: TaskDestinationPlan,
+    current: () => boolean,
+  ): Promise<TaskDestinationResolution> {
+    const sealed = await plan.seal?.();
+    if (sealed?.prepareGuarded === undefined || !current()) return { type: 'unavailable' };
+    const prepared = await sealed.prepareGuarded(async () => current(), {
+      current,
+      acceptsRendered: current,
+      acceptOwned: async () => current(),
+    });
+    if (prepared.resolution.type === 'unavailable' && prepared.effects !== 'unchanged')
+      throw new Error('Archive destination provisioning could not be confirmed');
+    return prepared.resolution;
+  }
+
   private async archive_abyssPrivate(
     command: Extract<TaskCommand, { readonly type: 'archive' }>,
     resolution: ProvenResolution,
-    frozenPlan?: TaskDestinationPlan,
-    frozenPreparation?: Promise<TaskDestinationResolution>,
+    options?: {
+      plan: TaskDestinationPlan;
+      preparation: Promise<TaskDestinationResolution>;
+      current?: (() => boolean) | undefined;
+    },
   ): Promise<TaskCommandResult> {
     const destination = await this.archiveDestination_abyssPrivate(
       command.ref,
-      frozenPlan,
-      frozenPreparation,
+      options?.plan,
+      options?.preparation,
     );
     if (destination.type === 'result') return destination.result;
     const current = resolution.type === 'exact' ? resolution.task : resolution.current;
     const request: TaskMoveRequest = {
+      ...(options?.current !== undefined && { archiveCurrent: options.current }),
       destination: destination.destination,
       baseRoot: current,
       baseTarget: { type: 'task', ref: command.ref },
@@ -2192,10 +2264,10 @@ export class TaskApplicationService
       refresh: (current) => this.refreshEditPreparation_abyssPrivate(prepared, context, current),
       partitionFields: (selections) =>
         this.partitionEdit_abyssPrivate(prepared, context, selections),
-      commit: async () => {
+      commit: async (current) => {
         family.attempted = true;
         attempt ??= context.current()
-          ? this.commitRootPreparation_abyssPrivate(prepared)
+          ? this.commitRootPreparation_abyssPrivate(prepared, current, context.current)
           : Promise.resolve(invalidTaskTarget('settings'));
         return structuredClone(await attempt);
       },
@@ -2288,9 +2360,13 @@ export class TaskApplicationService
 
   private async commitRootPreparation_abyssPrivate(
     prepared: Extract<TaskPreparedRootEdit, { type: 'ready' }>,
+    current?: () => boolean,
+    settingsCurrent: () => boolean = () => true,
   ): Promise<TaskCommandResult> {
     try {
-      const result = await prepared.commit();
+      const result = await prepared.commit(
+        current === undefined ? undefined : () => current() && settingsCurrent(),
+      );
       if (result.type === 'committed') {
         if (result.outcome.type === 'task') this.remember_abyssPrivate(result.outcome.task);
         if (result.outcome.type === 'deleted') this.forget_abyssPrivate(prepared.before.ref);
