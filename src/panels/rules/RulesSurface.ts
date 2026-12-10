@@ -92,6 +92,17 @@ type EntryFields = {
   issue: HTMLElement;
   recovery: HTMLElement;
 };
+function rulesByGroup(
+  groups: readonly RuleFolder[],
+  rules: readonly StoredRule[],
+): Map<string, StoredRule[]> {
+  const ungrouped: StoredRule[] = [];
+  const rows = new Map<string, StoredRule[]>([['', ungrouped]]);
+  for (const group of groups) rows.set(group.id, []);
+  for (const rule of rules) (rows.get(rule.definition.groupId ?? '') ?? ungrouped).push(rule);
+  return rows;
+}
+
 export class RulesSurface {
   private readonly root: HTMLElement;
   private readonly error: HTMLElement;
@@ -256,6 +267,9 @@ export class RulesSurface {
     button(controls, 'New', () => {
       this.create();
     }).disabled = !this.store.state.ready;
+    const state = this.store.state;
+    const rows = rulesByGroup(state.groups, state.rules);
+    if (state.ready && !rows.has(this.filter)) this.filter = '';
     this.groupFilter(controls);
     const views = new ViewModeSwitcher(
       controls,
@@ -283,11 +297,10 @@ export class RulesSurface {
         );
       },
     });
-    const state = this.store.state;
     const groups = [{ id: '', name: 'Ungrouped' }, ...state.groups];
     for (const group of groups) {
       if (this.filter !== '' && this.filter !== group.id) continue;
-      this.groupRows(body, group);
+      this.groupRows(body, group, rows.get(group.id) ?? []);
     }
     if (body.childElementCount === 0)
       body.createEl('p', {
@@ -312,8 +325,7 @@ export class RulesSurface {
       this.focusLabel('Group filter');
     };
   }
-  private groupRows(body: HTMLElement, group: RuleFolder): void {
-    const rules = this.store.state.rules.filter((e) => (e.definition.groupId ?? '') === group.id);
+  private groupRows(body: HTMLElement, group: RuleFolder, rules: readonly StoredRule[]): void {
     if (rules.length === 0 && this.filter === '') return;
     const section = body.createEl('section');
     const head = section.createDiv({ cls: 'abyss-rule-heading' });
@@ -454,16 +466,14 @@ export class RulesSurface {
     for (const g of this.store.state.groups)
       group.createEl('option', { text: g.name, value: g.id });
     group.createEl('option', { text: 'New group…', value: '$new' });
-    if (def.groupId !== undefined)
-      group.createEl('option', { text: 'Edit group…', value: '$edit' });
-    group.value = def.groupId ?? '';
+    const selected = this.store.state.groups.find((g) => g.id === def.groupId);
+    if (selected !== undefined) group.createEl('option', { text: 'Edit group…', value: '$edit' });
+    group.value = selected?.id ?? '';
     group.onchange = () => {
       const v = group.value;
       if (v === '$new' || v === '$edit') {
-        group.value = def.groupId ?? '';
-        this.groupModal(
-          v === '$edit' ? this.store.state.groups.find((g) => g.id === def.groupId) : undefined,
-        );
+        group.value = selected?.id ?? '';
+        this.groupModal(v === '$edit' ? selected : undefined);
         return;
       }
       this.assignGroup(v);

@@ -32,13 +32,13 @@ it('places Rules immediately before Analysis and names its phone header', () => 
   ]);
   expect(panelTitle('rules', () => '')).toBe('Rules');
 });
-async function harness(write = vi.fn(async () => {})) {
-  const store = new RulesStore({ read: async () => null, write }, (def) =>
+async function harness(write = vi.fn(async () => {}), saved: string | null = null) {
+  const store = new RulesStore({ read: async () => saved, write }, (def) =>
     validateRule(def, exampleRuleStatuses),
   );
   await store.load();
   const rule = expectDefined(ruleExamples[0]);
-  await store.addRule(rule);
+  if (saved === null) await store.addRule(rule);
   const center = freshContainer(),
     right = freshContainer();
   const chatState = {
@@ -130,6 +130,50 @@ it('commits typing immediately and keeps the editor, caret and draft through cou
   expect(get('Delete Edited name').previousElementSibling?.getAttribute('role')).toBe('switch');
   get('Cards').click();
   expect(get('Cards').getAttribute('aria-pressed')).toBe('true');
+  surface.dispose();
+});
+it('keeps an enabled rule with a missing group visible in Ungrouped with its recovery controls', async () => {
+  const definition = { ...expectDefined(ruleExamples[0]), groupId: 'removed' };
+  const entry = {
+    definition,
+    revision: 3,
+    enabled: true,
+    runCount: 7,
+    pendingArchive: { source: 'Inbox.md', line: 9, destination: 'Archive.md', token: 'receipt' },
+  };
+  const saved = JSON.stringify({
+    version: 1,
+    groups: [{ id: 'present', name: 'Existing' }],
+    rules: [entry],
+  });
+  const { store, get, surface, runtime } = await harness(undefined, saved);
+  expect(get(definition.name).closest('section')?.querySelector('h3')?.textContent).toBe(
+    'Ungrouped',
+  );
+  expect(get(`Enable ${definition.name}`).getAttribute('aria-checked')).toBe('true');
+  expect(get(`Delete ${definition.name}`)).toBeDefined();
+  runtime.resumeArchive.mockImplementation(async () => {
+    await store.resumeArchive(definition.id, 'receipt', 3);
+  });
+  get('Resume archive').click();
+  expect(runtime.resumeArchive).toHaveBeenCalledWith(definition.id, 'receipt', 3);
+  get(`Enable ${definition.name}`).dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+  );
+  expect(store.state.rules[0]?.enabled).toBe(false);
+  get(definition.name).click();
+  const group = get('Rule group') as HTMLSelectElement;
+  expect(group.selectedOptions[0]?.textContent).toBe('Ungrouped');
+  expect(group.querySelector('[value="$edit"]')).toBeNull();
+  group.value = 'present';
+  group.dispatchEvent(new Event('change'));
+  expect(store.state.rules[0]?.definition.groupId).toBe('present');
+  get('Back to rules').click();
+  expect(get(definition.name).closest('section')?.querySelector('h3')?.textContent).toBe(
+    'Existing',
+  );
+  get(`Delete ${definition.name}`).click();
+  expect(store.state.rules).toEqual([]);
   surface.dispose();
 });
 it('shows pending archive inspection and requires the explicit resume control', async () => {
