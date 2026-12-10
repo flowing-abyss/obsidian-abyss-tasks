@@ -315,6 +315,52 @@ it('scrolls the rule collection during a mouse drag, keeping the title closed wh
     center.remove();
   }
 });
+it.each(['ltr', 'rtl'])(
+  'marks the physical insertion edge of adjacent cards in %s',
+  async (direction) => {
+    const { center, store, rule, get, surface } = await harness();
+    const next = { ...rule, id: 'next', name: 'Next card' };
+    await store.addRule(next);
+    document.body.append(center);
+    const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+    try {
+      get('Cards').click();
+      const source = expectDefined(get(rule.name).closest<HTMLElement>('.abyss-rule-row'));
+      const target = expectDefined(get(next.name).closest<HTMLElement>('.abyss-rule-row'));
+      target.style.direction = direction;
+      source.getBoundingClientRect = () => new DOMRect(0, 0, 100, 50);
+      target.getBoundingClientRect = () => new DOMRect(100, 0, 100, 50);
+      Object.defineProperty(document, 'elementFromPoint', {
+        configurable: true,
+        value: () => target,
+      });
+      const pointer = (kind: string, x: number) =>
+        source.dispatchEvent(
+          new PointerEvent(kind, {
+            pointerType: 'mouse',
+            pointerId: 1,
+            button: 0,
+            clientX: x,
+            clientY: 25,
+            bubbles: true,
+          }),
+        );
+      pointer('pointerdown', 40);
+      pointer('pointermove', 110);
+      expect(target.hasClass('is-drop-left')).toBe(true);
+      pointer('pointermove', 190);
+      expect(target.hasClass('is-drop-left')).toBe(false);
+      expect(target.hasClass('is-drop-right')).toBe(true);
+      pointer('pointerup', direction === 'ltr' ? 190 : 110);
+      expect(store.state.rules.map((entry) => entry.definition.id)).toEqual([next.id, rule.id]);
+    } finally {
+      if (original === undefined) Reflect.deleteProperty(document, 'elementFromPoint');
+      else Object.defineProperty(document, 'elementFromPoint', original);
+      surface.dispose();
+      center.remove();
+    }
+  },
+);
 it('commits typing immediately and keeps the editor, caret and draft through count notifications', async () => {
   const { store, rule, center, surface, get } = await harness();
   get(rule.name).click();

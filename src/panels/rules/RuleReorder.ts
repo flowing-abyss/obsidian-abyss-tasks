@@ -11,6 +11,7 @@ interface Siblings {
 interface Drop {
   row: HTMLElement;
   side: RuleOrderSide;
+  edge: RuleOrderSide | 'left' | 'right';
 }
 
 function rowId(row: HTMLElement): string | undefined {
@@ -24,21 +25,25 @@ function dropAt(source: HTMLElement, siblings: Siblings, x: number, y: number): 
   while (hit != null && !siblings.rows.includes(hit))
     hit = hit.parentElement?.closest<HTMLElement>('[aria-keyshortcuts]');
   if (hit == null || hit === source) return;
-  return { row: hit, side: dropSide(source, hit, x, y) };
+  return insertionEdge(source, hit, x, y);
 }
 
-function dropSide(source: HTMLElement, hit: HTMLElement, x: number, y: number): RuleOrderSide {
+function insertionEdge(source: HTMLElement, hit: HTMLElement, x: number, y: number): Drop {
   const rect = hit.getBoundingClientRect();
   const from = source.getBoundingClientRect();
-  const sameGridLine =
-    source.parentElement === hit.parentElement &&
-    source.parentElement?.hasClass('abyss-rule-cards') === true &&
-    from.top < rect.bottom &&
-    rect.top < from.bottom;
-  if (!sameGridLine) return y >= rect.top + rect.height / 2 ? 'after' : 'before';
+  const cards = source.parentElement;
+  if (
+    cards !== hit.parentElement ||
+    cards?.hasClass('abyss-rule-cards') !== true ||
+    from.top >= rect.bottom ||
+    rect.top >= from.bottom
+  ) {
+    const side = y >= rect.top + rect.height / 2 ? 'after' : 'before';
+    return { row: hit, side, edge: side };
+  }
   const right = x >= rect.left + rect.width / 2;
   const rtl = hit.ownerDocument.defaultView?.getComputedStyle(hit).direction === 'rtl';
-  return right !== rtl ? 'after' : 'before';
+  return { row: hit, side: right !== rtl ? 'after' : 'before', edge: right ? 'right' : 'left' };
 }
 
 function retainedFocus(
@@ -124,7 +129,7 @@ export class RuleReorder {
     event.preventDefault();
     event.stopPropagation();
     const peer = group.rows[group.rows.indexOf(row) + (side === 'before' ? -1 : 1)];
-    if (peer !== undefined) this.#move(row, { row: peer, side }, group);
+    if (peer !== undefined) this.#move(row, { row: peer, side, edge: side }, group);
   };
 
   readonly #press = (event: PointerEvent): void => {
@@ -157,10 +162,10 @@ export class RuleReorder {
     let drop: Drop | undefined;
     if (active) row.addClass('is-picked-up');
     const mark = (next?: Drop): void => {
-      if (next?.row === drop?.row && next?.side === drop?.side) return;
-      if (drop !== undefined) drop.row.removeClass(`is-drop-${drop.side}`);
+      if (next?.row === drop?.row && next?.edge === drop?.edge) return;
+      if (drop !== undefined) drop.row.removeClass(`is-drop-${drop.edge}`);
       drop = next;
-      if (drop !== undefined) drop.row.addClass(`is-drop-${drop.side}`);
+      if (drop !== undefined) drop.row.addClass(`is-drop-${drop.edge}`);
     };
     const scrollFrame = (): void => {
       frame = undefined;

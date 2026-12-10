@@ -6789,6 +6789,14 @@ table.abyss-project-table {
   box-shadow: inset 0 -2px var(--interactive-accent);
 }
 
+.abyss-rule-body .is-drop-left {
+  box-shadow: inset 2px 0 var(--interactive-accent);
+}
+
+.abyss-rule-body .is-drop-right {
+  box-shadow: inset -2px 0 var(--interactive-accent);
+}
+
 .abyss-projects-table button.abyss-project-table-group-toggle {
   position: sticky;
   left: 0;
