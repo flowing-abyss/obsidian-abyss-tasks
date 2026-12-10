@@ -192,7 +192,21 @@ describe('openViewOptionsPopover', () => {
       value: () => rect(160, 30, 30, 20),
     });
 
-    const cleanup = openViewOptionsPopover({ host, anchor, rows: [] });
+    const cleanup = openViewOptionsPopover({
+      host,
+      anchor,
+      rows: [
+        {
+          kind: 'single',
+          icon: 'list',
+          label: 'Layout',
+          displayValue: 'List',
+          activeValue: 'list',
+          options: [{ label: 'List', value: 'list' }],
+          onSelect: vi.fn(),
+        },
+      ],
+    });
     const popover = expectDefined(host.querySelector<HTMLElement>('.abyss-view-state-popover'));
     const styles = await loadPluginStyles();
     const declarations = cssDeclarationsFor(styles, '.abyss-view-state-popover');
@@ -212,8 +226,9 @@ describe('openViewOptionsPopover', () => {
     expect(cssDeclarationValue(declarations, 'margin-top')).toBeUndefined();
     for (const selector of [
       '.abyss-view-state-popover button.abyss-view-state-row-main',
-      '.abyss-view-state-popover button.abyss-view-state-option',
+      'button.abyss-view-state-option[aria-pressed]',
     ]) {
+      expect(popover.querySelector(selector)).not.toBeNull();
       const buttonDeclarations = cssDeclarationsFor(styles, selector);
       expect(cssDeclarationValue(buttonDeclarations, 'white-space')).toBe('normal');
       expect(cssDeclarationValue(buttonDeclarations, 'height')).toBe('auto');
