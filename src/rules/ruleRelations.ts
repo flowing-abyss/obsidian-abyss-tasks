@@ -6,7 +6,18 @@ interface Relations {
   nodes: RuleFact[];
   unknown: boolean;
 }
-export function related(world: RuleWorld, f: RuleFact, relation: RuleRelation): Relations {
+type ChangedFacts = ReadonlyMap<string, RuleFact>;
+export function related(
+  world: RuleWorld,
+  f: RuleFact,
+  relation: RuleRelation,
+  updated?: ChangedFacts,
+): Relations {
+  const result = sourceRelations(world, f, relation);
+  if (updated === undefined || updated.size === 0) return result;
+  return { ...result, nodes: result.nodes.map((n) => updated.get(n.id) ?? n) };
+}
+function sourceRelations(world: RuleWorld, f: RuleFact, relation: RuleRelation): Relations {
   switch (relation) {
     case 'children':
       return { nodes: [...(world.children.get(f.id) ?? [])], unknown: false };
@@ -43,7 +54,8 @@ function hierarchy(
     seen = new Set([f.id]),
     queue = [f];
   for (const node of queue) {
-    const next = relation === 'ancestors' ? parent(world, node) : related(world, node, 'children');
+    const next =
+      relation === 'ancestors' ? parent(world, node) : sourceRelations(world, node, 'children');
     if (next.unknown) result.unknown = true;
     for (const item of next.nodes) {
       if (seen.has(item.id)) {
@@ -81,8 +93,8 @@ export function blockage(world: RuleWorld, f: RuleFact): 'blocked' | 'clear' | '
     return 'unresolved';
   return 'clear';
 }
-function latestBlocker(world: RuleWorld, f: RuleFact): string | undefined {
-  const edges = blockers(world, f);
+function latestBlocker(world: RuleWorld, f: RuleFact, updated?: ChangedFacts): string | undefined {
+  const edges = related(world, f, 'blockers', updated);
   if (edges.unknown || active(world, f) !== true) return undefined;
   let latest: string | undefined;
   for (const node of edges.nodes) {
@@ -97,6 +109,7 @@ export function resolveRuleDate(
   source: RuleDateSource,
   world: RuleWorld,
   f: RuleFact,
+  updated?: ChangedFacts,
 ): string | undefined {
   let base: string | undefined;
   switch (source.source) {
@@ -110,10 +123,10 @@ export function resolveRuleDate(
       base = f[source.field];
       break;
     case 'parent':
-      base = parent(world, f).nodes[0]?.[source.field];
+      base = related(world, f, 'parent', updated).nodes[0]?.[source.field];
       break;
     case 'latestBlockerDue':
-      base = latestBlocker(world, f);
+      base = latestBlocker(world, f, updated);
       break;
   }
   return base === undefined ? undefined : shiftLocalDate(localDate(base), source.offset ?? 0);

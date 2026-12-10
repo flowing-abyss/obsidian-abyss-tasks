@@ -69,9 +69,8 @@ function setStatus(a: Extract<RuleAction, { kind: 'setStatus' }>, f: RuleFact, s
     skip(step, 'The selected status is unavailable.');
     return;
   }
-  const nodes = a.target === 'self' ? [f] : related(w, f, 'descendants').nodes;
-  for (const node of nodes) {
-    const n = step.ctx.updated.get(node.id) ?? node;
+  const nodes = a.target === 'self' ? [f] : related(w, f, 'descendants', step.ctx.updated).nodes;
+  for (const n of nodes) {
     if (ruleStatus(w, n.status)?.symbol === status.symbol) continue;
     if (status.type === 'done' && completionHasSideEffects(n)) {
       skip(
@@ -127,7 +126,9 @@ function writeTags(
   if (a.kind === 'removeTag') after = after.filter((t) => !sameTag(t, a.value));
   else {
     const additions =
-      a.kind === 'addTag' ? [a.value] : (related(step.ctx.world, f, 'parent').nodes[0]?.tags ?? []);
+      a.kind === 'addTag'
+        ? [a.value]
+        : (related(step.ctx.world, f, 'parent', step.ctx.updated).nodes[0]?.tags ?? []);
     for (const tag of additions) if (!after.some((t) => sameTag(t, tag))) after.push(tag);
   }
   emit(step, f, { field: 'tags', before: f.tags, after });
@@ -162,7 +163,7 @@ function effect(
 }
 function setDate(a: Extract<RuleAction, { kind: 'setDate' }>, f: RuleFact, step: Step): void {
   if (a.mode === 'fill' && f[a.field] !== undefined) return;
-  const day = resolveRuleDate(a.source, step.ctx.world, f);
+  const day = resolveRuleDate(a.source, step.ctx.world, f, step.ctx.updated);
   if (day === undefined) {
     skip(step, 'The date source is incomplete or outside the supported range.');
     return;

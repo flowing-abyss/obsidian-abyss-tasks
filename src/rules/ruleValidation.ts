@@ -246,7 +246,9 @@ const checks: Partial<Record<keyof typeof c.actions, ActionCheck>> = {
     member(c.actions.setStatus.targets, a['target']) && targetStatus(a['value'], ctx.statuses),
   setText: (a) => textOutput(a['field'], a['value']),
   replace: (a, ctx) => {
-    const shape = ctx.captures.get(String(a['conditionId']));
+    const conditionId = a['conditionId'];
+    if (typeof conditionId !== 'string') return false;
+    const shape = ctx.captures.get(conditionId);
     return shape !== undefined && str(a['value']) && validReplacement(shape, a['value']);
   },
 };

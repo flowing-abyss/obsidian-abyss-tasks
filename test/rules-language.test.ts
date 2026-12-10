@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+  applyRuleIntents,
   createRuleWorld,
   evaluateRule,
   projectRuleFacts,
@@ -526,4 +527,104 @@ it('preserves the canonical uppercase spelling of an already checked box', () =>
   );
   expect(result.matched).toBe(true);
   expect(result.intents).toEqual([]);
+});
+it('a later date action sees only blockers still active after descendant completion', () => {
+  const rule = definition(
+    { id: 's', kind: 'predicate', field: 'status', op: 'equals', value: ' ' },
+    { id: 'done', kind: 'setStatus', target: 'descendants', value: 'x' },
+    {
+      id: 'date',
+      kind: 'setDate',
+      field: 'start',
+      mode: 'set',
+      source: { source: 'latestBlockerDue' },
+    },
+  );
+  const root = fact('root', { dependsOn: ['child', 'external'] });
+  const child = fact('child', { parentId: 'root', dependencyId: 'child', due: '2026-03-20' });
+  const external = fact('external', { dependencyId: 'external', due: '2026-03-04' });
+  const w = createRuleWorld([root, child, external], '2026-03-01');
+  expect(evaluateRule(rule, w, 'root').intents).toMatchObject([
+    { targetId: 'child', after: 'x' },
+    { targetId: 'root', after: '2026-03-04' },
+  ]);
+  expect(w.facts.get('child')?.status).toBe(' ');
+});
+it.each(['title', 'description', 'comment'] as const)(
+  'recomputes links after changing the owned %s and preserves uncertainty without resolution',
+  (field) => {
+    const old = '[[First|old]]',
+      next = '[new](Second.md)';
+    const patch =
+      field === 'comment' ? { comments: [{ id: 'owned', text: old }] } : { [field]: old };
+    const w = createRuleWorld(
+      [fact('node', { ...patch, linkedNotes: ['Research/First.md'] })],
+      '2026-03-01',
+    );
+    const edit = definition(
+      { kind: 'predicate', id: 'p', field, op: 'equals', value: old },
+      { id: 'r', kind: 'replace', conditionId: 'p', value: next },
+    );
+    const classifier = expectDefined(ruleExamples[7]),
+      intents = evaluateRule(edit, w, 'node').intents;
+    expect(intents).toHaveLength(1);
+    const pending = applyRuleIntents(w, intents);
+    expect(evaluateRule(classifier, pending, 'node').matched).toBe('unknown');
+    const updated = applyRuleIntents(w, intents, (target, from) =>
+      target === 'Second.md' && from === 'Tasks.md' ? 'Archive/Second.md' : undefined,
+    );
+    expect(updated.facts.get('node')?.linkedNotes).toEqual(['Archive/Second.md']);
+    expect(evaluateRule(classifier, updated, 'node').matched).toBe(false);
+    const removed = definition(
+      { kind: 'predicate', id: 'p', field, op: 'equals', value: old },
+      { id: 'r', kind: 'replace', conditionId: 'p', value: 'plain' },
+    );
+    expect(
+      evaluateRule(
+        classifier,
+        applyRuleIntents(w, evaluateRule(removed, w, 'node').intents),
+        'node',
+      ).matched,
+    ).toBe(false);
+  },
+);
+it.each([{ invalid: ['p'] }, { invalid: { toString: null } }])(
+  'rejects a non-string replacement condition reference without coercion (%j)',
+  ({ invalid }) => {
+    const rule = definition({
+      kind: 'predicate',
+      id: 'p',
+      field: 'title',
+      op: 'contains',
+      value: 'old',
+    });
+    const malformed = {
+      ...rule,
+      then: [{ kind: 'replace', id: 'r', conditionId: invalid, value: 'new' }],
+    };
+    expect(validateRule(malformed).length).toBeGreaterThan(0);
+  },
+);
+it('preserves a resolved note through an alias edit and recognizes a previously absent note with a resolver', () => {
+  const classifier = expectDefined(ruleExamples[7]);
+  const rename = definition(
+    { kind: 'predicate', id: 's', field: 'status', op: 'equals', value: ' ' },
+    { kind: 'setText', id: 'a', field: 'title', value: '[[Paper|new alias]]' },
+  );
+  const before = createRuleWorld(
+    [fact('n', { title: '[[Paper|old alias]]', linkedNotes: ['Research/Paper.md'] })],
+    '2026-03-01',
+  );
+  expect(
+    evaluateRule(
+      classifier,
+      applyRuleIntents(before, evaluateRule(rename, before, 'n').intents),
+      'n',
+    ).matched,
+  ).toBe(true);
+  const empty = createRuleWorld([fact('n')], '2026-03-01');
+  const projected = applyRuleIntents(empty, evaluateRule(rename, empty, 'n').intents, (target) =>
+    target === 'Paper' ? 'Research/Paper.md' : undefined,
+  );
+  expect(evaluateRule(classifier, projected, 'n').matched).toBe(true);
 });

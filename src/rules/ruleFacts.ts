@@ -1,4 +1,3 @@
-import { parseLinks } from '../markdown/links';
 import {
   localDate,
   taskNodeAddress,
@@ -9,6 +8,7 @@ import {
   type TaskPriority,
   type TaskSnapshot,
 } from '../tasks';
+import { localLinkTargets, resolveLocalLinks, type RuleLinkResolver } from './ruleLinks';
 import {
   exampleRuleStatuses,
   type RuleDateField,
@@ -32,6 +32,8 @@ export interface RuleFact extends Partial<Readonly<Record<RuleDateField, string>
   readonly dependencyId?: string;
   readonly dependsOn: readonly string[];
   readonly linkedNotes: readonly string[];
+  /** An offline simulation edited a link that needs host resolution. */
+  readonly linkResolutionPending?: boolean;
   readonly time?: string;
   readonly duration?: number;
   readonly running: boolean;
@@ -82,25 +84,11 @@ export function createRuleWorld(
 export function ruleStatus(world: RuleWorld, symbol: string): RuleStatus | undefined {
   return world.statuses.find((item) => item.symbol === (symbol === 'X' ? 'x' : symbol));
 }
-export type RuleLinkResolver = (target: string, sourcePath: string) => string | undefined;
+export type { RuleLinkResolver } from './ruleLinks';
 export interface RuleProjection {
   readonly facts: readonly RuleFact[];
   readonly refs: ReadonlyMap<string, TaskNodeRef>;
   readonly commentRefs: ReadonlyMap<string, CommentRef>;
-}
-function links(
-  node: TaskSnapshot | SubtaskSnapshot,
-  filePath: string,
-  resolve: RuleLinkResolver,
-): string[] {
-  const texts = [node.markdownTitle, node.description ?? '', ...node.comments.map((c) => c.text)];
-  const linked = new Set<string>();
-  for (const token of texts.flatMap((text) => parseLinks(text))) {
-    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(token.target)) continue;
-    const path = resolve(token.target, filePath);
-    if (path?.toLowerCase().endsWith('.md') === true) linked.add(path);
-  }
-  return [...linked];
 }
 export function projectRuleFacts(
   roots: readonly TaskSnapshot[],
@@ -142,7 +130,11 @@ export function projectRuleFacts(
         tags: node.tags,
         ...(node.dependencyId !== undefined && { dependencyId: node.dependencyId }),
         dependsOn: node.dependsOn,
-        linkedNotes: links(node, filePath, resolve),
+        linkedNotes: resolveLocalLinks(
+          localLinkTargets(node.markdownTitle, node.description, node.comments),
+          filePath,
+          resolve,
+        ),
         ...node.planning,
         running: node.timeEntries.some((entry) => entry.state === 'running'),
       };

@@ -147,15 +147,18 @@ function isDayPredicate(
 > {
   return ['start', 'due', 'scheduled', 'created', 'completion', 'cancelled'].includes(p.field);
 }
+function underFolder(f: RuleFact, value: string): boolean | null {
+  if (f.linkResolutionPending === true) return null;
+  const folder = `${value.replace(/\/$/u, '')}/`;
+  return f.linkedNotes.some((path) => path.startsWith(folder));
+}
 function scalar(p: Remaining, f: RuleFact, w: RuleWorld): boolean | null {
   if (isDayPredicate(p)) return compareDate(p, f, w);
   switch (p.field) {
     case 'tags':
       return tagTest(p, f);
-    case 'linkedNote': {
-      const folder = `${p.value.replace(/\/$/u, '')}/`;
-      return f.linkedNotes.some((path) => path.startsWith(folder));
-    }
+    case 'linkedNote':
+      return underFolder(f, p.value);
     case 'childCount':
       return ordered(w.children.get(f.id)?.length ?? 0, p);
     case 'commentCount':
