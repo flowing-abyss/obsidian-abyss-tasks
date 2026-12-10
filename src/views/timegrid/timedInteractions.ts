@@ -6,6 +6,7 @@ import {
   type TaskSnapshot,
 } from '../../tasks';
 import { isReleasedMousePointer } from '../../ui/pointerRelease';
+import { TouchDragActivation } from '../../ui/touchDragActivation';
 import { calendarOccurrenceForRender, calendarTaskWithPlanning } from '../calendarOccurrences';
 import { settleCalendarInteraction } from '../settleCalendarInteraction';
 import { populateCalendarPreview } from './calendarPreview';
@@ -26,7 +27,6 @@ import {
   type PositionedBlock,
 } from './layout';
 import { timedEditPlanning } from './timedEditPlanning';
-import { TimedTouchActivation } from './timedTouchActivation';
 
 export type TimedBoundaryTarget =
   | SpanBoundaryTarget
@@ -834,7 +834,7 @@ function attachPointerStart(
   ownerWindow: Window,
   kind: TimedInteractionKind,
 ): void {
-  const touch = kind === 'move' ? new TimedTouchActivation(element, ownerWindow) : undefined;
+  const touch = kind === 'move' ? new TouchDragActivation(element, ownerWindow) : undefined;
   element.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || isBlockedMoveTarget(event, kind)) return;
     if (event.pointerType === 'touch' && !event.isPrimary) return;

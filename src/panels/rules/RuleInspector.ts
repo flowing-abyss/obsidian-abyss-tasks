@@ -125,7 +125,7 @@ export class RuleInspector {
   }
   private createTabs_abyssPrivate(): ViewModeSwitcher<'preview' | 'chat'> {
     return new ViewModeSwitcher(
-      this.root_abyssPrivate,
+      this.root_abyssPrivate.createDiv({ cls: 'abyss-center-header' }),
       'Rule details',
       [
         { value: 'preview', label: 'Task preview' },

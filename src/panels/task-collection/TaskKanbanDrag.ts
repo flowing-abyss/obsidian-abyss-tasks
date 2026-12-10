@@ -3,6 +3,7 @@ import type { AppState, TaskNodeDragPayload } from '../../app/AppState';
 import type { TaskStatusDef } from '../../settings/types';
 import type { TaskNodeSnapshot } from '../../tasks';
 import { isRealmHTMLElement } from '../../ui/domRealm';
+import { scrollAtDragEdge } from '../../ui/dragScroll';
 import { runAsyncAction } from '../../ui/runAsyncAction';
 
 type CapturedDrop = (status: TaskStatusDef, accept: () => boolean) => Promise<void>;
@@ -167,21 +168,11 @@ export class TaskKanbanDrag {
       }
       const point = this.#point;
       if (point === undefined) return;
-      this.#scroll(this.options.host, point.x, true);
+      scrollAtDragEdge(this.options.host, point.x, true);
       const vertical = this.#column?.querySelector<HTMLElement>('.abyss-task-kanban-column-body');
-      if (vertical != null) this.#scroll(vertical, point.y, false);
+      if (vertical != null) scrollAtDragEdge(vertical, point.y, false);
       this.#schedule();
     });
-  }
-  #scroll(element: HTMLElement, coordinate: number, horizontal: boolean): void {
-    const rect = element.getBoundingClientRect();
-    const start = horizontal ? rect.left : rect.top;
-    const end = horizontal ? rect.right : rect.bottom;
-    let delta = 0;
-    if (coordinate < start + 32) delta = -10;
-    else if (coordinate > end - 32) delta = 10;
-    if (horizontal) element.scrollLeft += delta;
-    else element.scrollTop += delta;
   }
   #clearPreview(): void {
     if (this.#frame !== undefined) this.#owner?.cancelAnimationFrame(this.#frame);

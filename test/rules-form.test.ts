@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { renderRuleForm } from '../src/panels/rules/RuleForm';
 import { ruleExamples } from '../src/rules/ruleExamples';
 import {
@@ -13,8 +13,10 @@ import { ruleControl, pickRuleValue as select } from './support/ruleControl';
 function editor(n: number | RuleDefinition, statuses = () => exampleRuleStatuses) {
   let rule = structuredClone(typeof n === 'number' ? expectDefined(ruleExamples[n]) : n);
   const host = document.createElement('div');
+  let release: (() => void) | undefined;
   function render(): void {
-    renderRuleForm(host, {
+    release?.();
+    release = renderRuleForm(host, {
       read: () => rule,
       statuses,
       id: () => crypto.randomUUID(),
@@ -25,7 +27,24 @@ function editor(n: number | RuleDefinition, statuses = () => exampleRuleStatuses
     });
   }
   render();
-  return { host, read: () => rule };
+  return { host, read: () => rule, dispose: () => release?.() };
+}
+function node(host: HTMLElement, id: string): HTMLElement {
+  return expectDefined(
+    [...host.querySelectorAll<HTMLElement>('[data-rule-node]')].find(
+      (item) => item.dataset['ruleNode'] === id,
+    ),
+  );
+}
+function moveDown(row: HTMLElement): void {
+  row.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      altKey: true,
+      key: 'ArrowDown',
+    }),
+  );
 }
 it('keeps Match controls and add buttons visible and switches dates between all eligible sources', () => {
   const e = editor(13);
@@ -65,10 +84,82 @@ it('edits a nested related scope and reorders actions without replacing their ID
   });
   const o = editor(5),
     before = o.read().then;
-  expectDefined(
-    o.host.querySelector<HTMLButtonElement>('button[aria-label="Move action down"]'),
-  ).click();
+  moveDown(node(o.host, 'priority'));
   expect(o.read().then.map((a) => a.id)).toEqual([before[1]?.id, before[0]?.id]);
+});
+it('moves nested siblings and their whole group in separate steps', () => {
+  const view = editor(5);
+  moveDown(node(view.host, 'todo'));
+  moveDown(node(view.host, 'active'));
+  expect(view.read().when.children).toMatchObject([
+    { id: 'due' },
+    { id: 'active', match: 'any', children: [{ id: 'progress' }, { id: 'todo' }] },
+  ]);
+});
+
+it('accepts a held touch over a sibling control while preserving native scrolling, cancellation and a tap', () => {
+  const view = editor(5);
+  document.body.append(view.host);
+  vi.useFakeTimers();
+  const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+  const source = () => ruleControl(node(view.host, 'priority'), 'Action');
+  const destination = () => ruleControl(node(view.host, 'tag'), 'Action');
+  const pointer = (type: string, y: number) =>
+    source().dispatchEvent(
+      new PointerEvent(type, {
+        pointerType: 'touch',
+        pointerId: 7,
+        isPrimary: true,
+        button: 0,
+        clientY: y,
+        clientX: 20,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  const touchMove = () =>
+    source().dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true }));
+  const ids = () => view.read().then.map((a) => a.id);
+  try {
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => destination(),
+    });
+    node(view.host, 'tag').getBoundingClientRect = () => new DOMRect(0, 60, 300, 30);
+    pointer('pointerdown', 20);
+    pointer('pointermove', 80);
+    expect(touchMove()).toBe(true);
+    vi.advanceTimersByTime(600);
+    pointer('pointerup', 80);
+    expect(ids()).toEqual(['priority', 'tag']);
+
+    pointer('pointerdown', 20);
+    vi.advanceTimersByTime(400);
+    pointer('pointermove', 80);
+    expect(touchMove()).toBe(false);
+    pointer('pointercancel', 80);
+    source().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    expect(document.querySelector('.abyss-rule-picker')).toBeNull();
+    expect(ids()).toEqual(['priority', 'tag']);
+
+    pointer('pointerdown', 20);
+    pointer('pointerup', 20);
+    source().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(document.querySelector('.abyss-rule-picker')).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    pointer('pointerdown', 20);
+    vi.advanceTimersByTime(500);
+    pointer('pointermove', 80);
+    pointer('pointerup', 80);
+    expect(ids()).toEqual(['tag', 'priority']);
+  } finally {
+    if (original === undefined) Reflect.deleteProperty(document, 'elementFromPoint');
+    else Object.defineProperty(document, 'elementFromPoint', original);
+    view.dispose();
+    view.host.remove();
+    vi.useRealTimers();
+  }
 });
 it('binds replacement to its text predicate and makes source and destination status choices explicit', () => {
   const r = editor(10);

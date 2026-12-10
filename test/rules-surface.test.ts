@@ -171,6 +171,56 @@ it('keeps New in the fixed capture footer across layouts and restores focus afte
   surface.dispose();
   center.remove();
 });
+it('shows execution order across groups and moves only the chosen rule in both layouts and a group filter', async () => {
+  const definition = expectDefined(ruleExamples[0]);
+  const ids = ['first', 'middle', 'last'];
+  const saved = JSON.stringify({
+    version: 1,
+    groups: [{ id: 'group', name: 'Group' }],
+    rules: ids.map((id) => ({
+      definition: { ...definition, id, name: id, ...(id !== 'middle' && { groupId: 'group' }) },
+      enabled: false,
+      revision: 1,
+      runCount: 0,
+    })),
+  });
+  const { center, store, surface, get } = await harness(undefined, saved);
+  document.body.append(center);
+  const visible = () =>
+    [...center.querySelectorAll<HTMLElement>('.abyss-rule-row')].map((r) => r.dataset['ruleId']);
+  const row = (id: string) => expectDefined(get(id).closest<HTMLElement>('.abyss-rule-row'));
+  const move = (id: string, key: string) => {
+    const r = row(id);
+    r.focus();
+    r.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, altKey: true }),
+    );
+    expect(document.activeElement).toBe(row(id));
+  };
+  try {
+    expect(visible()).toEqual(ids);
+    move('last', 'ArrowUp');
+    expect(visible()).toEqual(['first', 'last', 'middle']);
+    get('Cards').click();
+    move('middle', 'ArrowUp');
+    expect(visible()).toEqual(ids);
+    pickRuleValue(center, 'Group filter', 'group');
+    expect(visible()).toEqual(['first', 'last']);
+    move('last', 'ArrowUp');
+    expect(visible()).toEqual(['last', 'first']);
+    expect(store.state.rules.map((entry) => entry.definition.id)).toEqual([
+      'last',
+      'first',
+      'middle',
+    ]);
+    expect(
+      store.state.rules.find((entry) => entry.definition.id === 'middle')?.definition.groupId,
+    ).toBeUndefined();
+  } finally {
+    surface.dispose();
+    center.remove();
+  }
+});
 it('returns from a field choice to the same group when its children also have add buttons', async () => {
   const { get, surface, center, store } = await harness();
   const definition = expectDefined(ruleExamples[4]);
@@ -197,6 +247,70 @@ it('returns from a field choice to the same group when its children also have ad
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(document.activeElement).toBe(rootAdd());
   } finally {
+    surface.dispose();
+    center.remove();
+  }
+});
+it('toggles from the full editor switch surface with a click or the keyboard', async () => {
+  const { get, rule, store, surface } = await harness();
+  try {
+    get(rule.name).click();
+    const control = get('Enable rule');
+    control.click();
+    expect(store.state.rules[0]?.enabled).toBe(true);
+    expect(control.getAttribute('aria-checked')).toBe('true');
+    control.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: ' ' }));
+    expect(store.state.rules[0]?.enabled).toBe(false);
+  } finally {
+    surface.dispose();
+  }
+});
+
+it('scrolls the rule collection during a mouse drag, keeping the title closed when the drop completes', async () => {
+  const { center, store, rule, get, surface } = await harness();
+  const other = expectDefined(ruleExamples[1]);
+  await store.addRule(other);
+  document.body.append(center);
+  const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+  vi.useFakeTimers();
+  try {
+    const scroller = expectDefined(center.querySelector<HTMLElement>('.abyss-rule-body'));
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 300, 120);
+    Object.defineProperties(scroller, {
+      scrollHeight: { value: 500 },
+      clientHeight: { value: 120 },
+    });
+    const dest = get(other.name);
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => dest });
+    expectDefined(dest.closest<HTMLElement>('.abyss-rule-row')).getBoundingClientRect = () =>
+      new DOMRect(0, 70, 300, 50);
+    const title = get(rule.name);
+    const pointer = (kind: string, y: number) =>
+      title.dispatchEvent(
+        new PointerEvent(kind, {
+          pointerType: 'mouse',
+          pointerId: 1,
+          button: 0,
+          isPrimary: true,
+          clientX: 40,
+          clientY: y,
+          cancelable: true,
+          bubbles: true,
+        }),
+      );
+    pointer('pointerdown', 40);
+    pointer('pointermove', 115);
+    vi.advanceTimersByTime(65);
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    pointer('pointerup', 115);
+    expect(store.state.rules.map((entry) => entry.definition.id)).toEqual([other.id, rule.id]);
+    get(rule.name).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(center.querySelector('.abyss-rule-name')).toBeNull();
+    expect(center.querySelector('.abyss-rule-body')?.scrollTop).toBe(scroller.scrollTop);
+  } finally {
+    if (original === undefined) Reflect.deleteProperty(document, 'elementFromPoint');
+    else Object.defineProperty(document, 'elementFromPoint', original);
+    vi.useRealTimers();
     surface.dispose();
     center.remove();
   }

@@ -1,6 +1,7 @@
 import { setTooltip } from 'obsidian';
 import type { ProjectTableGroup } from '../../projects/projectTableModel';
 import { isRealmNode } from '../../ui/domRealm';
+import { scrollAtDragEdge } from '../../ui/dragScroll';
 import type {
   ProjectKanbanDropPlan,
   ProjectKanbanDropSource,
@@ -864,9 +865,9 @@ export class ProjectKanbanDragController {
         return;
       }
       try {
-        this.scrollAtEdge_abyssPrivate(this.scroll_abyssPrivate, point.x, true);
+        scrollAtDragEdge(this.scroll_abyssPrivate, point.x, true);
         const vertical = this.verticalScroller_abyssPrivate;
-        if (vertical !== undefined) this.scrollAtEdge_abyssPrivate(vertical, point.y, false);
+        if (vertical !== undefined) scrollAtDragEdge(vertical, point.y, false);
         this.retargetAfterScroll_abyssPrivate(point, this.active_abyssPrivate.source);
         this.frame_abyssPrivate = this.window_abyssPrivate?.requestAnimationFrame(tick);
       } catch (error) {
@@ -891,22 +892,6 @@ export class ProjectKanbanDragController {
     const plan = this.previewPlan_abyssPrivate(source, hit.target, false);
     this.showPlan_abyssPrivate(this.visualTarget_abyssPrivate(hit.lineHost, column), plan);
     this.updateOverlay_abyssPrivate(column, hit.lineHost, plan);
-  }
-
-  private scrollAtEdge_abyssPrivate(
-    element: HTMLElement,
-    coordinate: number,
-    horizontal: boolean,
-  ): void {
-    const rect = element.getBoundingClientRect();
-    const start = horizontal ? rect.left : rect.top;
-    const end = horizontal ? rect.right : rect.bottom;
-    let delta = 0;
-    if (coordinate < start + 32) delta = -10;
-    else if (coordinate > end - 32) delta = 10;
-    if (delta === 0) return;
-    if (horizontal) element.scrollLeft += delta;
-    else element.scrollTop += delta;
   }
 
   private cancelOverlay_abyssPrivate(): void {

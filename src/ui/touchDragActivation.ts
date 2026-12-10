@@ -1,8 +1,7 @@
-const HOLD_DELAY_MS = 450;
 const HOLD_SLOP_PX = 8;
 
-/** Arbitrates native scrolling and a held touch before handing off to the timed session. */
-export class TimedTouchActivation {
+/** Lets a swipe scroll natively and a held contact become a drag in its owning window. */
+export class TouchDragActivation {
   private cancelPending_abyssPrivate: (() => void) | undefined;
   private dragging_abyssPrivate = false;
   private consumed_abyssPrivate = false;
@@ -11,6 +10,7 @@ export class TimedTouchActivation {
   constructor(
     private readonly source_abyssPrivate: HTMLElement,
     private readonly ownerWindow_abyssPrivate: Window,
+    private readonly holdMs_abyssPrivate = 450,
   ) {
     source_abyssPrivate.addEventListener('pointerdown', this.onPress_abyssPrivate, true);
     source_abyssPrivate.addEventListener('contextmenu', this.onContextMenu_abyssPrivate, true);
@@ -73,10 +73,9 @@ export class TimedTouchActivation {
     const timer = owner.setTimeout(() => {
       clear();
       if (!this.source_abyssPrivate.isConnected) return;
-      this.consumed_abyssPrivate = true;
-      this.dragging_abyssPrivate = true;
+      this.claim();
       activate();
-    }, HOLD_DELAY_MS);
+    }, this.holdMs_abyssPrivate);
     this.cancelPending_abyssPrivate = dispose;
     owner.addEventListener('pointermove', move);
     owner.addEventListener('pointerup', end);
@@ -89,8 +88,24 @@ export class TimedTouchActivation {
     return dispose;
   }
 
+  claim(): void {
+    this.consumed_abyssPrivate = true;
+    this.dragging_abyssPrivate = true;
+  }
+
   finish(): void {
     this.dragging_abyssPrivate = false;
+  }
+
+  dispose(): void {
+    this.cancelPending_abyssPrivate?.();
+    const source = this.source_abyssPrivate;
+    source.removeEventListener('pointerdown', this.onPress_abyssPrivate, true);
+    source.removeEventListener('contextmenu', this.onContextMenu_abyssPrivate, true);
+    source.removeEventListener('click', this.onClick_abyssPrivate, true);
+    source.removeEventListener('touchmove', this.onTouchMove_abyssPrivate);
+    source.removeEventListener('touchend', this.onTouchEnd_abyssPrivate);
+    this.finish();
   }
 
   private readonly onPress_abyssPrivate = (event: PointerEvent): void => {
