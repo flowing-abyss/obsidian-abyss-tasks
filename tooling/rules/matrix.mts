@@ -498,6 +498,10 @@ function start(cfg: Config) {
     });
   void (async () => {
     try {
+      if (trackingSelected) {
+        progress('tracking-overlap');
+        json(path.join(cfg.out, 'tracking-overlap.json'), await runTrackingOverlap(cfg));
+      }
       for (const c of cases) {
         if (fs.existsSync(cfg.temp + '/cancel')) throw Error('QA cancelled');
         progress(c.id);
@@ -511,10 +515,6 @@ function start(cfg: Config) {
       if (coldSelected) {
         progress('cold archive');
         await runColdArchive(cfg);
-      }
-      if (trackingSelected) {
-        progress('tracking-overlap');
-        json(path.join(cfg.out, 'tracking-overlap.json'), await runTrackingOverlap(cfg));
       }
     } catch (e) {
       summary.runnerError = diagnostic(e);
