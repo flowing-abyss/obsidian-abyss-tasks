@@ -632,6 +632,7 @@ export class RightPanel {
       offDrag();
     };
     this.offDependencyQueries_abyssPrivate = this.tasks_abyssPrivate?.queries.subscribe(() => {
+      if (this.state_abyssPrivate.get('mode') === 'rules') return;
       this.refreshInspectorHistory();
       queueMicrotask(() => {
         if (this.mounted_abyssPrivate) this.dependencies_abyssPrivate.refresh();
@@ -1655,6 +1656,14 @@ export class RightPanel {
   }
 
   private render_abyssPrivate(
+    statusFocus?: TaskNodeRef,
+    controls?: readonly PlanningControlKey[],
+  ): void {
+    if (this.state_abyssPrivate.get('mode') !== 'rules')
+      this.renderInspector_abyssPrivate(statusFocus, controls);
+  }
+
+  private renderInspector_abyssPrivate(
     statusFocus?: TaskNodeRef,
     controls?: readonly PlanningControlKey[],
   ): void {

@@ -424,6 +424,7 @@
 }
 
 /* Layout mode modifiers — hide panels depending on active mode */
+.abyss-layout--rules .abyss-left,
 .abyss-layout--calendar .abyss-left,
 .abyss-layout--calendar .abyss-right,
 .abyss-layout--search .abyss-left,
@@ -437,11 +438,11 @@
    three columns would squeeze the center below 320px, the affected side pane
    becomes a keyboard-reachable overlay controlled from the center toolbar. */
 @container abyss-panel-layout (max-width: 58rem) {
-  .abyss-layout--tasks > .abyss-right:not(.is-compact-open) {
+  :is(.abyss-layout--tasks, .abyss-layout--rules) > .abyss-right:not(.is-compact-open) {
     display: none;
   }
 
-  .abyss-layout--tasks > .abyss-right.is-compact-open {
+  :is(.abyss-layout--tasks, .abyss-layout--rules) > .abyss-right.is-compact-open {
     position: absolute;
     z-index: calc(var(--layer-popover, 30) - 1);
     inset-block: var(--abyss-compact-overlay-top, var(--abyss-center-toolbar-height)) 0;
@@ -555,6 +556,7 @@ button.abyss-compact-pane-button {
   margin: 0;
 }
 
+.abyss-layout--rules button.abyss-compact-pane-button--right.is-compact-available,
 .abyss-layout--tasks button.abyss-compact-pane-button.is-compact-available {
   display: inline-flex;
 }
@@ -12404,4 +12406,168 @@ button.abyss-calendar-date[aria-pressed='true'] {
 
 .abyss-popover button.abyss-command-history-select:is(:hover, [aria-current='true']) {
   background: var(--background-modifier-hover);
+}
+
+.abyss-rule-surface,
+.abyss-rule-inspector,
+.abyss-rule-chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.abyss-rule-inspector [hidden] {
+  display: none;
+}
+
+.abyss-rule-line,
+.abyss-rule-heading,
+.abyss-rule-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
+.abyss-rule-body,
+.abyss-rule-preview,
+.abyss-rule-chat {
+  padding: var(--size-4-3);
+}
+
+.abyss-rule-heading h3,
+.abyss-rule-lane h3 {
+  font-size: var(--font-ui-small);
+  margin-block: var(--size-4-2);
+}
+
+.abyss-rule-line :is(input, select),
+.abyss-rule-surface select {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.abyss-rule-line input {
+  flex: 0 1 14rem;
+  width: 100%;
+}
+
+.abyss-rule-section,
+.abyss-rule-lane {
+  border-block-start: 1px solid var(--background-modifier-border);
+  padding-block: var(--size-4-3);
+}
+
+.abyss-rule-nested {
+  margin-inline-start: var(--size-4-3);
+}
+
+.abyss-rule-add,
+button.abyss-rule-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+}
+
+.abyss-rule-surface :is(input.abyss-rule-name, textarea.abyss-rule-description) {
+  display: block;
+  width: 100%;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding-inline: 0;
+}
+
+.abyss-rule-surface input.abyss-rule-name {
+  font-size: 1.25em;
+  font-weight: var(--font-semibold);
+}
+
+.abyss-rule-description {
+  color: var(--text-muted);
+  margin-block-end: var(--size-4-2);
+  resize: vertical;
+}
+
+.abyss-rule-row {
+  padding: var(--size-4-1);
+  border-radius: var(--radius-s);
+}
+
+.abyss-rule-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+button.abyss-rule-open {
+  height: auto;
+  min-width: 0;
+  text-align: start;
+  white-space: normal;
+}
+
+.abyss-rule-hint,
+.abyss-rule-row [data-rule-count] {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.abyss-rule-row > .abyss-rule-line {
+  margin-inline-start: auto;
+}
+
+.abyss-rule-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--size-4-2);
+}
+
+.abyss-rule-cards .abyss-rule-row {
+  display: grid;
+  border: 1px solid var(--background-modifier-border);
+  padding: var(--size-4-2);
+}
+
+.abyss-rule-lane code {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-ui-small);
+}
+
+.abyss-rule-lane mark {
+  color: inherit;
+  background: transparent;
+  border-block-end: 1px dotted var(--text-accent);
+}
+
+.abyss-rule-lane[aria-label='After'] mark {
+  border-block-end: 1px solid var(--color-green);
+}
+
+.abyss-rule-preview input,
+.abyss-rule-composer textarea {
+  width: 100%;
+}
+
+.abyss-rule-preview label {
+  display: block;
+}
+
+.abyss-rule-inspector button.is-active {
+  color: var(--text-accent);
+}
+
+.abyss-rule-chat [role='log'] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.abyss-rule-recovery,
+.abyss-rule-surface [role='alert'] {
+  color: var(--text-error);
 }

@@ -24,6 +24,7 @@ export interface PanelNavigationActions {
   openCalendar(): void;
   openCalendarView(view: CalViewType): void;
   openProjects(path?: string): void;
+  openRules(): void;
   openStatistics(): void;
   openSearch(): void;
   openQuickCapture(): void;
@@ -88,6 +89,10 @@ export class PanelNavigator implements PanelNavigationActions {
     this.openMode('calendar', () => {
       this.center.setCalendarView(view);
     });
+  }
+
+  openRules(): void {
+    this.openMode('rules');
   }
 
   openStatistics(): void {

@@ -191,8 +191,7 @@ export class LeftPanel {
   /** Rebuilds only the project section after presentation-only settings changes. */
   refreshProjectSettings(): void {
     const mode = this.state_abyssPrivate.get('mode');
-    if (mode === 'calendar' || mode === 'search' || mode === 'projects' || mode === 'statistics')
-      return;
+    if (mode !== 'tasks') return;
     const hold = this.holdInlineAdd_abyssPrivate();
     this.replaceProjectsSection_abyssPrivate();
     this.settleInlineAdd_abyssPrivate(hold);
@@ -348,7 +347,7 @@ export class LeftPanel {
       this.renderStatistics_abyssPrivate();
       return;
     }
-    if (mode === 'calendar' || mode === 'search' || mode === 'projects') return;
+    if (mode !== 'tasks') return;
 
     const allNodes = this.tasks_abyssPrivate.queries.listNodes();
     const nowMs = Date.now();

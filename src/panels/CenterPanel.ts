@@ -2500,7 +2500,13 @@ export class CenterPanel {
       this.state_abyssPrivate.on('selectedList', () => {
         this.handleSelectedListChanged_abyssPrivate();
       }),
-      this.state_abyssPrivate.on('mode', (_mode, previous) => {
+      this.state_abyssPrivate.on('mode', (mode, previous) => {
+        if (mode === 'rules') {
+          this.prepareRender_abyssPrivate(mode);
+          this.destroyProjectsPanel_abyssPrivate();
+          this.prepareNonCalendarRoot_abyssPrivate();
+          this.el.removeClass('abyss-center--projects');
+        }
         this.resetTimelineFocus_abyssPrivate = true;
         if (previous === 'statistics') this.statistics_abyssPrivate?.unmount();
         this.wholeCardFocus_abyssPrivate = null;
@@ -2916,6 +2922,7 @@ export class CenterPanel {
       this.statistics_abyssPrivate?.render(this.el);
       return;
     }
+    if (this.state_abyssPrivate.get('mode') === 'rules') return;
     if (reason === 'projects') this.cancelListActivation_abyssPrivate?.();
     if (this.refreshMountedProjects_abyssPrivate(this.state_abyssPrivate.get('mode'))) return;
     if (this.taskSearch_abyssPrivate.refresh(reason)) return;
@@ -3045,6 +3052,7 @@ export class CenterPanel {
 
   private render_abyssPrivate(): void {
     const mode = this.state_abyssPrivate.get('mode');
+    if (mode === 'rules') return;
     if (mode === 'statistics' && this.statistics_abyssPrivate !== undefined) {
       if (this.el.querySelector('.abyss-statistics') === null) {
         this.beginTaskCardRender_abyssPrivate();

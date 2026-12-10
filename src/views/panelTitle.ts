@@ -54,6 +54,8 @@ export function panelTitle(mode: ViewMode, listTitle: () => string, projectPath?
       return 'Calendar';
     case 'projects':
       return projectPath === undefined ? 'Projects' : noteNameOfPath(projectPath);
+    case 'rules':
+      return 'Rules';
     case 'statistics':
       return 'Analysis';
     case 'search':

@@ -103,6 +103,7 @@ export class CompactPaneAccess {
   }
 
   selectionChanged(hasSelection: boolean): void {
+    if (this.#options.mode() === 'rules') return;
     if (hasSelection) this.open('right', false);
     if (!hasSelection && this.#compactPaneOpen === 'right') this.close(false);
   }
@@ -327,7 +328,7 @@ export class CompactPaneAccess {
     activePane.addClass('is-compact-open');
     inactivePane.removeClass('is-compact-open');
     this.#setCompactPaneButtonState(elements.leftButton, this.#leftName(), pane === 'left');
-    this.#setCompactPaneButtonState(elements.rightButton, 'task details', pane === 'right');
+    this.#setCompactPaneButtonState(elements.rightButton, this.#rightName(), pane === 'right');
     if (this.#compactPaneOpen !== pane || reason === 'button') this.#compactPaneOpenReason = reason;
     this.#compactPaneOpen = pane;
     if (moveFocus) activePane.focus({ preventScroll: true });
@@ -352,7 +353,7 @@ export class CompactPaneAccess {
     elements.left.removeClass('is-compact-open');
     elements.right.removeClass('is-compact-open');
     this.#setCompactPaneButtonState(elements.leftButton, this.#leftName(), false);
-    this.#setCompactPaneButtonState(elements.rightButton, 'task details', false);
+    this.#setCompactPaneButtonState(elements.rightButton, this.#rightName(), false);
     if (restoreFocus && pane !== null) {
       const button = pane === 'left' ? elements.leftButton : elements.rightButton;
       if (button.isConnected) button.focus({ preventScroll: true });
@@ -377,13 +378,31 @@ export class CompactPaneAccess {
     this.#openNewlyCollapsedTaskDetails(wasRightCollapsed);
   }
 
+  #rightName(): string {
+    return this.#options.mode() === 'rules' ? 'task preview and chat' : 'task details';
+  }
+
   #leftName(): string {
     return this.#options.mode() === 'statistics' ? 'Analysis navigation' : 'task lists';
+  }
+
+  #syncRightLabel(elements: CompactPaneAccessElements): void {
+    const label = elements.right.getAttribute('aria-labelledby');
+    if (label !== null)
+      elements.layout.ownerDocument
+        .getElementById(label)
+        ?.setText(this.#options.mode() === 'rules' ? 'Task preview and chat' : 'Task details');
+    this.#setCompactPaneButtonState(
+      elements.rightButton,
+      this.#rightName(),
+      this.#compactPaneOpen === 'right',
+    );
   }
 
   #syncButtonAvailability(): void {
     const elements = this.#compactPaneElements;
     if (elements !== undefined) {
+      this.#syncRightLabel(elements);
       const labelId = elements.left.getAttribute('aria-labelledby');
       if (labelId !== null)
         elements.layout.ownerDocument
@@ -397,7 +416,7 @@ export class CompactPaneAccess {
     }
     this.#compactPaneElements?.leftButton.toggleClass(
       'is-compact-available',
-      this.#compactLeftCollapsed && !this.#projectDashboard(),
+      this.#compactLeftCollapsed && !this.#projectDashboard() && this.#options.mode() !== 'rules',
     );
     this.#compactPaneElements?.rightButton.toggleClass(
       'is-compact-available',
@@ -445,7 +464,9 @@ export class CompactPaneAccess {
   #allowsPane(pane: CompactPane): boolean {
     const mode = this.#options.mode();
     return (
-      mode === 'tasks' || mode === 'statistics' || (pane === 'right' && this.#projectDashboard())
+      mode === 'tasks' ||
+      mode === 'statistics' ||
+      (pane === 'right' && (mode === 'rules' || this.#projectDashboard()))
     );
   }
 

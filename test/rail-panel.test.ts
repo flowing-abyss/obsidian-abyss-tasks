@@ -18,6 +18,7 @@ describe('RailPanel', () => {
       openCalendar: vi.fn(),
       openCalendarView: vi.fn(),
       openProjects: vi.fn(),
+      openRules: vi.fn(),
       openStatistics: vi.fn(),
       openSearch: vi.fn(),
       openQuickCapture: vi.fn(),
@@ -143,7 +144,7 @@ describe('RailPanel', () => {
     navigation.openStatistics = () => {
       state.set('mode', 'statistics');
     };
-    const panel = new RailPanel(state, { setting: {} }, navigation, true);
+    const panel = new RailPanel(state, { setting: {} }, navigation, { statistics: true });
     const host = freshContainer();
     panel.mount(host);
     try {

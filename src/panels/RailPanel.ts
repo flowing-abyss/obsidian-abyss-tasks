@@ -12,6 +12,7 @@ const ITEMS: RailItem[] = [
   { mode: 'tasks', icon: 'list-checks', label: 'Tasks' },
   { mode: 'calendar', icon: 'calendar-days', label: 'Calendar' },
   { mode: 'projects', icon: 'folder-kanban', label: 'Projects' },
+  { mode: 'rules', icon: 'workflow', label: 'Rules' },
   { mode: 'statistics', icon: 'chart-no-axes-combined', label: 'Analysis' },
   { mode: 'search', icon: 'search', label: 'Search' },
 ];
@@ -36,7 +37,7 @@ export class RailPanel {
       };
     },
     private readonly navigation?: PanelNavigationActions,
-    private readonly statisticsAvailable = false,
+    private readonly modes: { statistics?: boolean; rules?: boolean } = {},
   ) {}
 
   mount(container: HTMLElement): void {
@@ -69,7 +70,8 @@ export class RailPanel {
 
     const topGroup = this.el.createDiv({ cls: 'abyss-rail-top' });
     for (const item of ITEMS) {
-      if (item.mode === 'statistics' && !this.statisticsAvailable) continue;
+      if (item.mode === 'rules' && this.modes.rules !== true) continue;
+      if (item.mode === 'statistics' && this.modes.statistics !== true) continue;
       const btn = topGroup.createEl('button', {
         cls: `abyss-rail-btn${mode === item.mode ? ' is-active' : ''}`,
         attr: { 'aria-label': item.label },
@@ -108,7 +110,7 @@ export class RailPanel {
     observer.observe(modal.ownerDocument.body, { childList: true, subtree: true });
   }
 
-  private openSettingsTab(): HTMLElement | undefined {
+  openSettingsTab(): HTMLElement | undefined {
     this.app.setting?.open?.();
     this.app.setting?.openTabById?.('abyss-tasks');
     return this.app.setting?.modalEl;
@@ -128,11 +130,15 @@ export class RailPanel {
   }
 
   private openMode(mode: ViewMode): void {
-    if (mode === 'tasks') this.navigation?.openTasks();
-    else if (mode === 'calendar') this.navigation?.openCalendar();
-    else if (mode === 'statistics') this.navigation?.openStatistics();
-    else if (mode === 'projects') this.navigation?.openProjects();
-    else this.navigation?.openSearch();
+    const action = {
+      tasks: 'openTasks',
+      calendar: 'openCalendar',
+      rules: 'openRules',
+      statistics: 'openStatistics',
+      projects: 'openProjects',
+      search: 'openSearch',
+    } as const;
+    this.navigation?.[action[mode]]();
   }
 
   private disposeSettingsLifecycle(): void {

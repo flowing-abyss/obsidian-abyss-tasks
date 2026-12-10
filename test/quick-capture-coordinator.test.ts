@@ -146,7 +146,11 @@ describe('QuickCaptureCoordinator', () => {
   it('keeps compact overlays below the retained task header without a dedicated controls row', () => {
     expect(declarationsFor('.abyss-layout')).not.toContain('--abyss-compact-controls-height');
     expect(declarationsFor('.abyss-compact-pane-controls')).toBe('');
-    expect(declarationsFor('.abyss-layout--tasks > .abyss-right.is-compact-open')).toContain(
+    expect(
+      declarationsFor(
+        ':is(.abyss-layout--tasks, .abyss-layout--rules) > .abyss-right.is-compact-open',
+      ),
+    ).toContain(
       'inset-block: var(--abyss-compact-overlay-top, var(--abyss-center-toolbar-height)) 0',
     );
     expect(
@@ -194,13 +198,13 @@ describe('QuickCaptureCoordinator', () => {
     expect(surfaceRules).toContain('var(--background-modifier-border)');
     expect(surfaceRules).not.toMatch(/#[\da-f]{3,8}|(?:rgb|hsl)a?\(/iu);
     expect(css).toMatch(
-      /@container\s+abyss-panel-layout\s*\(max-width:\s*58rem\)[\s\S]*?\.abyss-layout--tasks\s*>\s*\.abyss-right:not\(\.is-compact-open\)\s*\{[\s\S]*?display:\s*none/u,
+      /@container\s+abyss-panel-layout\s*\(max-width:\s*58rem\)[\s\S]*?:is\(\.abyss-layout--tasks,\s*\.abyss-layout--rules\)\s*>\s*\.abyss-right:not\(\.is-compact-open\)\s*\{[\s\S]*?display:\s*none/u,
     );
     expect(css).toMatch(
       /@container\s+abyss-panel-layout\s*\(max-width:\s*38rem\)[\s\S]*?:is\(\.abyss-layout--tasks,\s*\.abyss-layout--statistics\)\s*>\s*\.abyss-left:not\(\.is-compact-open\)\s*\{[\s\S]*?display:\s*none/u,
     );
     expect(css).toMatch(
-      /\.abyss-layout--tasks\s*>\s*\.abyss-(?:left|right)\.is-compact-open\s*\{[\s\S]*?position:\s*absolute[\s\S]*?z-index:/u,
+      /:is\(\.abyss-layout--tasks,\s*\.abyss-layout--rules\)\s*>\s*\.abyss-right\.is-compact-open\s*\{[\s\S]*?position:\s*absolute[\s\S]*?z-index:/u,
     );
     expect(css).toMatch(
       /\.abyss-layout--tasks\s+button\.abyss-compact-pane-button\.is-compact-available\s*\{\s*display:\s*inline-flex/u,

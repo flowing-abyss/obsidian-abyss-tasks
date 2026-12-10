@@ -28,7 +28,7 @@ export type CaptureContext =
     }
   | {
       readonly type: 'default';
-      readonly source: 'projects' | 'search' | 'statistics';
+      readonly source: 'projects' | 'search' | 'rules' | 'statistics';
     };
 
 export interface CaptureTarget {

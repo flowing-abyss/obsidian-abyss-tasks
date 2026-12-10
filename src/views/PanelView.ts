@@ -9,8 +9,10 @@ import { LeftPanel } from '../panels/LeftPanel';
 import { RailPanel } from '../panels/RailPanel';
 import { RightPanel } from '../panels/RightPanel';
 import { initialCalendarView } from '../panels/calendar/calendarPolicy';
+import { RulesSurface, type RulesSurfaceState } from '../panels/rules/RulesSurface';
 import { ProjectManager } from '../projects/ProjectManager';
 import { ProjectStore } from '../projects/ProjectStore';
+import type { RulesPanelServices } from '../rules/RulesPanelServices';
 import { latestSettingsSaveRevision } from '../settings/settingsSaveRevision';
 import type { ShortcutActionId } from '../settings/shortcuts';
 import type { CalendarSettings } from '../settings/types';
@@ -160,6 +162,7 @@ type PanelViewDependencies = [
   statisticsSource?: TaskStatisticsSource,
   taskInputServices?: TaskInputServices,
   command?: PanelCommandServices,
+  rules?: RulesPanelServices,
 ];
 
 function hasFinitePositiveBounds(bounds: DOMRect): boolean {
@@ -258,6 +261,10 @@ export class PanelView extends ItemView {
 
   private readonly statisticsSource_abyssPrivate: TaskStatisticsSource | undefined;
 
+  private readonly rules_abyssPrivate: RulesPanelServices | undefined;
+  private rulesState_abyssPrivate: RulesSurfaceState | undefined = undefined;
+  private rulesSurface_abyssPrivate: RulesSurface | undefined = undefined;
+  private inspectorContent_abyssPrivate: DocumentFragment | undefined = undefined;
   private readonly command_abyssPrivate: PanelCommandServices | undefined;
 
   private readonly taskInputServices_abyssPrivate: TaskInputServices | undefined;
@@ -278,8 +285,10 @@ export class PanelView extends ItemView {
       statisticsSource,
       taskInputServices,
       command,
+      rules,
     ] = dependencies;
     this.command_abyssPrivate = command;
+    this.rules_abyssPrivate = rules;
     this.statisticsSource_abyssPrivate = statisticsSource;
     this.taskInputServices_abyssPrivate = taskInputServices;
     this.settings_abyssPrivate = settings;
@@ -416,7 +425,7 @@ export class PanelView extends ItemView {
     this.registerWorkspaceUpdates_abyssPrivate();
     this.mountPanels_abyssPrivate(elements);
     this.initializeCapture_abyssPrivate(elements, selectionTasks);
-    this.subscribeToState_abyssPrivate(elements.layout);
+    this.subscribeToState_abyssPrivate(elements);
     this.subscribeToQueries_abyssPrivate();
     this.refreshHostHeader_abyssPrivate();
     this.watchPhoneKeyboard_abyssPrivate();
@@ -808,6 +817,17 @@ export class PanelView extends ItemView {
     };
   }
 
+  private createRail_abyssPrivate(): void {
+    this.rail_abyssPrivate = new RailPanel(
+      this.state_abyssPrivate,
+      this.app as never,
+      this.panelNavigation_abyssPrivate,
+      {
+        statistics: this.statisticsSource_abyssPrivate !== undefined,
+        rules: this.rules_abyssPrivate !== undefined,
+      },
+    );
+  }
   private createPanels_abyssPrivate(
     selectionTasks: TaskApplicationApi & TaskCaptureApplicationApi,
     projectStore: ProjectStore,
@@ -825,12 +845,7 @@ export class PanelView extends ItemView {
       interactionOwnership: this.interactionRegistry_abyssPrivate,
       timeTracking,
     };
-    this.rail_abyssPrivate = new RailPanel(
-      this.state_abyssPrivate,
-      this.app as never,
-      this.panelNavigation_abyssPrivate,
-      this.statisticsSource_abyssPrivate !== undefined,
-    );
+    this.createRail_abyssPrivate();
     this.center_abyssPrivate = new CenterPanel({
       ...shared,
       statisticsSource: this.statisticsSource_abyssPrivate,
@@ -923,6 +938,7 @@ export class PanelView extends ItemView {
 
   private registerProjectUpdates_abyssPrivate(projectStore: ProjectStore): void {
     this.projectStoreUnsub_abyssPrivate = projectStore.onUpdate(() => {
+      if (this.state_abyssPrivate.get('mode') === 'rules') return;
       this.left_abyssPrivate.refresh();
       this.center_abyssPrivate.refresh('projects');
     });
@@ -1251,7 +1267,40 @@ export class PanelView extends ItemView {
     }
   }
 
-  private subscribeToState_abyssPrivate(layout: HTMLElement): void {
+  private syncRulesSurface_abyssPrivate(elements: PanelLayoutElements, active: boolean): void {
+    if (!active && this.rulesSurface_abyssPrivate !== undefined) {
+      this.rulesState_abyssPrivate = this.rulesSurface_abyssPrivate.state;
+      this.rulesSurface_abyssPrivate.dispose();
+      this.rulesSurface_abyssPrivate = undefined;
+      if (this.inspectorContent_abyssPrivate !== undefined)
+        elements.right.replaceChildren(this.inspectorContent_abyssPrivate);
+      this.inspectorContent_abyssPrivate = undefined;
+      return;
+    }
+    const services = this.rules_abyssPrivate;
+    if (!active || services === undefined || this.rulesSurface_abyssPrivate !== undefined) return;
+    const saved = elements.right.ownerDocument.createDocumentFragment();
+    saved.append(...elements.right.childNodes);
+    this.inspectorContent_abyssPrivate = saved;
+    this.rulesSurface_abyssPrivate = new RulesSurface({
+      app: this.app,
+      center: elements.center,
+      right: elements.right,
+      services,
+      ...(this.rulesState_abyssPrivate === undefined
+        ? {}
+        : { state: this.rulesState_abyssPrivate }),
+      header: (header, controls) => {
+        this.compactPaneAccess_abyssPrivate.attachHeader(header, controls);
+      },
+      configure: () => {
+        this.rail_abyssPrivate.openSettingsTab();
+      },
+    });
+  }
+
+  private subscribeToState_abyssPrivate(elements: PanelLayoutElements): void {
+    const { layout } = elements;
     const syncDashboard = (): void => {
       layout.toggleClass(
         'abyss-layout--project-dashboard',
@@ -1262,6 +1311,7 @@ export class PanelView extends ItemView {
     const offMode = this.state_abyssPrivate.on('mode', (mode) => {
       layout.className = `abyss-layout abyss-layout--${mode}`;
       syncDashboard();
+      this.syncRulesSurface_abyssPrivate(elements, mode === 'rules');
       this.compactPaneAccess_abyssPrivate.modeChanged(mode);
       this.refreshHostHeader_abyssPrivate();
     });
@@ -1324,12 +1374,16 @@ export class PanelView extends ItemView {
     }
   }
 
+  private refreshQuerySurfaces_abyssPrivate(): void {
+    if (this.state_abyssPrivate.get('mode') === 'rules') return;
+    this.rebaseRetiredDiscoveredPrefix_abyssPrivate();
+    this.left_abyssPrivate.refresh();
+    if (this.state_abyssPrivate.get('mode') !== 'calendar')
+      this.center_abyssPrivate.refresh('source');
+  }
   private subscribeToQueries_abyssPrivate(): void {
     this.queryUnsub_abyssPrivate = this.queries_abyssPrivate.subscribe((event) => {
-      this.rebaseRetiredDiscoveredPrefix_abyssPrivate();
-      this.left_abyssPrivate.refresh();
-      if (this.state_abyssPrivate.get('mode') !== 'calendar')
-        this.center_abyssPrivate.refresh('source');
+      this.refreshQuerySurfaces_abyssPrivate();
       const stack = this.state_abyssPrivate.get('taskStack');
       if (stack.length === 0) return;
       const root = stack[0];
@@ -1403,6 +1457,10 @@ export class PanelView extends ItemView {
   }
 
   private destroyOwnedViews_abyssPrivate(): void {
+    this.rulesState_abyssPrivate = undefined;
+    this.rulesSurface_abyssPrivate?.dispose();
+    this.rulesSurface_abyssPrivate = undefined;
+    this.inspectorContent_abyssPrivate = undefined;
     this.creationPresentation_abyssPrivate?.destroy();
     this.creationPresentation_abyssPrivate = undefined;
     this.railTracking_abyssPrivate?.destroy();
