@@ -29,8 +29,8 @@ const labels: Record<string, string> = {
   setDuration: 'Set duration',
   setText: 'Set text',
   replace: 'Replace matched text',
-  startTimer: 'Start timer if idle',
-  stopTimer: 'Stop own timer',
+  startTimer: 'Start timer',
+  stopTimer: 'Stop timer',
   archive: 'Archive task',
 };
 const menuLabel = (name: string) => labels[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
@@ -51,15 +51,15 @@ export async function waitFor<T>(
     await pause(24);
   }
 }
-export function selectField(el: Element | undefined): el is HTMLSelectElement {
-  return el?.tagName === 'SELECT';
+export function selectField(el: Element | undefined): el is HTMLButtonElement {
+  return el?.matches('button.abyss-rule-choice') === true;
 }
 function textField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
   return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
 }
 export function valueField(
   el: Element,
-): el is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement {
+): el is HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement {
   return selectField(el) || textField(el);
 }
 export function shown(el: Element | null | undefined): el is HTMLElement {
@@ -72,15 +72,28 @@ export const panel = () => {
   ensure(p, 'Open Abyss Tasks panel is missing');
   return p;
 };
+function nameText(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"],[hidden]')) hidden.remove();
+  return copy.textContent?.trim() ?? '';
+}
 export const accessible = (el: Element) =>
-  el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent?.trim() || '';
+  el
+    .getAttribute('aria-labelledby')
+    ?.split(' ')
+    .map((id) => el.ownerDocument.getElementById(id)?.textContent)
+    .join(' ')
+    .trim() ||
+  el.getAttribute('aria-label') ||
+  nameText(el);
+const controlLabel = (el: Element) => el.getAttribute('data-rule-control') ?? accessible(el);
 export function named(
   host: ParentNode,
   label: string,
   selector = 'button,[role="button"],input,select,textarea,[role="switch"],[role="tab"]',
 ): HTMLElement | undefined {
   return Array.from(host.querySelectorAll(selector)).find(
-    (e) => shown(e) && accessible(e) === label,
+    (e) => shown(e) && controlLabel(e) === label,
   ) as HTMLElement | undefined;
 }
 export async function control(label: string, host: () => ParentNode = panel): Promise<HTMLElement> {
@@ -117,17 +130,17 @@ export async function press(label: string, host: () => ParentNode = panel) {
 export async function pick(label: string, value: string, host: () => ParentNode = panel) {
   const field = await control(label, host);
   ensure(selectField(field), 'Expected select for ' + label);
-  ensure(
-    [...field.options].some((o) => o.value === value),
-    label +
-      ' lacks option ' +
-      JSON.stringify(value) +
-      '; actual ' +
-      JSON.stringify([...field.options].map((o) => [o.value, o.text])),
+  click(field);
+  const option = await waitFor(
+    () =>
+      [
+        ...ownerDocument.querySelectorAll<HTMLButtonElement>(
+          '.abyss-rule-picker .abyss-view-state-option',
+        ),
+      ].find((o) => shown(o) && o.value === value),
+    label + ' option ' + value,
   );
-  field.focus({ preventScroll: true });
-  field.value = value;
-  field.dispatchEvent(new Event('change', { bubbles: true }));
+  click(option);
   await pause(16);
 }
 export async function typeValue(label: string, value: string, host: () => ParentNode = panel) {
@@ -146,6 +159,9 @@ export async function typeValue(label: string, value: string, host: () => Parent
 export async function menuItem(label: string) {
   const item = await waitFor(
     () =>
+      [...ownerDocument.querySelectorAll('.abyss-rule-picker .abyss-view-state-option')].find(
+        (el) => shown(el) && el.textContent?.trim() === label,
+      ) ??
       [...ownerDocument.querySelectorAll('.menu')]
         .filter(shown)
         .flatMap((menu) => [...menu.querySelectorAll('.menu-item:not(.is-disabled)')])
@@ -188,7 +204,8 @@ function thenSection() {
 }
 function ourNodeControl(parentId: string, label: string) {
   return [...node(parentId).querySelectorAll('button')].find(
-    (b) => accessible(b) === label && b.closest('[data-rule-node]') === node(parentId) && shown(b),
+    (b) =>
+      controlLabel(b) === label && b.closest('[data-rule-node]') === node(parentId) && shown(b),
   );
 }
 const allNodeIds = () => new Set([...panel().querySelectorAll('[data-rule-node]')].map(nodeId));
@@ -202,7 +219,7 @@ async function addNode(parentId: string, menuName: string, entry: string) {
   click(b);
   if (!directGroup) {
     const picker = await waitFor(
-      () => [...ownerDocument.querySelectorAll('[aria-label="Choose a field"]')].find(shown),
+      () => [...ownerDocument.querySelectorAll('.abyss-rule-picker[role="dialog"]')].find(shown),
       'field picker',
     );
     await typeValue('Search fields', entry, () => picker);
@@ -238,7 +255,7 @@ async function writeCondition(
   ids.set(conditional.id, id);
   const area = () => node(id);
   if (conditional.kind === 'group') {
-    await press('Match ' + conditional.match, area);
+    await press(menuLabel(conditional.match), area);
     for (const child of conditional.children) await writeCondition(id, child, ids);
   } else if (conditional.kind === 'related') {
     await pick('Related tasks', conditional.relation, area);
@@ -304,7 +321,7 @@ export async function author(def: RuleDefinition, description: string) {
   await typeValue('Rule description', description);
   const root = nodeId(whenSection()),
     ids = new Map<string, string>([[def.when.id, root]]);
-  await press('Match ' + def.when.match, () => node(root));
+  await press(menuLabel(def.when.match), () => node(root));
   for (const cond of def.when.children) await writeCondition(root, cond, ids);
   for (const action of def.then) await writeAction(action, ids);
   return Object.fromEntries(ids);

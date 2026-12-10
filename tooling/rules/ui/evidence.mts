@@ -119,6 +119,7 @@ export async function screenshot(cfg: Config, name: string) {
       return {
         tag: el.tagName.toLowerCase(),
         label: accessible(el),
+        control: el.getAttribute('data-rule-control') ?? undefined,
         value: valueField(el) ? el.value : undefined,
         checked: el.getAttribute('aria-checked') ?? undefined,
         pressed: el.getAttribute('aria-pressed') ?? undefined,
@@ -130,7 +131,7 @@ export async function screenshot(cfg: Config, name: string) {
   const shortDescription =
     name === 'rules-editor-constrained'
       ? requireValue(
-          root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Rule description"]'),
+          root.querySelector<HTMLTextAreaElement>('textarea[data-rule-control="Rule description"]'),
           'Missing constrained rule description',
         )
       : undefined;
@@ -146,6 +147,13 @@ export async function screenshot(cfg: Config, name: string) {
     center: root.querySelector<HTMLElement>('.abyss-rule-surface')?.innerText,
     inspector: inspector && shown(inspector) ? inspector.innerText : undefined,
     controls,
+    menus: [...ownerDocument.querySelectorAll('.abyss-rule-picker')].filter(shown).map((menu) => ({
+      name: accessible(menu),
+      sectionNames: [...menu.querySelectorAll('.abyss-rule-hint')].map((h) => h.textContent),
+      options: [...menu.querySelectorAll<HTMLButtonElement>('.abyss-view-state-option')].map(
+        (b) => ({ value: b.value, name: accessible(b), selected: b.getAttribute('aria-pressed') }),
+      ),
+    })),
     descriptionGeometry,
     alerts: [...root.querySelectorAll<HTMLElement>('[role="alert"]')]
       .map((e) => e.innerText)
@@ -168,7 +176,11 @@ export async function screenshot(cfg: Config, name: string) {
 export async function constrained(cfg: Config, action: () => Promise<void>) {
   guard(cfg);
   const debug = remote.getCurrentWebContents().debugger;
+  const opened = [application.workspace.leftSplit, application.workspace.rightSplit].filter(
+    (dock) => !dock.collapsed,
+  );
   try {
+    for (const dock of opened) dock.collapse();
     await debug.sendCommand('Emulation.setDeviceMetricsOverride', {
       width: 390,
       height: 900,
@@ -176,10 +188,15 @@ export async function constrained(cfg: Config, action: () => Promise<void>) {
       mobile: false,
     });
     await waitFor(() => innerWidth === 390, '390px viewport');
+    await waitFor(
+      () => panel().getBoundingClientRect().width >= 330,
+      '390px viewport with the host sidebars closed',
+    );
     await pause(180);
     await action();
   } finally {
     await debug.sendCommand('Emulation.clearDeviceMetricsOverride');
+    for (const dock of opened) dock.expand();
     await pause(150);
   }
 }

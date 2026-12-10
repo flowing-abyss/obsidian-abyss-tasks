@@ -1,3 +1,4 @@
+import type { MarkdownView } from 'obsidian';
 import { ruleExamples } from '../../../src/rules/ruleExamples';
 import type { RuleFile } from '../../../src/rules/ruleFile';
 import {
@@ -45,6 +46,7 @@ import {
   type Recipe,
 } from './evidence.mts';
 import {
+  accessible,
   author,
   click,
   control,
@@ -144,8 +146,40 @@ async function captureCleanExample(cfg: Config) {
   const entry = requiredRule(rule.name);
   verifyAuthored(rule, entry.definition, ids);
   ensure(!entry.enabled, 'The example for screenshots must stay disabled');
+  const desired = await control('Desired status');
+  ensure(
+    accessible(desired).startsWith('Desired status ') &&
+      !desired.hasAttribute('aria-label') &&
+      !desired.hasAttribute('title'),
+    'Status picker must announce its field and selected value without a repeated hover label',
+  );
+  click(desired);
+  const menu = await waitFor(
+    () => [...ownerDocument.querySelectorAll('.abyss-rule-picker[role="dialog"]')].find(shown),
+    'status choices',
+  );
+  const options = [...menu.querySelectorAll<HTMLButtonElement>('.abyss-view-state-option')];
+  const statuses = plugin().ruleStatuses();
+  ensure(
+    statuses.length > 0 &&
+      options.length > statuses.length &&
+      statuses.every(
+        (status, i) =>
+          options[i]?.value === 'symbol:' + status.symbol &&
+          accessible(requireValue(options[i], 'configured status')) ===
+            status.name + ' [' + status.symbol + ']',
+      ) &&
+      options.slice(statuses.length).every((o) => o.value.startsWith('category:')),
+    'Configured statuses and category defaults are out of order',
+  );
+  await screenshot(cfg, 'desktop-status-choices');
+  ownerDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await waitFor(
+    () => !menu.isConnected && desired === ownerDocument.activeElement,
+    'status picker returned focus',
+  );
   await press('Task preview');
-  await waitFor(() => panel().querySelector('[aria-label="After"] mark'), 'clean example preview');
+  await waitFor(() => panel().querySelector('[data-side="after"] ins'), 'clean example preview');
   await screenshot(cfg, 'rules-editor-desktop');
   await constrained(cfg, async () => {
     await control('Show task preview and chat');
@@ -197,7 +231,7 @@ export function authorRecipes(cfg: Config) {
       if (index === 4) {
         await press('Task preview');
         await waitFor(
-          () => panel().querySelector('.abyss-rule-lane[aria-label="After"]'),
+          () => panel().querySelector('.abyss-rule-lane[data-side="after"]'),
           'nested preview',
         );
         await screenshot(cfg, 'desktop-nested-editor');
@@ -289,7 +323,17 @@ export function exerciseRecipes(cfg: Config) {
         await awaitSources(c, env, p, true);
         const before = inventory(c, env),
           rule = requireValue(authored.recipes[index], c.id);
-        await press('Enable ' + c.definition.name);
+        click(await control('Enable ' + c.definition.name));
+        if (index === 0) {
+          click(requireValue(named(panel(), 'Run all rules'), 'Run all beside Enable'));
+          await waitFor(
+            () =>
+              [...ownerDocument.querySelectorAll('.notice')].some(
+                (notice) => notice.textContent === '1 confirmed run.',
+              ),
+            'manual run joined the pending enable',
+          );
+        }
         await waitFor(() => byName(c.definition.name)?.enabled, 'enabled UI switch');
         await settled(cfg, c);
         const after = inventory(c, env),
@@ -323,7 +367,7 @@ export function exerciseRecipes(cfg: Config) {
             );
         const badge = panel().querySelector('[data-rule-count="' + CSS.escape(rule.ruleId) + '"]');
         ensure(
-          badge?.textContent === String(count) + (count === 1 ? ' fix' : ' fixes'),
+          badge?.textContent === String(count) + (count === 1 ? ' run' : ' runs'),
           'Collection counter mismatched',
         );
         results.push({ recipe: c.id, targets: count, markdownFiles: Object.keys(after) });
@@ -348,6 +392,89 @@ export function exerciseRecipes(cfg: Config) {
     );
     return { recipes: results, repeat };
   });
+}
+async function checkVaultEvidence(cfg: Config, scope: string) {
+  const file = scope + '/Preview paging.md';
+  const local = path.join(cfg.vault, file);
+  const tasks = Array.from({ length: 43 }, (_, i) => 'прочитать страницу ' + String(i + 1));
+  const markdown = tasks.map((title) => '- [ ] ' + title + ' #matrix-subject').join('\n') + '\n';
+  const note = await application.vault.create(file, markdown);
+  const initialTime = fs.statSync(local, { bigint: true }).mtimeNs;
+  const expected = '44 matching · 43 would change';
+  try {
+    const dryRun = await waitFor(() => {
+      const details = panel().querySelector<HTMLDetailsElement>('.abyss-rule-dry-run');
+      return details?.querySelector('summary')?.textContent?.includes(expected) && details;
+    }, expected);
+    const rows = () => [...dryRun.querySelectorAll<HTMLElement>('.abyss-statistics-evidence-row')];
+    const summary = requireValue(dryRun.querySelector('summary'), 'dry run disclosure');
+    ensure(rows().length === 0, 'Collapsed preview mounted results');
+    click(summary);
+    await waitFor(() => rows().length === 41, '40 changes and one already satisfied match');
+    await screenshot(cfg, 'vault-dry-run');
+    await press('Load more', () => dryRun);
+    ensure(rows().length === 44, 'Missing evidence after pagination');
+    click(summary);
+    await waitFor(() => rows().length === 0, 'collapsed evidence released rows');
+    click(summary);
+    await waitFor(() => rows().length === 41, 'reopened first page');
+    await press('Load more', () => dryRun);
+    const editor = requireValue(
+      application.workspace
+        .getLeavesOfType('task-calendar-panel')
+        .find((l) => l.view.containerEl.contains(dryRun)),
+      'source editor leaf',
+    );
+    const last = requireValue(tasks[42], 'last task title');
+    const button = await control(last, () => dryRun);
+    click(button);
+    const leaf = await waitFor(
+      () =>
+        application.workspace
+          .getLeavesOfType('markdown')
+          .find((candidate) => candidate.view.getState()['file'] === file),
+      'preview opened the current native note',
+    );
+    try {
+      const view = leaf.view as MarkdownView;
+      await waitFor(
+        () => view.editor.getCursor().line === 42 || view.getEphemeralState()['line'] === 42,
+        'source navigation to line 43',
+      );
+    } finally {
+      leaf.detach();
+      await application.workspace.revealLeaf(editor);
+      application.workspace.setActiveLeaf(editor, { focus: true });
+    }
+    await waitFor(
+      () =>
+        shown(editor.view.containerEl) &&
+        editor.view.containerEl.querySelector('.abyss-rule-dry-run'),
+      'dry run after source navigation',
+    );
+    ensure(
+      fs.readFileSync(local, 'utf8') === markdown &&
+        fs.statSync(local, { bigint: true }).mtimeNs === initialTime,
+      'Evidence modified the source',
+    );
+    save(cfg, 'vault-evidence', {
+      count: expected,
+      firstPageRows: 41,
+      expandedRows: 44,
+      source: file,
+      openedLine: 43,
+      mtimeNs: String(initialTime),
+    });
+  } finally {
+    await application.vault.delete(note);
+  }
+  await waitFor(
+    () =>
+      panel()
+        .querySelector('.abyss-rule-dry-run summary')
+        ?.textContent?.includes('1 matching · 0 would change'),
+    'evidence refreshed after deletion',
+  );
 }
 export function interactionChecks(cfg: Config) {
   return phase(cfg, 'interaction', async () => {
@@ -380,58 +507,66 @@ export function interactionChecks(cfg: Config) {
       () => byName('Disposable filtered rule')?.definition.groupId === authored.group,
       'new row group from filter',
     );
-    await press('Delete Disposable filtered rule');
-    await waitFor(() => !byName('Disposable filtered rule') && saved(), 'deleted filtered rule');
-    await pick('Group filter', '');
+    const disposable = 'Disposable filtered rule';
+    await openRule(disposable);
+    async function newGroup(name: string) {
+      await pick('Rule group', '$new');
+      await typeValue('Group name', name, modal);
+      await press('Create group', modal);
+      return await waitFor(
+        () => saved() && plugin().rulesStore.state.groups.find((g) => g.name === name)?.id,
+        name,
+      );
+    }
+    const movedGroup = await newGroup('Only member will move');
+    await pick('Rule group', authored.group);
+    await waitFor(
+      () => saved() && storedFile(cfg).groups.every((g) => g.id !== movedGroup),
+      'empty group pruned after moving sole member',
+    );
+    const deletedGroup = await newGroup('Only member will be deleted');
+    await press('Back to rules');
+    await pick('Group filter', deletedGroup);
+    await press('Delete ' + disposable);
+    await waitFor(
+      () =>
+        !byName(disposable) &&
+        saved() &&
+        storedFile(cfg).groups.every((g) => g.id !== deletedGroup),
+      'deleted last member and its group',
+    );
+    ensure(
+      (await inputValue('Group filter')) === '',
+      'Removing the selected group did not return to all rules',
+    );
+    save(cfg, 'empty-groups', { movedGroup, deletedGroup, remaining: storedFile(cfg).groups });
     await press('List');
     ensure((await control('List')).getAttribute('aria-pressed') === 'true', 'List not selected');
     await screenshot(cfg, 'desktop-list');
-    updates(cfg, 'Testing preview edits and active autosave');
+    updates(cfg, 'Testing vault dry run and active autosave');
     const first = requireValue(recipes[0], 'first recipe');
     await openRule(first.definition.name);
     await press('Task preview');
     await waitFor(
       () =>
-        panel().querySelector('[aria-label="Before"] mark') &&
-        panel().querySelector('[aria-label="After"] mark'),
+        panel().querySelector('[data-side="before"] mark') &&
+        panel().querySelector('[data-side="after"] ins'),
       'highlighted preview before and after',
     );
     await screenshot(cfg, 'desktop-editor-preview');
     const beforeUI = allFiles(cfg, recipes);
-    const edit = await waitFor(
-      () =>
-        [...panel().querySelectorAll('summary')].find(
-          (e) => shown(e) && e.textContent === 'Edit sample',
-        ),
-      'edit sample',
-    );
-    click(edit);
-    const sample = await waitFor(
-      () =>
-        [...panel().querySelectorAll<HTMLInputElement>('input[aria-label^="Sample "]')].find(
-          (e) => shown(e) && e.getAttribute('aria-label')?.endsWith(' title'),
-        ),
-      'sample title',
-    );
-    const initial = sample.value,
-      label = requireValue(sample.getAttribute('aria-label'), 'sample field label');
-    await typeValue(label, 'Unmatched QA fixture');
-    await waitFor(
-      () =>
-        panel()
-          .querySelector<HTMLElement>('.abyss-rule-preview')
-          ?.innerText.includes('does not satisfy'),
-      'live mismatched preview',
-    );
-    await typeValue(label, initial);
-    await waitFor(
-      () => panel().querySelector('[aria-label="After"] mark'),
-      'preview after restoring sample',
-    );
-    click(edit);
+    ensure(!panel().querySelector('.abyss-rule-dry-run'), 'Enabled rule still shows a dry run');
+    ensure(!panel().querySelector('.abyss-rule-preview details'), 'Sample editing still visible');
+    await press('Enable rule');
+    await checkVaultEvidence(cfg, first.scope);
     ensure(
       JSON.stringify(beforeUI) === JSON.stringify(allFiles(cfg, recipes)),
-      'Preview changed native Markdown',
+      'Dry run changed Markdown',
+    );
+    await press('Enable rule');
+    await waitFor(
+      () => requiredRule(first.definition.name).enabled && saved(),
+      're-enabled first rule',
     );
     const titleId = requireValue(
       requireValue(authored.recipes[0], 'first recipe').nodes['title'],
@@ -546,7 +681,7 @@ export function afterReload(cfg: Config) {
       verifyAuthored(c.definition, entry.definition, requireValue(authored.recipes[i], c.id).nodes);
       ensure(
         entry.enabled && entry.runCount === c.expectedCount,
-        'Lost enabled state or fix count after reload',
+        'Lost enabled state or run count after reload',
       );
     }
     await openRule(incompleteName);

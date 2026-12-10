@@ -1,4 +1,4 @@
-import { ownerWindow, requireValue, type Config } from '../host.mts';
+import { application, ownerWindow, requireValue, type Config } from '../host.mts';
 import { automation } from '../matrix.mts';
 import { secondEditor } from './authoringGuards.mts';
 import {
@@ -12,6 +12,7 @@ import {
   storedFile,
 } from './evidence.mts';
 import {
+  accessible,
   click,
   control,
   ensure,
@@ -26,9 +27,32 @@ import {
 
 const log = () =>
   requireValue(
-    panel().querySelector<HTMLElement>('[role="log"][aria-label="Conversation"]'),
+    [...panel().querySelectorAll<HTMLElement>('[role="log"]')].find(
+      (entry) => accessible(entry) === 'Conversation',
+    ),
     'Chat log',
   );
+// Exercise Obsidian's DOM-backed menu so the renderer can select its real menu item on macOS too.
+// The host's preference changes in memory only while this one menu is constructed.
+async function newSession() {
+  const host = application as typeof application & {
+    vault: { config: Record<string, unknown> };
+    updateUseNativeMenu(): void;
+  };
+  const button = await control('Send');
+  const config = host.vault.config;
+  const previous = Object.getOwnPropertyDescriptor(config, 'nativeMenus');
+  try {
+    config['nativeMenus'] = false;
+    host.updateUseNativeMenu();
+    click(button, 'contextmenu');
+  } finally {
+    if (previous === undefined) Reflect.deleteProperty(config, 'nativeMenus');
+    else Object.defineProperty(config, 'nativeMenus', previous);
+    host.updateUseNativeMenu();
+  }
+  await menuItem('New session');
+}
 type ToolStep = {
   tool: string;
   input: Record<string, unknown>;
@@ -276,8 +300,7 @@ export async function chatChecks(cfg: Config, ruleName: string, unrelatedName: s
       'Detached prompt included previous context',
     );
     await screenshot(cfg, 'desktop-chat-detached');
-    click(await control('Send'), 'contextmenu');
-    await menuItem('New session');
+    await newSession();
     ensure(!log().innerText, 'New session retained history');
     await press('Attach current rule');
     await control('Remove rule from context');
