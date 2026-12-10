@@ -191,12 +191,17 @@ export class RuleInspector {
     this.rule = rule;
     this.editing = editing;
     if (scopeChanged) {
-      this.prompt.value = '';
-      this.chat.attach(editing ? rule?.id : undefined);
+      this.changeContext(editing ? rule?.id : undefined);
     }
     if (changed) this.resetSample();
     this.updateChat();
     if (old !== rule) this.preview();
+  }
+  private changeContext(scope: string | undefined): void {
+    this.prompt.value = '';
+    const state = this.chat.state;
+    if (scope === undefined && state.ruleId === undefined && state.busy) this.chat.reset();
+    this.chat.attach(scope);
   }
   private resetSample(): void {
     this.edits = {};

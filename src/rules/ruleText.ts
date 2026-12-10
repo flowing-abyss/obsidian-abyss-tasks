@@ -78,7 +78,32 @@ function expand(template: string, span: Span): string | undefined {
   );
   return missing.length > 0 ? undefined : output;
 }
-function transform(text: string, spans: readonly Span[], template: string): string | undefined {
+export function changedSpan(before: string, after: string): { from: number; to: number } {
+  let from = 0,
+    to = after.length;
+  while (from < before.length && from < to && before[from] === after[from]) from++;
+  let end = before.length;
+  while (end > from && to > from && before[end - 1] === after[to - 1]) {
+    end--;
+    to--;
+  }
+  return { from, to };
+}
+function recordSubstitution(
+  changes: Array<{ from: number; to: number }>,
+  before: string,
+  after: string,
+  offset: number,
+): void {
+  const part = changedSpan(before, after);
+  if (part.from < part.to) changes.push({ from: offset + part.from, to: offset + part.to });
+}
+function transform(
+  text: string,
+  spans: readonly Span[],
+  template: string,
+  changes?: Array<{ from: number; to: number }>,
+): string | undefined {
   const chunks: string[] = [];
   let cursor = 0,
     size = 0;
@@ -86,7 +111,10 @@ function transform(text: string, spans: readonly Span[], template: string): stri
     if (span.to <= span.from) return undefined;
     const replaced = expand(template, span);
     if (replaced === undefined) return undefined;
-    size += span.from - cursor + replaced.length;
+    size += span.from - cursor;
+    if (changes !== undefined)
+      recordSubstitution(changes, text.slice(span.from, span.to), replaced, size);
+    size += replaced.length;
     if (size > ruleCatalog.limits.output) return undefined;
     chunks.push(text.slice(cursor, span.from), replaced);
     cursor = span.to;
@@ -100,9 +128,13 @@ function validOutput(field: RuleTextField, output: string): boolean {
   const normalized = normalizeCommentText(output);
   return normalized.type === 'ready' && normalized.text === output;
 }
-export function replacedText(hit: TextHit, template: string): string | undefined {
+export function replacedText(
+  hit: TextHit,
+  template: string,
+  changes?: Array<{ from: number; to: number }>,
+): string | undefined {
   if (hit.field === 'recurrence' || hit.field === 'filePath') return undefined;
-  const output = transform(hit.text, hit.spans, template);
+  const output = transform(hit.text, hit.spans, template, changes);
   if (output === undefined || !validOutput(hit.field, output)) return undefined;
   if (output === hit.text) return output;
   const second = transform(output, textSpans(hit.predicate, output), template);

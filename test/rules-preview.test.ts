@@ -93,3 +93,17 @@ it('retains the text evidence for two compatible contains predicates on the same
     expect.arrayContaining(['a', 'b']),
   );
 });
+
+it('projects links from the edited synthetic title, description and comments', async () => {
+  const rule = expectDefined(ruleExamples[7]);
+  const unlinked = await preview(rule, { task: { title: 'Prepare notes without a link' } });
+  expect(unlinked.before[0]?.linkedNotes).toEqual([]);
+  expect(unlinked.evaluation.matched).toBe(false);
+  for (const field of ['description', 'comment'] as const) {
+    const relinked = await preview(rule, {
+      task: { title: 'Prepare notes', [field]: 'See [[Research/Release brief|the draft]]' },
+    });
+    expect(relinked.before[0]?.linkedNotes).toEqual(['Research/Release brief.md']);
+    expect(relinked.evaluation.matched).toBe(true);
+  }
+});

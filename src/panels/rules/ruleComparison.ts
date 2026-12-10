@@ -9,6 +9,7 @@ import type {
   RuleIntent,
   RulePredicate,
 } from '../../rules/ruleSchema';
+import { changedSpan } from '../../rules/ruleText';
 import { rulePredicates } from '../../rules/ruleValidation';
 import type { RulePreview } from '../../rules/ruleWork';
 import { durationMinutes, formatDurationMinutes } from '../../tasks';
@@ -95,7 +96,8 @@ function linkRanges(e: RuleEvidence, t: Token, conditions: readonly RulePredicat
     .map((link) => ({ from: link.index, to: link.index + link.raw.length }));
 }
 function rangeFor(e: RuleEvidence, t: Token, conditions: readonly RulePredicate[]): Span[] {
-  if (e.field === 'linkedNote' && t.field === 'title') return linkRanges(e, t, conditions);
+  if (e.field === 'linkedNote' && ['title', 'description', 'comment'].includes(t.field))
+    return linkRanges(e, t, conditions);
   if (e.commentId !== t.comment || !relatedField(e.field, t)) return [];
   if (
     t.field === 'tags' &&
@@ -113,49 +115,16 @@ function rangeFor(e: RuleEvidence, t: Token, conditions: readonly RulePredicate[
     },
   ];
 }
-function changedSpan(before: string, after: string): Span {
-  let from = 0,
-    to = after.length;
-  while (from < before.length && from < to && before[from] === after[from]) from++;
-  let end = before.length;
-  while (end > from && to > from && before[end - 1] === after[to - 1]) {
-    end--;
-    to--;
-  }
-  return { from, to };
-}
-function textChanges(before: string, after: string, spans: readonly Span[]): Span[] {
-  if (spans.length < 2) return [changedSpan(before, after)];
-  const output: Span[] = [];
-  let at = spans[0]?.from ?? 0;
-  for (const [index, span] of spans.entries()) {
-    const next = spans[index + 1];
-    const gap = before.slice(span.to, next?.from ?? before.length);
-    const stop = next === undefined ? after.length - gap.length : after.indexOf(gap, at);
-    if (stop < at) return [changedSpan(before, after)];
-    const local = changedSpan(before.slice(span.from, span.to), after.slice(at, stop));
-    output.push({ from: at + local.from, to: at + local.to });
-    at = stop + gap.length;
-  }
-  return output;
-}
-function afterSpans(
-  t: Token,
-  intents: readonly RuleIntent[],
-  evidence: readonly RuleEvidence[],
-): Span[] {
-  const c = intents.find(
+function afterSpans(t: Token, intents: readonly RuleIntent[]): Span[] {
+  const changes = intents.filter(
     (i) => i.field === t.field && (i.field !== 'comment' || i.commentId === t.comment),
   );
+  const c = changes[0];
   if (c === undefined) return [];
   if (c.field === 'tags' && c.before.includes(t.value)) return [];
   if (c.field === 'title' || c.field === 'description' || c.field === 'comment') {
-    const spans = evidence
-      .filter((e) => e.field === t.field && e.commentId === t.comment)
-      .flatMap((e) =>
-        e.from !== undefined && e.to !== undefined ? [{ from: e.from, to: e.to }] : [],
-      );
-    return textChanges(c.before ?? '', t.value, spans);
+    if (changes.length === 1 && c.textSpans !== undefined) return [...c.textSpans];
+    return [changedSpan(c.before ?? '', t.value)];
   }
   return [{ from: 0, to: t.value.length }];
 }
@@ -188,7 +157,7 @@ function renderTask(el: HTMLElement, f: RuleFact, depth: number, lane: Lane): vo
   const evidence = result.evaluation.evidence.filter((e) => e.targetId === f.id);
   const intents = result.evaluation.intents.filter((i) => i.targetId === f.id);
   const spans = (t: Token): Span[] =>
-    after ? afterSpans(t, intents, evidence) : evidence.flatMap((e) => rangeFor(e, t, conditions));
+    after ? afterSpans(t, intents) : evidence.flatMap((e) => rangeFor(e, t, conditions));
   for (const row of rows(f, depth)) {
     const line = el.createEl('code');
     line.appendText(row.indent + row.prefix);

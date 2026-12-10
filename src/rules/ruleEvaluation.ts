@@ -17,6 +17,7 @@ type Payload<T> = T extends RuleIntent
   : never;
 type Change = Payload<RuleIntent>;
 interface Context {
+  readonly preview: boolean;
   readonly rule: RuleDefinition;
   readonly source: RuleFact;
   readonly world: RuleWorld;
@@ -82,10 +83,19 @@ function setStatus(a: Extract<RuleAction, { kind: 'setStatus' }>, f: RuleFact, s
     emit(step, n, { field: 'status', before: n.status, after: status.symbol });
   }
 }
+function textChange(
+  hit: TextHit,
+  template: string,
+  preview: boolean,
+): { after: string | undefined; textSpans?: Array<{ from: number; to: number }> } {
+  if (!preview) return { after: replacedText(hit, template) };
+  const textSpans: Array<{ from: number; to: number }> = [];
+  return { after: replacedText(hit, template, textSpans), textSpans };
+}
 function writeHit(hit: TextHit, template: string, step: Step): void {
   const f = step.ctx.updated.get(hit.targetId) ?? step.ctx.world.facts.get(hit.targetId);
   if (f === undefined) return;
-  const after = replacedText(hit, template);
+  const { after, ...detail } = textChange(hit, template, step.ctx.preview);
   if (after === undefined) {
     skip(
       step,
@@ -99,7 +109,7 @@ function writeHit(hit: TextHit, template: string, step: Step): void {
       skip(step, 'The matching comment changed.');
       return;
     }
-    emit(step, f, { field: 'comment', commentId: comment.id, before: hit.text, after });
+    emit(step, f, { ...detail, field: 'comment', commentId: comment.id, before: hit.text, after });
     return;
   }
   if (hit.field !== 'description' && hit.field !== 'title') return;
@@ -107,7 +117,7 @@ function writeHit(hit: TextHit, template: string, step: Step): void {
     skip(step, 'The matching text changed.');
     return;
   }
-  emit(step, f, { field: hit.field, before: hit.text, after });
+  emit(step, f, { ...detail, field: hit.field, before: hit.text, after });
 }
 function replacement(a: Extract<RuleAction, { kind: 'replace' }>, step: Step): void {
   const seen = new Set<TextHit>();
@@ -235,6 +245,7 @@ export function evaluateRule(
   rule: RuleDefinition,
   world: RuleWorld,
   taskId: string,
+  preview = false,
 ): RuleEvaluation {
   const source = world.facts.get(taskId);
   if (source === undefined)
@@ -246,6 +257,7 @@ export function evaluateRule(
     };
   const match = matchCondition(rule.when, source, world);
   const ctx: Context = {
+    preview,
     world,
     rule,
     source,

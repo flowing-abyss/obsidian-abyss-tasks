@@ -32,6 +32,16 @@ function object(value: unknown): value is Record<string, unknown> {
 function known<T extends object>(table: T, name: string): name is Extract<keyof T, string> {
   return Object.prototype.hasOwnProperty.call(table, name);
 }
+function shortText(value: string, limit: number): string {
+  return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
+}
+function sampleValue(value: string | number | boolean | null | readonly string[]): unknown {
+  if (typeof value === 'string') return shortText(value, 240);
+  if (!Array.isArray(value)) return value;
+  const items = (value as readonly string[]).slice(0, 6).map((item) => shortText(item, 64));
+  if (value.length > items.length) items.push('…');
+  return items;
+}
 function lookup(name: string, statuses: RuleStatusCatalog): unknown {
   if (known(ruleCatalog.fields, name))
     return {
@@ -172,9 +182,11 @@ export class RuleAssistantTurn {
     return {
       token,
       matched: example.evaluation.matched,
-      changes: example.evaluation.intents
-        .slice(0, 6)
-        .map((i) => ({ field: i.field, before: i.before, after: i.after })),
+      changes: example.evaluation.intents.slice(0, 6).map((i) => ({
+        field: i.field,
+        before: sampleValue(i.before),
+        after: sampleValue(i.after),
+      })),
       skipped: example.evaluation.skipped.slice(0, 3),
     };
   }

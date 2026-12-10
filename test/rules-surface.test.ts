@@ -41,8 +41,16 @@ async function harness(write = vi.fn(async () => {})) {
   await store.addRule(rule);
   const center = freshContainer(),
     right = freshContainer();
+  const chatState = {
+    messages: [],
+    busy: false,
+    ruleId: undefined as string | undefined,
+    available: false,
+  };
   const send = vi.fn(async () => {}),
-    attach = vi.fn(),
+    attach = vi.fn((id?: string) => {
+      chatState.ruleId = id;
+    }),
     reset = vi.fn(),
     configure = vi.fn();
   let statusChanged = (): void => {};
@@ -73,7 +81,7 @@ async function harness(write = vi.fn(async () => {})) {
       stable: true,
     })),
     createChat: () => ({
-      state: { messages: [], busy: false, ruleId: undefined, available: false },
+      state: chatState,
       send,
       attach,
       reset,
@@ -91,7 +99,19 @@ async function harness(write = vi.fn(async () => {})) {
   });
   const get = (label: string, host = center) =>
     expectDefined(host.querySelector<HTMLElement>(`[aria-label="${label}"]`));
-  return { store, rule, center, right, surface, get, runtime, configure, services: svc };
+  return {
+    store,
+    rule,
+    center,
+    right,
+    surface,
+    get,
+    runtime,
+    configure,
+    services: svc,
+    chatState,
+    reset,
+  };
 }
 it('commits typing immediately and keeps the editor, caret and draft through count notifications', async () => {
   const { store, rule, center, surface, get } = await harness();
@@ -178,6 +198,15 @@ it('highlights only the link and changes the two matches without marking interve
     (m) => m.textContent,
   );
   expect(marks).toEqual(['issue', 'issue']);
+  const withGap = { ...rule, then: [{ ...rule.then[0], value: 'abc - def' }] };
+  const repeated = await previewRule(withGap, options, new AbortController().signal, {
+    task: { comment: 'ticket - ticket' },
+  });
+  host.empty();
+  renderRuleComparison(host, withGap, repeated);
+  expect(
+    Array.from(host.querySelectorAll('[aria-label="After"] mark'), (m) => m.textContent),
+  ).toEqual(['abc - def', 'abc - def']);
 });
 
 it('reconstructs the open rule when returning via the native rail and keeps task details out of its inspector', async () => {
@@ -267,4 +296,16 @@ it('reports current rule conflicts in place without replacing a focused editor c
   expect(center.textContent).toContain('Conflicting due dates.');
   expect(get('Rule name')).toBe(name);
   surface.dispose();
+});
+
+it('cancels a detached chat turn when leaving its editor', async () => {
+  const h = await harness();
+  h.get(h.rule.name).click();
+  h.get('Chat', h.right).click();
+  h.get('Remove rule from context', h.right).click();
+  h.chatState.busy = true;
+  h.reset.mockClear();
+  h.get('Back to rules').click();
+  expect(h.reset).toHaveBeenCalledOnce();
+  h.surface.dispose();
 });

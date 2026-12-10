@@ -25,3 +25,16 @@ export function resolveLocalLinks(
   }
   return [...paths];
 }
+
+/** Resolve only the notes present in the synthetic preview. */
+export function sampleLinkResolver(paths: readonly string[]): RuleLinkResolver {
+  const names = new Map<string, string | undefined>();
+  for (const path of paths) {
+    const full = path.replace(/\.md$/iu, '');
+    names.set(full, path);
+    const short = full.slice(full.lastIndexOf('/') + 1);
+    if (short !== full)
+      names.set(short, names.has(short) && names.get(short) !== path ? undefined : path);
+  }
+  return (target) => names.get((target.split('#')[0] ?? '').replace(/\.md$/iu, ''));
+}

@@ -318,3 +318,25 @@ it.each([true, false])(
     h.chat.dispose();
   },
 );
+
+it('bounds large synthetic dry-run results in the provider tool response', async () => {
+  const h = await harness(),
+    base = expectDefined(ruleExamples[0]);
+  const value = 'Long result '.repeat(280);
+  h.scripts.push(
+    () =>
+      call('check_rule', {
+        patch: JSON.stringify({
+          name: 'Title',
+          when: base.when,
+          then: [{ id: 'set', kind: 'setText', field: 'title', value }],
+        }),
+      }),
+    () => call('reply', { text: 'The sample title changes.' }),
+  );
+  await h.chat.send('Preview a long title without saving');
+  const results = h.model.doGenerateCalls[1]?.prompt.filter((m) => m.role === 'tool');
+  expect(JSON.stringify(results)).toContain('Long result');
+  expect(JSON.stringify(results).length).toBeLessThan(1600);
+  h.chat.dispose();
+});

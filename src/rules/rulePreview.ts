@@ -2,6 +2,7 @@ import { shiftLocalDate } from '../tasks/domain/localDateMath';
 import { localDate } from '../tasks/domain/valueObjects';
 import type { RuleCompute } from './RuleComputer';
 import type { RuleFact } from './ruleFacts';
+import { localLinkTargets, resolveLocalLinks, sampleLinkResolver } from './ruleLinks';
 import {
   ruleCatalog,
   type RuleAction,
@@ -261,7 +262,7 @@ class SampleBuilder {
         break;
       case 'linkedNote': {
         const path = `${p.value.replace(/\/$/u, '')}/Release brief.md`;
-        f.linkedNotes = [path];
+        f.linkedNotes = [...new Set([...f.linkedNotes, path])];
         f.title += ` [[${path.replace(/\.md$/u, '')}]]`;
         break;
       }
@@ -361,11 +362,20 @@ export async function previewRule(
   builder.condition(rule.when, builder.subject);
   builder.edits(edits);
   const facts = [...builder.nodes.values()];
+  const previewNotes = [...new Set(facts.flatMap((f) => f.linkedNotes))];
+  const resolve = sampleLinkResolver(previewNotes);
+  for (const fact of facts)
+    fact.linkedNotes = resolveLocalLinks(
+      localLinkTargets(fact.title, fact.description, fact.comments),
+      fact.filePath,
+      resolve,
+    );
   const result = await options.compute(
     'preview',
     {
       rules: [rule],
       facts,
+      previewNotes,
       subjects: [builder.subject.id],
       today: options.today,
       statuses: options.statuses,

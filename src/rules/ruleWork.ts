@@ -1,5 +1,6 @@
 import { evaluateRule } from './ruleEvaluation';
 import { createRuleWorld, type RuleFact } from './ruleFacts';
+import { sampleLinkResolver } from './ruleLinks';
 import { reconcileRules, type RulePlan, type RulePlanInput } from './ruleReconciliation';
 import type { RuleEvaluation } from './ruleSchema';
 import { applyRuleIntents } from './ruleSimulation';
@@ -28,8 +29,12 @@ export function runRuleWork(mode: RuleWorkMode, input: RulePlanInput): RuleWorkR
   if (rule === undefined || subject === undefined)
     return { mode: 'error', message: 'Choose a rule and an example task.' };
   const world = createRuleWorld(input.facts, input.today, input.statuses);
-  const evaluation = evaluateRule(rule, world, subject);
-  const after = applyRuleIntents(world, evaluation.intents);
+  const evaluation = evaluateRule(rule, world, subject, true);
+  const after = applyRuleIntents(
+    world,
+    evaluation.intents,
+    sampleLinkResolver(input.previewNotes ?? []),
+  );
   const stable =
     !after.facts.has(subject) || evaluateRule(rule, after, subject).intents.length === 0;
   return {

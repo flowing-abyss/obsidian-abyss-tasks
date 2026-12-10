@@ -4,6 +4,7 @@ import type { RuleDefinition, RuleIntent, RuleStatusCatalog } from './ruleSchema
 import { applyRuleIntents } from './ruleSimulation';
 
 export interface RulePlanInput {
+  readonly previewNotes?: readonly string[];
   readonly facts: readonly RuleFact[];
   readonly subjects: readonly string[];
   readonly statuses: RuleStatusCatalog;
