@@ -57,6 +57,33 @@ async function harness(
 }
 
 describe('rule writes through the task application', () => {
+  it('retains the exact Markdown for stale, mismatched and already stopped timer requests', async () => {
+    const original = '- [ ] Root\n  - [ ] Child\n';
+    const h = await harness({ 'a.md': original });
+    const root = h.index.list()[0];
+    const child = root?.subtasks[0];
+    if (root === undefined || child === undefined) throw new Error('Missing fixture');
+    const owner = { type: 'subtask', ref: child.ref } as const;
+    const process = vi.spyOn(h.app.vault, 'process');
+    expect(await h.service.setOwnedTracking(owner, false, () => true)).toMatchObject({
+      type: 'ok',
+      changed: false,
+    });
+    expect(await h.service.setOwnedTracking(owner, true, () => false)).toMatchObject({
+      type: 'not-found',
+    });
+    for (const ref of [
+      { ...child.ref, relativeLine: child.ref.relativeLine + 1 },
+      { ...child.ref, originalBlock: '- [ ] Earlier child' },
+    ]) {
+      expect(
+        await h.service.setOwnedTracking({ type: 'subtask', ref }, true, () => true),
+      ).toMatchObject({ type: 'conflict' });
+    }
+    expect(process).not.toHaveBeenCalled();
+    expect(await h.read('a.md')).toBe(original);
+  });
+
   it.each<[string, string, Change]>([
     ['A', 'Better', { field: 'title', before: 'A', after: 'Better' }],
     ['A', 'A 📅 2026-08-03', { field: 'due', before: null, after: '2026-08-03' }],

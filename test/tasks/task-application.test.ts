@@ -133,6 +133,22 @@ function service(
 }
 
 describe('TaskApplicationService planning commands', () => {
+  it('declines checked mutations when the adapter lacks status evidence or a clock instant', async () => {
+    const root = snapshot();
+    const target: TaskNodeRef = { type: 'task', ref: root.ref };
+    const edit = vi.fn<TaskRepository['edit']>();
+    const application = service({ edit }, exactQueries(root));
+    await expect(application.setCheckedStatus(root, target, 'x', () => true)).resolves.toEqual({
+      type: 'rejected',
+      reason: 'unsupported-precondition',
+    });
+    await expect(application.setOwnedTracking(target, true, () => true)).resolves.toEqual({
+      type: 'invalid',
+      issues: [{ code: 'invalid-target', field: 'time-entry' }],
+    });
+    expect(edit).not.toHaveBeenCalled();
+  });
+
   it('observes the detached effective tag patch before dispatch with captured policy', async () => {
     let removeTagOnAssign = true;
     const edit = vi.fn<TaskRepository['edit']>().mockResolvedValue({

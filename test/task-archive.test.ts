@@ -7,7 +7,10 @@ import { toStatusRules } from '../src/settings/statusCatalogAdapter';
 import { StatusRegistry } from '../src/status/StatusRegistry';
 import { TaskApplicationService } from '../src/tasks/application/TaskApplicationService';
 import type { TaskDiagnosticSink } from '../src/tasks/application/TaskDependencyService';
-import type { TaskDestinationProvider } from '../src/tasks/application/TaskDestinationProvider';
+import type {
+  TaskDestinationPlan,
+  TaskDestinationProvider,
+} from '../src/tasks/application/TaskDestinationProvider';
 import { StatusCatalog } from '../src/tasks/domain/StatusCatalog';
 import type { TaskDestination, TaskRef, TaskSnapshot } from '../src/tasks/domain/types';
 import { localDate } from '../src/tasks/domain/validation';
@@ -145,6 +148,83 @@ async function archiveSelection(
 }
 
 describe('transactional task archive', () => {
+  it.each(['unchanged', 'committed', 'unknown'] as const)(
+    'retains the source if the rule changes during destination provisioning (%s)',
+    async (effects) => {
+      const source = '- [x] Keep this task\n';
+      const h = await harness(source, '# Archive\n');
+      let active = true;
+      const prepare = vi.fn<TaskDestinationPlan['prepare']>();
+      const guarded: TaskDestinationPlan = {
+        destination: ARCHIVE,
+        prepare,
+        prepareGuarded: async (validate, guard) => {
+          expect(await validate()).toBe(true);
+          expect(await guard.acceptOwned({}, '# Archive\n')).toBe(true);
+          active = false;
+          expect(guard.current()).toBe(false);
+          expect(guard.acceptsRendered('updated')).toBe(false);
+          expect(await guard.acceptOwned({}, 'updated')).toBe(false);
+          return { resolution: { type: 'unavailable' }, effects };
+        },
+      };
+      const provider = archiveProvider(async () => ({
+        destination: ARCHIVE,
+        prepare,
+        seal: async () => guarded,
+      }));
+      const archive = vi.spyOn(h.repository, 'archive');
+      try {
+        const session = await archiveApplication(h, provider, vi.fn()).planArchive();
+        const result = await session.execute(h.ref, () => active);
+        if (effects === 'unchanged') {
+          expect(result).toMatchObject({
+            type: 'invalid',
+            issues: [{ code: 'destination-unavailable' }],
+          });
+        } else {
+          expect(result).toMatchObject({ type: 'io-error', contentState: 'unknown' });
+        }
+        expect(prepare).not.toHaveBeenCalled();
+        expect(archive).not.toHaveBeenCalled();
+        expect(await h.read('source.md')).toBe(source);
+        expect(await h.read(ARCHIVE.filePath)).toBe('# Archive\n');
+      } finally {
+        h.index.destroy();
+      }
+    },
+  );
+
+  it('refuses a stale rule, an unguarded archive plan and a plan targeting the source', async () => {
+    const source = '- [x] Keep this task\n';
+    const h = await harness(source);
+    const prepare = vi.fn<TaskDestinationPlan['prepare']>();
+    const archive = vi.spyOn(h.repository, 'archive');
+    const sessionFor = (filePath: string) =>
+      archiveApplication(
+        h,
+        archiveProvider(async () => ({ destination: { ...ARCHIVE, filePath }, prepare })),
+      ).planArchive();
+    try {
+      const unguarded = await sessionFor(ARCHIVE.filePath);
+      expect(await unguarded.execute(h.ref, () => false)).toMatchObject({ type: 'not-found' });
+      expect(await unguarded.execute(h.ref, () => true)).toMatchObject({
+        type: 'invalid',
+        issues: [{ code: 'destination-unavailable' }],
+      });
+      const sameSource = await sessionFor(h.ref.filePath);
+      expect(await sameSource.execute(h.ref, () => true)).toMatchObject({
+        type: 'invalid',
+        issues: [{ field: 'destination' }],
+      });
+      expect(prepare).not.toHaveBeenCalled();
+      expect(archive).not.toHaveBeenCalled();
+      expect(await h.read('source.md')).toBe(source);
+    } finally {
+      h.index.destroy();
+    }
+  });
+
   it.each([
     { order: [0, 1, 2, 3], archived: '- [ ] First\n- [ ] Second\n- [ ] Third\n- [ ] Fourth\n' },
     { order: [3, 0, 2, 1], archived: '- [ ] Fourth\n- [ ] First\n- [ ] Third\n- [ ] Second\n' },
