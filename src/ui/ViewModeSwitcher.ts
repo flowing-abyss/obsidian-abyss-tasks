@@ -3,9 +3,10 @@ import { setIcon } from 'obsidian';
 interface ViewModeChoice<T extends string> {
   readonly value: T;
   readonly label: string;
-  readonly icon: string;
+  readonly icon?: string;
+  readonly text?: string;
 }
-/** Icon-only collection views share their visual and accessible selected state. */
+/** Segmented controls share their visual and accessible selected state. */
 export class ViewModeSwitcher<T extends string> {
   readonly element: HTMLElement;
   readonly #buttons = new Map<T, HTMLButtonElement>();
@@ -25,7 +26,8 @@ export class ViewModeSwitcher<T extends string> {
         cls: `abyss-view-mode ${family}-mode ${family}-mode--${choice.value}`,
         attr: { type: 'button', 'aria-label': choice.label, 'aria-pressed': 'false' },
       });
-      setIcon(button, choice.icon);
+      if (choice.icon !== undefined) setIcon(button, choice.icon);
+      else button.setText(choice.text ?? choice.label);
       button.addEventListener('click', () => {
         options.onSelect(choice.value);
       });

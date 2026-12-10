@@ -38,7 +38,13 @@ it('keeps Match controls and add buttons visible and switches dates between all 
   const e = editor(13);
   expect(e.host.textContent).toContain('Add condition');
   expect(e.host.textContent).toContain('Add action');
-  select(e.host, 'Match conditions', 'none');
+  const modes = expectDefined(e.host.querySelector('[aria-label="Match conditions"]'));
+  expect(Array.from(modes.querySelectorAll('button'), (b) => b.textContent)).toEqual([
+    'all',
+    'any',
+    'none',
+  ]);
+  expectDefined(modes.querySelector<HTMLButtonElement>('[aria-label="Match none"]')).click();
   expect(e.read().when.match).toBe('none');
   for (const name of ruleCatalog.dateSources) {
     select(e.host, 'Date source', name);
@@ -88,10 +94,8 @@ it('leaves siblings editable but disables adding below the deepest group or rela
   const { host } = editor({ ...base, when: { ...base.when, children: [child] } });
   const btn = (id: string, label: string) =>
     expectDefined(
-      host.querySelector<HTMLButtonElement>(
-        `[data-rule-node="${id}"] > :is(button,.abyss-rule-nested)${
-          label === 'Filter related tasks' ? ' > button' : ''
-        }[aria-label="${label}"]`,
+      [...host.querySelectorAll<HTMLButtonElement>(`[aria-label="${label}"]`)].find(
+        (button) => button.closest<HTMLElement>('[data-rule-node]')?.dataset['ruleNode'] === id,
       ),
     );
   expect(btn('deepest', 'Filter related tasks').disabled).toBe(true);
@@ -120,4 +124,85 @@ it('disables additions when the node or action budget is full, preserving remova
     expectDefined(host.querySelector<HTMLButtonElement>('[aria-label="Remove condition"]'))
       .disabled,
   ).toBe(false);
+});
+
+it('adds an independently editable Match group directly from its parent', () => {
+  const view = editor(0);
+  const old = view.read().when.children;
+  expectDefined(view.host.querySelector<HTMLButtonElement>('[aria-label="Add group"]')).click();
+  const added = view.read().when.children[old.length];
+  expect(added).toMatchObject({ kind: 'group', match: 'all', children: [] });
+  const group = expectDefined(
+    view.host.querySelector<HTMLElement>(`[data-rule-node="${added?.id}"]`),
+  );
+  expectDefined(group.querySelector<HTMLButtonElement>('[aria-label="Match any"]')).click();
+  expect(view.read().when.children[old.length]).toMatchObject({ match: 'any' });
+  expect(view.read().when.match).toBe('all');
+});
+
+it('lets keyboard users traverse filtered fields and choose one without tabbing through the catalog', () => {
+  const view = editor(0);
+  document.body.append(view.host);
+  try {
+    expectDefined(
+      view.host.querySelector<HTMLButtonElement>('[aria-label="Add condition"]'),
+    ).click();
+    const search = expectDefined(
+      document.querySelector<HTMLInputElement>('[aria-label="Search fields"]'),
+    );
+    search.value = 'date';
+    search.dispatchEvent(new Event('input'));
+    const down = () =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+      );
+    down();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Start');
+    down();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Scheduled');
+    expectDefined(document.activeElement as HTMLButtonElement).click();
+    expect(view.read().when.children.slice(-1)[0]).toMatchObject({ field: 'scheduled' });
+  } finally {
+    view.host.remove();
+  }
+});
+
+it('searches fields when adding and changing a condition, and applies the chosen task scope', () => {
+  const view = editor(0);
+  const open = (label: string, host: HTMLElement) => {
+    expectDefined(host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)).click();
+  };
+  const search = (query: string) => {
+    const field = expectDefined(
+      document.querySelector<HTMLInputElement>('[aria-label="Search fields"]'),
+    );
+    field.value = query;
+    field.dispatchEvent(new Event('input'));
+    return expectDefined(field.closest<HTMLElement>('[role="dialog"]'));
+  };
+  document.body.append(view.host);
+  try {
+    open('Add condition', view.host);
+    let picker = search('date');
+    expect(picker.querySelector('[aria-label="Due"]')).not.toBeNull();
+    expect(picker.querySelector('[aria-label="Comment"]')).toBeNull();
+    select(picker, 'Task source', 'parent');
+    open('Due', picker);
+    const added = view.read().when.children.slice(-1)[0];
+    expect(added).toMatchObject({ kind: 'related', relation: 'parent', where: { field: 'due' } });
+    const row = expectDefined(
+      view.host.querySelector<HTMLElement>(`[data-rule-node="${added?.id}"]`),
+    );
+    open('Condition field', row);
+    picker = search('comment');
+    open('Comment', picker);
+    expect(view.read().when.children.slice(-1)[0]).toMatchObject({
+      kind: 'related',
+      relation: 'parent',
+      where: { field: 'comment' },
+    });
+    expect(document.querySelector('[aria-label="Search fields"]')).toBeNull();
+  } finally {
+    view.host.remove();
+  }
 });

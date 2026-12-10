@@ -2,7 +2,6 @@ import { newRulePredicate } from '../../rules/ruleDraft';
 import {
   ruleCatalog,
   type RuleCondition,
-  type RuleField,
   type RuleGroup,
   type RulePredicate,
   type RuleStatusCatalog,
@@ -59,4 +58,3 @@ function defaultValue(p: RulePredicate, op: string, statuses: RuleStatusCatalog)
   if (p.field === 'duration') return 30;
   return newRulePredicate(p.id, p.field, statuses).value ?? '';
 }
-export const fieldNames = Object.keys(ruleCatalog.fields) as RuleField[];

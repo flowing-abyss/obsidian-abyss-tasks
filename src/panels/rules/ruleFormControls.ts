@@ -116,15 +116,14 @@ export function icon(
   button.disabled = spec.disabled === true;
   button.addEventListener('click', spec.click);
 }
-export function addMenu(
+export function addButton(
   host: HTMLElement,
   label: string,
-  add: (menu: Menu) => void,
   unavailable?: string,
-): void {
+): HTMLButtonElement {
   const button = host.createEl('button', {
-    cls: 'abyss-rule-add',
-    attr: { type: 'button', 'aria-label': label, 'aria-haspopup': 'menu' },
+    cls: 'abyss-rule-add clickable-icon',
+    attr: { type: 'button', 'aria-label': label },
   });
   setIcon(button.createSpan(), 'plus');
   button.createSpan({ text: label });
@@ -132,8 +131,17 @@ export function addMenu(
     button.disabled = true;
     button.title = unavailable;
     button.setAttribute('aria-description', unavailable);
-    return;
   }
+  return button;
+}
+export function addMenu(
+  host: HTMLElement,
+  label: string,
+  add: (menu: Menu) => void,
+  unavailable?: string,
+): void {
+  const button = addButton(host, label, unavailable);
+  button.setAttribute('aria-haspopup', 'menu');
   button.addEventListener('click', (event) => {
     const menu = new Menu();
     add(menu);

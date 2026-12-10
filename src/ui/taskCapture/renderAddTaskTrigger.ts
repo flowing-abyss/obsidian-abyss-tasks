@@ -2,13 +2,14 @@
 export function renderAddTaskTrigger(
   host: HTMLElement,
   activate: (trigger: HTMLButtonElement) => void,
+  label = 'Add task',
 ): HTMLButtonElement {
   const trigger = host.createEl('button', {
     cls: 'abyss-add-task-trigger',
     attr: { type: 'button' },
   });
   trigger.createSpan({ cls: 'abyss-add-task-plus', text: '+' });
-  trigger.createSpan({ cls: 'abyss-add-task-label', text: 'Add task' });
+  trigger.createSpan({ cls: 'abyss-add-task-label', text: label });
   trigger.addEventListener('click', () => {
     activate(trigger);
   });

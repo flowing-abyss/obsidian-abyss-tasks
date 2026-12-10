@@ -194,12 +194,20 @@ function ourNodeControl(parentId: string, label: string) {
 const allNodeIds = () => new Set([...panel().querySelectorAll('[data-rule-node]')].map(nodeId));
 async function addNode(parentId: string, menuName: string, entry: string) {
   const previous = allNodeIds();
+  const directGroup = menuName === 'Add condition' && entry === 'Group of conditions';
   const b = await waitFor(
-    () => ourNodeControl(parentId, menuName),
+    () => ourNodeControl(parentId, directGroup ? 'Add group' : menuName),
     menuName + ' inside ' + parentId,
   );
   click(b);
-  await menuItem(entry);
+  if (!directGroup) {
+    const picker = await waitFor(
+      () => [...ownerDocument.querySelectorAll('[aria-label="Choose a field"]')].find(shown),
+      'field picker',
+    );
+    await typeValue('Search fields', entry, () => picker);
+    await press(entry, () => picker);
+  }
   return await waitFor(
     () =>
       [...panel().querySelectorAll('[data-rule-node]')].map(nodeId).find((id) => !previous.has(id)),
@@ -230,7 +238,7 @@ async function writeCondition(
   ids.set(conditional.id, id);
   const area = () => node(id);
   if (conditional.kind === 'group') {
-    await pick('Match conditions', conditional.match, area);
+    await press('Match ' + conditional.match, area);
     for (const child of conditional.children) await writeCondition(id, child, ids);
   } else if (conditional.kind === 'related') {
     await pick('Related tasks', conditional.relation, area);
@@ -296,7 +304,7 @@ export async function author(def: RuleDefinition, description: string) {
   await typeValue('Rule description', description);
   const root = nodeId(whenSection()),
     ids = new Map<string, string>([[def.when.id, root]]);
-  await pick('Match conditions', def.when.match, () => node(root));
+  await press('Match ' + def.when.match, () => node(root));
   for (const cond of def.when.children) await writeCondition(root, cond, ids);
   for (const action of def.then) await writeAction(action, ids);
   return Object.fromEntries(ids);

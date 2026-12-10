@@ -1,4 +1,3 @@
-import type { Menu } from 'obsidian';
 import { newRuleAction, newRulePredicate } from '../../rules/ruleDraft';
 import {
   ruleCatalog,
@@ -10,8 +9,11 @@ import {
   type RuleRelated,
   type RuleStatusCatalog,
 } from '../../rules/ruleSchema';
-import { addMenu, choices, icon, ruleLabel, select } from './ruleFormControls';
-import { changeCondition, fieldNames, group, operatorValue } from './ruleFormModel';
+import { ViewModeSwitcher } from '../../ui/ViewModeSwitcher';
+import type { AnchoredPopover } from '../../ui/anchoredPopover';
+import { addButton, addMenu, choices, icon, ruleLabel, select } from './ruleFormControls';
+import { changeCondition, group, operatorValue } from './ruleFormModel';
+import { openFieldPicker } from './ruleFormPicker';
 import { actionValue, predicateValue } from './ruleValueControls';
 
 export interface RuleFormOptions {
@@ -28,100 +30,121 @@ function nodeCount(c: RuleCondition): number {
   return 1;
 }
 class Form {
-  private readonly remaining: number;
-  constructor(private readonly options: RuleFormOptions) {
-    this.remaining = ruleCatalog.limits.nodes - nodeCount(options.read().when);
+  private readonly remaining_abyssPrivate: number;
+  private picker_abyssPrivate: AnchoredPopover | undefined;
+  constructor(private readonly options_abyssPrivate: RuleFormOptions) {
+    this.remaining_abyssPrivate =
+      ruleCatalog.limits.nodes - nodeCount(options_abyssPrivate.read().when);
   }
-  private unavailable(depth: number): string | undefined {
+  private unavailable_abyssPrivate(depth: number): string | undefined {
     if (depth >= ruleCatalog.limits.depth) return 'Maximum nesting depth reached.';
-    if (this.remaining <= 0) return 'Maximum condition count reached.';
+    if (this.remaining_abyssPrivate <= 0) return 'Maximum condition count reached.';
     return undefined;
   }
-  private edit(id: string, change: Edit, structure = true): void {
-    const original = this.options.read(),
+  private edit_abyssPrivate(id: string, change: Edit, structure = true): void {
+    const original = this.options_abyssPrivate.read(),
       when = changeCondition(original.when, id, change);
-    if (when?.kind === 'group') this.options.change({ ...original, when }, structure);
+    if (when?.kind === 'group') this.options_abyssPrivate.change({ ...original, when }, structure);
   }
-  private conditionMenu(
-    menu: Menu,
+  closePicker(): void {
+    this.picker_abyssPrivate?.close(false);
+  }
+  private fieldPicker_abyssPrivate(
+    button: HTMLButtonElement,
     depth: number,
-    append: (condition: RuleCondition) => void,
+    mode: RulePredicate | 'add' | 'filter',
+    choose: (condition: RuleCondition) => void,
   ): void {
-    const opts = this.options;
-    menu.addItem((i) =>
-      i
-        .setTitle('Group of conditions')
-        .setDisabled(this.unavailable(depth + 1) !== undefined || this.remaining < 2)
-        .setIcon('group')
-        .onClick(() => {
-          append(group(opts.id()));
-        }),
-    );
-    menu.addItem((i) =>
-      i
-        .setTitle('Related tasks')
-        .setIcon('git-branch')
-        .onClick(() => {
-          append({ id: opts.id(), kind: 'related', relation: 'parent', quantifier: 'any' });
-        }),
-    );
-    menu.addSeparator();
-    for (const field of fieldNames)
-      menu.addItem((i) =>
-        i.setTitle(ruleLabel(field)).onClick(() => {
-          append(newRulePredicate(opts.id(), field, opts.statuses()));
-        }),
-      );
+    button.setAttrs({ 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
+    button.onclick = () => {
+      this.closePicker();
+      const replace = typeof mode === 'object' ? mode : undefined;
+      this.picker_abyssPrivate = openFieldPicker(button, {
+        fieldsOnly: replace !== undefined,
+        canScope:
+          depth < ruleCatalog.limits.depth &&
+          this.remaining_abyssPrivate >= (replace === undefined ? 2 : 1),
+        canGroup:
+          mode === 'filter' && depth < ruleCatalog.limits.depth && this.remaining_abyssPrivate >= 2,
+        choose: (entry, scope) => {
+          const opts = this.options_abyssPrivate,
+            id = replace?.id ?? opts.id();
+          if (entry === 'group') choose(group(id));
+          else if (entry === 'related')
+            choose({ id, kind: 'related', relation: 'parent', quantifier: 'any' });
+          else {
+            const predicate =
+              replace?.field === entry ? replace : newRulePredicate(id, entry, opts.statuses());
+            choose(
+              scope === 'self'
+                ? predicate
+                : {
+                    id: opts.id(),
+                    kind: 'related',
+                    relation: scope,
+                    quantifier: 'any',
+                    where: predicate,
+                  },
+            );
+          }
+        },
+      });
+    };
   }
-  private remove(row: HTMLElement, c: RuleCondition): void {
+  private remove_abyssPrivate(row: HTMLElement, c: RuleCondition): void {
     icon(row, 'Remove condition', {
       icon: 'x',
       click: () => {
-        this.edit(c.id, () => undefined);
+        this.edit_abyssPrivate(c.id, () => undefined);
       },
     });
   }
-  private predicate(row: HTMLElement, p: RulePredicate): void {
-    select(row, 'Condition field', {
-      options: choices(fieldNames),
-      value: p.field,
-      change: (field) => {
-        this.edit(p.id, () => newRulePredicate(p.id, field, this.options.statuses()));
-      },
+  private predicate(row: HTMLElement, p: RulePredicate, depth: number): void {
+    const field = row.createEl('button', {
+      cls: 'dropdown',
+      text: ruleLabel(p.field),
+      attr: { type: 'button', 'aria-label': 'Condition field' },
+    });
+    this.fieldPicker_abyssPrivate(field, depth, p, (next) => {
+      this.edit_abyssPrivate(p.id, () => next);
     });
     select(row, 'Condition operator', {
       options: choices(ruleCatalog.fields[p.field]),
       value: p.op,
       change: (op) => {
-        this.edit(p.id, () => operatorValue(p, op, this.options.statuses()));
+        this.edit_abyssPrivate(p.id, () =>
+          operatorValue(p, op, this.options_abyssPrivate.statuses()),
+        );
       },
     });
     predicateValue(row, p, {
-      statuses: this.options.statuses(),
+      statuses: this.options_abyssPrivate.statuses(),
       change: (patch, structure = false) => {
-        this.edit(p.id, (current) => ({ ...current, ...patch }) as RulePredicate, structure);
+        this.edit_abyssPrivate(
+          p.id,
+          (current) => ({ ...current, ...patch }) as RulePredicate,
+          structure,
+        );
       },
     });
-    this.remove(row, p);
   }
   private related(row: HTMLElement, c: RuleRelated): void {
     select(row, 'Matching related tasks', {
       options: choices(ruleCatalog.quantifiers),
       value: c.quantifier,
       change: (quantifier) => {
-        this.edit(c.id, (current) => ({ ...current, quantifier }));
+        this.edit_abyssPrivate(c.id, (current) => ({ ...current, quantifier }));
       },
     });
     select(row, 'Related tasks', {
       options: choices(ruleCatalog.relations),
       value: c.relation,
       change: (relation) => {
-        this.edit(c.id, (current) => ({ ...current, relation }));
+        this.edit_abyssPrivate(c.id, (current) => ({ ...current, relation }));
       },
     });
-    this.remove(row, c);
   }
-  private condition(host: HTMLElement, c: RuleCondition, depth: number): void {
+  private condition_abyssPrivate(host: HTMLElement, c: RuleCondition, depth: number): void {
     if (c.kind === 'group') {
       this.conditions(host, c, depth);
       return;
@@ -130,25 +153,19 @@ class Form {
       cls: 'abyss-rule-expression',
       attr: { 'data-rule-node': c.id },
     });
-    const row = block.createDiv({ cls: 'abyss-rule-line' });
-    if (c.kind === 'predicate') {
-      this.predicate(row, c);
-      return;
-    }
-    this.related(row, c);
+    const line = block.createDiv({ cls: 'abyss-rule-clause' });
+    const row = line.createDiv({ cls: 'abyss-rule-line' });
+    if (c.kind === 'predicate') this.predicate(row, c, depth);
+    else this.related(row, c);
+    this.remove_abyssPrivate(line, c);
+    if (c.kind === 'predicate') return;
     const child = block.createDiv({ cls: 'abyss-rule-nested' });
     if (c.where === undefined) {
-      addMenu(
-        child,
-        'Filter related tasks',
-        (m) => {
-          this.conditionMenu(m, depth, (where) => {
-            this.edit(c.id, (current) => ({ ...current, where }));
-          });
-        },
-        this.unavailable(depth),
-      );
-    } else this.condition(child, c.where, depth + 1);
+      const filter = addButton(child, 'Filter related tasks', this.unavailable_abyssPrivate(depth));
+      this.fieldPicker_abyssPrivate(filter, depth + 1, 'filter', (where) => {
+        this.edit_abyssPrivate(c.id, (current) => ({ ...current, where }));
+      });
+    } else this.condition_abyssPrivate(child, c.where, depth + 1);
   }
   conditions(host: HTMLElement, g: RuleGroup, depth: number): void {
     const root = depth === 1;
@@ -156,46 +173,65 @@ class Form {
       cls: root ? 'abyss-rule-section' : 'abyss-rule-nested',
       attr: { 'data-rule-node': g.id },
     });
-    const heading = section.createDiv({ cls: 'abyss-rule-heading' });
-    if (root) heading.createEl('h3', { text: 'When' });
-    select(heading, 'Match conditions', {
-      options: ruleCatalog.matches.map((v) => ({ value: v, label: `Match ${v}` })),
-      value: g.match,
-      change: (match) => {
-        this.edit(g.id, (c) => ({ ...c, match }));
+    if (root) section.createDiv({ cls: 'abyss-rule-heading' }).createEl('h3', { text: 'When' });
+    const body = section.createDiv({ cls: 'abyss-rule-clauses' });
+    const heading = body.createDiv({ cls: 'abyss-rule-line' });
+    heading.createSpan({ cls: 'abyss-rule-hint', text: 'Match' });
+    const modes = new ViewModeSwitcher(
+      heading,
+      'Match conditions',
+      ruleCatalog.matches.map((value) => ({ value, label: `Match ${value}`, text: value })),
+      {
+        onSelect: (match) => {
+          this.edit_abyssPrivate(g.id, (c) => ({ ...c, match }));
+        },
       },
-    });
-    if (!root) this.remove(heading, g);
-    for (const item of g.children) this.condition(section, item, depth + 1);
-    addMenu(
-      section,
-      'Add condition',
-      (menu) => {
-        this.conditionMenu(menu, depth, (c) => {
-          this.edit(g.id, (current) =>
-            current.kind === 'group' ? { ...current, children: [...current.children, c] } : current,
-          );
-        });
-      },
-      this.unavailable(depth),
     );
+    modes.update(g.match);
+    if (!root) this.remove_abyssPrivate(heading, g);
+    for (const item of g.children) this.condition_abyssPrivate(body, item, depth + 1);
+    const add = body.createDiv({ cls: 'abyss-rule-line' });
+    const append = (c: RuleCondition): void => {
+      this.edit_abyssPrivate(g.id, (current) =>
+        current.kind === 'group' ? { ...current, children: [...current.children, c] } : current,
+      );
+    };
+    this.fieldPicker_abyssPrivate(
+      addButton(add, 'Add condition', this.unavailable_abyssPrivate(depth)),
+      depth + 1,
+      'add',
+      append,
+    );
+    const unavailable =
+      this.unavailable_abyssPrivate(depth + 1) ??
+      (this.remaining_abyssPrivate < 2 ? 'Maximum condition count reached.' : undefined);
+    addButton(add, 'Add group', unavailable).onclick = () => {
+      append(group(this.options_abyssPrivate.id()));
+    };
   }
-  private ordered(rows: readonly RuleAction[], i: number, offset: number): void {
+  private ordered_abyssPrivate(rows: readonly RuleAction[], i: number, offset: number): void {
     const next = [...rows],
       removed = next.splice(i, 1)[0];
     if (removed !== undefined) {
       next.splice(i + offset, 0, removed);
-      this.actionsChanged(next);
+      this.actionsChanged_abyssPrivate(next);
     }
   }
-  private actionsChanged(then: readonly RuleAction[], structure = true): void {
-    this.options.change({ ...this.options.read(), then }, structure);
+  private actionsChanged_abyssPrivate(then: readonly RuleAction[], structure = true): void {
+    this.options_abyssPrivate.change({ ...this.options_abyssPrivate.read(), then }, structure);
   }
   private action(host: HTMLElement, a: RuleAction, index: number): void {
-    const row = host.createDiv({ cls: 'abyss-rule-line', attr: { 'data-rule-node': a.id } });
+    const line = host.createDiv({ cls: 'abyss-rule-clause', attr: { 'data-rule-node': a.id } });
+    const row = line.createDiv({ cls: 'abyss-rule-line' });
+    if (this.options_abyssPrivate.read().then.length > 1)
+      row.createSpan({
+        cls: 'abyss-rule-hint',
+        text: String(index + 1),
+        attr: { 'aria-hidden': 'true' },
+      });
     const edit = (value: RuleAction, structure = false): void => {
-      this.actionsChanged(
-        this.options.read().then.map((old) => (old.id === a.id ? value : old)),
+      this.actionsChanged_abyssPrivate(
+        this.options_abyssPrivate.read().then.map((old) => (old.id === a.id ? value : old)),
         structure,
       );
     };
@@ -203,55 +239,63 @@ class Form {
       options: choices(kinds),
       value: a.kind,
       change: (kind) => {
-        edit(newRuleAction(a.id, kind, this.options.statuses()), true);
+        edit(newRuleAction(a.id, kind, this.options_abyssPrivate.statuses()), true);
       },
     });
     actionValue(row, a, {
-      catalog: this.options.statuses(),
-      when: this.options.read().when,
+      catalog: this.options_abyssPrivate.statuses(),
+      when: this.options_abyssPrivate.read().when,
       change: edit,
     });
-    const rows = this.options.read().then;
+    const controls = line.createDiv({ cls: 'abyss-rule-clause' });
+    const rows = this.options_abyssPrivate.read().then;
     if (rows.length > 1) {
-      icon(row, 'Move action up', {
+      icon(controls, 'Move action up', {
         icon: 'arrow-up',
         disabled: index === 0,
         click: () => {
-          this.ordered(this.options.read().then, index, -1);
+          this.ordered_abyssPrivate(this.options_abyssPrivate.read().then, index, -1);
         },
       });
-      icon(row, 'Move action down', {
+      icon(controls, 'Move action down', {
         icon: 'arrow-down',
         disabled: index === rows.length - 1,
         click: () => {
-          this.ordered(this.options.read().then, index, 1);
+          this.ordered_abyssPrivate(this.options_abyssPrivate.read().then, index, 1);
         },
       });
     }
-    icon(row, 'Remove action', {
+    icon(controls, 'Remove action', {
       icon: 'x',
       click: () => {
-        this.actionsChanged(this.options.read().then.filter((item) => item.id !== a.id));
+        this.actionsChanged_abyssPrivate(
+          this.options_abyssPrivate.read().then.filter((item) => item.id !== a.id),
+        );
       },
     });
   }
   actions(host: HTMLElement): void {
     const section = host.createDiv({ cls: 'abyss-rule-section' });
     section.createDiv({ cls: 'abyss-rule-heading' }).createEl('h3', { text: 'Then' });
-    const actions = this.options.read().then;
+    const body = section.createDiv({ cls: 'abyss-rule-clauses' });
+    const actions = this.options_abyssPrivate.read().then;
     actions.forEach((a, i) => {
-      this.action(section, a, i);
+      this.action(body, a, i);
     });
     addMenu(
-      section,
+      body,
       'Add action',
       (menu) => {
         for (const kind of kinds)
           menu.addItem((i) =>
             i.setTitle(ruleLabel(kind)).onClick(() => {
-              this.actionsChanged([
-                ...this.options.read().then,
-                newRuleAction(this.options.id(), kind, this.options.statuses()),
+              this.actionsChanged_abyssPrivate([
+                ...this.options_abyssPrivate.read().then,
+                newRuleAction(
+                  this.options_abyssPrivate.id(),
+                  kind,
+                  this.options_abyssPrivate.statuses(),
+                ),
               ]);
             }),
           );
@@ -260,9 +304,12 @@ class Form {
     );
   }
 }
-export function renderRuleForm(host: HTMLElement, options: RuleFormOptions): void {
+export function renderRuleForm(host: HTMLElement, options: RuleFormOptions): () => void {
   host.empty();
   const form = new Form(options);
   form.conditions(host, options.read().when, 1);
   form.actions(host);
+  return () => {
+    form.closePicker();
+  };
 }
