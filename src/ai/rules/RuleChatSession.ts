@@ -81,7 +81,6 @@ export class RuleChatSession implements RuleChatApi {
     // Drop previous model context, including answers derived from the removed rule.
     // The conversation the user can read is independent of the next provider payload.
     this.thread_abyssPrivate.recent = [];
-    this.thread_abyssPrivate.stop();
     this.attach(undefined);
   }
   setDraft(text: string): void {
@@ -131,7 +130,8 @@ export class RuleChatSession implements RuleChatApi {
     thread.error = undefined;
     thread.stopped = false;
     const user: RuleChatMessage = { role: 'user', text: prompt };
-    const history = [...thread.recent, user];
+    const previous = thread.recent;
+    const history = [...previous, user];
     thread.messages.push(user);
     thread.draft = '';
     thread.notify();
@@ -146,7 +146,7 @@ export class RuleChatSession implements RuleChatApi {
       const reply: RuleChatMessage = { role: 'assistant', text: result.text };
       thread.messages.push(reply);
       const contextReply = { ...reply, text: result.text.slice(0, 2000) };
-      thread.recent = [...history, contextReply].slice(-8);
+      if (thread.recent === previous) thread.recent = [...history, contextReply].slice(-8);
       thread.active = undefined;
       if (result.applied !== undefined) {
         this.scope_abyssPrivate = result.applied;

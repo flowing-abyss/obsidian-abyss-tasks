@@ -463,3 +463,45 @@ it('keeps newly typed text when the pending send fails', async () => {
   expect(h.chat.state.draft).toBe('Next question');
   h.chat.dispose();
 });
+
+it('lets the other editor finish its checked edit without restoring detached context', async () => {
+  const thread = new RuleChatThread();
+  const first = await harness(true, thread),
+    second = await harness(true, thread);
+  const base = expectDefined(ruleExamples[0]);
+  await first.store.addRule(base);
+  first.chat.attach(base.id);
+  second.chat.attach('another');
+  first.scripts.push(() => call('reply', { text: 'Previous attached answer' }));
+  await first.chat.send('Previous attached question');
+  let release!: () => void, entered!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  first.scripts.push(
+    () => call('check_rule', { patch: JSON.stringify({ name: 'Updated first rule' }) }),
+    async () => {
+      entered();
+      await held;
+      return call('apply_rule', { token: 'checked-1', explanation: 'Saved the first rule.' });
+    },
+  );
+  const pending = first.chat.send('Change the first rule');
+  await waiting;
+  second.chat.detach();
+  release();
+  await pending;
+  expect(first.store.state.rules[0]?.definition.name).toBe('Updated first rule');
+  expect(second.chat.state.messages.slice(-1)[0]?.text).toBe('Saved the first rule.');
+  expect(second.chat.state.ruleId).toBeUndefined();
+  second.scripts.push(() => call('reply', { text: 'A new rule is possible.' }));
+  await second.chat.send('Help with a separate rule');
+  const prompt = JSON.stringify(second.model.doGenerateCalls[0]?.prompt);
+  expect(prompt).not.toContain('Previous attached');
+  expect(prompt).not.toContain('Saved the first rule.');
+  first.chat.dispose();
+  second.chat.dispose();
+});
