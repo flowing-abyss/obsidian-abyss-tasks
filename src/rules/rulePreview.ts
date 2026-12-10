@@ -88,7 +88,7 @@ function shifted(day: string, by: number): string {
 function count(value: number, op: string): number {
   return Math.max(0, Math.min(12, value + (op === 'greater' ? 1 : 0) - (op === 'less' ? 1 : 0)));
 }
-class SampleBuilder {
+class RuleSampleBuilder {
   readonly nodes = new Map<string, Sample>();
   readonly subject: Sample;
   constructor(private readonly options_abyssPrivate: PreviewOptions) {
@@ -359,7 +359,7 @@ export async function previewRule(
   signal: AbortSignal,
   edits: PreviewEdits = {},
 ): Promise<RulePreview> {
-  const builder = new SampleBuilder(options);
+  const builder = new RuleSampleBuilder(options);
   builder.actions(rule);
   builder.condition(rule.when, builder.subject);
   builder.edits(edits);

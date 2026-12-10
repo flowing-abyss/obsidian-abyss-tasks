@@ -136,6 +136,18 @@ const privateOwners = new Set([
   'CommandPendingOperations',
   // Evidence exposes accepted facts through methods; private query/mutation helpers have no string dispatch.
   'CommandEvidence',
+  // Rules views expose methods; DOM references, handlers and local presentation state are private.
+  'RulesSurface',
+  'RuleInspector',
+  'RuleForm',
+  // Only rule definitions, facts, preview results and message snapshots cross these owners.
+  'RulesStore',
+  'RuleFactIndex',
+  'RuleSampleBuilder',
+  'RuleChatSession',
+  'RuleAssistantTurn',
+  // The native harness reads RulesRuntime.ports. That property retains its name.
+  'RulesRuntime',
 ]);
 
 function privateOwner(node: ts.Node): string | undefined {

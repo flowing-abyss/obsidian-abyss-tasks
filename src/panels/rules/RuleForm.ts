@@ -33,7 +33,7 @@ function nodeCount(c: RuleCondition): number {
   if (c.kind === 'related' && c.where !== undefined) return 1 + nodeCount(c.where);
   return 1;
 }
-class Form {
+class RuleForm {
   private readonly remaining_abyssPrivate: number;
   private picker_abyssPrivate: AnchoredPopover | undefined;
   constructor(private readonly options_abyssPrivate: RuleFormOptions) {
@@ -322,7 +322,7 @@ class Form {
 }
 export function renderRuleForm(host: HTMLElement, options: RuleFormOptions): () => void {
   host.empty();
-  const form = new Form(options);
+  const form = new RuleForm(options);
   form.conditions(host, options.read().when, 1);
   form.actions(host);
   return () => {
