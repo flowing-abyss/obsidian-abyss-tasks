@@ -127,7 +127,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
     ),
   ) {
     super(app, plugin_abyssPrivate);
-    this.containerEl.addClass('abyss-settings-tab');
+    this.containerEl.addClass('abyss-settings-tab', 'abyss-scroll-root');
     if (plugin_abyssPrivate.providerSecrets !== undefined) {
       this.#providers = new ProviderSettingsSection({
         app,

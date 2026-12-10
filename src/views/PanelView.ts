@@ -384,7 +384,7 @@ export class PanelView extends ItemView {
     this.panelsMounted_abyssPrivate = false;
     this.searchOpportunityConsumed_abyssPrivate = false;
     this.contentEl.empty();
-    this.contentEl.addClass('abyss-panel-view');
+    this.contentEl.addClass('abyss-panel-view', 'abyss-scroll-root');
 
     this.state_abyssPrivate = new AppState();
     this.interactionRegistry_abyssPrivate = new InteractionRegistry<ShortcutActionId>();

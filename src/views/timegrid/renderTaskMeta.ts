@@ -375,7 +375,7 @@ function openForecastMenu(context: ForecastMenuContext, request: ForecastMenuReq
   closeStatusPopovers(ownerDocument);
   const ownershipToken = interactionOwnership.acquire({ blocksShortcuts: true });
   const menu = ownerDocument.body.createDiv({
-    cls: 'abyss-status-popover abyss-forecast-context-menu',
+    cls: 'abyss-scroll-root abyss-status-popover abyss-forecast-context-menu',
     attr: { role: 'menu' },
   });
   const { edit, open } = addForecastMenuActions(menu);

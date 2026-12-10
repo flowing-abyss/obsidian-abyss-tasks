@@ -72,7 +72,7 @@ export class TagPickerModal extends Modal {
     this.candidates_abyssPrivate = candidates;
     this.onCommit_abyssPrivate = onCommit;
     this.interactionOwnership_abyssPrivate = ownership ?? noInteractionOwnership;
-    this.modalEl.addClass('abyss-tag-picker-modal');
+    this.modalEl.addClass('abyss-tag-picker-modal', 'abyss-scroll-root');
     this.setTitle('Select tags');
     this.contentEl.addEventListener('keydown', (event) => {
       if (!this.findLocalSearch_abyssPrivate(event)) this.navigateTags_abyssPrivate(event);

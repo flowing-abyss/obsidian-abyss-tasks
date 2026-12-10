@@ -9,7 +9,7 @@ export class TaskMoveRecoveryModal extends Modal {
     private readonly recovery_abyssPrivate: MoveRecovery,
   ) {
     super(app);
-    this.modalEl.addClass('abyss-task-move-recovery');
+    this.modalEl.addClass('abyss-task-move-recovery', 'abyss-scroll-root');
   }
 
   override onOpen(): void {

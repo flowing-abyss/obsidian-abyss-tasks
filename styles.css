@@ -76,27 +76,17 @@
 /* Native scrollbars share theme tokens across owned panels, modals, and detached pickers.
    Keep the two deliberately scrollbar-less toolbar strips out of this policy. */
 :is(
-  .abyss-panel-view,
+  .abyss-scroll-root,
   .abyss-modal,
   .abyss-scroll-surface,
-  .abyss-settings-tab,
   .abyss-popover,
   .abyss-popover-anchored,
-  .abyss-status-popover,
-  .abyss-time-tracking-popover,
-  .abyss-tag-picker-modal,
-  .abyss-task-move-recovery,
   :is(
-      .abyss-panel-view,
+      .abyss-scroll-root,
       .abyss-modal,
       .abyss-scroll-surface,
-      .abyss-settings-tab,
       .abyss-popover,
-      .abyss-popover-anchored,
-      .abyss-status-popover,
-      .abyss-time-tracking-popover,
-      .abyss-tag-picker-modal,
-      .abyss-task-move-recovery
+      .abyss-popover-anchored
     )
     *
 ):where(:not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)) {
@@ -109,27 +99,17 @@
      https://developer.chrome.com/docs/css-ui/scrollbar-styling */
   body
     :is(
-      .abyss-panel-view,
+      .abyss-scroll-root,
       .abyss-modal,
       .abyss-scroll-surface,
-      .abyss-settings-tab,
       .abyss-popover,
       .abyss-popover-anchored,
-      .abyss-status-popover,
-      .abyss-time-tracking-popover,
-      .abyss-tag-picker-modal,
-      .abyss-task-move-recovery,
       :is(
-          .abyss-panel-view,
+          .abyss-scroll-root,
           .abyss-modal,
           .abyss-scroll-surface,
-          .abyss-settings-tab,
           .abyss-popover,
-          .abyss-popover-anchored,
-          .abyss-status-popover,
-          .abyss-time-tracking-popover,
-          .abyss-tag-picker-modal,
-          .abyss-task-move-recovery
+          .abyss-popover-anchored
         )
         *
     ):where(:not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)) {
@@ -139,27 +119,17 @@
 
   body
     :is(
-      .abyss-panel-view,
+      .abyss-scroll-root,
       .abyss-modal,
       .abyss-scroll-surface,
-      .abyss-settings-tab,
       .abyss-popover,
       .abyss-popover-anchored,
-      .abyss-status-popover,
-      .abyss-time-tracking-popover,
-      .abyss-tag-picker-modal,
-      .abyss-task-move-recovery,
       :is(
-          .abyss-panel-view,
+          .abyss-scroll-root,
           .abyss-modal,
           .abyss-scroll-surface,
-          .abyss-settings-tab,
           .abyss-popover,
-          .abyss-popover-anchored,
-          .abyss-status-popover,
-          .abyss-time-tracking-popover,
-          .abyss-tag-picker-modal,
-          .abyss-task-move-recovery
+          .abyss-popover-anchored
         )
         *
     ):where(
@@ -172,27 +142,17 @@
 
   body
     :is(
-      .abyss-panel-view,
+      .abyss-scroll-root,
       .abyss-modal,
       .abyss-scroll-surface,
-      .abyss-settings-tab,
       .abyss-popover,
       .abyss-popover-anchored,
-      .abyss-status-popover,
-      .abyss-time-tracking-popover,
-      .abyss-tag-picker-modal,
-      .abyss-task-move-recovery,
       :is(
-          .abyss-panel-view,
+          .abyss-scroll-root,
           .abyss-modal,
           .abyss-scroll-surface,
-          .abyss-settings-tab,
           .abyss-popover,
-          .abyss-popover-anchored,
-          .abyss-status-popover,
-          .abyss-time-tracking-popover,
-          .abyss-tag-picker-modal,
-          .abyss-task-move-recovery
+          .abyss-popover-anchored
         )
         *
     ):where(
@@ -200,27 +160,17 @@
     )::-webkit-scrollbar-track,
   body
     :is(
-      .abyss-panel-view,
+      .abyss-scroll-root,
       .abyss-modal,
       .abyss-scroll-surface,
-      .abyss-settings-tab,
       .abyss-popover,
       .abyss-popover-anchored,
-      .abyss-status-popover,
-      .abyss-time-tracking-popover,
-      .abyss-tag-picker-modal,
-      .abyss-task-move-recovery,
       :is(
-          .abyss-panel-view,
+          .abyss-scroll-root,
           .abyss-modal,
           .abyss-scroll-surface,
-          .abyss-settings-tab,
           .abyss-popover,
-          .abyss-popover-anchored,
-          .abyss-status-popover,
-          .abyss-time-tracking-popover,
-          .abyss-tag-picker-modal,
-          .abyss-task-move-recovery
+          .abyss-popover-anchored
         )
         *
     ):where(
@@ -231,27 +181,17 @@
 
   body
     :is(
-      .abyss-panel-view,
+      .abyss-scroll-root,
       .abyss-modal,
       .abyss-scroll-surface,
-      .abyss-settings-tab,
       .abyss-popover,
       .abyss-popover-anchored,
-      .abyss-status-popover,
-      .abyss-time-tracking-popover,
-      .abyss-tag-picker-modal,
-      .abyss-task-move-recovery,
       :is(
-          .abyss-panel-view,
+          .abyss-scroll-root,
           .abyss-modal,
           .abyss-scroll-surface,
-          .abyss-settings-tab,
           .abyss-popover,
-          .abyss-popover-anchored,
-          .abyss-status-popover,
-          .abyss-time-tracking-popover,
-          .abyss-tag-picker-modal,
-          .abyss-task-move-recovery
+          .abyss-popover-anchored
         )
         *
     ):where(
@@ -265,27 +205,17 @@
 
   body
     :is(
-      .abyss-panel-view,
+      .abyss-scroll-root,
       .abyss-modal,
       .abyss-scroll-surface,
-      .abyss-settings-tab,
       .abyss-popover,
       .abyss-popover-anchored,
-      .abyss-status-popover,
-      .abyss-time-tracking-popover,
-      .abyss-tag-picker-modal,
-      .abyss-task-move-recovery,
       :is(
-          .abyss-panel-view,
+          .abyss-scroll-root,
           .abyss-modal,
           .abyss-scroll-surface,
-          .abyss-settings-tab,
           .abyss-popover,
-          .abyss-popover-anchored,
-          .abyss-status-popover,
-          .abyss-time-tracking-popover,
-          .abyss-tag-picker-modal,
-          .abyss-task-move-recovery
+          .abyss-popover-anchored
         )
         *
     ):where(
@@ -296,27 +226,17 @@
 
   body
     :is(
-      .abyss-panel-view,
+      .abyss-scroll-root,
       .abyss-modal,
       .abyss-scroll-surface,
-      .abyss-settings-tab,
       .abyss-popover,
       .abyss-popover-anchored,
-      .abyss-status-popover,
-      .abyss-time-tracking-popover,
-      .abyss-tag-picker-modal,
-      .abyss-task-move-recovery,
       :is(
-          .abyss-panel-view,
+          .abyss-scroll-root,
           .abyss-modal,
           .abyss-scroll-surface,
-          .abyss-settings-tab,
           .abyss-popover,
-          .abyss-popover-anchored,
-          .abyss-status-popover,
-          .abyss-time-tracking-popover,
-          .abyss-tag-picker-modal,
-          .abyss-task-move-recovery
+          .abyss-popover-anchored
         )
         *
     ):where(
@@ -324,27 +244,17 @@
     )::-webkit-scrollbar-thumb:hover,
   body
     :is(
-      .abyss-panel-view,
+      .abyss-scroll-root,
       .abyss-modal,
       .abyss-scroll-surface,
-      .abyss-settings-tab,
       .abyss-popover,
       .abyss-popover-anchored,
-      .abyss-status-popover,
-      .abyss-time-tracking-popover,
-      .abyss-tag-picker-modal,
-      .abyss-task-move-recovery,
       :is(
-          .abyss-panel-view,
+          .abyss-scroll-root,
           .abyss-modal,
           .abyss-scroll-surface,
-          .abyss-settings-tab,
           .abyss-popover,
-          .abyss-popover-anchored,
-          .abyss-status-popover,
-          .abyss-time-tracking-popover,
-          .abyss-tag-picker-modal,
-          .abyss-task-move-recovery
+          .abyss-popover-anchored
         )
         *
     ):where(
@@ -359,27 +269,17 @@
   @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
     body
       :is(
-        .abyss-panel-view,
+        .abyss-scroll-root,
         .abyss-modal,
         .abyss-scroll-surface,
-        .abyss-settings-tab,
         .abyss-popover,
         .abyss-popover-anchored,
-        .abyss-status-popover,
-        .abyss-time-tracking-popover,
-        .abyss-tag-picker-modal,
-        .abyss-task-move-recovery,
         :is(
-            .abyss-panel-view,
+            .abyss-scroll-root,
             .abyss-modal,
             .abyss-scroll-surface,
-            .abyss-settings-tab,
             .abyss-popover,
-            .abyss-popover-anchored,
-            .abyss-status-popover,
-            .abyss-time-tracking-popover,
-            .abyss-tag-picker-modal,
-            .abyss-task-move-recovery
+            .abyss-popover-anchored
           )
           *
       ):where(:not(.abyss-project-status-filters, .abyss-project-timeline-scale-control)):not(

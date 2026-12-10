@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NoteSuggest } from '../src/ui/NoteSuggest';
 import { ProjectPropertySuggest } from '../src/ui/ProjectPropertySuggest';
+import { TagPickerModal } from '../src/ui/TagPickerModal';
 import { createAppWithFiles, expectDefined } from './helpers';
 
 afterEach(() => {
@@ -35,4 +36,12 @@ describe('native suggestion scrollbar ownership', () => {
       expect(document.body.matches('.abyss-scroll-surface')).toBe(false);
     },
   );
+});
+
+it('marks a plugin tag picker as a scrollbar root and leaves a neighboring native dialog alone', async () => {
+  const app = await createAppWithFiles({});
+  const modal = new TagPickerModal(app, () => undefined, new Set(), new Set(), [], vi.fn());
+  const native = document.body.createDiv({ cls: 'modal' });
+  expect(modal.modalEl.matches('.abyss-scroll-root')).toBe(true);
+  expect(native.matches('.abyss-scroll-root,.abyss-scroll-surface')).toBe(false);
 });
