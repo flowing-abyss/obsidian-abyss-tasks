@@ -13,75 +13,10 @@ import { previewRule } from '../src/rules/rulePreview';
 import { exampleRuleStatuses, ruleCatalog } from '../src/rules/ruleSchema';
 import { validateRule } from '../src/rules/ruleValidation';
 import { runRuleWork } from '../src/rules/ruleWork';
+import { completion, type Answer, type Provider } from './support/ruleProviderResponses';
 
-type Provider = 'openai' | 'openai-compatible' | 'chatgpt-plan';
-type Answer = string | { tool: string; args: Record<string, unknown> };
+const reply = (text: string): Answer => ({ tool: 'reply', args: { text } });
 
-function completion(provider: Provider, answer: Answer, step: number): string {
-  const calls =
-    typeof answer === 'string'
-      ? []
-      : [
-          {
-            id: `call-${step}`,
-            type: 'function',
-            function: { name: answer.tool, arguments: JSON.stringify(answer.args) },
-          },
-        ];
-  if (provider === 'openai-compatible')
-    return JSON.stringify({
-      id: 'completion',
-      model: 'sample',
-      created: 1,
-      object: 'chat.completion',
-      choices: [
-        {
-          index: 0,
-          message: {
-            role: 'assistant',
-            content: typeof answer === 'string' ? answer : null,
-            tool_calls: calls,
-          },
-          finish_reason: calls.length > 0 ? 'tool_calls' : 'stop',
-        },
-      ],
-    });
-  const output =
-    typeof answer === 'string'
-      ? [
-          {
-            id: 'message',
-            type: 'message',
-            role: 'assistant',
-            content: [{ type: 'output_text', text: answer, annotations: [] }],
-          },
-        ]
-      : [
-          {
-            id: `fc-${step}`,
-            type: 'function_call',
-            call_id: `call-${step}`,
-            ...(provider === 'chatgpt-plan' && { namespace: 'abyss_tasks' }),
-            name: answer.tool,
-            arguments: JSON.stringify(answer.args),
-            status: 'completed',
-          },
-        ];
-  const response = {
-    id: `resp-${step}`,
-    model: 'sample',
-    created_at: 1,
-    status: 'completed',
-    output,
-    usage: { input_tokens: 10, output_tokens: 10, total_tokens: 20 },
-  };
-  return provider === 'chatgpt-plan'
-    ? `event: response.completed\ndata: ${JSON.stringify({
-        type: 'response.completed',
-        response,
-      })}\n\n`
-    : JSON.stringify(response);
-}
 async function harness(provider: Provider, answers: Answer[], reject = false) {
   const requests: string[] = [];
   async function request(params: RequestUrlParam): Promise<RequestUrlResponse> {
@@ -159,7 +94,7 @@ const providers: Provider[] = ['openai', 'openai-compatible', 'chatgpt-plan'];
 it.each([...Object.keys(ruleCatalog.fields), ...Object.keys(ruleCatalog.actions)])(
   'returns a usable authoring example for %s through the provider',
   async (name) => {
-    const h = await harness('openai', [{ tool: 'lookup', args: { name } }, 'Example']);
+    const h = await harness('openai', [{ tool: 'lookup', args: { name } }, reply('Example')]);
     await h.chat.send('Show a rule example');
     const { input } = JSON.parse(h.requests[1] ?? '{}') as {
       input: Array<{ type?: string; output?: string }>;
@@ -344,7 +279,7 @@ it.each(providers)(
   'delivers an ordinary discussion through the selected %s SDK and native transport',
   async (provider) => {
     const answer = 'Да, правило проверяет срок.';
-    const h = await harness(provider, [answer]);
+    const h = await harness(provider, [reply(answer)]);
     await h.chat.send('Можно проверить срок задачи?');
     expect(h.requests).toHaveLength(1);
     expect(h.chat.state.error).toBeUndefined();
@@ -394,7 +329,7 @@ it('passes canonical priority meanings and native status choices to the authorin
     { tool: 'lookup', args: { name: 'setPriority' } },
     { tool: 'lookup', args: { name: 'setStatus' } },
     { tool: 'lookup', args: { name: 'setDate' } },
-    'Готово.',
+    reply('Готово.'),
   ]);
   await h.chat.send('Как задать высокий приоритет, статус и начало после блокера?');
   const body = (step: number) =>
@@ -475,7 +410,7 @@ it('reserves the last two Plan steps for a checked High edit after four lookups'
         tool_choice?: string;
       },
   );
-  expect(steps.map((s) => s.tool_choice ?? 'auto')).toEqual(Array<string>(6).fill('auto'));
+  expect(steps.map((s) => s.tool_choice)).toEqual(Array<string>(6).fill('required'));
   expect(steps.slice(-2).map((s) => s.tools[0]?.tools.map((t) => t.name).sort())).toEqual([
     ['check_rule', 'reply'],
     ['apply_rule', 'reply'],
@@ -584,7 +519,7 @@ it.each([
           }),
         },
       },
-      'I cannot change enablement here.',
+      reply('I cannot change enablement here.'),
     ]);
     if (attached) {
       const entry = await h.store.addRule({
@@ -603,18 +538,43 @@ it.each([
   },
 );
 
-it('accepts a plain-text preview discussion on the final Plan step without saving', async () => {
+const priorityPreview: Answer = {
+  tool: 'check_rule',
+  args: {
+    patch: JSON.stringify({
+      when: { id: 'work', kind: 'predicate', field: 'tags', op: 'has', value: 'work' },
+      then: [{ id: 'priority', kind: 'setPriority', value: 'B' }],
+    }),
+  },
+};
+
+it('retains the checked preview across a bare Plan response and returns the discussion without saving', async () => {
+  const answer = 'Предпросмотр: изменится приоритет.';
+  const h = await harness('chatgpt-plan', [
+    priorityPreview,
+    'A bare provider response.',
+    reply(answer),
+  ]);
+  await h.chat.send('Только проверь это правило. Не сохраняй.');
+  expect(h.chat.state.error).toBeUndefined();
+  expect(h.chat.state.messages.slice(-1)[0]?.text).toBe(answer);
+  expect(h.store.state.rules).toEqual([]);
+  expect(h.requests).toHaveLength(3);
+  const retry = JSON.parse(h.requests[2] ?? '{}') as {
+    input: Array<{ type?: string; call_id?: string; output?: string }>;
+  };
+  expect(
+    retry.input.find((part) => part.type === 'function_call_output' && part.call_id === 'call-1')
+      ?.output,
+  ).toContain('checked-1');
+  expect(JSON.stringify(retry.input)).not.toContain('A bare provider response.');
+});
+
+it('delivers the preview discussion on the final Plan step without saving', async () => {
   const h = await harness('chatgpt-plan', [
     ...Array.from({ length: 4 }, () => ({ tool: 'lookup', args: { name: 'setPriority' } })),
-    {
-      tool: 'check_rule',
-      args: {
-        patch: JSON.stringify({
-          appendActions: [{ id: 'priority', kind: 'setPriority', value: 'B' }],
-        }),
-      },
-    },
-    'Предпросмотр: изменится приоритет.',
+    priorityPreview,
+    reply('Предпросмотр: изменится приоритет.'),
   ]);
   await h.chat.send('Только проверь это правило. Не сохраняй.');
   expect(h.chat.state.error).toBeUndefined();

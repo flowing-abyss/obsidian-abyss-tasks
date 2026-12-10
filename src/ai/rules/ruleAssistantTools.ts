@@ -268,7 +268,7 @@ export class RuleAssistantTurn {
   ) {
     this.base = attached_abyssPrivate?.definition ?? emptyRule(ports_abyssPrivate.id());
   }
-  private current_abyssPrivate(): void {
+  assertCurrent(): void {
     this.signal_abyssPrivate.throwIfAborted();
     if (this.answer !== undefined) throw Error('This turn is complete.');
     this.assertRevision();
@@ -303,7 +303,7 @@ export class RuleAssistantTurn {
       this.signal_abyssPrivate,
       sample,
     );
-    this.current_abyssPrivate();
+    this.assertCurrent();
     if (!example.stable)
       throw Error('The changes would apply again. Make the rule converge and check it again.');
     this.issue = undefined;
@@ -344,7 +344,7 @@ export class RuleAssistantTurn {
     save?: string,
     alsoCreate: string[] = [],
   ): Promise<unknown> {
-    this.current_abyssPrivate();
+    this.assertCurrent();
     this.reviewed_abyssPrivate = undefined;
     if (save !== undefined) this.requestedSave = true;
     const creating = create || this.attached_abyssPrivate === undefined;
@@ -366,7 +366,7 @@ export class RuleAssistantTurn {
     };
   }
   private async apply(token: string, explanation: string): Promise<unknown> {
-    this.current_abyssPrivate();
+    this.assertCurrent();
     this.requestedSave = true;
     const draft = this.reviewed_abyssPrivate;
     if (draft?.token !== token) throw Error('Check the proposed rule in this turn first.');
@@ -428,10 +428,11 @@ export class RuleAssistantTurn {
         await this.guarded_abyssPrivate(() => this.apply(token, explanation)),
     }),
     reply: tool({
-      description: 'Answer a question or request missing details.',
-      inputSchema: z.object({ text: z.string().trim().min(1).max(2000) }),
+      description:
+        'Discuss a rule or preview it without saving. Only ask for information needed to proceed.',
+      inputSchema: z.object({ text: z.string().trim().min(1).max(24000) }),
       execute: ({ text }) => {
-        this.current_abyssPrivate();
+        this.assertCurrent();
         this.answer = text;
         return { answered: true };
       },

@@ -10,8 +10,13 @@ it.each(intentCases)('scripted Rules pipeline and Markdown effects for $id', asy
 it('rejects fluent success with zero rules and a plausible exact-symbol substitute for a status type', async () => {
   const pair = intentCases.find((c) => c.id === 'paired-status-types');
   if (pair === undefined) throw Error('Missing fixture');
-  const absent = await runIntentCase(pair, scripted(['Both rules are saved.']));
-  expect(absent[0]?.failures).toContain('saved-rule-count');
+  const absent = await runIntentCase(
+    pair,
+    scripted(['Both rules are saved.', 'Both rules are saved.']),
+  );
+  expect(absent[0]?.failures).toEqual(
+    expect.arrayContaining(['turn-did-not-finish', 'saved-rule-count']),
+  );
   const wrong = {
     ...parentRule('done'),
     when: { id: 'exact', kind: 'predicate', field: 'status', op: 'equals', value: 'x' },

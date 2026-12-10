@@ -170,6 +170,8 @@ Before each turn the editor reads its attached rule and revision. A hand edit in
 model dialogue about that revision and leaves the visible transcript intact. Removing the
 attachment clears the model's previous context. New session clears the thread.
 The assistant can answer questions and look up the vault's status symbols and supported actions.
+Read-only answers use `reply`, and the chat can retry a plain-text response once within the same
+six-step turn.
 A requested edit runs local validation and a stability preview before it commits to the checked
 revision. An explicit creation starts a separate disabled rule even when an editor is attached.
 The assistant can check several requested rules together and save them in one store write.

@@ -407,11 +407,7 @@ it('keeps older turns on screen while the provider receives bounded recent dialo
 it('preserves long answers on screen and bounds the model context on the next turn', async () => {
   const h = await harness();
   const text = `${'Explanation '.repeat(1800)}private trailing detail`;
-  h.scripts.push(() => ({
-    ...call('reply', {}),
-    content: [{ type: 'text', text }],
-    finishReason: { unified: 'stop', raw: 'stop' },
-  }));
+  h.scripts.push(() => call('reply', { text }));
   await h.chat.send('Explain my rule.');
   expect(h.chat.state.messages[1]?.text).toBe(text);
   h.scripts.push(() => call('reply', { text: 'Yes.' }));
@@ -537,6 +533,21 @@ it('uses the hand-edited revision and clears superseded provider dialogue while 
   expect(h.store.state.rules[0]?.definition.then.slice(0, -1)).toEqual(manual.definition.then);
 });
 
+it('withholds a bare claim of success and gives the provider one correction within the turn', async () => {
+  const h = await harness();
+  const claim = () => ({
+    ...call('reply', {}),
+    content: [{ type: 'text' as const, text: 'Both rules are saved.' }],
+    finishReason: { unified: 'stop' as const, raw: 'stop' },
+  });
+  h.scripts.push(claim, claim);
+  await h.chat.send('Create my two rules.');
+  expect(h.model.doGenerateCalls, h.chat.state.error).toHaveLength(2);
+  expect(h.store.state.rules).toEqual([]);
+  expect(h.chat.state.messages).toEqual([{ role: 'user', text: 'Create my two rules.' }]);
+  expect(h.chat.state.error).toContain('No rule was saved');
+  expect(h.chat.state.draft).toBe('Create my two rules.');
+});
 it('rejects a plain-text success after a hand edit invalidates the checked revision', async () => {
   const h = await harness(),
     base = expectDefined(ruleExamples[0]);

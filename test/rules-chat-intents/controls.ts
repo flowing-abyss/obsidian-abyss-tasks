@@ -25,7 +25,7 @@ const scripts: Record<string, Step[]> = {
     save(tagRule),
     priority,
     { tool: 'lookup', args: { name: 'attached' } },
-    'Explanation.',
+    { tool: 'reply', args: { text: 'Explanation.' } },
   ],
   'paired-status-types': [
     save(parentRule('done'), {
@@ -57,7 +57,7 @@ const scripts: Record<string, Step[]> = {
     }),
   ],
   'stale-attachment': [priority, 'Saved.', priority],
-  advice: ['Explanation.'],
+  advice: [{ tool: 'reply', args: { text: 'Explanation.' } }],
 };
 
 export function scripted(steps: readonly Step[]) {
