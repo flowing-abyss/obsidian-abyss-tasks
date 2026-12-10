@@ -127,7 +127,8 @@ function alignWords(a: readonly Word[], b: readonly Word[], base: number): Diffe
   return cursor.result;
 }
 /** Bounded word alignment keeps unchanged phrases outside separate edits. */
-function differences(before: string, after: string): Difference[] {
+export function taskTextDifferences(before: string, after: string): Difference[] {
+  if (before === after) return [];
   const outer = fragments(before, after);
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
   const a = [...segmenter.segment(outer.removed)];
@@ -203,7 +204,7 @@ export function decorateTaskTextDifference(
     showBoundedPrevious(element, before);
     return;
   }
-  applyDifferences(element, differences(before, current.text), rendered, current.offsets);
+  applyDifferences(element, taskTextDifferences(before, current.text), rendered, current.offsets);
 }
 function applyDifferences(
   element: HTMLElement,

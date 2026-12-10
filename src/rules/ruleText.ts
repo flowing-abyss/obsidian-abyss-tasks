@@ -2,7 +2,12 @@ import { normalizeCommentText } from '../tasks/domain/commentText';
 import { isSingleLineText, isValidTaskDescription } from '../tasks/domain/taskTextValidation';
 import type { RuleFact } from './ruleFacts';
 import { replacementTokens } from './rulePattern';
-import { ruleCatalog, type RulePredicate, type RuleTextField } from './ruleSchema';
+import {
+  ruleCatalog,
+  type RulePredicate,
+  type RuleSubstitution,
+  type RuleTextField,
+} from './ruleSchema';
 
 export type TextTest = Extract<
   RulePredicate,
@@ -78,31 +83,11 @@ function expand(template: string, span: Span): string | undefined {
   );
   return missing.length > 0 ? undefined : output;
 }
-export function changedSpan(before: string, after: string): { from: number; to: number } {
-  let from = 0,
-    to = after.length;
-  while (from < before.length && from < to && before[from] === after[from]) from++;
-  let end = before.length;
-  while (end > from && to > from && before[end - 1] === after[to - 1]) {
-    end--;
-    to--;
-  }
-  return { from, to };
-}
-function recordSubstitution(
-  changes: Array<{ from: number; to: number }>,
-  before: string,
-  after: string,
-  offset: number,
-): void {
-  const part = changedSpan(before, after);
-  if (part.from < part.to) changes.push({ from: offset + part.from, to: offset + part.to });
-}
 function transform(
   text: string,
   spans: readonly Span[],
   template: string,
-  changes?: Array<{ from: number; to: number }>,
+  changes?: RuleSubstitution[],
 ): string | undefined {
   const chunks: string[] = [];
   let cursor = 0,
@@ -112,8 +97,14 @@ function transform(
     const replaced = expand(template, span);
     if (replaced === undefined) return undefined;
     size += span.from - cursor;
-    if (changes !== undefined)
-      recordSubstitution(changes, text.slice(span.from, span.to), replaced, size);
+    if (changes !== undefined) {
+      changes.push({
+        beforeFrom: span.from,
+        beforeTo: span.to,
+        afterFrom: size,
+        afterTo: size + replaced.length,
+      });
+    }
     size += replaced.length;
     if (size > ruleCatalog.limits.output) return undefined;
     chunks.push(text.slice(cursor, span.from), replaced);
@@ -131,7 +122,7 @@ function validOutput(field: RuleTextField, output: string): boolean {
 export function replacedText(
   hit: TextHit,
   template: string,
-  changes?: Array<{ from: number; to: number }>,
+  changes?: RuleSubstitution[],
 ): string | undefined {
   if (hit.field === 'recurrence' || hit.field === 'filePath') return undefined;
   const output = transform(hit.text, hit.spans, template, changes);

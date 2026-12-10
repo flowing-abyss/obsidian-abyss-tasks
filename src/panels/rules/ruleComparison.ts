@@ -10,10 +10,11 @@ import type {
   RuleIntent,
   RulePredicate,
 } from '../../rules/ruleSchema';
-import { changedSpan } from '../../rules/ruleText';
 import { rulePredicates } from '../../rules/ruleValidation';
 import type { RulePreview } from '../../rules/ruleWork';
 import { durationMinutes, formatDurationMinutes } from '../../tasks';
+import { labelWithElement } from '../../ui/guardedDomWrites';
+import { taskTextDifferences } from '../../ui/taskTextDifference';
 
 interface Token {
   field: RuleField;
@@ -119,28 +120,85 @@ function rangeFor(e: RuleEvidence, t: Token, lane: Lane): Span[] {
     },
   ];
 }
-function afterSpans(t: Token, intents: readonly RuleIntent[]): Span[] {
-  const changes = intents.filter(
-    (i) => i.field === t.field && (i.field !== 'comment' || i.commentId === t.comment),
-  );
-  const c = changes[0];
-  if (c === undefined) return [];
-  if (c.field === 'tags' && c.before.includes(t.value)) return [];
-  if (c.field === 'title' || c.field === 'description' || c.field === 'comment') {
-    if (changes.length === 1 && c.textSpans !== undefined) return [...c.textSpans];
-    return [changedSpan(c.before ?? '', t.value)];
-  }
-  return [{ from: 0, to: t.value.length }];
+interface TextEdits {
+  before: Span[];
+  after: Span[];
 }
-function marked(el: HTMLElement, value: string, spans: Span[]): void {
-  let at = 0;
-  for (const { from, to } of spans.sort((a, b) => a.from - b.from)) {
-    if (to <= at || to <= from) continue;
-    if (from > at) el.appendText(value.slice(at, from));
-    el.createEl('mark', { text: value.slice(Math.max(at, from), to) });
-    at = to;
+function textEdits(before: string, after: string, intent?: RuleIntent): TextEdits {
+  const edits: TextEdits = { before: [], after: [] };
+  const parts = intent?.textSpans ?? [
+    { beforeFrom: 0, beforeTo: before.length, afterFrom: 0, afterTo: after.length },
+  ];
+  for (const part of parts) {
+    const old = before.slice(part.beforeFrom, part.beforeTo),
+      next = after.slice(part.afterFrom, part.afterTo);
+    let shift = 0;
+    for (const change of taskTextDifferences(old, next)) {
+      const from = part.beforeFrom + change.start + shift;
+      if (change.removed.length > 0) edits.before.push({ from, to: from + change.removed.length });
+      if (change.end > change.start)
+        edits.after.push({ from: part.afterFrom + change.start, to: part.afterFrom + change.end });
+      shift += change.removed.length - (change.end - change.start);
+    }
   }
-  el.appendText(value.slice(at));
+  return edits;
+}
+interface TaskLane {
+  lane: Lane;
+  other: Token[];
+  evidence: RuleEvidence[];
+  intents: RuleIntent[];
+}
+function changes(token: Token, view: TaskLane): Span[] {
+  const peers = view.other.filter((t) => t.field === token.field && t.comment === token.comment);
+  if (peers.some((t) => t.value === token.value)) return [];
+  const peer = peers[0];
+  if (peer === undefined || !['title', 'description', 'comment'].includes(token.field))
+    return [{ from: 0, to: token.value.length }];
+  const relevant = view.intents.filter(
+    (i) => i.field === token.field && (i.field !== 'comment' || i.commentId === token.comment),
+  );
+  const substitution = relevant.length === 1 ? relevant[0] : undefined;
+  if (view.lane.after) return textEdits(peer.value, token.value, substitution).after;
+  return textEdits(token.value, peer.value, substitution).before;
+}
+interface Boundary {
+  offset: number;
+  matched: number;
+  changed: number;
+}
+function boundaries(spans: Span[], channel: 'matched' | 'changed'): Boundary[] {
+  return spans
+    .filter((s) => s.from < s.to)
+    .flatMap(({ from, to }) => [
+      { offset: from, matched: 0, changed: 0, [channel]: 1 },
+      { offset: to, matched: 0, changed: 0, [channel]: -1 },
+    ]);
+}
+function renderToken(el: HTMLElement, token: Token, view: TaskLane): void {
+  const matched = view.lane.after
+    ? []
+    : view.evidence.flatMap((e) => rangeFor(e, token, view.lane));
+  const events = [
+    ...boundaries(matched, 'matched'),
+    ...boundaries(changes(token, view), 'changed'),
+  ].sort((a, b) => a.offset - b.offset);
+  const delta = view.lane.after ? 'ins' : 'del';
+  let hits = 0,
+    edits = 0,
+    start = 0;
+  for (const point of events) {
+    if (point.offset > start) {
+      const text = token.value.slice(start, point.offset);
+      if (edits > 0) el.createEl(delta, { text, cls: 'abyss-text-difference' });
+      else if (hits > 0) el.createEl('mark', { text });
+      else el.appendText(text);
+    }
+    hits += point.matched;
+    edits += point.changed;
+    start = point.offset;
+  }
+  el.appendText(token.value.slice(start));
 }
 function ordered(facts: readonly RuleFact[]): Array<{ fact: RuleFact; depth: number }> {
   const result: Array<{ fact: RuleFact; depth: number }> = [];
@@ -161,27 +219,25 @@ function renderTask(el: HTMLElement, f: RuleFact, depth: number, lane: Lane): vo
   const { after, result } = lane;
   const evidence = result.evaluation.evidence.filter((e) => e.targetId === f.id);
   const intents = result.evaluation.intents.filter((i) => i.targetId === f.id);
-  const spans = (t: Token): Span[] =>
-    after ? afterSpans(t, intents) : evidence.flatMap((e) => rangeFor(e, t, lane));
+  const otherFact = (after ? result.before : result.after).find((other) => other.id === f.id);
+  const other = otherFact === undefined ? [] : rows(otherFact, 0).flatMap((row) => row.tokens);
+  const view = { lane, evidence, intents, other };
   for (const row of rows(f, depth)) {
     const line = el.createEl('code');
     line.appendText(row.indent + row.prefix);
     row.tokens.forEach((t, i) => {
       if (i > 0) line.appendText(' ');
-      marked(line, t.value, spans(t));
+      renderToken(line, t, view);
     });
   }
-  if (evidence.some((e) => e.field === 'filePath'))
-    marked(el.createEl('code'), f.filePath, spans({ field: 'filePath', value: f.filePath }));
-  if (after) for (const intent of intents) renderEffect(el, intent);
-}
-function renderEffect(el: HTMLElement, i: RuleIntent): void {
-  if (i.field === 'running') el.createEl('mark', { text: i.after ? 'Start timer' : 'Stop timer' });
-  if (i.after === null || (i.field === 'priority' && i.after === 'D'))
-    el.createEl('mark', { text: `Clear ${i.field}` });
-  if (i.field === 'tags')
-    for (const tag of i.before.filter((v) => !i.after.includes(v)))
-      el.createEl('mark', { text: `Remove ${tag}` });
+  if (evidence.some((e) => e.field === 'filePath')) {
+    const path: Token = { field: 'filePath', value: f.filePath };
+    renderToken(el.createEl('code'), path, { ...view, other: [path] });
+  }
+  if (otherFact !== undefined && otherFact.running !== f.running) {
+    const timer: Token = { field: 'running', value: f.running ? 'Timer running' : 'Timer stopped' };
+    renderToken(el.createEl('code'), timer, view);
+  }
 }
 export function renderRuleComparison(
   host: HTMLElement,
@@ -201,12 +257,17 @@ export function renderRuleComparison(
 
 function renderLane(host: HTMLElement, lane: Lane): void {
   const { after, result } = lane;
-  const label = after ? 'After' : 'Before',
-    el = host.createEl('section', { cls: 'abyss-rule-lane', attr: { 'aria-label': label } });
-  el.createEl('h3', { text: label });
+  const label = after ? 'After' : 'Before';
+  const el = host.createEl('section', {
+    cls: 'abyss-rule-lane',
+    attr: { 'data-side': after ? 'after' : 'before' },
+  });
+  const heading = el.createEl('h3', { text: label });
+  labelWithElement(el, heading);
   for (const { fact, depth } of ordered(result.before)) {
     const sample = after ? result.after.find((f) => f.id === fact.id) : fact;
     if (sample !== undefined) renderTask(el, sample, depth, lane);
-    else el.createEl('mark', { text: `Archive ${fact.title}` });
+    else if (result.evaluation.intents.some((i) => i.field === 'archive' && i.targetId === fact.id))
+      el.createEl('p', { text: `Archived ${fact.title}` });
   }
 }

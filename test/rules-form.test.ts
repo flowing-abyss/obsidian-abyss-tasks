@@ -8,14 +8,15 @@ import {
   type RuleDefinition,
 } from '../src/rules/ruleSchema';
 import { expectDefined } from './helpers';
+import { ruleControl, pickRuleValue as select } from './support/ruleControl';
 
-function editor(n: number | RuleDefinition) {
+function editor(n: number | RuleDefinition, statuses = () => exampleRuleStatuses) {
   let rule = structuredClone(typeof n === 'number' ? expectDefined(ruleExamples[n]) : n);
   const host = document.createElement('div');
   function render(): void {
     renderRuleForm(host, {
       read: () => rule,
-      statuses: () => exampleRuleStatuses,
+      statuses,
       id: () => crypto.randomUUID(),
       change: (next, structure) => {
         rule = next;
@@ -26,27 +27,20 @@ function editor(n: number | RuleDefinition) {
   render();
   return { host, read: () => rule };
 }
-function select(host: HTMLElement, label: string, value: string): void {
-  const element = expectDefined(
-    host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`),
-  );
-  expect([...element.options].some((o) => o.value === value)).toBe(true);
-  element.value = value;
-  element.dispatchEvent(new Event('change'));
-}
 it('keeps Match controls and add buttons visible and switches dates between all eligible sources', () => {
   const e = editor(13);
-  const offset = expectDefined(e.host.querySelector('input[aria-label="Day offset"]'));
+  const offset = ruleControl(e.host, 'Day offset');
   expect(offset.closest('label')?.textContent).toContain('Offset (days)');
   expect(e.host.textContent).toContain('Add condition');
   expect(e.host.textContent).toContain('Add action');
-  const modes = expectDefined(e.host.querySelector('[aria-label="Match conditions"]'));
+  const modes = ruleControl(e.host, 'Match conditions');
   expect(Array.from(modes.querySelectorAll('button'), (b) => b.textContent)).toEqual([
-    'all',
-    'any',
-    'none',
+    'All',
+    'Any',
+    'None',
   ]);
-  expectDefined(modes.querySelector<HTMLButtonElement>('[aria-label="Match none"]')).click();
+  expect(e.host.querySelector('.abyss-rule-hint')?.textContent).not.toBe('Match');
+  ruleControl(modes, 'None').click();
   expect(e.read().when.match).toBe('none');
   for (const name of ruleCatalog.dateSources) {
     select(e.host, 'Date source', name);
@@ -76,7 +70,7 @@ it('edits a nested related scope and reorders actions without replacing their ID
 });
 it('binds replacement to its text predicate and makes source and destination status choices explicit', () => {
   const r = editor(10);
-  expectDefined(r.host.querySelector('select[aria-label="Matched text"]'));
+  expect(ruleControl(r.host, 'Matched text').getAttribute('aria-haspopup')).toBe('dialog');
   const e = editor(4);
   select(e.host, 'Status target', 'self');
   select(e.host, 'Desired status', 'symbol:r');
@@ -96,9 +90,11 @@ it('leaves siblings editable but disables adding below the deepest group or rela
   const { host } = editor({ ...base, when: { ...base.when, children: [child] } });
   const btn = (id: string, label: string) =>
     expectDefined(
-      [...host.querySelectorAll<HTMLButtonElement>(`[aria-label="${label}"]`)].find(
-        (button) => button.closest<HTMLElement>('[data-rule-node]')?.dataset['ruleNode'] === id,
-      ),
+      [...host.querySelectorAll<HTMLButtonElement>('button')]
+        .filter((el) => el.textContent.trim() === label)
+        .find(
+          (button) => button.closest<HTMLElement>('[data-rule-node]')?.dataset['ruleNode'] === id,
+        ),
     );
   expect(btn('deepest', 'Filter related tasks').disabled).toBe(true);
   expect(btn(base.when.id, 'Add condition').disabled).toBe(false);
@@ -118,10 +114,7 @@ it('disables additions when the node or action budget is full, preserving remova
   );
   const { host } = editor({ ...base, when: { ...base.when, children }, then });
   for (const label of ['Add condition', 'Add action', 'Filter related tasks'])
-    expect(
-      expectDefined(host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`))
-        .disabled,
-    ).toBe(true);
+    expect(ruleControl<HTMLButtonElement>(host, label).disabled).toBe(true);
   expect(
     expectDefined(host.querySelector<HTMLButtonElement>('[aria-label="Remove condition"]'))
       .disabled,
@@ -131,13 +124,13 @@ it('disables additions when the node or action budget is full, preserving remova
 it('adds an independently editable Match group directly from its parent', () => {
   const view = editor(0);
   const old = view.read().when.children;
-  expectDefined(view.host.querySelector<HTMLButtonElement>('[aria-label="Add group"]')).click();
+  ruleControl(view.host, 'Add group').click();
   const added = view.read().when.children[old.length];
   expect(added).toMatchObject({ kind: 'group', match: 'all', children: [] });
   const group = expectDefined(
     view.host.querySelector<HTMLElement>(`[data-rule-node="${added?.id}"]`),
   );
-  expectDefined(group.querySelector<HTMLButtonElement>('[aria-label="Match any"]')).click();
+  ruleControl(group, 'Any').click();
   expect(view.read().when.children[old.length]).toMatchObject({ match: 'any' });
   expect(view.read().when.match).toBe('all');
 });
@@ -146,12 +139,8 @@ it('lets keyboard users traverse filtered fields and choose one without tabbing 
   const view = editor(0);
   document.body.append(view.host);
   try {
-    expectDefined(
-      view.host.querySelector<HTMLButtonElement>('[aria-label="Add condition"]'),
-    ).click();
-    const search = expectDefined(
-      document.querySelector<HTMLInputElement>('[aria-label="Search fields"]'),
-    );
+    ruleControl(view.host, 'Add condition').click();
+    const search = ruleControl<HTMLInputElement>(document, 'Search fields');
     search.value = 'date';
     search.dispatchEvent(new Event('input'));
     const down = () =>
@@ -159,9 +148,9 @@ it('lets keyboard users traverse filtered fields and choose one without tabbing 
         new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
       );
     down();
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Start');
+    expect(document.activeElement?.textContent).toBe('Start');
     down();
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Scheduled');
+    expect(document.activeElement?.textContent).toBe('Scheduled');
     expectDefined(document.activeElement as HTMLButtonElement).click();
     expect(view.read().when.children.slice(-1)[0]).toMatchObject({ field: 'scheduled' });
   } finally {
@@ -172,12 +161,10 @@ it('lets keyboard users traverse filtered fields and choose one without tabbing 
 it('searches fields when adding and changing a condition, and applies the chosen task scope', () => {
   const view = editor(0);
   const open = (label: string, host: HTMLElement) => {
-    expectDefined(host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)).click();
+    ruleControl<HTMLButtonElement>(host, label).click();
   };
   const search = (query: string) => {
-    const field = expectDefined(
-      document.querySelector<HTMLInputElement>('[aria-label="Search fields"]'),
-    );
+    const field = ruleControl<HTMLInputElement>(document, 'Search fields');
     field.value = query;
     field.dispatchEvent(new Event('input'));
     return expectDefined(field.closest<HTMLElement>('[role="dialog"]'));
@@ -186,8 +173,8 @@ it('searches fields when adding and changing a condition, and applies the chosen
   try {
     open('Add condition', view.host);
     let picker = search('date');
-    expect(picker.querySelector('[aria-label="Due"]')).not.toBeNull();
-    expect(picker.querySelector('[aria-label="Comment"]')).toBeNull();
+    expect(ruleControl(picker, 'Due')).toBeDefined();
+    expect(picker.textContent).not.toContain('Comment');
     select(picker, 'Task source', 'parent');
     open('Due', picker);
     const added = view.read().when.children.slice(-1)[0];
@@ -197,10 +184,8 @@ it('searches fields when adding and changing a condition, and applies the chosen
     );
     open('Condition field', row);
     picker = search('date');
-    expect(
-      expectDefined(picker.querySelector<HTMLSelectElement>('[aria-label="Task source"]')).value,
-    ).toBe('parent');
-    expect(picker.querySelector('[aria-current="true"]')?.getAttribute('aria-label')).toBe('Due');
+    expect(ruleControl<HTMLButtonElement>(picker, 'Task source').value).toBe('parent');
+    expect(picker.querySelector('[aria-pressed="true"]')?.textContent).toBe('Due');
     select(picker, 'Task source', 'blockers');
     picker = search('comment');
     open('Comment', picker);
@@ -226,8 +211,61 @@ it('searches fields when adding and changing a condition, and applies the chosen
     expect(view.read().when.children.slice(-1)[0]).toEqual(
       changed?.kind === 'related' ? changed.where : undefined,
     );
-    expect(document.querySelector('[aria-label="Search fields"]')).toBeNull();
+    expect(document.querySelector('.abyss-rule-picker input[type=search]')).toBeNull();
   } finally {
     view.host.remove();
+  }
+});
+
+it('provides one keyboard-operable picker for operator, status, action and group controls without duplicate hover labels', () => {
+  const view = editor(4);
+  document.body.append(view.host);
+  try {
+    for (const label of [
+      'Condition operator',
+      'Status target',
+      'Desired status',
+      'Action',
+      'Add action',
+    ]) {
+      const button = ruleControl<HTMLButtonElement>(view.host, label);
+      expect(button.tagName).toBe('BUTTON');
+      expect(button.getAttribute('title')).toBeNull();
+      expect(button.getAttribute('aria-label')).toBeNull();
+      button.click();
+      const popup = expectDefined(document.querySelector<HTMLElement>('.abyss-rule-picker'));
+      expect(popup.querySelector('button.abyss-view-state-option')).not.toBeNull();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(document.activeElement).toBe(button);
+      expect(popup.isConnected).toBe(false);
+    }
+    expect(view.host.querySelector('select')).toBeNull();
+    expect(view.host.querySelector('[aria-label][title]')).toBeNull();
+  } finally {
+    view.host.remove();
+  }
+});
+
+it('loads current configured checkbox symbols in order before category defaults when a status picker opens', () => {
+  let catalog = exampleRuleStatuses;
+  const view = editor(4, () => catalog);
+  catalog = [
+    { symbol: '9', name: 'Queued', type: 'todo' },
+    { symbol: '2', name: 'Hold', type: 'todo' },
+    ...exampleRuleStatuses,
+  ];
+  try {
+    ruleControl(view.host, 'Desired status').click();
+    const buttons = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '.abyss-rule-picker .abyss-view-state-option',
+      ),
+    ];
+    expect(buttons.map((b) => b.value).slice(0, 2)).toEqual(['symbol:9', 'symbol:2']);
+    expect(buttons[0]?.textContent).toBe('Queued [9]');
+    const firstDefault = buttons.findIndex((b) => b.value.startsWith('category:'));
+    expect(firstDefault).toBe(catalog.length);
+  } finally {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   }
 });

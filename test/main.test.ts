@@ -70,6 +70,7 @@ interface WorkspaceLike {
 
 interface PluginLike {
   readonly providerConnections: TaskCalendarPlugin['providerConnections'];
+  readonly ruleStatuses: TaskCalendarPlugin['ruleStatuses'];
   readonly search: TaskCalendarPlugin['search'];
   app: {
     workspace: WorkspaceLike;
@@ -2307,4 +2308,34 @@ it('finishes an already admitted history write when its plugin unloads', async (
       ),
     ),
   ).toMatchObject({ activeSessionId: owner.snapshot().id });
+});
+
+it('lists Rules statuses in Settings group and drag order, including numeric checkbox symbols', async () => {
+  const custom = (symbol: string, type: 'todo' | 'done') => ({
+    id: `number-${symbol}`,
+    symbol,
+    type,
+    name: `Custom ${symbol}`,
+    icon: '',
+    core: false,
+  });
+  const taskStatuses = [
+    ...DEFAULT_SETTINGS.taskStatuses,
+    custom('5', 'done'),
+    custom('9', 'todo'),
+    custom('2', 'todo'),
+  ];
+  const plugin = makePlugin({ taskStatuses });
+  try {
+    await plugin.onload();
+    const statuses = plugin.ruleStatuses();
+    expect(statuses.map((s) => s.symbol)).toEqual([' ', '9', '2', '/', 'x', '5', '-']);
+    expect(statuses.find((s) => s.symbol === '9')).toMatchObject({
+      name: 'Custom 9',
+      defaultForType: false,
+    });
+    expect(statuses.find((s) => s.symbol === 'x')?.defaultForType).toBe(true);
+  } finally {
+    plugin.onunload();
+  }
 });

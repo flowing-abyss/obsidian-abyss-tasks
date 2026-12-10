@@ -37,13 +37,15 @@ export function writeTooltip(element: HTMLElement, value: string): void {
 
 let controlNameSequence = 0;
 
+export function labelWithElement(control: HTMLElement, label: HTMLElement): void {
+  if (label.id === '') label.id = `abyss-control-name-${String(++controlNameSequence)}`;
+  control.setAttribute('aria-labelledby', label.id);
+}
+
 /** A connected owner label keeps a control's action name independent of its tooltip. */
 export function createControlName(control: HTMLElement, owner: HTMLElement): HTMLElement {
-  const name = owner.createSpan({
-    cls: 'abyss-sr-only',
-    attr: { id: `abyss-control-name-${String(++controlNameSequence)}` },
-  });
-  control.setAttribute('aria-labelledby', name.id);
+  const name = owner.createSpan({ cls: 'abyss-sr-only' });
+  labelWithElement(control, name);
   return name;
 }
 

@@ -1,6 +1,7 @@
-import { Menu, setIcon } from 'obsidian';
+import { setIcon } from 'obsidian';
 import { ruleCatalog, type RuleDateSource, type RuleStatusCatalog } from '../../rules/ruleSchema';
-import { showMenuAtMouseEventWithFocus } from '../../ui/nativeMenuFocus';
+import { TYPE_LABELS } from '../../status/statusConstants';
+import { nameRuleControl, type Choice, type RuleChoicePicker } from './ruleChoicePicker';
 
 const names: Record<string, string> = {
   title: 'Title',
@@ -41,8 +42,8 @@ const names: Record<string, string> = {
   setDuration: 'Set duration',
   setText: 'Set text',
   replace: 'Replace matched text',
-  startTimer: 'Start timer if idle',
-  stopTimer: 'Stop own timer',
+  startTimer: 'Start timer',
+  stopTimer: 'Stop timer',
   archive: 'Archive task',
   self: 'This task',
   descendants: 'All descendants',
@@ -63,32 +64,15 @@ const names: Record<string, string> = {
 export function ruleLabel(value: string): string {
   return names[value] ?? value.charAt(0).toUpperCase() + value.slice(1);
 }
-export interface Choice<V extends string = string> {
-  value: V;
-  label: string;
-}
 export function choices<V extends string>(values: readonly V[]): Array<Choice<V>> {
   return values.map((value) => ({ value, label: ruleLabel(value) }));
 }
 export function statuses(values: RuleStatusCatalog): Choice[] {
-  return values.map((s) => ({ value: s.symbol, label: `${s.name} [${s.symbol}]` }));
-}
-export function select<V extends string>(
-  host: HTMLElement,
-  label: string,
-  spec: { value: string; options: ReadonlyArray<Choice<V>>; change: (v: V) => void },
-): void {
-  const field = host.createEl('select', {
-    cls: 'dropdown',
-    attr: { 'aria-label': label, title: label },
-  });
-  for (const item of spec.options)
-    field.createEl('option', { text: item.label, value: item.value });
-  field.value = spec.value;
-  field.addEventListener('change', () => {
-    const picked = spec.options.find((option) => option.value === field.value);
-    if (picked !== undefined) spec.change(picked.value);
-  });
+  return values.map((s) => ({
+    value: s.symbol,
+    label: `${s.name} [${s.symbol}]`,
+    section: TYPE_LABELS[s.type],
+  }));
 }
 export function input(
   host: HTMLElement,
@@ -96,8 +80,9 @@ export function input(
   spec: { type?: string; value: string; change: (v: string) => void },
 ): void {
   const field = host.createEl('input', {
-    attr: { 'aria-label': label, title: label, placeholder: label, type: spec.type ?? 'text' },
+    attr: { placeholder: label, type: spec.type ?? 'text' },
   });
+  nameRuleControl(field, label, host);
   field.value = spec.value;
   field.addEventListener('input', () => {
     spec.change(field.value);
@@ -110,7 +95,7 @@ export function icon(
 ): void {
   const button = host.createEl('button', {
     cls: 'clickable-icon',
-    attr: { type: 'button', 'aria-label': label, title: label },
+    attr: { type: 'button', 'aria-label': label },
   });
   setIcon(button, spec.icon);
   button.disabled = spec.disabled === true;
@@ -123,7 +108,7 @@ export function addButton(
 ): HTMLButtonElement {
   const button = host.createEl('button', {
     cls: 'abyss-rule-add clickable-icon',
-    attr: { type: 'button', 'aria-label': label },
+    attr: { type: 'button', 'data-rule-control': label },
   });
   setIcon(button.createSpan(), 'plus');
   button.createSpan({ text: label });
@@ -134,24 +119,14 @@ export function addButton(
   }
   return button;
 }
-export function addMenu(
-  host: HTMLElement,
-  label: string,
-  add: (menu: Menu) => void,
-  unavailable?: string,
-): void {
-  const button = addButton(host, label, unavailable);
-  button.setAttribute('aria-haspopup', 'menu');
-  button.addEventListener('click', (event) => {
-    const menu = new Menu();
-    add(menu);
-    showMenuAtMouseEventWithFocus(menu, event);
-  });
-}
 export function dateSource(
   host: HTMLElement,
   initial: RuleDateSource,
-  options: { reference: boolean; change: (s: RuleDateSource, structure: boolean) => void },
+  options: {
+    picker: RuleChoicePicker;
+    reference: boolean;
+    change: (s: RuleDateSource, structure: boolean) => void;
+  },
 ): void {
   let source = initial;
   function edit(next: RuleDateSource, structure = false): void {
@@ -159,7 +134,7 @@ export function dateSource(
     options.change(next, structure);
   }
   const sources = options.reference ? (['today', 'fixed'] as const) : ruleCatalog.dateSources;
-  select(host, 'Date source', {
+  options.picker.select(host, 'Date source', {
     value: source.source,
     options: choices(sources),
     change: (kind) => {
@@ -183,7 +158,7 @@ export function dateSource(
       },
     });
   if (source.source === 'parent' || source.source === 'task')
-    select(host, 'Source date field', {
+    options.picker.select(host, 'Source date field', {
       options: choices(ruleCatalog.dates),
       value: source.field,
       change: (field) => {

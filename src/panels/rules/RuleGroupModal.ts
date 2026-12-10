@@ -1,5 +1,6 @@
 import { Modal, Setting, type App } from 'obsidian';
 import type { RuleFolder } from '../../rules/ruleFile';
+import { labelWithElement } from '../../ui/guardedDomWrites';
 
 export class RuleGroupModal extends Modal {
   constructor(
@@ -14,14 +15,16 @@ export class RuleGroupModal extends Modal {
     this.setTitle(this.existing ? 'Edit group' : 'New group');
     let name = this.group.name,
       description = this.group.description ?? '';
-    new Setting(this.contentEl).setName('Group name').addText((input) => {
-      input.inputEl.setAttribute('aria-label', 'Group name');
+    const groupName = new Setting(this.contentEl).setName('Group name');
+    groupName.addText((input) => {
+      labelWithElement(input.inputEl, groupName.nameEl);
       input.setValue(name).onChange((v) => {
         name = v;
       });
     });
-    new Setting(this.contentEl).setName('Group description').addTextArea((input) => {
-      input.inputEl.setAttribute('aria-label', 'Group description');
+    const groupDescription = new Setting(this.contentEl).setName('Group description');
+    groupDescription.addTextArea((input) => {
+      labelWithElement(input.inputEl, groupDescription.nameEl);
       input.setValue(description).onChange((v) => {
         description = v;
       });

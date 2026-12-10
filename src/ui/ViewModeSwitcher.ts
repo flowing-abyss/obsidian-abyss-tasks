@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { createControlName } from './guardedDomWrites';
 
 interface ViewModeChoice<T extends string> {
   readonly value: T;
@@ -19,15 +20,24 @@ export class ViewModeSwitcher<T extends string> {
     const family = options.family ?? 'abyss-view';
     this.element = host.createDiv({
       cls: `abyss-view-switcher ${family}-switcher`,
-      attr: { role: 'group', 'aria-label': label },
+      attr: { role: 'group' },
     });
+    createControlName(this.element, this.element).setText(label);
     for (const choice of choices) {
       const button = this.element.createEl('button', {
         cls: `abyss-view-mode ${family}-mode ${family}-mode--${choice.value}`,
-        attr: { type: 'button', 'aria-label': choice.label, 'aria-pressed': 'false' },
+        attr: {
+          type: 'button',
+          ...(choice.icon !== undefined && { 'aria-label': choice.label }),
+          'aria-pressed': 'false',
+        },
       });
       if (choice.icon !== undefined) setIcon(button, choice.icon);
-      else button.setText(choice.text ?? choice.label);
+      else {
+        button.setText(choice.text ?? choice.label);
+        if (choice.text !== undefined && choice.text !== choice.label)
+          createControlName(button, this.element).setText(choice.label);
+      }
       button.addEventListener('click', () => {
         options.onSelect(choice.value);
       });

@@ -10,6 +10,7 @@ import type {
   RuleIntent,
   RuleIssue,
   RuleStatus,
+  RuleSubstitution,
 } from './ruleSchema';
 import { factAfterIntent } from './ruleSimulation';
 import { replacedText, type TextHit } from './ruleText';
@@ -92,9 +93,9 @@ function textChange(
   hit: TextHit,
   template: string,
   preview: boolean,
-): { after: string | undefined; textSpans?: Array<{ from: number; to: number }> } {
+): { after: string | undefined; textSpans?: readonly RuleSubstitution[] } {
   if (!preview) return { after: replacedText(hit, template) };
-  const textSpans: Array<{ from: number; to: number }> = [];
+  const textSpans: RuleSubstitution[] = [];
   return { after: replacedText(hit, template, textSpans), textSpans };
 }
 function writeHit(hit: TextHit, template: string, step: Step): void {

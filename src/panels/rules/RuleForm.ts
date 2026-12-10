@@ -10,10 +10,10 @@ import {
   type RuleStatusCatalog,
 } from '../../rules/ruleSchema';
 import { ViewModeSwitcher } from '../../ui/ViewModeSwitcher';
-import type { AnchoredPopover } from '../../ui/anchoredPopover';
-import { addButton, addMenu, choices, icon, ruleLabel, select } from './ruleFormControls';
+import { choiceButton, displayChoice, RuleChoicePicker } from './ruleChoicePicker';
+import { addButton, choices, icon, ruleLabel } from './ruleFormControls';
 import { changeCondition, group, operatorValue } from './ruleFormModel';
-import { openFieldPicker } from './ruleFormPicker';
+import { showFieldPicker } from './ruleFormPicker';
 import { actionValue, predicateValue } from './ruleValueControls';
 
 export interface RuleFormOptions {
@@ -35,7 +35,7 @@ function nodeCount(c: RuleCondition): number {
 }
 class RuleForm {
   private readonly remaining_abyssPrivate: number;
-  private picker_abyssPrivate: AnchoredPopover | undefined;
+  private readonly picker_abyssPrivate = new RuleChoicePicker();
   constructor(private readonly options_abyssPrivate: RuleFormOptions) {
     this.remaining_abyssPrivate =
       ruleCatalog.limits.nodes - nodeCount(options_abyssPrivate.read().when);
@@ -51,7 +51,7 @@ class RuleForm {
     if (when?.kind === 'group') this.options_abyssPrivate.change({ ...original, when }, structure);
   }
   closePicker(): void {
-    this.picker_abyssPrivate?.close(false);
+    this.picker_abyssPrivate.close();
   }
   private fieldPicker_abyssPrivate(
     button: HTMLButtonElement,
@@ -62,10 +62,8 @@ class RuleForm {
     const edit = typeof mode === 'object' ? mode : undefined;
     const replace = edit?.predicate,
       related = edit?.related;
-    button.setAttrs({ 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
-    button.onclick = () => {
-      this.closePicker();
-      this.picker_abyssPrivate = openFieldPicker(button, {
+    this.picker_abyssPrivate.bind(button, (page) => {
+      showFieldPicker(page, {
         field: replace?.field,
         source: related?.relation ?? 'self',
         canScope:
@@ -95,7 +93,7 @@ class RuleForm {
           }
         },
       });
-    };
+    });
   }
   private remove_abyssPrivate(row: HTMLElement, c: RuleCondition): void {
     icon(row, 'Remove condition', {
@@ -111,15 +109,12 @@ class RuleForm {
     depth: number,
     related?: RuleRelated,
   ): void {
-    const field = row.createEl('button', {
-      cls: 'dropdown',
-      text: ruleLabel(p.field),
-      attr: { type: 'button', 'aria-label': 'Condition field' },
-    });
+    const field = choiceButton(row, 'Condition field');
+    displayChoice(field, p.field, ruleLabel(p.field));
     this.fieldPicker_abyssPrivate(field, depth, { predicate: p, related }, (next) => {
       this.edit_abyssPrivate(related?.id ?? p.id, () => next);
     });
-    select(row, 'Condition operator', {
+    this.picker_abyssPrivate.select(row, 'Condition operator', {
       options: choices(ruleCatalog.fields[p.field]),
       value: p.op,
       change: (op) => {
@@ -129,7 +124,8 @@ class RuleForm {
       },
     });
     predicateValue(row, p, {
-      statuses: this.options_abyssPrivate.statuses(),
+      picker: this.picker_abyssPrivate,
+      statuses: () => this.options_abyssPrivate.statuses(),
       change: (patch, structure = false) => {
         this.edit_abyssPrivate(
           p.id,
@@ -140,14 +136,14 @@ class RuleForm {
     });
   }
   private related(row: HTMLElement, c: RuleRelated): void {
-    select(row, 'Matching related tasks', {
+    this.picker_abyssPrivate.select(row, 'Matching related tasks', {
       options: choices(ruleCatalog.quantifiers),
       value: c.quantifier,
       change: (quantifier) => {
         this.edit_abyssPrivate(c.id, (current) => ({ ...current, quantifier }));
       },
     });
-    select(row, 'Related tasks', {
+    this.picker_abyssPrivate.select(row, 'Related tasks', {
       options: choices(ruleCatalog.relations),
       value: c.relation,
       change: (relation) => {
@@ -192,18 +188,20 @@ class RuleForm {
     if (root) section.createDiv({ cls: 'abyss-rule-heading' }).createEl('h3', { text: 'When' });
     const body = section.createDiv({ cls: 'abyss-rule-clauses' });
     const heading = body.createDiv({ cls: 'abyss-rule-line' });
-    heading.createSpan({ cls: 'abyss-rule-hint', text: 'Match' });
     const modes = new ViewModeSwitcher(
       heading,
       'Match conditions',
-      ruleCatalog.matches.map((value) => ({ value, label: `Match ${value}`, text: value })),
+      ruleCatalog.matches.map((value) => ({ value, label: ruleLabel(value) })),
       {
+        family: 'abyss-rule-match',
         onSelect: (match) => {
           this.edit_abyssPrivate(g.id, (c) => ({ ...c, match }));
         },
       },
     );
     modes.update(g.match);
+    for (const button of modes.element.querySelectorAll('button'))
+      button.dataset['ruleControl'] = button.textContent;
     if (!root) this.remove_abyssPrivate(heading, g);
     for (const item of g.children) this.condition_abyssPrivate(body, item, depth + 1);
     const add = body.createDiv({ cls: 'abyss-rule-line' });
@@ -251,7 +249,7 @@ class RuleForm {
         structure,
       );
     };
-    select(row, 'Action', {
+    this.picker_abyssPrivate.select(row, 'Action', {
       options: choices(kinds),
       value: a.kind,
       change: (kind) => {
@@ -259,7 +257,8 @@ class RuleForm {
       },
     });
     actionValue(row, a, {
-      catalog: this.options_abyssPrivate.statuses(),
+      picker: this.picker_abyssPrivate,
+      statuses: () => this.options_abyssPrivate.statuses(),
       when: this.options_abyssPrivate.read().when,
       change: edit,
     });
@@ -298,26 +297,30 @@ class RuleForm {
     actions.forEach((a, i) => {
       this.action(body, a, i);
     });
-    addMenu(
+    const add = addButton(
       body,
       'Add action',
-      (menu) => {
-        for (const kind of kinds)
-          menu.addItem((i) =>
-            i.setTitle(ruleLabel(kind)).onClick(() => {
-              this.actionsChanged_abyssPrivate([
-                ...this.options_abyssPrivate.read().then,
-                newRuleAction(
-                  this.options_abyssPrivate.id(),
-                  kind,
-                  this.options_abyssPrivate.statuses(),
-                ),
-              ]);
-            }),
-          );
-      },
       actions.length >= ruleCatalog.limits.actions ? 'Maximum action count reached.' : undefined,
     );
+    this.picker_abyssPrivate.bind(add, (page) => {
+      page.show({
+        label: 'Add action',
+        search: { label: 'Search actions' },
+        value: '',
+        options: choices(kinds),
+        change: (kind) => {
+          page.close();
+          this.actionsChanged_abyssPrivate([
+            ...this.options_abyssPrivate.read().then,
+            newRuleAction(
+              this.options_abyssPrivate.id(),
+              kind,
+              this.options_abyssPrivate.statuses(),
+            ),
+          ]);
+        },
+      });
+    });
   }
 }
 export function renderRuleForm(host: HTMLElement, options: RuleFormOptions): () => void {

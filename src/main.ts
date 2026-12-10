@@ -419,10 +419,16 @@ export default class TaskCalendarPlugin extends Plugin {
   }
 
   ruleStatuses(): RuleStatusCatalog {
-    return this.statusCatalog.all().map((s) => ({
-      ...s,
-      name: this.settings.taskStatuses.find((def) => def.id === s.id)?.name ?? s.type,
-    }));
+    return this.statusRegistry.grouped().flatMap(({ type, statuses }) => {
+      const defaultId = this.statusCatalog.defaultForType(type)?.id;
+      return statuses.map(({ id, symbol, name }) => ({
+        id,
+        symbol,
+        type,
+        name,
+        defaultForType: id === defaultId,
+      }));
+    });
   }
 
   private initializeRules(

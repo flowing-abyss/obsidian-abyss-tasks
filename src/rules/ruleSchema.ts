@@ -199,9 +199,15 @@ export interface RuleEvidence {
   readonly to?: number;
 }
 type Change<F extends string, T> = { readonly field: F; readonly before: T; readonly after: T };
+export interface RuleSubstitution {
+  readonly beforeFrom: number;
+  readonly beforeTo: number;
+  readonly afterFrom: number;
+  readonly afterTo: number;
+}
 export type RuleIntent = {
-  /** Output ranges of the actual substitutions, collected for a preview only. */
-  readonly textSpans?: ReadonlyArray<{ from: number; to: number }>;
+  /** Exact source and output ranges of substitutions, collected only for the task preview. */
+  readonly textSpans?: readonly RuleSubstitution[];
   readonly ruleId: string;
   readonly actionId: string;
   readonly sourceId: string;

@@ -1,0 +1,145 @@
+import type { RulesRuntime, RuleVaultPreview, RuleVaultTask } from '../../rules/RulesRuntime';
+import type { RuleDefinition } from '../../rules/ruleSchema';
+
+type Source = Pick<RulesRuntime, 'previewVault' | 'subscribeVault'>;
+type OpenSource = (path: string, line: number) => Promise<void>;
+
+function evidence(
+  host: HTMLElement,
+  label: string,
+  tasks: readonly RuleVaultTask[],
+  openSource: OpenSource,
+): void {
+  if (tasks.length === 0) return;
+  host.createEl('h4', { text: label });
+  let offset = 0;
+  function more(): void {
+    const page = tasks.slice(offset, offset + 40);
+    for (const task of page) {
+      const row = host.createDiv({ cls: 'abyss-statistics-evidence-row' });
+      const button = row.createEl('button', {
+        cls: 'abyss-statistics-evidence-action',
+        text: task.title.length > 0 ? task.title : task.filePath,
+        attr: { type: 'button' },
+      });
+      button.onclick = () => {
+        void openSource(task.filePath, task.line).catch(() => {
+          row.createDiv({ text: 'Could not open this task’s source.', attr: { role: 'alert' } });
+        });
+      };
+      row.createDiv({
+        cls: 'abyss-statistics-context',
+        text: `${task.filePath} · ${String(task.line + 1)}`,
+      });
+    }
+    offset += page.length;
+    if (offset >= tasks.length) return;
+    const next = host.createEl('button', {
+      cls: 'abyss-rule-add',
+      text: 'Load more',
+      attr: { type: 'button' },
+    });
+    next.onclick = () => {
+      next.remove();
+      more();
+    };
+  }
+  more();
+}
+
+export class RuleVaultPreviewSection {
+  private host: HTMLElement | undefined;
+  private signature = '';
+  private stop: (() => void) | undefined;
+
+  constructor(
+    private readonly source: Source,
+    private readonly openSource: OpenSource,
+  ) {}
+
+  render(host: HTMLElement, rule: RuleDefinition): void {
+    const signature = JSON.stringify([rule.id, rule.when, rule.then]);
+    if (this.host === host && this.signature === signature) return;
+    const expanded = host === this.host && host.querySelector('details')?.open === true;
+    this.clear();
+    this.host = host;
+    this.signature = signature;
+    const details = host.createEl('details', { cls: 'abyss-rule-dry-run' });
+    details.open = expanded;
+    const summary = details.createEl('summary');
+    summary.appendText('Dry run ');
+    const status = summary.createSpan({
+      cls: 'abyss-statistics-evidence-count',
+      attr: { role: 'status' },
+    });
+    const rows = details.createDiv();
+    const owner = host.ownerDocument.defaultView;
+    if (owner === null) return;
+    let active: AbortController | undefined;
+    let timer: number | undefined;
+    let result: RuleVaultPreview | undefined;
+    let error = '';
+    const display = (): void => {
+      rows.empty();
+      if (!details.open) return;
+      if (error !== '') {
+        const retry = rows.createEl('button', { text: 'Retry', attr: { type: 'button' } });
+        retry.onclick = refresh;
+      }
+      if (result === undefined) return;
+      for (const issue of result.issues)
+        rows.createDiv({ text: issue, cls: 'abyss-statistics-context' });
+      const changed = new Set(result.changes.map((task) => task.id));
+      evidence(rows, 'Would change', result.changes, this.openSource);
+      evidence(
+        rows,
+        changed.size === 0 ? 'Matching tasks' : 'Other matching tasks',
+        result.matches.filter((task) => !changed.has(task.id)),
+        this.openSource,
+      );
+    };
+    details.ontoggle = display;
+    const refresh = (): void => {
+      active?.abort();
+      owner.clearTimeout(timer);
+      const controller = new AbortController();
+      active = controller;
+      result = undefined;
+      error = '';
+      rows.empty();
+      status.setText('Checking tasks…');
+      timer = owner.setTimeout(() => {
+        void this.source
+          .previewVault(rule, controller.signal)
+          .then((preview) => {
+            if (controller.signal.aborted) return;
+            result = preview;
+            const matches = preview.matches.length.toLocaleString('en');
+            const changes = preview.changes.length.toLocaleString('en');
+            status.setText(`${matches} matching · ${changes} would change`);
+            display();
+          })
+          .catch((cause: unknown) => {
+            if (controller.signal.aborted) return;
+            error = cause instanceof Error ? cause.message : 'Vault preview is unavailable.';
+            status.setText(error);
+            display();
+          });
+      }, 150);
+    };
+    const unsubscribe = this.source.subscribeVault(refresh);
+    this.stop = () => {
+      unsubscribe();
+      owner.clearTimeout(timer);
+      active?.abort();
+    };
+    refresh();
+  }
+
+  clear(): void {
+    this.stop?.();
+    this.stop = undefined;
+    this.host?.empty();
+    this.host = undefined;
+  }
+}

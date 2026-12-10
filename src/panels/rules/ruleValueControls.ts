@@ -5,15 +5,8 @@ import {
   type RulePredicate,
   type RuleStatusCatalog,
 } from '../../rules/ruleSchema';
-import {
-  choices,
-  dateSource,
-  input,
-  ruleLabel,
-  select,
-  statuses,
-  type Choice,
-} from './ruleFormControls';
+import type { Choice, RuleChoicePicker } from './ruleChoicePicker';
+import { choices, dateSource, input, ruleLabel, statuses } from './ruleFormControls';
 import { textConditions } from './ruleFormModel';
 
 function enumChoices(
@@ -36,18 +29,21 @@ export function predicateValue(
   row: HTMLElement,
   p: RulePredicate,
   options: {
-    statuses: RuleStatusCatalog;
+    picker: RuleChoicePicker;
+    statuses(): RuleStatusCatalog;
     change: (patch: Partial<RulePredicate>, redraw?: boolean) => void;
   },
 ): void {
   if (p.op === 'present' || p.op === 'empty') return;
-  const enumItems = enumChoices(p.field, options.statuses);
+  const enumItems = enumChoices(p.field, options.statuses());
   const set = (value: unknown, redraw = false): void => {
     options.change({ value } as Partial<RulePredicate>, redraw);
   };
   if (enumItems !== undefined) {
-    select(row, 'Condition value', {
-      options: enumItems,
+    options.picker.select(row, 'Condition value', {
+      get options() {
+        return p.field === 'status' ? statuses(options.statuses()) : enumItems;
+      },
       value: String(typeof p.value === 'object' ? '' : p.value),
       change: (v) => {
         set(p.field === 'running' ? v === 'true' : v);
@@ -56,7 +52,7 @@ export function predicateValue(
     return;
   }
   if (typeof p.value === 'object') {
-    dateSource(row, p.value, { reference: true, change: set });
+    dateSource(row, p.value, { picker: options.picker, reference: true, change: set });
     return;
   }
   const numeric = typeof p.value === 'number';
@@ -72,7 +68,8 @@ export function predicateValue(
   });
 }
 interface ActionOptions {
-  catalog: RuleStatusCatalog;
+  picker: RuleChoicePicker;
+  statuses(): RuleStatusCatalog;
   when: RuleGroup;
   change: (a: RuleAction, redraw?: boolean) => void;
 }
@@ -81,24 +78,26 @@ function statusAction(
   a: Extract<RuleAction, { kind: 'setStatus' }>,
   o: ActionOptions,
 ): void {
-  select(row, 'Status target', {
+  o.picker.select(row, 'Status target', {
     options: choices(['self', 'descendants'] as const),
     value: a.target,
     change: (target) => {
       o.change({ ...a, target }, true);
     },
   });
-  const values: Choice[] = [
-    ...ruleCatalog.categories.map((v) => ({
-      value: `category:${v}`,
-      label: `Default ${ruleLabel(v).toLowerCase()}`,
-    })),
-    ...statuses(o.catalog).map((s) => ({ ...s, value: `symbol:${s.value}` })),
-  ];
   const value =
     typeof a.value === 'string' ? `symbol:${a.value}` : `category:${a.value.defaultFor}`;
-  select(row, 'Desired status', {
-    options: values,
+  o.picker.select(row, 'Desired status', {
+    get options() {
+      return [
+        ...statuses(o.statuses()).map((s) => ({ ...s, value: `symbol:${s.value}` })),
+        ...ruleCatalog.categories.map((v) => ({
+          section: 'Category defaults',
+          value: `category:${v}`,
+          label: `Default ${ruleLabel(v).toLowerCase()}`,
+        })),
+      ];
+    },
     value,
     change: (v) => {
       const category = ruleCatalog.categories.find((c) => `category:${c}` === v);
@@ -121,7 +120,7 @@ function replacement(
     value: p.id,
     label: `${ruleLabel(p.field)} · ${String(typeof p.value === 'object' ? '' : p.value)}`,
   }));
-  select(row, 'Matched text', {
+  o.picker.select(row, 'Matched text', {
     options: [{ value: '', label: 'Choose a text condition' }, ...captures],
     value: a.conditionId,
     change: (conditionId) => {
@@ -140,14 +139,14 @@ function dateAction(
   a: Extract<RuleAction, { kind: 'setDate' }>,
   o: ActionOptions,
 ): void {
-  select(row, 'Date field', {
+  o.picker.select(row, 'Date field', {
     options: choices(ruleCatalog.actions.setDate.fields),
     value: a.field,
     change: (field) => {
       o.change({ ...a, field }, true);
     },
   });
-  select(row, 'Date mode', {
+  o.picker.select(row, 'Date mode', {
     options: choices(ruleCatalog.writeModes),
     value: a.mode,
     change: (mode) => {
@@ -155,6 +154,7 @@ function dateAction(
     },
   });
   dateSource(row, a.source, {
+    picker: o.picker,
     reference: false,
     change: (source, structure) => {
       o.change({ ...a, source }, structure);
@@ -208,7 +208,7 @@ export function actionValue(row: HTMLElement, a: RuleAction, o: ActionOptions): 
     return;
   }
   if (a.kind === 'clear') {
-    select(row, 'Field to clear', {
+    o.picker.select(row, 'Field to clear', {
       options: choices(ruleCatalog.actions.clear.fields),
       value: a.field,
       change: (field) => {
@@ -218,7 +218,7 @@ export function actionValue(row: HTMLElement, a: RuleAction, o: ActionOptions): 
     return;
   }
   if (a.kind === 'setText') {
-    select(row, 'Text field', {
+    o.picker.select(row, 'Text field', {
       options: choices(ruleCatalog.actions.setText.fields),
       value: a.field,
       change: (field) => {
@@ -234,7 +234,7 @@ export function actionValue(row: HTMLElement, a: RuleAction, o: ActionOptions): 
     return;
   }
   if (a.kind === 'setPriority') {
-    select(row, 'Priority', {
+    o.picker.select(row, 'Priority', {
       options: choices(ruleCatalog.priorities),
       value: a.value,
       change: (value) => {

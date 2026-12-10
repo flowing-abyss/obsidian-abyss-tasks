@@ -1,16 +1,21 @@
 import { Menu, setIcon } from 'obsidian';
+import type { RuleDefinition } from '../../rules/ruleSchema';
 import type {
   RuleChatApi,
   RuleChatMessage,
   RulesPanelServices,
 } from '../../rules/RulesPanelServices';
-import type { PreviewEdits } from '../../rules/rulePreview';
-import type { RuleDefinition } from '../../rules/ruleSchema';
 import { validateRule } from '../../rules/ruleValidation';
-import type { RulePreview } from '../../rules/ruleWork';
-import { writeAttribute, writeIcon, writeText } from '../../ui/guardedDomWrites';
+import {
+  writeAttribute,
+  writeIcon,
+  writeOptionalAttribute,
+  writeText,
+} from '../../ui/guardedDomWrites';
 import { showMenuAtMouseEventWithFocus } from '../../ui/nativeMenuFocus';
 import { createToolbarButton, setToolbarAction } from '../../ui/toolbarButton';
+import { ViewModeSwitcher } from '../../ui/ViewModeSwitcher';
+import { nameRuleControl } from './ruleChoicePicker';
 import { renderRuleComparison } from './ruleComparison';
 
 // Keep model-provided text inert. Only inline code and bold have presentation here.
@@ -34,7 +39,6 @@ export class RuleInspector {
   private readonly root_abyssPrivate: HTMLElement;
   private readonly previewHost_abyssPrivate: HTMLElement;
   private readonly comparison_abyssPrivate: HTMLElement;
-  private readonly sample_abyssPrivate: HTMLDetailsElement;
   private readonly chatHost_abyssPrivate: HTMLElement;
   private readonly messages_abyssPrivate: HTMLElement;
   private readonly hint: HTMLElement;
@@ -48,10 +52,8 @@ export class RuleInspector {
   private readonly prompt_abyssPrivate: HTMLTextAreaElement;
   private readonly provider_abyssPrivate: HTMLButtonElement;
   private readonly send_abyssPrivate: HTMLButtonElement;
-  private readonly tabs: HTMLButtonElement[];
+  private readonly tabs: ViewModeSwitcher<'preview' | 'chat'>;
   private pending_abyssPrivate: AbortController | undefined;
-  private edits_abyssPrivate: PreviewEdits = {};
-  private last: RulePreview | undefined;
   constructor(
     host: HTMLElement,
     private readonly services_abyssPrivate: RulesPanelServices,
@@ -69,25 +71,18 @@ export class RuleInspector {
     this.comparison_abyssPrivate = this.previewHost_abyssPrivate.createDiv({
       attr: { 'aria-live': 'polite' },
     });
-    this.sample_abyssPrivate = this.previewHost_abyssPrivate.createEl('details');
-    this.sample_abyssPrivate.createEl('summary', {
-      text: 'Edit sample',
-      attr: { 'aria-label': 'Edit sample' },
-    });
-    this.sample_abyssPrivate.ontoggle = () => {
-      if (this.sample_abyssPrivate.open) this.sampleFields_abyssPrivate();
-    };
     this.chatHost_abyssPrivate = this.root_abyssPrivate.createDiv({ cls: 'abyss-rule-chat' });
     const scroll = this.chatHost_abyssPrivate.createDiv({ cls: 'abyss-center-scroll' });
     this.hint = scroll.createDiv({ cls: 'abyss-center-empty' });
     this.messages_abyssPrivate = scroll.createDiv({
-      attr: { role: 'log', 'aria-label': 'Conversation' },
+      attr: { role: 'log' },
     });
+    nameRuleControl(this.messages_abyssPrivate, 'Conversation', scroll);
     this.status = scroll.createDiv({ cls: 'abyss-command-phase', attr: { role: 'status' } });
     this.error = scroll.createDiv({ attr: { role: 'alert' } });
     this.provider_abyssPrivate = this.chatHost_abyssPrivate.createEl('button', {
       text: 'Connect provider',
-      attr: { type: 'button', 'aria-label': 'Connect provider' },
+      attr: { type: 'button' },
     });
     this.provider_abyssPrivate.onclick = () => {
       actions.configure();
@@ -108,12 +103,12 @@ export class RuleInspector {
     this.prompt_abyssPrivate = composer.createEl('textarea', {
       cls: 'abyss-capture-input',
       attr: {
-        'aria-label': 'Message',
         placeholder: 'Message the rule assistant…',
         maxlength: '4000',
         rows: '2',
       },
     });
+    nameRuleControl(this.prompt_abyssPrivate, 'Message', composer);
     this.send_abyssPrivate = createToolbarButton(
       composer.createDiv({ cls: 'abyss-command-toolbar' }),
       'Send',
@@ -128,23 +123,21 @@ export class RuleInspector {
     this.preview_abyssPrivate();
     this.updateChat_abyssPrivate();
   }
-  private createTabs_abyssPrivate(): HTMLButtonElement[] {
-    const header = this.root_abyssPrivate.createDiv({
-      cls: 'abyss-center-header abyss-rule-tabs',
-      attr: { role: 'group', 'aria-label': 'Rule details' },
-    });
-    return ['Task preview', 'Chat'].map((name, i) => {
-      const btn = header.createEl('button', {
-        cls: 'clickable-icon',
-        attr: { 'aria-label': name, type: 'button' },
-      });
-      setIcon(btn.createSpan(), i === 0 ? 'list-todo' : 'message-square');
-      btn.createSpan({ text: name });
-      btn.onclick = () => {
-        this.tab(i);
-      };
-      return btn;
-    });
+  private createTabs_abyssPrivate(): ViewModeSwitcher<'preview' | 'chat'> {
+    return new ViewModeSwitcher(
+      this.root_abyssPrivate,
+      'Rule details',
+      [
+        { value: 'preview', label: 'Task preview' },
+        { value: 'chat', label: 'Chat' },
+      ] as const,
+      {
+        family: 'abyss-rule-tab',
+        onSelect: (value) => {
+          this.tab(value === 'preview' ? 0 : 1);
+        },
+      },
+    );
   }
   private bindComposer_abyssPrivate(): void {
     this.send_abyssPrivate.onclick = () => {
@@ -211,10 +204,7 @@ export class RuleInspector {
     });
   }
   private tab(tab: number): void {
-    this.tabs.forEach((b, i) => {
-      b.setAttribute('aria-pressed', String(tab === i));
-      b.toggleClass('is-active', tab === i);
-    });
+    this.tabs.update(tab === 0 ? 'preview' : 'chat');
     this.previewHost_abyssPrivate.hidden = tab !== 0;
     this.chatHost_abyssPrivate.hidden = tab !== 1;
     if (tab === 1) this.updateChat_abyssPrivate();
@@ -266,18 +256,18 @@ export class RuleInspector {
     if (atBottom) scroll.scrollTop = scroll.scrollHeight;
   }
   private renderContext_abyssPrivate(ruleId: string | undefined): void {
-    this.context_abyssPrivate.hidden =
-      !this.editing_abyssPrivate || this.rule_abyssPrivate === undefined;
-    if (!this.context_abyssPrivate.hidden && this.rule_abyssPrivate !== undefined) {
-      const attached = ruleId === this.rule_abyssPrivate.id;
-      const label = attached ? 'Remove rule from context' : 'Attach current rule';
-      const name =
-        this.rule_abyssPrivate.name === '' ? 'Untitled rule' : this.rule_abyssPrivate.name;
-      writeText(this.contextLabel_abyssPrivate, attached ? name : label);
-      writeIcon(this.contextIcon_abyssPrivate, attached ? 'x' : 'plus');
-      writeAttribute(this.context_abyssPrivate, 'aria-label', label);
-      writeAttribute(this.context_abyssPrivate, 'title', label);
+    const rule = this.rule_abyssPrivate;
+    if (!this.editing_abyssPrivate || rule === undefined) {
+      this.context_abyssPrivate.hidden = true;
+      return;
     }
+    this.context_abyssPrivate.hidden = false;
+    const attached = ruleId === rule.id;
+    const label = attached ? 'Remove rule from context' : 'Attach current rule';
+    const name = rule.name === '' ? 'Untitled rule' : rule.name;
+    writeText(this.contextLabel_abyssPrivate, attached ? name : label);
+    writeIcon(this.contextIcon_abyssPrivate, attached ? 'x' : 'plus');
+    writeOptionalAttribute(this.context_abyssPrivate, 'aria-label', attached ? label : undefined);
   }
   setRule(rule: RuleDefinition | undefined, editing: boolean): void {
     const old = this.rule_abyssPrivate;
@@ -292,21 +282,13 @@ export class RuleInspector {
         editing && this.detached_abyssPrivate === undefined ? id : undefined,
       );
     }
-    if (changed) this.resetSample_abyssPrivate();
     this.updateChat_abyssPrivate();
     if (old !== rule) this.preview_abyssPrivate();
-  }
-  private resetSample_abyssPrivate(): void {
-    this.edits_abyssPrivate = {};
-    this.sample_abyssPrivate.open = false;
-    this.last = undefined;
-    this.sample_abyssPrivate.querySelector('fieldset')?.remove();
   }
   private preview_abyssPrivate(): void {
     this.pending_abyssPrivate?.abort();
     this.pending_abyssPrivate = undefined;
     const rule = this.rule_abyssPrivate;
-    this.sample_abyssPrivate.hidden = rule === undefined;
     if (rule === undefined) {
       this.comparison_abyssPrivate.setText('Open a rule to preview its changes.');
       return;
@@ -314,23 +296,16 @@ export class RuleInspector {
     const issue = validateRule(rule, this.services_abyssPrivate.statuses())[0];
     if (issue !== undefined) {
       this.comparison_abyssPrivate.setText(issue.message);
-      this.sample_abyssPrivate.hidden = true;
       return;
     }
     const controller = new AbortController();
     this.pending_abyssPrivate = controller;
     this.services_abyssPrivate
-      .preview(rule, controller.signal, this.edits_abyssPrivate)
+      .preview(rule, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
-        this.last = result;
         this.comparison_abyssPrivate.empty();
         renderRuleComparison(this.comparison_abyssPrivate, rule, result);
-        if (
-          this.sample_abyssPrivate.open &&
-          this.sample_abyssPrivate.querySelector('fieldset') === null
-        )
-          this.sampleFields_abyssPrivate();
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted)
@@ -338,30 +313,6 @@ export class RuleInspector {
             cause instanceof Error ? cause.message : 'Could not preview rule.',
           );
       });
-  }
-  private sampleFields_abyssPrivate(): void {
-    const previous = this.sample_abyssPrivate.querySelector('fieldset');
-    previous?.remove();
-    if (this.last === undefined) return;
-    const fieldset = this.sample_abyssPrivate.createEl('fieldset');
-    for (const fact of this.last.before) {
-      const row = fieldset.createDiv({ cls: 'abyss-rule-section' });
-      row.createEl('strong', { text: fact.title });
-      for (const field of ['title', 'description', 'comment'] as const) {
-        const label = row.createEl('label', { text: field[0]?.toUpperCase() + field.slice(1) });
-        const input = label.createEl('input', {
-          attr: { 'aria-label': `Sample ${fact.id} ${field}` },
-        });
-        input.value = field === 'comment' ? (fact.comments[0]?.text ?? '') : (fact[field] ?? '');
-        input.oninput = () => {
-          this.edits_abyssPrivate = {
-            ...this.edits_abyssPrivate,
-            [fact.id]: { ...this.edits_abyssPrivate[fact.id], [field]: input.value },
-          };
-          this.preview_abyssPrivate();
-        };
-      }
-    }
   }
   dispose(): void {
     this.pending_abyssPrivate?.abort();

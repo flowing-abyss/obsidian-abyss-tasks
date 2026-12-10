@@ -8,7 +8,7 @@ export function renderAddTaskTrigger(
     cls: 'abyss-add-task-trigger',
     attr: { type: 'button' },
   });
-  trigger.createSpan({ cls: 'abyss-add-task-plus', text: '+' });
+  trigger.createSpan({ cls: 'abyss-add-task-plus', text: '+', attr: { 'aria-hidden': 'true' } });
   trigger.createSpan({ cls: 'abyss-add-task-label', text: label });
   trigger.addEventListener('click', () => {
     activate(trigger);

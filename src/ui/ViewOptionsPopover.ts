@@ -90,7 +90,11 @@ function closeSiblingRows(host: HTMLElement, retained: HTMLElement): void {
   }
 }
 
-function optionButton(host: HTMLElement, label: string, active: boolean): HTMLButtonElement {
+export function createViewOptionButton(
+  host: HTMLElement,
+  label: string,
+  active: boolean,
+): HTMLButtonElement {
   const button = host.createEl('button', {
     cls: 'abyss-view-state-option',
     attr: { type: 'button', 'aria-pressed': String(active) },
@@ -372,7 +376,7 @@ function renderMultiPresets(
   syncRows: Array<() => void>,
 ): void {
   for (const preset of spec.presets ?? []) {
-    const button = optionButton(
+    const button = createViewOptionButton(
       sublist,
       preset.label,
       typeof preset.active === 'function' ? preset.active() : preset.active === true,
@@ -457,7 +461,7 @@ function renderMultiOption(
   runtime: MultiOptionRuntime,
 ): RenderedMultiOption {
   const row = host.createDiv({ cls: 'abyss-view-state-option-row' });
-  const button = optionButton(row, currentOptionLabel(option), false);
+  const button = createViewOptionButton(row, currentOptionLabel(option), false);
   button.disabled = option.disabled === true;
   if (option.required === true) {
     button.createSpan({ cls: 'abyss-view-state-option-required', text: 'Required' });
@@ -525,7 +529,7 @@ function renderSingleOptions(
   };
   runtime.syncRows.push(sync);
   for (const option of spec.options) {
-    const button = optionButton(
+    const button = createViewOptionButton(
       sublist,
       currentOptionLabel(option),
       option.value === currentActiveValue(spec),

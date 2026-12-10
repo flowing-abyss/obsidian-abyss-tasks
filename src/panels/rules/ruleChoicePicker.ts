@@ -1,0 +1,193 @@
+import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
+import { createControlName } from '../../ui/guardedDomWrites';
+import { createViewOptionButton } from '../../ui/ViewOptionsPopover';
+
+export interface Choice<V extends string = string> {
+  value: V;
+  label: string;
+  section?: string;
+}
+interface ChoiceSpec<V extends string> {
+  value: string;
+  options: ReadonlyArray<Choice<V>>;
+  change(value: V): void;
+}
+interface PickerPage<V extends string> extends ChoiceSpec<V> {
+  label: string;
+  search?: { label: string; query?: string };
+  controls?(row: HTMLElement, search: HTMLInputElement | undefined): void;
+}
+export function nameRuleControl(
+  control: HTMLElement,
+  label: string,
+  owner: HTMLElement,
+): HTMLElement {
+  const name = createControlName(control, owner);
+  name.setText(label);
+  control.dataset['ruleControl'] = label;
+  return name;
+}
+export function choiceButton(host: HTMLElement, label: string): HTMLButtonElement {
+  const button = host.createEl('button', {
+    cls: 'dropdown abyss-rule-choice',
+    attr: { type: 'button' },
+  });
+  const { id } = nameRuleControl(button, label, host);
+  const caption = button.createSpan({
+    cls: 'abyss-rule-choice-value',
+    attr: { id: `${id}-value` },
+  });
+  button.setAttribute('aria-labelledby', `${id} ${caption.id}`);
+  return button;
+}
+export function displayChoice(button: HTMLButtonElement, value: string, label: string): void {
+  button.value = value;
+  button.querySelector('.abyss-rule-choice-value')?.setText(label);
+}
+export class RulePickerPage {
+  constructor(private readonly popup: AnchoredPopover) {}
+  close(): void {
+    this.popup.close(true);
+  }
+  show<V extends string>(spec: PickerPage<V>): void {
+    const host = this.popup.element;
+    host.empty();
+    createControlName(host, host).setText(spec.label);
+    let input: HTMLInputElement | undefined;
+    if (spec.search !== undefined || spec.controls !== undefined) {
+      const head = host.createDiv({ cls: 'abyss-popover-input-row' });
+      if (spec.search !== undefined) {
+        input = head.createEl('input', {
+          cls: 'abyss-command-history-search',
+          type: 'search',
+          placeholder: `${spec.search.label}…`,
+        });
+        nameRuleControl(input, spec.search.label, head);
+        input.value = spec.search.query ?? '';
+      }
+      spec.controls?.(head, input);
+    }
+    const list = host.createDiv({ cls: 'abyss-command-history-list' });
+    const render = (): void => {
+      list.empty();
+      const query = input?.value.trim().toLocaleLowerCase() ?? '';
+      let section: string | undefined;
+      for (const option of spec.options) {
+        if (!`${option.section ?? ''} ${option.label}`.toLocaleLowerCase().includes(query))
+          continue;
+        if (option.section !== undefined && section !== option.section) {
+          section = option.section;
+          list.createDiv({ cls: 'abyss-rule-hint', text: section });
+        }
+        const button = createViewOptionButton(list, option.label, option.value === spec.value);
+        button.addClass('clickable-icon');
+        button.value = option.value;
+        button.onclick = () => {
+          spec.change(option.value);
+        };
+      }
+      if (!list.hasChildNodes()) list.createDiv({ cls: 'abyss-rule-hint', text: 'No matches' });
+      this.popup.reposition();
+    };
+    render();
+    list.onkeydown = (event) => {
+      const buttons = [...list.querySelectorAll('button')];
+      const at = buttons.findIndex((b) => b === event.target);
+      if (at < 0) return;
+      const targets: Record<string, HTMLElement | undefined> = {
+        ArrowDown: buttons[Math.min(at + 1, buttons.length - 1)],
+        ArrowUp: at > 0 ? buttons[at - 1] : (input ?? buttons[0]),
+        Home: buttons[0],
+        End: buttons[buttons.length - 1],
+      };
+      const next = targets[event.key];
+      if (next !== undefined && Object.prototype.hasOwnProperty.call(targets, event.key)) {
+        event.preventDefault();
+        next.focus();
+      }
+    };
+    if (input !== undefined) {
+      input.oninput = render;
+      input.onkeydown = (e) => {
+        if (e.isComposing || (e.key !== 'Enter' && e.key !== 'ArrowDown')) return;
+        e.preventDefault();
+        const first = list.querySelector('button');
+        if (e.key === 'Enter') first?.click();
+        else first?.focus();
+      };
+    }
+    const target =
+      input ??
+      list.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ??
+      list.querySelector('button');
+    target?.focus({ preventScroll: true });
+  }
+}
+
+/** All rule choices share one owner-bound popover and its dismissal/focus behavior. */
+export class RuleChoicePicker {
+  private active: AnchoredPopover | undefined;
+  close(): void {
+    this.active?.close(false);
+  }
+  bind(button: HTMLButtonElement, show: (page: RulePickerPage) => void): void {
+    button.setAttrs({ 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
+    button.onclick = () => {
+      if (button.getAttribute('aria-expanded') === 'true') {
+        this.active?.close(true);
+        return;
+      }
+      this.close();
+      const owner = button.closest<HTMLElement>('.abyss-panel-view') ?? button.ownerDocument.body;
+      this.active = openAnchoredPopover({
+        owner,
+        boundary: owner,
+        anchor: button,
+        preferred: 'below-start',
+        cls: 'abyss-rule-picker',
+        attr: { role: 'dialog' },
+        onClose: (focus) => {
+          this.active = undefined;
+          button.setAttribute('aria-expanded', 'false');
+          if (focus && button.isConnected) button.focus({ preventScroll: true });
+        },
+      });
+      button.setAttribute('aria-expanded', 'true');
+      show(new RulePickerPage(this.active));
+    };
+    button.onkeydown = (e) => {
+      if (e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      button.click();
+    };
+  }
+  configure<V extends string>(button: HTMLButtonElement, label: string, spec: ChoiceSpec<V>): void {
+    if (button.getAttribute('aria-expanded') === 'true') this.active?.close(true);
+    displayChoice(
+      button,
+      spec.value,
+      spec.options.find((item) => item.value === spec.value)?.label ?? spec.value,
+    );
+    this.bind(button, (page) => {
+      const options = spec.options;
+      page.show({
+        options,
+        label,
+        ...(options.length > 10 && { search: { label: 'Search options' } }),
+        value: button.value,
+        change: (value) => {
+          page.close();
+          displayChoice(
+            button,
+            value,
+            options.find((item) => item.value === value)?.label ?? value,
+          );
+          spec.change(value);
+        },
+      });
+    });
+  }
+  select<V extends string>(host: HTMLElement, label: string, spec: ChoiceSpec<V>): void {
+    this.configure(choiceButton(host, label), label, spec);
+  }
+}

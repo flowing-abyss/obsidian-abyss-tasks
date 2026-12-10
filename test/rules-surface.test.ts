@@ -2,6 +2,7 @@ import { WorkspaceLeaf, type App } from 'obsidian';
 import { expect, it, vi } from 'vitest';
 import { AppState } from '../src/app/AppState';
 import { RailPanel } from '../src/panels/RailPanel';
+import { RuleGroupModal } from '../src/panels/rules/RuleGroupModal';
 import { RulesSurface } from '../src/panels/rules/RulesSurface';
 import { RulesStore } from '../src/rules/RuleStore';
 import type { RulesPanelServices } from '../src/rules/RulesPanelServices';
@@ -19,6 +20,7 @@ import {
   freshContainer,
   useRealMoment,
 } from './helpers';
+import { pickRuleValue, ruleControl } from './support/ruleControl';
 
 useRealMoment();
 it('places Rules immediately before Analysis and names its phone header', () => {
@@ -85,6 +87,8 @@ async function harness(write = vi.fn(async () => {}), saved: string | null = nul
     notify: () => {
       statusChanged();
     },
+    previewVault: vi.fn(async () => ({ matches: [], changes: [], issues: [] })),
+    subscribeVault: vi.fn(() => () => {}),
     runAll: vi.fn(async () => ({ changed: 0, issues: [] })),
     resumeArchive: vi.fn(async () => {}),
   };
@@ -127,8 +131,7 @@ async function harness(write = vi.fn(async () => {}), saved: string | null = nul
     header: () => {},
     configure,
   });
-  const get = (label: string, host = center) =>
-    expectDefined(host.querySelector<HTMLElement>(`[aria-label="${label}"]`));
+  const get = (label: string, host = center) => ruleControl(host, label);
   return {
     store,
     rule,
@@ -177,19 +180,18 @@ it('returns from a field choice to the same group when its children also have ad
     get(definition.name).click();
     const rootAdd = () =>
       expectDefined(
-        [...center.querySelectorAll<HTMLButtonElement>('[aria-label="Add condition"]')].find(
-          (el) =>
-            el.closest<HTMLElement>('[data-rule-node]')?.dataset['ruleNode'] === definition.when.id,
-        ),
+        [...center.querySelectorAll<HTMLButtonElement>('button')]
+          .filter((el) => el.textContent.trim() === 'Add condition')
+          .find(
+            (el) =>
+              el.closest<HTMLElement>('[data-rule-node]')?.dataset['ruleNode'] ===
+              definition.when.id,
+          ),
       );
     const add = rootAdd();
     add.focus();
     add.click();
-    expectDefined(
-      document.querySelector<HTMLButtonElement>(
-        '[aria-label="Choose a field"] [aria-label="Title"]',
-      ),
-    ).click();
+    ruleControl(expectDefined(document.querySelector('.abyss-rule-picker')), 'Title').click();
     expect(document.activeElement).toBe(rootAdd());
     rootAdd().click();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -212,7 +214,7 @@ it('commits typing immediately and keeps the editor, caret and draft through cou
   expect(get('Rule name')).toBe(name);
   expect(name.selectionStart).toBe(3);
   get('Back to rules').click();
-  expect(center.textContent).toContain('2 fixes');
+  expect(center.textContent).toContain('2 runs');
   expect(get('Delete Edited name').previousElementSibling?.getAttribute('role')).toBe('switch');
   get('Cards').click();
   expect(get('Cards').getAttribute('aria-pressed')).toBe('true');
@@ -230,9 +232,16 @@ it('keeps an enabled rule with a missing group visible in Ungrouped with its rec
   const saved = JSON.stringify({
     version: 1,
     groups: [{ id: 'present', name: 'Existing' }],
-    rules: [entry],
+    rules: [
+      entry,
+      {
+        ...entry,
+        definition: { ...expectDefined(ruleExamples[1]), groupId: 'present' },
+        pendingArchive: undefined,
+      },
+    ],
   });
-  const { store, get, surface, runtime } = await harness(undefined, saved);
+  const { store, get, surface, runtime, center } = await harness(undefined, saved);
   expect(get(definition.name).closest('section')?.querySelector('h3')?.textContent).toBe(
     'Ungrouped',
   );
@@ -248,18 +257,17 @@ it('keeps an enabled rule with a missing group visible in Ungrouped with its rec
   );
   expect(store.state.rules[0]?.enabled).toBe(false);
   get(definition.name).click();
-  const group = get('Rule group') as HTMLSelectElement;
-  expect(group.selectedOptions[0]?.textContent).toBe('Ungrouped');
-  expect(group.querySelector('[value="$edit"]')).toBeNull();
-  group.value = 'present';
-  group.dispatchEvent(new Event('change'));
+  const group = get('Rule group') as HTMLButtonElement;
+  expect(group.textContent).toBe('Ungrouped');
+  expect(group.value).toBe('');
+  pickRuleValue(center, 'Rule group', 'present');
   expect(store.state.rules[0]?.definition.groupId).toBe('present');
   get('Back to rules').click();
   expect(get(definition.name).closest('section')?.querySelector('h3')?.textContent).toBe(
     'Existing',
   );
   get(`Delete ${definition.name}`).click();
-  expect(store.state.rules).toEqual([]);
+  expect(store.state.rules.map((r) => r.definition.id)).toEqual([ruleExamples[1]?.id]);
   surface.dispose();
 });
 it('shows pending archive inspection and requires the explicit resume control', async () => {
@@ -307,7 +315,7 @@ it('highlights only the link and changes the two matches without marking interve
     linked,
     await previewRule(linked, options, new AbortController().signal),
   );
-  expect(host.querySelector('[aria-label="Before"] mark')?.textContent).toContain('[[Research/');
+  expect(host.querySelector('[data-side="before"] mark')?.textContent).toContain('[[Research/');
   const edited = await previewRule(linked, options, new AbortController().signal, {
     task: {
       title: 'No title link',
@@ -318,7 +326,7 @@ it('highlights only the link and changes the two matches without marking interve
   host.empty();
   renderRuleComparison(host, linked, edited);
   expect(
-    Array.from(host.querySelectorAll('[aria-label="Before"] mark'), (m) => m.textContent),
+    Array.from(host.querySelectorAll('[data-side="before"] mark'), (m) => m.textContent),
   ).toEqual(['[paper](Research/Release%20brief.md#Methods)', '[[Release brief|draft]]']);
   const rule = {
     ...expectDefined(ruleExamples[10]),
@@ -335,11 +343,11 @@ it('highlights only the link and changes the two matches without marking interve
   });
   host.empty();
   renderRuleComparison(host, rule, preview);
-  const marks = Array.from(
-    host.querySelectorAll('[aria-label="After"] mark'),
-    (m) => m.textContent,
-  );
+  const marks = Array.from(host.querySelectorAll('[data-side="after"] ins'), (m) => m.textContent);
   expect(marks).toEqual(['issue', 'issue']);
+  expect(
+    Array.from(host.querySelectorAll('[data-side="before"] del'), (m) => m.textContent),
+  ).toEqual(['ticket', 'ticket']);
   const withGap = { ...rule, then: [{ ...rule.then[0], value: 'abc - def' }] };
   const repeated = await previewRule(withGap, options, new AbortController().signal, {
     task: { comment: 'ticket - ticket' },
@@ -347,7 +355,7 @@ it('highlights only the link and changes the two matches without marking interve
   host.empty();
   renderRuleComparison(host, withGap, repeated);
   expect(
-    Array.from(host.querySelectorAll('[aria-label="After"] mark'), (m) => m.textContent),
+    Array.from(host.querySelectorAll('[data-side="after"] ins'), (m) => m.textContent),
   ).toEqual(['abc - def', 'abc - def']);
 });
 
@@ -385,8 +393,7 @@ it('reconstructs the open rule when returning via the native rail and keeps task
     undefined,
     services,
   );
-  const by = (label: string) =>
-    expectDefined(view.contentEl.querySelector<HTMLElement>(`[aria-label="${label}"]`));
+  const by = (label: string) => ruleControl(view.contentEl, label);
   await view.onOpen();
   try {
     by('Rules').click();
@@ -515,4 +522,85 @@ it('renders assistant emphasis and inline code while keeping the original user m
   expect(log.textContent).toContain('What does `#ready` mean?');
   expect(log.textContent).toContain('Keep <b>literal</b>.');
   h.surface.dispose();
+});
+
+it('keeps Task preview and Chat in the compact text switcher and excludes the sample editor', async () => {
+  const { get, rule, right, surface } = await harness();
+  get(rule.name).click();
+  for (const label of ['Task preview', 'Chat']) {
+    const button = get(label, right);
+    expect(button.closest('.abyss-view-switcher')).not.toBeNull();
+    expect(button.hasAttribute('aria-label')).toBe(false);
+    button.click();
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+  }
+  expect(right.querySelector('details')).toBeNull();
+  expect(right.textContent).not.toContain('Edit sample');
+  surface.dispose();
+});
+
+it('assigns a new group while saving the modal and exposes it in the same store event', async () => {
+  const h = await harness();
+  let modalContent: HTMLElement | undefined;
+  const opened = vi.spyOn(RuleGroupModal.prototype, 'open').mockImplementation(function (
+    this: RuleGroupModal,
+  ) {
+    this.onOpen();
+    modalContent = this.contentEl;
+  });
+  const seen: Array<[string | undefined, string | undefined]> = [];
+  const stop = h.store.subscribe((e) => {
+    if (e === 'groups')
+      seen.push([h.store.state.groups[0]?.id, h.store.state.rules[0]?.definition.groupId]);
+  });
+  try {
+    h.get(h.rule.name).click();
+    pickRuleValue(h.center, 'Rule group', '$new');
+    const content = expectDefined<HTMLElement>(modalContent);
+    const name = ruleControl<HTMLInputElement>(content, 'Group name');
+    name.value = 'Reading list';
+    name.dispatchEvent(new Event('input'));
+    ruleControl(content, 'Create group').click();
+    await vi.waitFor(() => {
+      expect(seen).toEqual([['fresh', 'fresh']]);
+    });
+    expect((h.get('Rule group') as HTMLButtonElement).value).toBe('fresh');
+  } finally {
+    stop();
+    opened.mockRestore();
+    h.surface.dispose();
+  }
+});
+
+it('strikes removed Markdown metadata and underlines inserted metadata while leaving unchanged source intact', async () => {
+  const { renderRuleComparison } = await import('../src/panels/rules/ruleComparison');
+  const { previewRule } = await import('../src/rules/rulePreview');
+  const { runRuleWork } = await import('../src/rules/ruleWork');
+  const base = expectDefined(ruleExamples[1]);
+  const rule = {
+    ...base,
+    then: [...base.then, { id: 'remove', kind: 'removeTag', value: '#context/work' } as const],
+  };
+  const preview = await previewRule(
+    rule,
+    {
+      today: '2026-07-14',
+      statuses: exampleRuleStatuses,
+      compute: async (mode, input) => runRuleWork(mode, input),
+    },
+    new AbortController().signal,
+  );
+  const annotate = (facts: typeof preview.before) =>
+    facts.map((fact) => ({ ...fact, dependencyId: 'ref', dependsOn: ['other'] }));
+  const host = freshContainer();
+  renderRuleComparison(host, rule, {
+    ...preview,
+    before: annotate(preview.before),
+    after: annotate(preview.after),
+  });
+  const changes = (side: string, tag: string) =>
+    [...host.querySelectorAll(`[data-side="${side}"] ${tag}`)].map((e) => e.textContent);
+  expect(changes('before', 'del')).toEqual(['#context/work']);
+  expect(changes('after', 'ins')).toEqual(['📅 2026-07-17']);
+  expect(host.querySelector('[data-side="after"] code')?.textContent).toContain('🆔 ref ⛔ other');
 });

@@ -1,16 +1,19 @@
-import { Notice, ToggleComponent, setIcon, type App } from 'obsidian';
+import { Notice, setIcon, ToggleComponent, type App } from 'obsidian';
 import { emptyRule } from '../../rules/ruleDraft';
 import type { RuleFolder, StoredRule } from '../../rules/ruleFile';
 import type { RuleDefinition, RulePredicate, RuleStatusCatalog } from '../../rules/ruleSchema';
 import type { RulesPanelServices } from '../../rules/RulesPanelServices';
 import type { RulesStoreEvent } from '../../rules/RuleStore';
 import { rulePredicates, validateRule } from '../../rules/ruleValidation';
+import { labelWithElement } from '../../ui/guardedDomWrites';
 import { renderAddTaskTrigger } from '../../ui/taskCapture/renderAddTaskTrigger';
 import { ViewModeSwitcher } from '../../ui/ViewModeSwitcher';
+import { choiceButton, nameRuleControl, RuleChoicePicker, type Choice } from './ruleChoicePicker';
 import { renderRuleForm } from './RuleForm';
 import { icon, ruleLabel } from './ruleFormControls';
 import { RuleGroupModal } from './RuleGroupModal';
 import { RuleInspector } from './RuleInspector';
+import { RuleVaultPreviewSection } from './RuleVaultPreviewSection';
 
 export interface RulesSurfaceState {
   readonly selected: string | undefined;
@@ -35,7 +38,7 @@ function button(
   click: () => void,
   cls?: string,
 ): HTMLButtonElement {
-  const b = host.createEl('button', { text: label, attr: { type: 'button', 'aria-label': label } });
+  const b = host.createEl('button', { text: label, attr: { type: 'button' } });
   if (cls !== undefined) b.addClass(cls);
   b.onclick = click;
   return b;
@@ -103,7 +106,8 @@ function conditionSummary(first: RulePredicate, statuses: RuleStatusCatalog): st
 type EntryFields = {
   name: HTMLInputElement;
   description: HTMLTextAreaElement;
-  group: HTMLSelectElement;
+  group: HTMLButtonElement;
+  vaultPreview: HTMLElement;
   enabled: (value: boolean) => void;
   form: HTMLElement;
   issue: HTMLElement;
@@ -122,6 +126,8 @@ function rulesByGroup(
 
 export class RulesSurface {
   private readonly root_abyssPrivate: HTMLElement;
+  private readonly headerPicker = new RuleChoicePicker();
+  private readonly vaultPreview: RuleVaultPreviewSection;
   private readonly error_abyssPrivate: HTMLElement;
   private readonly inspector_abyssPrivate: RuleInspector;
   private readonly stop_abyssPrivate: () => void;
@@ -141,6 +147,11 @@ export class RulesSurface {
   private modal_abyssPrivate: RuleGroupModal | undefined;
   private listing_abyssPrivate: HTMLElement | undefined;
   constructor(private readonly options_abyssPrivate: Options) {
+    this.vaultPreview = new RuleVaultPreviewSection(
+      options_abyssPrivate.services.runtime,
+      (path, line) =>
+        options_abyssPrivate.app.workspace.openLinkText(path, '', false, { eState: { line } }),
+    );
     this.root_abyssPrivate = options_abyssPrivate.center.createDiv({ cls: 'abyss-rule-surface' });
     this.diagnostic_abyssPrivate = this.root_abyssPrivate.createDiv({
       attr: { role: 'status', 'aria-live': 'polite' },
@@ -275,7 +286,7 @@ export class RulesSurface {
     }
   }
   private count_abyssPrivate(entry: StoredRule): string {
-    return String(entry.runCount) + (entry.runCount === 1 ? ' fix' : ' fixes');
+    return String(entry.runCount) + (entry.runCount === 1 ? ' run' : ' runs');
   }
   private shell_abyssPrivate(label: string): {
     controls: HTMLElement;
@@ -284,6 +295,8 @@ export class RulesSurface {
   } {
     this.closePicker_abyssPrivate?.();
     this.closePicker_abyssPrivate = undefined;
+    this.headerPicker.close();
+    this.vaultPreview.clear();
     this.root_abyssPrivate.replaceChildren(this.error_abyssPrivate, this.diagnostic_abyssPrivate);
     const header = this.root_abyssPrivate.createDiv({ cls: 'abyss-center-header abyss-rule-line' });
     if (this.editing_abyssPrivate)
@@ -314,7 +327,6 @@ export class RulesSurface {
       },
       'New',
     );
-    add.setAttribute('aria-label', 'New');
     add.disabled = !state.ready;
     const rows = rulesByGroup(state.groups, state.rules);
     if (state.ready && !rows.has(this.filter_abyssPrivate)) this.filter_abyssPrivate = '';
@@ -335,16 +347,7 @@ export class RulesSurface {
       },
     );
     views.update(this.format_abyssPrivate);
-    icon(controls, 'Run all rules', {
-      icon: 'play',
-      click: () => {
-        this.run_abyssPrivate(
-          this.options_abyssPrivate.services.runtime.runAll().then((r) => {
-            new Notice(`${r.changed} confirmed fixes`);
-          }),
-        );
-      },
-    });
+    this.runAllButton(controls);
     const groups = [{ id: '', name: 'Ungrouped' }, ...state.groups];
     const statuses = this.options_abyssPrivate.services.statuses();
     for (const group of groups) {
@@ -359,21 +362,37 @@ export class RulesSurface {
     this.inspector_abyssPrivate.setRule(this.find_abyssPrivate()?.definition, false);
     this.runtimeStatus_abyssPrivate();
   }
+  private runAllButton(controls: HTMLElement): void {
+    icon(controls, 'Run all rules', {
+      icon: 'play',
+      click: () => {
+        this.run_abyssPrivate(
+          this.options_abyssPrivate.services.runtime.runAll().then((r) => {
+            const count = `${r.changed} confirmed ${r.changed === 1 ? 'run' : 'runs'}.`;
+            new Notice(
+              r.issues.length === 0
+                ? count
+                : `${count} ${r.issues.map((issue) => issue.message).join(' ')}`,
+            );
+          }),
+        );
+      },
+    });
+  }
   private groupFilter(controls: HTMLElement): void {
     if (this.store_abyssPrivate.state.groups.length === 0) return;
-    const s = controls.createEl('select', {
-      cls: 'dropdown',
-      attr: { 'aria-label': 'Group filter' },
+    this.headerPicker.select(controls, 'Group filter', {
+      value: this.filter_abyssPrivate,
+      options: [
+        { value: '', label: 'All groups' },
+        ...this.store_abyssPrivate.state.groups.map((g) => ({ value: g.id, label: g.name })),
+      ],
+      change: (value) => {
+        this.filter_abyssPrivate = value;
+        this.collection_abyssPrivate();
+        this.focusLabel_abyssPrivate('Group filter');
+      },
     });
-    s.createEl('option', { value: '', text: 'All groups' });
-    for (const g of this.store_abyssPrivate.state.groups)
-      s.createEl('option', { value: g.id, text: g.name });
-    s.value = this.filter_abyssPrivate;
-    s.onchange = () => {
-      this.filter_abyssPrivate = s.value;
-      this.collection_abyssPrivate();
-      this.focusLabel_abyssPrivate('Group filter');
-    };
   }
   private groupRows(
     body: HTMLElement,
@@ -384,7 +403,11 @@ export class RulesSurface {
     if (rules.length === 0 && this.filter_abyssPrivate === '') return;
     const section = body.createEl('section');
     const head = section.createDiv({ cls: 'abyss-rule-heading' });
-    head.createEl('h3', { text: group.name, attr: { title: group.description ?? '' } });
+    head.createEl('h3', {
+      text: group.name,
+      ...(group.description !== undefined &&
+        group.description !== '' && { attr: { title: group.description } }),
+    });
     head.createSpan({ cls: 'abyss-rule-hint', text: String(rules.length) });
     if (group.id !== '')
       icon(head, `Edit ${group.name}`, {
@@ -415,15 +438,19 @@ export class RulesSurface {
       'abyss-rule-open',
     );
     open.empty();
-    setIcon(open.createSpan({ cls: 'abyss-rule-hint' }), 'workflow');
-    open.createSpan({ cls: 'abyss-rule-title', text: name });
+    setIcon(
+      open.createSpan({ cls: 'abyss-rule-hint', attr: { 'aria-hidden': 'true' } }),
+      'workflow',
+    );
+    const titleEl = open.createSpan({ cls: 'abyss-rule-title', text: name });
+    labelWithElement(open, titleEl);
     const hint = summary(def, statuses);
-    open.createSpan({ text: hint, cls: 'abyss-rule-hint', attr: { title: hint } });
+    open.createSpan({ text: hint, cls: 'abyss-rule-hint' });
     row.toggleClass('is-selected', this.selected_abyssPrivate === def.id);
     const actions = row.createDiv({ cls: 'abyss-rule-line' });
     actions.createSpan({
       text: this.count_abyssPrivate(entry),
-      attr: { 'data-rule-count': def.id, title: 'Confirmed fixes' },
+      attr: { 'data-rule-count': def.id },
     });
     toggle(actions, entry.enabled, `Enable ${name}`, () => {
       this.enable_abyssPrivate(def.id);
@@ -459,8 +486,8 @@ export class RulesSurface {
     });
   }
   private focusLabel_abyssPrivate(label: string): void {
-    [...this.root_abyssPrivate.querySelectorAll<HTMLElement>('[aria-label]')]
-      .find((el) => el.getAttribute('aria-label') === label)
+    [...this.root_abyssPrivate.querySelectorAll<HTMLElement>('[aria-label],[data-rule-control]')]
+      .find((el) => (el.getAttribute('aria-label') ?? el.dataset['ruleControl']) === label)
       ?.focus({ preventScroll: true });
   }
   private create(): void {
@@ -484,23 +511,20 @@ export class RulesSurface {
     this.listing_abyssPrivate = undefined;
     const { controls, body } = this.shell_abyssPrivate('Edit rule');
     body.dataset['ruleId'] = id;
-    const groupControl = controls.createDiv({ cls: 'abyss-rule-line abyss-rule-group-control' });
-    setIcon(groupControl.createSpan(), 'folder');
-    const group = groupControl.createEl('select', {
-      cls: 'dropdown',
-      attr: { 'aria-label': 'Rule group' },
-    });
+    const group = choiceButton(controls, 'Rule group');
     const enabled = toggle(controls, entry.enabled, 'Enable rule', () => {
       this.enable_abyssPrivate(id);
     });
     const name = body.createEl('input', {
       cls: 'abyss-rule-name',
-      attr: { 'aria-label': 'Rule name', placeholder: 'Untitled rule' },
+      attr: { placeholder: 'Untitled rule' },
     });
     const description = body.createEl('textarea', {
       cls: 'abyss-rule-description',
-      attr: { 'aria-label': 'Rule description', placeholder: 'Add a description', rows: '1' },
+      attr: { placeholder: 'Add a description', rows: '1' },
     });
+    nameRuleControl(name, 'Rule name', body);
+    nameRuleControl(description, 'Rule description', body);
     name.oninput = () => {
       this.meta_abyssPrivate({ name: name.value });
     };
@@ -509,8 +533,18 @@ export class RulesSurface {
     };
     const issue = body.createDiv({ attr: { role: 'status' } });
     const recovery = body.createDiv(),
-      form = body.createDiv();
-    this.fields_abyssPrivate = { name, description, group, enabled, issue, form, recovery };
+      form = body.createDiv(),
+      vaultPreview = body.createDiv();
+    this.fields_abyssPrivate = {
+      name,
+      description,
+      group,
+      enabled,
+      issue,
+      form,
+      recovery,
+      vaultPreview,
+    };
     this.current_abyssPrivate = undefined;
     this.updateEditor_abyssPrivate(entry, 'groups');
     this.runtimeStatus_abyssPrivate();
@@ -522,24 +556,25 @@ export class RulesSurface {
     const entry = this.current_abyssPrivate;
     if (entry !== undefined) this.change_abyssPrivate({ ...entry.definition, ...patch }, false);
   }
-  private picks(group: HTMLSelectElement, def: RuleDefinition): void {
-    group.empty();
-    group.createEl('option', { text: 'Ungrouped', value: '' });
-    for (const g of this.store_abyssPrivate.state.groups)
-      group.createEl('option', { text: g.name, value: g.id });
-    group.createEl('option', { text: 'New group…', value: '$new' });
-    const selected = this.store_abyssPrivate.state.groups.find((g) => g.id === def.groupId);
-    if (selected !== undefined) group.createEl('option', { text: 'Edit group…', value: '$edit' });
-    group.value = selected?.id ?? '';
-    group.onchange = () => {
-      const v = group.value;
-      if (v === '$new' || v === '$edit') {
-        group.value = selected?.id ?? '';
-        this.groupModal_abyssPrivate(v === '$edit' ? selected : undefined);
-        return;
-      }
-      this.assignGroup_abyssPrivate(v);
-    };
+  private picks(group: HTMLButtonElement, def: RuleDefinition): void {
+    const folders = this.store_abyssPrivate.state.groups;
+    const selected = folders.find((g) => g.id === def.groupId);
+    const options: Choice[] = [
+      { value: '', label: 'Ungrouped' },
+      ...folders.map((g) => ({ value: g.id, label: g.name })),
+      { value: '$new', label: 'New group…' },
+    ];
+    if (selected !== undefined) options.push({ value: '$edit', label: 'Edit group…' });
+    this.headerPicker.configure(group, 'Rule group', {
+      value: selected?.id ?? '',
+      options,
+      change: (v) => {
+        if (v === '$new' || v === '$edit') {
+          this.picks(group, def);
+          this.groupModal_abyssPrivate(v === '$edit' ? selected : undefined);
+        } else this.assignGroup_abyssPrivate(v);
+      },
+    });
   }
   private assignGroup_abyssPrivate(id: string): void {
     const current = this.current_abyssPrivate;
@@ -550,7 +585,7 @@ export class RulesSurface {
     this.change_abyssPrivate(next, false);
   }
   private groupModal_abyssPrivate(group?: RuleFolder): void {
-    const target = this.editing_abyssPrivate ? this.selected_abyssPrivate : undefined;
+    const target = this.editing_abyssPrivate ? this.current_abyssPrivate : undefined;
     const isNew = group === undefined;
     this.modal_abyssPrivate?.close();
     this.modal_abyssPrivate = new RuleGroupModal(
@@ -558,9 +593,12 @@ export class RulesSurface {
       group ?? { id: this.options_abyssPrivate.services.id(), name: '' },
       !isNew,
       async (g) => {
-        await this.store_abyssPrivate.putGroup(g);
-        if (isNew && this.editing_abyssPrivate && this.selected_abyssPrivate === target)
-          this.assignGroup_abyssPrivate(g.id);
+        await this.store_abyssPrivate.putGroup(
+          g,
+          isNew && target !== undefined
+            ? { ruleId: target.definition.id, revision: target.revision }
+            : undefined,
+        );
       },
     );
     this.modal_abyssPrivate.open();
@@ -582,6 +620,17 @@ export class RulesSurface {
     );
     const previous = old?.definition;
     if (previous !== entry.definition) this.updateDefinition(entry.definition, fields, previous);
+    this.updateVaultPreview(fields, entry, old);
+  }
+  private updateVaultPreview(
+    fields: EntryFields,
+    entry: StoredRule,
+    old: StoredRule | undefined,
+  ): void {
+    if (old?.definition === entry.definition && old.enabled === entry.enabled) return;
+    fields.vaultPreview.hidden = entry.enabled || fields.issue.textContent !== '';
+    if (fields.vaultPreview.hidden) this.vaultPreview.clear();
+    else this.vaultPreview.render(fields.vaultPreview, entry.definition);
   }
   private refreshArchive(host: HTMLElement, entry: StoredRule, changed: boolean): void {
     if (changed) {
@@ -607,7 +656,7 @@ export class RulesSurface {
     const original = this.current_abyssPrivate?.definition;
     if (original === undefined) return;
     const active = host.ownerDocument.activeElement;
-    const label = active?.getAttribute('aria-label');
+    const label = active?.getAttribute('data-rule-control') ?? active?.getAttribute('aria-label');
     const node = active?.closest<HTMLElement>('[data-rule-node]')?.dataset['ruleNode'];
     this.closePicker_abyssPrivate?.();
     const svc = this.options_abyssPrivate.services;
@@ -635,9 +684,11 @@ export class RulesSurface {
       const region = [...host.querySelectorAll<HTMLElement>('[data-rule-node]')].find(
         (el) => el.dataset['ruleNode'] === node,
       );
-      const target = [...(region?.querySelectorAll<HTMLElement>('[aria-label]') ?? [])].find(
+      const target = [
+        ...(region?.querySelectorAll<HTMLElement>('[aria-label],[data-rule-control]') ?? []),
+      ].find(
         (el) =>
-          el.getAttribute('aria-label') === label &&
+          (el.getAttribute('aria-label') ?? el.dataset['ruleControl']) === label &&
           el.closest<HTMLElement>('[data-rule-node]')?.dataset['ruleNode'] === node,
       );
       target?.focus({ preventScroll: true });
@@ -671,7 +722,11 @@ export class RulesSurface {
     this.finish_abyssPrivate();
     this.collection_abyssPrivate();
     const entry = this.find_abyssPrivate();
-    if (entry !== undefined) this.focusLabel_abyssPrivate(title(entry.definition));
+    if (entry !== undefined)
+      [...this.root_abyssPrivate.querySelectorAll<HTMLElement>('.abyss-rule-row')]
+        .find((row) => row.dataset['ruleId'] === entry.definition.id)
+        ?.querySelector<HTMLButtonElement>('.abyss-rule-open')
+        ?.focus({ preventScroll: true });
   }
   private applied(id: string): void {
     this.filter_abyssPrivate = '';
@@ -696,6 +751,8 @@ export class RulesSurface {
   }
   dispose(): void {
     this.closed_abyssPrivate = true;
+    this.headerPicker.close();
+    this.vaultPreview.clear();
     this.closePicker_abyssPrivate?.();
     this.pulseEnd_abyssPrivate?.();
     this.stop_abyssPrivate();

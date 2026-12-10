@@ -6079,7 +6079,7 @@ body.abyss-modal-open .popover.hover-popover {
   border-inline-start: 1px solid var(--background-modifier-border-hover);
 }
 
-.abyss-view-state-popover button.abyss-view-state-option {
+:is(.abyss-view-state-popover, .abyss-rule-picker) button.abyss-view-state-option {
   display: flex;
   align-items: center;
   gap: var(--size-2-3);
@@ -6096,7 +6096,7 @@ body.abyss-modal-open .popover.hover-popover {
   white-space: normal;
 }
 
-.abyss-view-state-popover button.abyss-view-state-option:hover {
+:is(.abyss-view-state-popover, .abyss-rule-picker) button.abyss-view-state-option:hover {
   background: var(--background-modifier-hover);
 }
 
@@ -9936,7 +9936,7 @@ body.is-tablet .abyss-view-state-popover button.abyss-view-state-row-main {
   padding: 10px 14px;
 }
 
-body.is-tablet .abyss-view-state-popover button.abyss-view-state-option {
+body.is-tablet :is(.abyss-view-state-popover, .abyss-rule-picker) button.abyss-view-state-option {
   padding: 7px var(--size-4-3) 7px 14px;
 }
 
@@ -11996,7 +11996,8 @@ button.abyss-calendar-date[aria-pressed='true'] {
 }
 
 /* Latest-iteration differences use the text/chip itself, never an inset border. */
-:is(.abyss-command-tree, .abyss-command-projects, .abyss-command-notes) ins.abyss-text-difference {
+:is(.abyss-command-tree, .abyss-command-projects, .abyss-command-notes, .abyss-rule-lane)
+  ins.abyss-text-difference {
   background-color: color-mix(in srgb, var(--color-green) 9%, transparent);
   color: var(--color-green);
   text-decoration: none;
@@ -12006,7 +12007,8 @@ button.abyss-calendar-date[aria-pressed='true'] {
 }
 
 .abyss-command-tree .abyss-task-meta-right [data-change='removed'],
-:is(.abyss-command-tree, .abyss-command-projects, .abyss-command-notes) del.abyss-text-difference {
+:is(.abyss-command-tree, .abyss-command-projects, .abyss-command-notes, .abyss-rule-lane)
+  del.abyss-text-difference {
   margin-inline-end: var(--size-2-1);
   color: var(--text-error);
   background-color: color-mix(in srgb, var(--text-error) 9%, transparent);
@@ -12224,7 +12226,8 @@ button.abyss-calendar-date[aria-pressed='true'] {
 }
 
 .abyss-rule-section,
-.abyss-rule-lane {
+.abyss-rule-lane,
+.abyss-rule-dry-run {
   border-block-start: 1px solid var(--background-modifier-border);
   padding-block: var(--size-4-3);
 }
@@ -12243,7 +12246,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
 }
 
 .abyss-rule-clauses > *,
-.abyss-rule-surface :is(select, .dropdown, input) {
+.abyss-rule-surface :is(.abyss-rule-choice, input) {
   min-width: 0;
   max-width: 100%;
 }
@@ -12252,9 +12255,8 @@ button.abyss-calendar-date[aria-pressed='true'] {
   gap: var(--size-4-1);
 }
 
-.abyss-rule-surface .abyss-center-controls .dropdown {
-  max-width: min(30ch, 28cqi);
-  text-overflow: ellipsis;
+.abyss-center-controls .abyss-rule-choice {
+  max-width: min(30ch, 38cqi);
 }
 
 .abyss-rule-clause {
@@ -12267,18 +12269,17 @@ button.abyss-calendar-date[aria-pressed='true'] {
   min-width: 0;
 }
 
-.abyss-rule-clauses :is(.dropdown, input),
-.abyss-rule-group-control .dropdown {
-  field-sizing: content;
+button.abyss-rule-choice {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--font-ui-small);
-  background-color: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
-  box-shadow: none;
+  height: var(--input-height);
 }
 
 .abyss-rule-clauses input {
+  field-sizing: content;
   width: auto;
-  min-width: min(7ch, 100%);
+  min-width: min(8ch, 100%);
 }
 
 .abyss-rule-nested {
@@ -12309,8 +12310,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
   resize: vertical;
 }
 
-.abyss-rule-add,
-.abyss-rule-group-control {
+.abyss-rule-add {
   font-size: var(--font-ui-small);
   color: var(--text-muted);
   gap: var(--size-4-1);
@@ -12416,32 +12416,12 @@ button.abyss-rule-open {
   overflow: auto;
 }
 
-.abyss-rule-picker input {
-  flex: 1;
-  min-width: 0;
-}
-
-.abyss-rule-picker select {
+.abyss-rule-picker .abyss-rule-choice {
   max-width: 50%;
-  field-sizing: content;
 }
 
-.abyss-rule-picker .clickable-icon {
-  width: 100%;
-  justify-content: start;
-  color: var(--text-normal);
-}
-
-.abyss-rule-picker [aria-current='true'].clickable-icon {
-  color: var(--text-accent);
-}
-
-@media (pointer: fine) {
-  .abyss-rule-surface .checkbox-container {
-    --toggle-s-width: var(--size-4-8);
-    --toggle-s-thumb-width: var(--size-4-3);
-    --toggle-s-thumb-height: var(--size-4-3);
-  }
+.abyss-rule-picker .abyss-rule-hint {
+  padding: var(--size-4-2);
 }
 
 @container abyss-rules (max-width: 30rem) {
@@ -12471,34 +12451,18 @@ button.abyss-rule-open {
   border-block-end: 1px dotted var(--text-accent);
 }
 
-.abyss-rule-lane[aria-label='After'] mark {
-  border-block-end: 1px solid var(--color-green);
+.abyss-rule-lane ins.abyss-text-difference {
+  text-decoration: underline;
 }
 
-.abyss-rule-preview input,
-.abyss-rule-composer textarea {
-  width: 100%;
+.abyss-rule-tab-switcher {
+  margin: var(--size-4-2) var(--size-4-3);
+  align-self: start;
 }
 
-.abyss-rule-preview label {
-  display: block;
-}
-
-.abyss-rule-tabs {
-  padding-block: 0;
-  gap: var(--size-4-3);
-}
-
-.abyss-rule-tabs > button {
-  align-self: stretch;
-  gap: var(--size-4-1);
-  border-radius: 0;
-  font-size: var(--font-ui-small);
-}
-
-.abyss-rule-tabs > .is-active {
-  color: var(--text-normal);
-  box-shadow: inset 0 -2px var(--interactive-accent);
+.abyss-rule-dry-run > summary {
+  font-weight: var(--font-semibold);
+  cursor: pointer;
 }
 
 .abyss-rule-chat [role='log'] {
