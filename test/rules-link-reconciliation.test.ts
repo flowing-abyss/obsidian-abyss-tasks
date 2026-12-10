@@ -127,7 +127,6 @@ function linkedBatch() {
     facts,
     subjects: facts.map((f) => f.id),
     rules: [change, classifier],
-    runningCount: 0,
     today: '2026-12-10',
     statuses: exampleRuleStatuses,
   };

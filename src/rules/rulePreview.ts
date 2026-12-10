@@ -381,7 +381,6 @@ export async function previewRule(
       subjects: [builder.subject.id],
       today: options.today,
       statuses: options.statuses,
-      runningCount: facts.filter((f) => f.running).length,
     },
     ruleRequiresWorker(rule),
     signal,

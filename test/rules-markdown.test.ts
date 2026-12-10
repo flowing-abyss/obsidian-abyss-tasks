@@ -183,7 +183,7 @@ describe('rule writes through the task application', () => {
     );
     expect(await h.read('a.md')).toBe(original);
   });
-  it('keeps a timer started by a queued user action', async () => {
+  it('starts alongside a timer opened by a queued user action', async () => {
     const h = await harness({ 'a.md': '- [ ] A\n', 'b.md': '- [ ] Manual\n' });
     const manual = h.index.list().find((root) => root.markdownTitle === 'Manual');
     if (manual === undefined) throw new Error('Missing manual task');
@@ -193,8 +193,8 @@ describe('rule writes through the task application', () => {
     });
     const automated = h.target('A', { field: 'running', before: false, after: true });
     expect((await start).type).toBe('ok');
-    expect((await automated).state).toBe('skipped');
-    expect(await h.read('a.md')).toBe('- [ ] A\n');
+    expect((await automated).state).toBe('changed');
+    expect(await h.read('a.md')).toContain(' →');
     expect(await h.read('b.md')).toContain(' →');
   });
   it('closes only entries owned by the matched occurrence', async () => {

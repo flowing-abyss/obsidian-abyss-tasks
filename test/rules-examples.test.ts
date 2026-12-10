@@ -49,7 +49,14 @@ const nodes = [
   fact('start', { dependsOn: ['one', 'two', 'ok'] }),
 ];
 it.each([
-  [3, 'progress', [['progress', 'start', today]]],
+  [
+    3,
+    'progress',
+    [
+      ['progress', 'running', true],
+      ['progress', 'start', today],
+    ],
+  ],
   [
     4,
     'waiting',

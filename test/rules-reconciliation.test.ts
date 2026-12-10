@@ -38,7 +38,6 @@ const input = (
   subjects: facts.map((f) => f.id),
   today: '2026-12-10',
   statuses: exampleRuleStatuses,
-  runningCount: 0,
 });
 
 describe('reconciling enabled rules', () => {
@@ -50,7 +49,7 @@ describe('reconciling enabled rules', () => {
     expect(result.intents.map((i) => i.field)).toEqual(['tags']);
     expect(result.issues.some((i) => i.message.includes('priority'))).toBe(true);
   });
-  it('allows independent tag requirements and picks one competing idle timer by source order', () => {
+  it('allows independent tag requirements and starts every matching task’s own timer', () => {
     const rules = [
       rule('books', [{ kind: 'addTag', id: 't', value: '#books' }]),
       rule('review', [{ kind: 'addTag', id: 't', value: '#review' }]),
@@ -63,18 +62,21 @@ describe('reconciling enabled rules', () => {
     const result = reconcileRules(input(rules, items));
     expect(result.intents.filter((i) => i.field === 'running').map((i) => i.targetId)).toEqual([
       'a',
+      'z',
     ]);
     expect(result.intents.filter((i) => i.field === 'tags')).toHaveLength(4);
     expect(result.issues).toEqual([]);
   });
-  it('reserves the timer for the first eligible match when the done task comes first', () => {
+  it('keeps completed and already running targets untouched while other tasks start', () => {
     const timer = rule('work', [{ kind: 'startTimer', id: 'start' }]);
     const done = { ...task, id: 'done', status: 'x' };
     const open = { ...task, id: 'open', line: 1 };
     const planned = reconcileRules(input([timer], [open, done]));
     expect(planned.intents).toMatchObject([{ targetId: 'open', field: 'running', after: true }]);
-    const occupied = { ...input([timer], [open, { ...done, running: true }]), runningCount: 1 };
-    expect(reconcileRules(occupied).intents).toEqual([]);
+    const occupied = input([timer], [open, { ...done, running: true }]);
+    expect(reconcileRules(occupied).intents).toMatchObject([
+      { targetId: 'open', field: 'running', after: true },
+    ]);
   });
   it('applies the final desired value of ordered actions to the same field only once', () => {
     const ordered = rule('order', [

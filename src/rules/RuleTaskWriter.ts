@@ -70,9 +70,10 @@ function statusOutcome(status: TaskStatusMutationOutcome): RuleWriteOutcome {
           : 'skipped',
       message: status.reason,
     };
+  const main = outcome(status.result);
   if (status.followUp !== undefined && status.followUp.state !== 'complete')
-    return { state: 'partial', message: 'Check the task status and its remaining timer entries.' };
-  return outcome(status.result);
+    return { ...main, message: 'Check the task status and its remaining timer entries.' };
+  return main;
 }
 
 function field<T, V>(after: T | null, parse: (value: T) => V): FieldUpdate<V> {
@@ -213,7 +214,9 @@ export function createRuleTaskWriter(service: TaskCheckedMutationApi): RuleTaskW
         guard,
         journal,
       ]);
-      return result.state === 'changed' && retainsSource !== undefined
+      return result.state === 'changed' &&
+        result.message === undefined &&
+        retainsSource !== undefined
         ? { ...result, retainsSource }
         : result;
     } catch {

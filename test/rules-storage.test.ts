@@ -40,6 +40,56 @@ function setup(initial: string | null = null) {
 }
 
 describe('Rules configuration', () => {
+  it('removes legacy empty groups on load and preserves extensions of groups with disabled rules', async () => {
+    const group = { id: 'keep', name: 'Books', color: 'teal' };
+    const h = setup(
+      JSON.stringify({
+        version: 1,
+        vendor: { keep: true },
+        groups: [group, { id: 'empty', name: 'Empty' }],
+        rules: [
+          { definition: { ...rule(), groupId: 'keep' }, enabled: false, revision: 1, runCount: 6 },
+        ],
+      }),
+    );
+    await h.store.load();
+    expect(h.store.state.groups).toEqual([group]);
+    expect(JSON.parse(h.bytes() ?? 'null')).toMatchObject({
+      groups: [group],
+      vendor: { keep: true },
+    });
+    expect(h.store.state.rules[0]?.runCount).toBe(6);
+    await h.store.removeRule('reading', 1);
+    expect(h.store.state.groups).toEqual([]);
+    expect(JSON.parse(h.bytes() ?? 'null')).toHaveProperty('groups', []);
+  });
+
+  it('creates a group and assigns its first rule in one save, then removes only the abandoned group', async () => {
+    const h = setup();
+    await h.store.load();
+    const first = await h.store.addRule(rule());
+    const second = await h.store.addRule({ ...rule(), id: 'second' });
+    const home = { id: 'home', name: 'Home' };
+    const work = { id: 'work', name: 'Work' };
+    h.write.mockClear();
+    await h.store.putGroup(home, { ruleId: 'reading', revision: first.revision });
+    expect(h.write).toHaveBeenCalledOnce();
+    expect(h.store.state.rules[0]?.definition.groupId).toBe(home.id);
+    await h.store.editRule({ ...second.definition, groupId: home.id }, second.revision);
+    const current = h.store.state.rules[0];
+    if (current === undefined) throw Error('Missing rule');
+    await expect(
+      h.store.putGroup(work, { ruleId: 'reading', revision: first.revision }),
+    ).rejects.toThrow();
+    expect(h.store.state.groups).toEqual([home]);
+    await h.store.putGroup(work, { ruleId: 'reading', revision: current.revision });
+    expect(h.store.state.groups).toEqual([home, work]);
+    await h.store.editRule(second.definition, second.revision + 1);
+    expect(h.store.state.groups).toEqual([work]);
+    await h.store.removeRule('reading', current.revision + 1);
+    expect(JSON.parse(h.bytes() ?? 'null')).toHaveProperty('groups', []);
+  });
+
   it.each([false, true])(
     'recovers the exact counter payload after consecutive read failures (closed %s)',
     async (closed) => {

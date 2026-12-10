@@ -117,20 +117,28 @@ When simulated text changes introduce note links, the planner asks the host to r
 destinations from their source files before checking for cycles.
 [Language tests](test/rules-language.test.ts) · [Examples](test/rules-examples.test.ts)
 
-[RuleTaskWriter](src/rules/RuleTaskWriter.ts) resolves the exact occurrence and compares its current field with the evaluator's before value. Text, tag and planning edits use a one-shot prepared Markdown edit. The repository checks the rule and its related observations inside the file transform. Status uses the strict status command, including its dependency, recurrence and timer behavior. Conditional timer starts and stops share the manual tracking queue. A start checks for other timers again at commit. A stop closes only the matched occurrence's entries. Before archiving, the writer awaits a durable pending marker. It retains that marker if the copy or removal is uncertain. Source removal checks the rule again and requires the destination copy to remain current. [Markdown and queue tests](test/rules-markdown.test.ts)
+[RuleTaskWriter](src/rules/RuleTaskWriter.ts) resolves the exact occurrence and compares its current field with the evaluator's before value. Text, tag and planning edits use a one-shot prepared Markdown edit. The repository checks the rule and its related observations inside the file transform. Status uses the strict status command, including its dependency, recurrence and timer behavior. Conditional timer starts and stops share the manual tracking queue. Each matched occurrence can start its own timer. A stop closes only that occurrence's entries. Before archiving, the writer awaits a durable pending marker. It retains that marker if the copy or removal is uncertain. Source removal checks the rule again and requires the destination copy to remain current. [Markdown and queue tests](test/rules-markdown.test.ts)
 
 [RulesRuntime](src/rules/RulesRuntime.ts) waits for the index to finish its initial scan. With enabled
 rules it projects accepted tasks, their relatives and dependency IDs. An accepted edit queues the
 affected component. Startup catch-up and Run all stream batches to a dedicated worker. Small edits
 use the same evaluator locally for simple conditions. A local day change rechecks rules that use
 today. The runtime checks source health and rule eligibility again when committing each write.
-Starting a timer, setting a status and evaluating blockers require a complete vault read. When
+Setting a status and evaluating blockers require a complete vault read. When
 an unread source becomes available, Rules reconsiders those operations across the vault.
-Conflicting desired values stay untouched. Each confirmed rule/target pair increments its counter
-once per reconciliation pass. Task data and worker results live in memory.
+Conflicting desired values stay untouched. Run all waits for pending rule saves and joins any
+automatic sweep in progress. Both share the same occurrence witnesses, so each confirmed
+rule/target pair counts once across overlapping passes. A confirmed status change counts even if
+its timer cleanup fails. Task data and worker results live in memory.
+
+The [vault preview](src/rules/ruleVaultPreview.ts) projects a separate snapshot of the accepted
+tasks. The worker evaluates the draft alongside enabled rules and returns the initial matches
+and the targets its actions would change. The editor can subscribe with all rules disabled.
+An incomplete index or a change to the evidence invalidates the preview.
 
 [RulesStore](src/rules/RuleStore.ts) serializes writes to `automation.json` and verifies the previous
-contents. A manually edited enabled rule pauses while its conditions or actions change. Closing a
+contents. It removes groups without members on load and after rule edits. Creating a group and
+assigning its first rule share one save. A manually edited enabled rule pauses while its conditions or actions change. Closing a
 valid draft resumes it. A pending archive records the source, destination, operation token, and the length and
 SHA-256 digest of the accepted task block. Until the user inspects the copy and resumes the rule,
 automatic archives hold the source file and matching blocks at other paths. Other sources can

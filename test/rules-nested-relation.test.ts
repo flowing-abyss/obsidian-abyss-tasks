@@ -96,7 +96,7 @@ it('isolates a failed nested worker and still plans the independent rule inline'
   const signal = new AbortController().signal,
     failed = new Map<string, string>();
   const result = await planWithRecovery(
-    { ...options, facts, subjects: ['0'], rules: [complex, simple], runningCount: 0 },
+    { ...options, facts, subjects: ['0'], rules: [complex, simple] },
     {
       full: false,
       signal,

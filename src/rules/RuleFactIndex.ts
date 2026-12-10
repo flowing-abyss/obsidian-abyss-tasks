@@ -40,12 +40,8 @@ export class RuleFactIndex {
   private readonly consumers_abyssPrivate: LinkMap = new Map();
   private readonly mentions_abyssPrivate: LinkMap = new Map();
   private cached_abyssPrivate = new WeakMap<TaskSnapshot, ProjectedRoot>();
-  private running_abyssPrivate = 0;
   constructor(private readonly resolve: RuleLinkResolver) {}
 
-  get runningCount(): number {
-    return this.running_abyssPrivate;
-  }
   inFile(path: string): readonly RuleFact[] {
     return this.files_abyssPrivate.get(path)?.facts ?? [];
   }
@@ -74,7 +70,6 @@ export class RuleFactIndex {
     this.authored_abyssPrivate.clear();
     this.consumers_abyssPrivate.clear();
     this.mentions_abyssPrivate.clear();
-    this.running_abyssPrivate = 0;
     this.cached_abyssPrivate = new WeakMap();
   }
 
@@ -107,7 +102,6 @@ export class RuleFactIndex {
       membership(this.authored_abyssPrivate, f.dependencyId, f.id, add);
     for (const dependency of f.dependsOn)
       membership(this.consumers_abyssPrivate, dependency, f.id, add);
-    if (f.running) this.running_abyssPrivate += add ? 1 : -1;
   }
 
   private project(root: TaskSnapshot, force: boolean): ProjectedRoot {

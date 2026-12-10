@@ -49,16 +49,24 @@ function removeFamily(f: RuleFact, facts: Map<string, RuleFact>, world: RuleWorl
       for (const child of world.children.get(n.id) ?? []) pending.push(child);
   }
 }
+function changesFact(before: RuleFact, intent: RuleIntent): boolean {
+  if (intent.field === 'archive') return true;
+  if (intent.field === 'comment')
+    return before.comments.find((c) => c.id === intent.commentId)?.text !== intent.after;
+  return JSON.stringify(before[intent.field] ?? null) !== JSON.stringify(intent.after);
+}
 export function applyRuleIntents(
   world: RuleWorld,
   intents: readonly RuleIntent[],
   resolve?: RuleLinkResolver,
+  onChange?: (intent: RuleIntent) => void,
 ): RuleWorld {
   if (intents.length === 0) return world;
   const facts = new Map(world.facts);
   for (const intent of intents) {
     const before = facts.get(intent.targetId);
     if (before === undefined) continue;
+    if (onChange !== undefined && changesFact(before, intent)) onChange(intent);
     const after = factAfterIntent(before, intent, resolve);
     if (after !== undefined) facts.set(after.id, after);
     else removeFamily(before, facts, world);

@@ -2,7 +2,7 @@ import { evaluateRule } from './ruleEvaluation';
 import { createRuleWorld, type RuleFact, type RuleWorld } from './ruleFacts';
 import type { RuleLinkResolver } from './ruleLinks';
 import type { RelatedMatches } from './ruleMatching';
-import type { RuleDefinition, RuleIntent, RuleStatusCatalog } from './ruleSchema';
+import type { RuleDefinition, RuleEvaluation, RuleIntent, RuleStatusCatalog } from './ruleSchema';
 import { applyRuleIntents } from './ruleSimulation';
 import { rulePredicates } from './ruleValidation';
 
@@ -10,6 +10,7 @@ export const maxRuleRounds = 12;
 export type LinkQuery = readonly [target: string, from: string];
 export type LinkResolution = readonly [target: string, from: string, path: string | null];
 export interface RulePlanInput {
+  readonly inspectRule?: string;
   readonly resolvedLinks?: readonly LinkResolution[];
   readonly previewNotes?: readonly string[];
   readonly facts: readonly RuleFact[];
@@ -17,10 +18,14 @@ export interface RulePlanInput {
   readonly statuses: RuleStatusCatalog;
   readonly today: string;
   readonly rules: readonly RuleDefinition[];
-  readonly runningCount: number;
 }
 
+interface RuleInspection {
+  readonly matches: readonly string[];
+  readonly changes: readonly string[];
+}
 export interface RulePlan {
+  readonly inspection?: RuleInspection;
   readonly neededLinks?: readonly LinkQuery[];
   readonly intents: readonly RuleIntent[];
   readonly issues: ReadonlyArray<{ ruleId: string; message: string }>;
@@ -69,8 +74,8 @@ function independentTags(
 function simulate(
   world: RuleWorld,
   intents: readonly RuleIntent[],
-  externalRunning: number,
   resolve?: RuleLinkResolver,
+  onChange?: (intent: RuleIntent) => void,
 ): RuleWorld {
   const tags = new Map<string, readonly string[]>();
   const merged = intents.map((intent) => {
@@ -80,8 +85,7 @@ function simulate(
     tags.set(intent.targetId, after);
     return { ...intent, after };
   });
-  const next = applyRuleIntents(world, merged, resolve);
-  return { ...next, runningCount: next.runningCount + externalRunning };
+  return applyRuleIntents(world, merged, resolve, onChange);
 }
 
 function orderedSubjects(world: RuleWorld, ids: readonly string[]): string[] {
@@ -112,44 +116,43 @@ function netChanges(intents: readonly RuleIntent[]): RuleIntent[] {
   return [...cells.values()].filter((i) => JSON.stringify(i.before) !== JSON.stringify(i.after));
 }
 
-/** Candidate and action order decide which single idle timer may start in this round. */
-function admitStarts(): (intent: RuleIntent) => boolean {
-  let target: string | undefined;
-  return (intent) => {
-    if (intent.field !== 'running' || !intent.after) return true;
-    target ??= intent.targetId;
-    return target === intent.targetId;
-  };
+interface InspectedMatches {
+  readonly ruleId: string;
+  readonly ids: string[];
+  unknown: number;
 }
-
+interface PlanContext {
+  readonly subjects: readonly string[];
+  readonly rules: readonly RuleDefinition[];
+  readonly links: ReturnType<typeof simulationLinks>;
+}
+function inspectMatch(
+  inspect: InspectedMatches | undefined,
+  ruleId: string,
+  id: string,
+  result: RuleEvaluation,
+): void {
+  if (inspect?.ruleId !== ruleId) return;
+  if (result.matched === true) inspect.ids.push(id);
+  else if (result.matched === 'unknown') inspect.unknown++;
+}
 function* candidateIntents(
   world: RuleWorld,
-  subjects: readonly string[],
-  rules: readonly RuleDefinition[],
+  context: PlanContext,
   issues: Map<string, string>,
+  inspect?: InspectedMatches,
 ): Iterable<RuleIntent> {
   const relatedMatches: RelatedMatches = new Map();
-  for (const id of subjects) {
-    for (const rule of rules) {
+  for (const id of context.subjects) {
+    if (!world.facts.has(id)) continue;
+    for (const rule of context.rules) {
       const result = evaluateRule(rule, world, id, { relatedMatches });
+      inspectMatch(inspect, rule.id, id, result);
       const skipped = result.skipped[0];
       if (skipped !== undefined && !issues.has(rule.id)) issues.set(rule.id, skipped.message);
       yield* netChanges(result.intents);
     }
   }
-}
-
-function proposals(
-  world: RuleWorld,
-  subjects: readonly string[],
-  rules: readonly RuleDefinition[],
-  issues: Map<string, string>,
-): RuleIntent[] {
-  const admit = admitStarts(),
-    intents: RuleIntent[] = [];
-  for (const intent of candidateIntents(world, subjects, rules, issues))
-    if (admit(intent)) intents.push(intent);
-  return intents;
 }
 
 interface CellHistory {
@@ -221,17 +224,14 @@ function simulationLinks(
   return { resolve, missing };
 }
 
-/** Return the first safe writes only. Native acceptance supplies the next actual state. */
-export function reconcileRules(input: RulePlanInput): RulePlan {
-  const links = simulationLinks(input);
-  const initial = createRuleWorld(input.facts, input.today, input.statuses);
-  const externalRunning = input.runningCount - initial.runningCount;
-  let world = { ...initial, runningCount: input.runningCount };
-  const subjects = orderedSubjects(world, input.subjects),
-    issues = new Map<string, string>(),
+/** Commit the first safe writes only. Native acceptance supplies the next actual state. */
+function nextPlan(initial: RuleWorld, context: PlanContext, inspect?: InspectedMatches): RulePlan {
+  let world = initial;
+  const { links } = context;
+  const issues = new Map<string, string>(),
     held = new Set<string>(),
     history = new Map<string, CellHistory>();
-  const first = proposals(world, subjects, input.rules, issues);
+  const first = [...candidateIntents(world, context, issues, inspect)];
   let intents = first;
   const allowed = (intent: RuleIntent): boolean =>
     changes(intent).every((change) => !held.has(change.key));
@@ -239,15 +239,62 @@ export function reconcileRules(input: RulePlanInput): RulePlan {
     inspectRound(intents, history, held, issues);
     const safe = intents.filter(allowed);
     if (safe.length === 0) break;
-    world = simulate(world, safe, externalRunning, links?.resolve);
+    world = simulate(world, safe, links?.resolve);
     if (links !== undefined && links.missing.size > 0) {
       return { intents: [], issues: [], neededLinks: [...links.missing.values()] };
     }
-    intents = proposals(world, subjects, input.rules, new Map<string, string>());
+    intents = [...candidateIntents(world, context, new Map<string, string>())];
     if (round + 1 === maxRuleRounds) holdUnstable(intents, held, issues);
   }
   return {
     intents: first.filter(allowed),
     issues: [...issues].map(([ruleId, message]) => ({ ruleId, message })),
   };
+}
+
+/** Forecast later applications of the same guarded plan without writing to any source. */
+function inspectPlans(
+  initial: RuleWorld,
+  context: PlanContext,
+  inspect: InspectedMatches,
+  first: RulePlan,
+): RulePlan {
+  let world = initial,
+    plan = first;
+  const changes = new Set<string>(),
+    issues = new Map<string, string>();
+  const observe = (intent: RuleIntent): void => {
+    if (intent.ruleId === inspect.ruleId) changes.add(intent.targetId);
+  };
+  for (let round = 0; ; round++) {
+    if (plan.neededLinks !== undefined) return plan;
+    for (const issue of plan.issues) issues.set(issue.ruleId, issue.message);
+    if (plan.intents.length === 0) break;
+    if (round === maxRuleRounds) {
+      issues.set(inspect.ruleId, 'The vault preview did not reach a stable value.');
+      break;
+    }
+    world = simulate(world, plan.intents, context.links?.resolve, observe);
+    plan = nextPlan(world, context);
+  }
+  if (inspect.unknown > 0)
+    issues.set('', `Could not determine whether ${inspect.unknown} tasks match.`);
+  return {
+    intents: [],
+    issues: [...issues].map(([ruleId, message]) => ({ ruleId, message })),
+    inspection: { matches: inspect.ids, changes: [...changes] },
+  };
+}
+
+export function reconcileRules(input: RulePlanInput): RulePlan {
+  const links = simulationLinks(input);
+  const world = createRuleWorld(input.facts, input.today, input.statuses);
+  const subjects = orderedSubjects(world, input.subjects);
+  const inspect: InspectedMatches | undefined =
+    input.inspectRule === undefined
+      ? undefined
+      : { ruleId: input.inspectRule, ids: [], unknown: 0 };
+  const context = { subjects, links, rules: input.rules };
+  const first = nextPlan(world, context, inspect);
+  return inspect === undefined ? first : inspectPlans(world, context, inspect, first);
 }

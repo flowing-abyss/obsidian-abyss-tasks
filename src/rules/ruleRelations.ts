@@ -84,6 +84,16 @@ function active(world: RuleWorld, f: RuleFact): boolean | null {
   const s = ruleStatus(world, f.status);
   return s === undefined ? null : s.type === 'todo' || s.type === 'in-progress';
 }
+/** Native completion rejects an active candidate even if an authored blocker ID is ambiguous. */
+export function blocksCompletion(world: RuleWorld, f: RuleFact, updated: ChangedFacts): boolean {
+  if (active(world, f) === false) return false;
+  return f.dependsOn.some(
+    (id) =>
+      world.dependencies
+        .get(id)
+        ?.some((other) => active(world, updated.get(other.id) ?? other) !== false) === true,
+  );
+}
 export function blockage(world: RuleWorld, f: RuleFact): 'blocked' | 'clear' | 'unresolved' {
   const edges = blockers(world, f),
     self = active(world, f);

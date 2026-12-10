@@ -37,6 +37,8 @@ export interface RuleFact extends Partial<Readonly<Record<RuleDateField, string>
   readonly time?: string;
   readonly duration?: number;
   readonly running: boolean;
+  /** Source evidence that prevents this projected root from being archived. */
+  readonly archiveIssue?: string;
 }
 export interface RuleWorld {
   readonly facts: ReadonlyMap<string, RuleFact>;
@@ -45,7 +47,6 @@ export interface RuleWorld {
   readonly children: ReadonlyMap<string, readonly RuleFact[]>;
   readonly dependencies: ReadonlyMap<string, readonly RuleFact[]>;
   readonly consumers: ReadonlyMap<string, readonly RuleFact[]>;
-  readonly runningCount: number;
 }
 function append(map: Map<string, RuleFact[]>, key: string | undefined, fact: RuleFact): void {
   if (key === undefined) return;
@@ -62,21 +63,18 @@ export function createRuleWorld(
     children = new Map<string, RuleFact[]>(),
     dependencies = new Map<string, RuleFact[]>(),
     consumers = new Map<string, RuleFact[]>();
-  let runningCount = 0;
   for (const f of facts) {
     if (nodes.has(f.id)) throw new Error('Duplicate rule occurrence ID');
     nodes.set(f.id, f);
     append(children, f.parentId, f);
     append(dependencies, f.dependencyId, f);
     for (const id of new Set(f.dependsOn)) append(consumers, id, f);
-    if (f.running) runningCount++;
   }
   return {
     facts: nodes,
     children,
     dependencies,
     consumers,
-    runningCount,
     today: localDate(today),
     statuses,
   };

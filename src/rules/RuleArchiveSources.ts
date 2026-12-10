@@ -26,7 +26,7 @@ export class RuleArchiveSources {
   private readonly missingAt = new WeakMap<PendingRuleArchive, number>();
   constructor(private readonly sources: AcceptedSources) {}
 
-  private digest(root: TaskSnapshot): Promise<ArchiveWitness> {
+  digest(root: TaskSnapshot): Promise<ArchiveWitness> {
     let cached = this.hashes.get(root);
     if (cached === undefined) {
       cached = witness(root.source.originalBlock);
@@ -62,7 +62,19 @@ export class RuleArchiveSources {
     return undefined;
   }
 
-  async holds(
+  async interlock(
+    markers: readonly PendingRuleArchive[],
+    path: string,
+    candidate: ArchiveWitness,
+    sourceVersion: number,
+  ): Promise<string | undefined> {
+    for (const marker of markers)
+      if (await this.holds(marker, path, candidate, sourceVersion))
+        return `Inspect the pending archive from ${marker.source} before archiving this task.`;
+    return undefined;
+  }
+
+  private async holds(
     marker: PendingRuleArchive,
     path: string,
     candidate: ArchiveWitness,

@@ -38,13 +38,19 @@ function failure(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
+function withoutEmptyGroups(file: RuleFile): RuleFile {
+  const members = new Set(file.rules.map((entry) => entry.definition.groupId));
+  const groups = file.groups.filter((group) => members.has(group.id));
+  return groups.length === file.groups.length ? file : { ...file, groups };
+}
+
 function withFixCounts(file: RuleFile, increments: ReadonlyMap<string, number>): RuleFile {
   const rules = file.rules.map((entry) => {
     const amount = increments.get(entry.definition.id);
     if (amount === undefined || amount === 0) return entry;
     const runCount = entry.runCount + amount;
     if (!Number.isSafeInteger(amount) || amount < 0 || !Number.isSafeInteger(runCount))
-      throw Error('Invalid rule fix count.');
+      throw Error('Invalid rule run count.');
     return { ...entry, runCount };
   });
   return rules.some((entry, index) => entry !== file.rules[index]) ? { ...file, rules } : file;
@@ -121,10 +127,15 @@ export class RulesStore {
       const bytes = await this.port_abyssPrivate.read();
       const file = readRuleFile(bytes);
       if (this.closed_abyssPrivate) return;
-      this.file_abyssPrivate = freezeTree(file);
+      const grouped = withoutEmptyGroups(file);
+      this.file_abyssPrivate = freezeTree(grouped);
       this.raw = bytes;
       this.ready_abyssPrivate = true;
       this.error_abyssPrivate = undefined;
+      if (grouped !== file) {
+        this.version_abyssPrivate++;
+        await this.save();
+      }
     } catch (cause) {
       this.error_abyssPrivate = failure(cause);
       throw cause;
@@ -143,7 +154,7 @@ export class RulesStore {
   }
 
   private changed_abyssPrivate(file: RuleFile, event: RulesStoreEvent): Promise<void> {
-    this.file_abyssPrivate = freezeTree(file);
+    this.file_abyssPrivate = freezeTree(withoutEmptyGroups(file));
     this.version_abyssPrivate++;
     // Disabling or deleting a rule takes effect before a pending worker can commit.
     this.notify_abyssPrivate(event);
@@ -243,6 +254,11 @@ export class RulesStore {
       )
         throw cause;
     }
+  }
+
+  /** Counter and rule work can join the configuration save already in the queue. */
+  whenSettled(): Promise<void> {
+    return this.tail;
   }
 
   async retry(): Promise<void> {
@@ -370,7 +386,7 @@ export class RulesStore {
     );
   }
 
-  async putGroup(group: RuleFolder): Promise<void> {
+  async putGroup(group: RuleFolder, assign?: { ruleId: string; revision: number }): Promise<void> {
     this.requireReady_abyssPrivate();
     if (group.id.length === 0 || group.name.trim().length === 0) throw Error('Enter a group name.');
     const current = this.file_abyssPrivate.groups.find((item) => item.id === group.id);
@@ -379,7 +395,19 @@ export class RulesStore {
       current === undefined
         ? [...this.file_abyssPrivate.groups, next]
         : this.file_abyssPrivate.groups.map((item) => (item === current ? next : item));
-    await this.changed_abyssPrivate({ ...this.file_abyssPrivate, groups }, 'groups');
+    const entry = assign === undefined ? undefined : this.get(assign.ruleId, assign.revision);
+    if (current === undefined && entry === undefined)
+      throw Error('Choose a rule for the new group.');
+    const rules = this.file_abyssPrivate.rules.map((rule) =>
+      rule === entry
+        ? {
+            ...rule,
+            definition: { ...rule.definition, groupId: group.id },
+            revision: rule.revision + 1,
+          }
+        : rule,
+    );
+    await this.changed_abyssPrivate({ ...this.file_abyssPrivate, groups, rules }, 'groups');
   }
 
   async recordFixes(increments: ReadonlyMap<string, number>): Promise<void> {
@@ -405,7 +433,7 @@ export class RulesStore {
     for (let attempt = 0; ; attempt++) {
       const raw = await this.port_abyssPrivate.read(),
         file = readRuleFile(raw),
-        next = withFixCounts(file, increments);
+        next = withFixCounts(withoutEmptyGroups(file), increments);
       if (next === file) return;
       try {
         await this.writeConfirmed_abyssPrivate(raw, `${JSON.stringify(next, null, 2)}\n`);

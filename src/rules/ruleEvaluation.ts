@@ -2,13 +2,14 @@ import { sameTag } from '../markdown/tagSyntax';
 import { isTrackingComplete } from '../tasks/domain/timeTracking';
 import { ruleStatus, type RuleFact, type RuleWorld } from './ruleFacts';
 import { matchCondition, type Match, type RelatedMatches } from './ruleMatching';
-import { related, resolveRuleDate } from './ruleRelations';
+import { blocksCompletion, related, resolveRuleDate } from './ruleRelations';
 import type {
   RuleAction,
   RuleDefinition,
   RuleEvaluation,
   RuleIntent,
   RuleIssue,
+  RuleStatus,
 } from './ruleSchema';
 import { factAfterIntent } from './ruleSimulation';
 import { replacedText, type TextHit } from './ruleText';
@@ -26,7 +27,6 @@ interface Context {
   readonly updated: Map<string, RuleFact>;
   readonly intents: RuleIntent[];
   readonly skipped: RuleIssue[];
-  runningCount: number;
   archived: boolean;
 }
 interface Step {
@@ -54,11 +54,17 @@ function emit(step: Step, f: RuleFact, change: Change): void {
   ctx.intents.push(intent);
   const after = factAfterIntent(f, intent);
   if (after !== undefined) ctx.updated.set(f.id, after);
-  if (intent.field === 'running') ctx.runningCount += intent.after ? 1 : -1;
   if (intent.field === 'archive') ctx.archived = true;
 }
-function completionHasSideEffects(f: RuleFact): boolean {
-  return f.recurrence !== undefined || f.onCompletion === 'delete';
+function completionIssue(ctx: Context, target: RuleFact, status: RuleStatus): string | undefined {
+  if (
+    status.type === 'done' &&
+    (target.recurrence !== undefined || target.onCompletion === 'delete')
+  )
+    return `Automatic completion skipped for ${target.id} because it recurs or deletes on completion.`;
+  if (isTrackingComplete(status.type) && blocksCompletion(ctx.world, target, ctx.updated))
+    return 'An active dependency blocks completion.';
+  return undefined;
 }
 function setStatus(a: Extract<RuleAction, { kind: 'setStatus' }>, f: RuleFact, step: Step): void {
   const w = step.ctx.world,
@@ -74,11 +80,9 @@ function setStatus(a: Extract<RuleAction, { kind: 'setStatus' }>, f: RuleFact, s
   const nodes = a.target === 'self' ? [f] : related(w, f, 'descendants', step.ctx.updated).nodes;
   for (const n of nodes) {
     if (ruleStatus(w, n.status)?.symbol === status.symbol) continue;
-    if (status.type === 'done' && completionHasSideEffects(n)) {
-      skip(
-        step,
-        `Automatic completion skipped for ${n.id} because it recurs or deletes on completion.`,
-      );
+    const issue = completionIssue(step.ctx, n, status);
+    if (issue !== undefined) {
+      skip(step, issue);
       continue;
     }
     emit(step, n, { field: 'status', before: n.status, after: status.symbol });
@@ -163,16 +167,18 @@ function effect(
       skip(step, 'Only root tasks can be archived.');
       return;
     }
+    if (f.archiveIssue !== undefined) {
+      skip(step, f.archiveIssue);
+      return;
+    }
     emit(step, f, { field: 'archive', before: false, after: true });
     return;
   }
-  if (a.kind === 'startTimer' && !f.running) {
-    if (isTrackingComplete(ruleStatus(step.ctx.world, f.status)?.type ?? 'todo')) return;
-    if (step.ctx.runningCount > 0) {
-      skip(step, 'Another task has a running timer.');
-      return;
-    }
-  }
+  if (
+    a.kind === 'startTimer' &&
+    isTrackingComplete(ruleStatus(step.ctx.world, f.status)?.type ?? 'todo')
+  )
+    return;
   emit(step, f, { field: 'running', before: f.running, after: a.kind === 'startTimer' });
 }
 function setDate(a: Extract<RuleAction, { kind: 'setDate' }>, f: RuleFact, step: Step): void {
@@ -274,7 +280,6 @@ export function evaluateRule(
     intents: [],
     updated: new Map(),
     skipped: [],
-    runningCount: world.runningCount,
     archived: false,
   };
   if (match.value === true) {

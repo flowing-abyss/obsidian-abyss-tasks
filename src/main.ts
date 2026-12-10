@@ -520,8 +520,7 @@ export default class TaskCalendarPlugin extends Plugin {
         for (const path of event.change.paths) runtime.linkChanged(path);
       } else if (event.type === 'health') {
         runtime.sourceHealth(event.change.filePath, event.change.phase);
-      } else if (event.type === 'state' && event.observation.lifecycle === 'ready')
-        runtime.indexReady();
+      } else runtime.indexReady();
     });
     this.register(sub.unsubscribe);
     this.registerEvent(
