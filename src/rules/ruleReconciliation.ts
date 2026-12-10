@@ -1,10 +1,16 @@
 import { evaluateRule } from './ruleEvaluation';
 import { createRuleWorld, type RuleFact, type RuleWorld } from './ruleFacts';
+import type { RuleLinkResolver } from './ruleLinks';
 import type { RelatedMatches } from './ruleMatching';
 import type { RuleDefinition, RuleIntent, RuleStatusCatalog } from './ruleSchema';
 import { applyRuleIntents } from './ruleSimulation';
+import { rulePredicates } from './ruleValidation';
 
+export const maxRuleRounds = 12;
+export type LinkQuery = readonly [target: string, from: string];
+export type LinkResolution = readonly [target: string, from: string, path: string | null];
 export interface RulePlanInput {
+  readonly resolvedLinks?: readonly LinkResolution[];
   readonly previewNotes?: readonly string[];
   readonly facts: readonly RuleFact[];
   readonly subjects: readonly string[];
@@ -15,6 +21,7 @@ export interface RulePlanInput {
 }
 
 export interface RulePlan {
+  readonly neededLinks?: readonly LinkQuery[];
   readonly intents: readonly RuleIntent[];
   readonly issues: ReadonlyArray<{ ruleId: string; message: string }>;
 }
@@ -63,6 +70,7 @@ function simulate(
   world: RuleWorld,
   intents: readonly RuleIntent[],
   externalRunning: number,
+  resolve?: RuleLinkResolver,
 ): RuleWorld {
   const tags = new Map<string, readonly string[]>();
   const merged = intents.map((intent) => {
@@ -72,7 +80,7 @@ function simulate(
     tags.set(intent.targetId, after);
     return { ...intent, after };
   });
-  const next = applyRuleIntents(world, merged);
+  const next = applyRuleIntents(world, merged, resolve);
   return { ...next, runningCount: next.runningCount + externalRunning };
 }
 
@@ -192,8 +200,30 @@ function holdUnstable(
   }
 }
 
+function simulationLinks(
+  input: RulePlanInput,
+): { resolve: RuleLinkResolver; missing: Map<string, LinkQuery> } | undefined {
+  if (!input.rules.some((r) => rulePredicates(r.when).some((p) => p.field === 'linkedNote')))
+    return undefined;
+  const known = new Map(
+    (input.resolvedLinks ?? []).map(([target, from, path]) => [
+      JSON.stringify([target, from]),
+      path,
+    ]),
+  );
+  const missing = new Map<string, LinkQuery>();
+  const resolve: RuleLinkResolver = (target, from) => {
+    const key = JSON.stringify([target, from]);
+    const path = known.get(key);
+    if (path === undefined) missing.set(key, [target, from]);
+    return path ?? undefined;
+  };
+  return { resolve, missing };
+}
+
 /** Return the first safe writes only. Native acceptance supplies the next actual state. */
 export function reconcileRules(input: RulePlanInput): RulePlan {
+  const links = simulationLinks(input);
   const initial = createRuleWorld(input.facts, input.today, input.statuses);
   const externalRunning = input.runningCount - initial.runningCount;
   let world = { ...initial, runningCount: input.runningCount };
@@ -205,13 +235,16 @@ export function reconcileRules(input: RulePlanInput): RulePlan {
   let intents = first;
   const allowed = (intent: RuleIntent): boolean =>
     changes(intent).every((change) => !held.has(change.key));
-  for (let round = 0; round < 12 && intents.length > 0; round++) {
+  for (let round = 0; round < maxRuleRounds && intents.length > 0; round++) {
     inspectRound(intents, history, held, issues);
     const safe = intents.filter(allowed);
     if (safe.length === 0) break;
-    world = simulate(world, safe, externalRunning);
+    world = simulate(world, safe, externalRunning, links?.resolve);
+    if (links !== undefined && links.missing.size > 0) {
+      return { intents: [], issues: [], neededLinks: [...links.missing.values()] };
+    }
     intents = proposals(world, subjects, input.rules, new Map<string, string>());
-    if (round === 11) holdUnstable(intents, held, issues);
+    if (round + 1 === maxRuleRounds) holdUnstable(intents, held, issues);
   }
   return {
     intents: first.filter(allowed),
