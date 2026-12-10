@@ -1,0 +1,247 @@
+import { tool } from 'ai';
+import * as z from 'zod';
+import { emptyRule, newRuleAction, newRulePredicate } from '../../rules/ruleDraft';
+import type { StoredRule } from '../../rules/ruleFile';
+import type { PreviewEdits } from '../../rules/rulePreview';
+import { ruleCatalog, type RuleDefinition, type RuleStatusCatalog } from '../../rules/ruleSchema';
+import type { RulesStore } from '../../rules/RuleStore';
+import { isRuleDefinition, validateRule } from '../../rules/ruleValidation';
+import type { RulePreview } from '../../rules/ruleWork';
+import { attachedInfo, replaceParts } from './ruleAssistantContext';
+
+export interface RuleAuthoringPorts {
+  store: RulesStore;
+  editor?: symbol | undefined;
+  statuses(): RuleStatusCatalog;
+  id(): string;
+  preview(rule: RuleDefinition, signal: AbortSignal, edits?: PreviewEdits): Promise<RulePreview>;
+}
+const patchFields = [
+  'name',
+  'description',
+  'when',
+  'then',
+  'appendConditions',
+  'appendActions',
+  'sample',
+  'replaceNodes',
+] as const;
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function known<T extends object>(table: T, name: string): name is Extract<keyof T, string> {
+  return Object.prototype.hasOwnProperty.call(table, name);
+}
+function lookup(name: string, statuses: RuleStatusCatalog): unknown {
+  if (known(ruleCatalog.fields, name))
+    return {
+      operators: ruleCatalog.fields[name],
+      example: newRulePredicate('condition', name, statuses),
+    };
+  if (known(ruleCatalog.actions, name))
+    return { ...ruleCatalog.actions[name], example: newRuleAction('action', name, statuses) };
+  if (name === 'statusOptions') return statuses;
+  if (name === 'relations')
+    return {
+      relations: ruleCatalog.relations,
+      quantifiers: ruleCatalog.quantifiers,
+      example: {
+        id: 'family',
+        kind: 'related',
+        relation: 'children',
+        quantifier: 'all',
+        where: { id: 'done', kind: 'predicate', field: 'category', op: 'equals', value: 'done' },
+      },
+    };
+  if (name === 'dates')
+    return {
+      fields: ruleCatalog.dates,
+      sources: [
+        { source: 'fixed', day: '2026-03-10' },
+        { source: 'today' },
+        { source: 'task', field: 'due' },
+        { source: 'parent', field: 'start' },
+        { source: 'latestBlockerDue', offset: 1 },
+      ],
+      modes: ruleCatalog.writeModes,
+    };
+  return {
+    fields: Object.keys(ruleCatalog.fields),
+    actions: Object.keys(ruleCatalog.actions),
+    groups: ruleCatalog.matches,
+    priorities: ruleCatalog.priorities,
+    categories: ruleCatalog.categories,
+  };
+}
+function append(existing: unknown, addition: unknown): unknown {
+  if (addition === undefined) return existing;
+  if (!Array.isArray(existing) || !Array.isArray(addition))
+    throw Error('Append operations require an array.');
+  return [...(existing as unknown[]), ...(addition as unknown[])];
+}
+function readPatch(patch: string): Record<string, unknown> {
+  const input: unknown = JSON.parse(patch);
+  if (!object(input) || Object.keys(input).some((k) => !patchFields.some((p) => p === k)))
+    throw Error(
+      'Use name, description, when, then, appendConditions, appendActions, replaceNodes or sample.',
+    );
+  if (
+    input['replaceNodes'] !== undefined &&
+    (input['when'] !== undefined || input['then'] !== undefined)
+  )
+    throw Error('Edit by ID or replace a full section in a separate check.');
+  return input;
+}
+function propose(
+  base: RuleDefinition,
+  patch: string,
+): { candidate: unknown; sample?: PreviewEdits } {
+  const input = readPatch(patch);
+  const parts = replaceParts(base, input['replaceNodes']);
+  const when = input['when'] ?? parts.when;
+  const candidate = {
+    ...base,
+    name: input['name'] ?? base.name,
+    description: input['description'] ?? base.description,
+    when: object(when)
+      ? { ...when, children: append(when['children'], input['appendConditions']) }
+      : when,
+    then: append(input['then'] ?? parts.then, input['appendActions']),
+  };
+  const sample = input['sample'];
+  if (sample === undefined) return { candidate };
+  return { candidate, sample: readSample(sample) };
+}
+function readSample(sample: unknown): PreviewEdits {
+  const parsed = z
+    .record(
+      z.string().max(80),
+      z.object({
+        title: z.string().max(500).optional(),
+        description: z.string().max(500).optional(),
+        comment: z.string().max(500).optional(),
+      }),
+    )
+    .safeParse(sample);
+  if (!parsed.success)
+    throw Error('Provide sample text by task ID and title, description or comment.');
+  const edits: Record<string, { title?: string; description?: string; comment?: string }> = {};
+  for (const [id, value] of Object.entries(parsed.data)) {
+    edits[id] = {
+      ...(value.title === undefined ? {} : { title: value.title }),
+      ...(value.description === undefined ? {} : { description: value.description }),
+      ...(value.comment === undefined ? {} : { comment: value.comment }),
+    };
+  }
+  return edits;
+}
+export class RuleAssistantTurn {
+  answer: string | undefined;
+  applied: string | undefined;
+  private reviewed: { token: string; definition: RuleDefinition } | undefined;
+  private checks = 0;
+  readonly base: RuleDefinition;
+  constructor(
+    private readonly ports: RuleAuthoringPorts,
+    private readonly attached: StoredRule | undefined,
+    private readonly signal: AbortSignal,
+  ) {
+    this.base = attached?.definition ?? emptyRule(ports.id());
+  }
+  private current(): void {
+    this.signal.throwIfAborted();
+    if (this.answer !== undefined) throw Error('This turn is complete.');
+    if (this.attached === undefined) return;
+    const live = this.ports.store.state.rules.find((r) => r.definition.id === this.base.id);
+    if (live?.revision !== this.attached.revision)
+      throw Error('The attached rule has changed. Check its current revision.');
+  }
+  private async check(patch: string): Promise<unknown> {
+    this.current();
+    this.reviewed = undefined;
+    const { candidate, sample } = propose(this.base, patch),
+      statuses = this.ports.statuses();
+    if (!isRuleDefinition(candidate, statuses))
+      return { errors: validateRule(candidate, statuses).slice(0, 6) };
+    const example = await this.ports.preview(candidate, this.signal, sample);
+    this.current();
+    if (!example.stable)
+      return { error: 'The changes would apply again. Make the rule converge and check it again.' };
+    const token = `checked-${String(++this.checks)}`;
+    this.reviewed = { token, definition: candidate };
+    return {
+      token,
+      matched: example.evaluation.matched,
+      changes: example.evaluation.intents
+        .slice(0, 6)
+        .map((i) => ({ field: i.field, before: i.before, after: i.after })),
+      skipped: example.evaluation.skipped.slice(0, 3),
+    };
+  }
+  private async apply(token: string, explanation: string): Promise<unknown> {
+    this.current();
+    const draft = this.reviewed;
+    if (draft?.token !== token) return { error: 'Check the proposed rule in this turn first.' };
+    this.reviewed = undefined;
+    const entry =
+      this.attached === undefined
+        ? await this.ports.store.addRule(draft.definition)
+        : await this.ports.store.applyCheckedRule(
+            draft.definition,
+            this.attached.revision,
+            this.ports.editor,
+          );
+    this.signal.throwIfAborted();
+    this.applied = entry.definition.id;
+    this.answer = explanation;
+    return { saved: true, enabled: entry.enabled };
+  }
+  readonly tools = {
+    lookup: tool({
+      description:
+        'Look up a field, action, dates, relations or statusOptions. Use attached for a node index, then id for its details. Pass next as offset for another page.',
+      inputSchema: z.object({
+        name: z.string().max(64),
+        id: z.string().max(128).optional(),
+        offset: z.number().int().min(0).max(65536).optional(),
+      }),
+      execute: ({ name, id, offset }) =>
+        name === 'attached'
+          ? attachedInfo(this.attached?.definition, id, offset)
+          : lookup(name, this.ports.statuses()),
+    }),
+    check_rule: tool({
+      description:
+        'Validate and dry-run a JSON edit. Replace name, description, when or then, or use appendConditions / appendActions / replaceNodes (existing IDs). Optional sample: {task:{title,description,comment}}.',
+      inputSchema: z.object({ patch: z.string().max(24000) }),
+      execute: async ({ patch }) => await this.guarded(() => this.check(patch)),
+    }),
+    apply_rule: tool({
+      description:
+        'Save the most recently checked rule and explain its behavior and the sample result.',
+      inputSchema: z.object({
+        token: z.string().max(40),
+        explanation: z.string().trim().min(1).max(2000),
+      }),
+      execute: async ({ token, explanation }) =>
+        await this.guarded(() => this.apply(token, explanation)),
+    }),
+    reply: tool({
+      description: 'Answer a question or request missing details.',
+      inputSchema: z.object({ text: z.string().trim().min(1).max(2000) }),
+      execute: ({ text }) => {
+        this.current();
+        this.answer = text;
+        return { answered: true };
+      },
+    }),
+  };
+  private async guarded(operation: () => Promise<unknown>): Promise<unknown> {
+    try {
+      return await operation();
+    } catch (cause) {
+      this.signal.throwIfAborted();
+      return { error: cause instanceof Error ? cause.message : 'The edit could not be completed.' };
+    }
+  }
+}

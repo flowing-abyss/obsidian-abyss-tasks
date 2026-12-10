@@ -188,9 +188,9 @@ export class RulesRuntime {
   linkChanged(path: string): void {
     this.changed(this.index.linkedFrom(path), true);
   }
-  async resumeArchive(ruleId: string, token: string): Promise<void> {
+  async resumeArchive(ruleId: string, token: string, revision: number): Promise<void> {
     if (this.archiveTokens.has(token)) throw Error('The archive operation is still running.');
-    await this.ports.store.resumeArchive(ruleId, token);
+    await this.ports.store.resumeArchive(ruleId, token, revision);
     this.semanticsChanged();
   }
   idle(): Promise<RuleRunReport> {

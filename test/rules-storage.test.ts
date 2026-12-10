@@ -137,6 +137,9 @@ describe('Rules configuration', () => {
     await expect(second.store.resumeArchive('reading', 'previous')).rejects.toThrow();
     await second.store.setEnabled('reading', enabled.revision, false);
     expect(second.store.state.rules[0]?.pendingArchive).toBeDefined();
+    await expect(second.store.resumeArchive('reading', 'job', enabled.revision)).rejects.toThrow(
+      /changed/i,
+    );
     await second.store.resumeArchive('reading', 'job');
     expect(second.store.state.rules[0]?.pendingArchive).toBeUndefined();
   });

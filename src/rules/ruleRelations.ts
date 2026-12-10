@@ -80,7 +80,7 @@ function blockers(world: RuleWorld, f: RuleFact): Relations {
   }
   return result;
 }
-export function active(world: RuleWorld, f: RuleFact): boolean | null {
+function active(world: RuleWorld, f: RuleFact): boolean | null {
   const s = ruleStatus(world, f.status);
   return s === undefined ? null : s.type === 'todo' || s.type === 'in-progress';
 }

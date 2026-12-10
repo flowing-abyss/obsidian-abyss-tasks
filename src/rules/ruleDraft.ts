@@ -1,6 +1,7 @@
 import {
   ruleCatalog,
   type RuleAction,
+  type RuleDefinition,
   type RuleField,
   type RulePredicate,
   type RuleStatusCatalog,
@@ -76,4 +77,13 @@ export function newRuleAction(
   statuses: RuleStatusCatalog,
 ): RuleAction {
   return { id, ...actions[kind](statuses) };
+}
+
+export function emptyRule(id: string): RuleDefinition {
+  return {
+    id,
+    name: 'New rule',
+    when: { id: 'when', kind: 'group', match: 'all', children: [] },
+    then: [],
+  };
 }

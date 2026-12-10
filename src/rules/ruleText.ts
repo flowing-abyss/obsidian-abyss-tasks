@@ -8,7 +8,7 @@ export type TextTest = Extract<
   RulePredicate,
   { field: 'title' | 'description' | 'comment' | 'recurrence' | 'filePath' }
 >;
-export interface TextOwner {
+interface TextOwner {
   readonly text: string;
   readonly commentId?: string;
 }

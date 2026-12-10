@@ -257,6 +257,18 @@ export class RulesStore {
     );
   }
 
+  async applyCheckedRule(
+    definition: RuleDefinition,
+    expected: number,
+    owner?: symbol,
+  ): Promise<StoredRule> {
+    const lease = this.editors.get(definition.id);
+    // A checked change can join its own paused draft. Other views keep their lease.
+    if (lease === undefined || lease !== owner) return await this.editRule(definition, expected);
+    this.assertValid(definition);
+    return await this.editRule(definition, expected, owner);
+  }
+
   async finishEditing(id: string, editor: symbol): Promise<void> {
     if (this.editors.get(id) !== editor) return;
     const entry = this.get(id);
@@ -332,8 +344,8 @@ export class RulesStore {
   }
 
   /** Called after a confirmed native result or explicit inspection of the same pending copy. */
-  async resumeArchive(id: string, token: string): Promise<void> {
-    const entry = this.get(id);
+  async resumeArchive(id: string, token: string, expected?: number): Promise<void> {
+    const entry = this.get(id, expected);
     if (entry.pendingArchive?.token !== token)
       throw Error('The pending archive changed. Reopen the rule.');
     const resumed = { ...entry };

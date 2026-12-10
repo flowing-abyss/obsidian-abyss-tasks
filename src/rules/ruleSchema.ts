@@ -74,7 +74,7 @@ export type RuleField = keyof typeof ruleCatalog.fields;
 export type RuleDateField = (typeof ruleCatalog.dates)[number];
 export type RuleTextField = 'title' | 'description' | 'comment';
 export type RuleRelation = (typeof ruleCatalog.relations)[number];
-export type RuleDateReference = (
+type RuleDateReference = (
   { readonly source: 'fixed'; readonly day: string } | { readonly source: 'today' }
 ) & { readonly offset?: number };
 export type RuleDateSource =
@@ -189,7 +189,7 @@ export interface RuleIssue {
   readonly path: string;
   readonly message: string;
 }
-export type RuleTruth = true | false | 'unknown';
+type RuleTruth = true | false | 'unknown';
 export interface RuleEvidence {
   readonly conditionId: string;
   readonly targetId: string;

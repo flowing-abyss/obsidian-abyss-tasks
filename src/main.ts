@@ -35,7 +35,12 @@ import { ProviderConnections } from './ai/providers/ProviderConnections';
 import { ProviderModelCatalog } from './ai/providers/ProviderModelCatalog';
 import { ProviderResearch } from './ai/providers/ProviderResearch';
 import { ProviderSecrets } from './ai/providers/ProviderSecrets';
-import { providerSecretBindings, providerVoiceMode } from './ai/providers/providerSettings';
+import {
+  parseAgentSettings,
+  providerSecretBindings,
+  providerVoiceMode,
+} from './ai/providers/providerSettings';
+import { RuleChatSession } from './ai/rules/RuleChatSession';
 import {
   ProviderTranscription,
   type CommandTranscriptionPort,
@@ -59,7 +64,9 @@ import { createProjectTaskCommands } from './projects/projectTaskCommands';
 import { compileQuery, compileQueryPathProof, type CompiledQuery } from './query/evaluateQuery';
 import { ObsidianRuleStorage } from './rules/ObsidianRuleStorage';
 import { createRuleComputer, type RuleCompute } from './rules/RuleComputer';
+import { previewRule } from './rules/rulePreview';
 import type { RuleStatusCatalog } from './rules/ruleSchema';
+import type { RulesPanelServices } from './rules/RulesPanelServices';
 import { RulesRuntime } from './rules/RulesRuntime';
 import { RulesStore } from './rules/RuleStore';
 import { createRuleTaskWriter } from './rules/RuleTaskWriter';
@@ -178,6 +185,7 @@ export default class TaskCalendarPlugin extends Plugin {
   rulesStore: RulesStore | undefined;
   rulesRuntime: RulesRuntime | undefined;
   ruleComputer!: RuleCompute;
+  private rulePanels: RulesPanelServices | undefined;
   private taskApiProvider: TaskApiProvider | undefined = undefined;
   getApi(version: number, options: { readonly consumerId: string }): ApiResultV1<TasksApiV1> {
     return (
@@ -455,6 +463,7 @@ export default class TaskCalendarPlugin extends Plugin {
       },
     });
     this.rulesRuntime = runtime;
+    this.rulePanels = this.rulePanelServices(store, runtime, today);
     this.register(() => {
       runtime.dispose();
       store.dispose();
@@ -462,6 +471,40 @@ export default class TaskCalendarPlugin extends Plugin {
     void store.load().catch((error: unknown) => {
       report(error instanceof Error ? error.message : 'Rules could not load automation.json.');
     });
+  }
+
+  private rulePanelServices(
+    store: RulesStore,
+    runtime: RulesRuntime,
+    today: () => string,
+  ): RulesPanelServices {
+    const options: Omit<RulesPanelServices, 'createChat'> = {
+      store,
+      runtime,
+      id: () => crypto.randomUUID(),
+      statuses: () => this.ruleStatuses(),
+      preview: (rule, signal, edits) =>
+        previewRule(
+          rule,
+          { today: today(), statuses: this.ruleStatuses(), compute: this.ruleComputer },
+          signal,
+          edits,
+        ),
+    };
+    return {
+      ...options,
+      createChat: (onApply, editor) =>
+        new RuleChatSession(
+          {
+            ...options,
+            editor,
+            model: () =>
+              this.providerConnections.model(parseAgentSettings(this.settings.commandMode)),
+            available: () => this.providerConnections.availability(this.settings.commandMode).agent,
+          },
+          onApply,
+        ),
+    };
   }
 
   private observeRuleSources(runtime: RulesRuntime): void {
@@ -849,6 +892,7 @@ export default class TaskCalendarPlugin extends Plugin {
             nativeTarget: (target, revision) =>
               this.taskApiProvider?.nativeTaskTarget(target, revision),
           },
+          this.rulePanels,
         ),
     );
   }

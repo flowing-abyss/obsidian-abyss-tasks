@@ -129,6 +129,15 @@ contents. A manually edited enabled rule pauses while its conditions or actions 
 valid draft resumes it. A pending archive records the source, destination and operation token so
 reloading after an uncertain copy cannot append the same task again.
 
+The [Rules surface](src/panels/rules/RulesSurface.ts) owns the list, open editor and its edit lease.
+The right pane builds one synthetic task family from the draft and previews it with the same
+[evaluator](src/rules/rulePreview.ts) used for vault tasks. The family and its text edits stay in
+the pane's memory. [Rules chat](src/ai/rules/RuleChatSession.ts) receives a configured model,
+the attached rule and the authoring operations. It requests field and action details on demand.
+A save requires a locally validated draft, a stable preview and the same rule revision. Closing
+the surface releases the conversation, subscriptions and pending work.
+[Editor tests](test/rules-surface.test.ts) · [Assistant tests](test/rules-chat.test.ts)
+
 ### Create a task or change completion behavior
 
 Capture asks the application to plan a destination, such as the configured task file or today's
