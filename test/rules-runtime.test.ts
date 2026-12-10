@@ -672,6 +672,51 @@ it('propagates a freshly accepted parent due date through reversed dependency pa
   expect(await reopened.h.read('A-tail.md')).toContain('📅 2026-12-29');
   expect((await reopened.runtime.runAll()).changed).toBe(0);
 });
+it.each([false, true])(
+  'reconciles a reversed status workflow through guarded writes (completion fails %s)',
+  async (fails) => {
+    const path = 'Work.md',
+      source = '- [ ] Ship #flow\n- [ ] Blocked #flow ⛔ dep\n- [/] Active 🆔 dep';
+    const f = await fixture({ [path]: source }, false);
+    const base = expectDefined(ruleExamples[0]);
+    const stage = (id: string, from: string, then: RuleDefinition['then']): RuleDefinition => ({
+      ...base,
+      id,
+      when: {
+        ...base.when,
+        children: [
+          { id: 's', kind: 'predicate', field: 'status', op: 'equals', value: from },
+          { id: 't', kind: 'predicate', field: 'tags', op: 'has', value: '#flow' },
+        ],
+      },
+      then,
+    });
+    await f.enable(
+      stage('finish', '/', [{ id: 'close', kind: 'setStatus', target: 'self', value: 'x' }]),
+    );
+    await f.enable(
+      stage('enter', ' ', [{ id: 'open', kind: 'setStatus', target: 'self', value: '/' }]),
+    );
+    await f.enable(stage('mark', 'x', [{ id: 'tag', kind: 'addTag', value: '#closed' }]));
+    const native = createRuleTaskWriter(f.h.service);
+    if (fails)
+      f.writer.mockImplementation(async (...args) =>
+        args[0].field === 'status' && args[0].after === 'x'
+          ? { state: 'failed', message: 'Save failed' }
+          : native(...args),
+      );
+    f.makeReady();
+    await f.runtime.idle();
+    const markdown = await f.h.read(path);
+    expect(markdown).toContain(fails ? '- [ ] Ship #flow' : '- [x] Ship #flow #closed');
+    expect(markdown).toContain('- [/] Blocked #flow');
+    expect(markdown).toContain('- [/] Active 🆔 dep');
+    expect(f.store.state.rules.map((r) => r.runCount)).toEqual(fails ? [0, 1, 0] : [1, 1, 1]);
+    expect((await f.runtime.runAll()).changed).toBe(0);
+    if (fails)
+      expect(f.runtime.status.report.issues.map((i) => i.message)).toContain('Save failed');
+  },
+);
 it('withholds actions that depend on a failed native prerequisite while applying an independent tag', async () => {
   const path = 'Work.md',
     markdown = '- [ ] Work';

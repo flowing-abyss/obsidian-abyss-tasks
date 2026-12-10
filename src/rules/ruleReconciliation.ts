@@ -270,14 +270,17 @@ function preflight(first: Round, options: PassOptions, forecast: Forecast): void
     least = 0,
     deadline = maxRuleRounds;
   const checkpoint = { key: '[]', round: 0, span: 1 };
+  const authors = new Set<string>();
   for (let n = 1; ; n++) {
     const changed = recordRound(round, forecast.values, n);
     if (changed === 0) {
       holdConditionalCycles(round, forecast);
       return;
     }
-    if (forecast.values.size > known || changed < least) {
-      known = forecast.values.size;
+    for (const stage of round.stages) authors.add(stage.rule.id);
+    const visited = forecast.values.size + authors.size;
+    if (visited > known || changed < least) {
+      known = visited;
       least = changed;
       deadline = n + maxRuleRounds;
     }
@@ -314,10 +317,25 @@ function intentId(i: RuleIntent): string {
 }
 interface NativePass {
   initial: RuleWorld;
-  first: Round;
+  world: RuleWorld;
+  round: Round;
+  number: number;
   forecast: Forecast;
   intents: RuleIntent[];
   acceptNative: boolean;
+}
+function finalAssignment(
+  pass: NativePass,
+  intent: RuleIntent,
+  change: FieldChange,
+): number | undefined {
+  const goal = pass.forecast.values.get(change.key);
+  return goal !== undefined &&
+    goal.initial !== goal.after &&
+    change.after === goal.after &&
+    pass.round.cells.get(change.key)?.last.intent === intent
+    ? goal.round
+    : undefined;
 }
 function selectCandidate(
   native: NativePass,
@@ -330,25 +348,17 @@ function selectCandidate(
   const physical: FieldChange[] = [],
     carry: FieldChange[] = [];
   for (const change of fieldChanges(projected)) {
-    const cell = native.first.cells.get(change.key);
-    if (cell === undefined || allowed.get(change.key) !== change.after) continue;
-    if (cell.last.intent !== projected || cell.before === change.after) {
-      carry.push(change);
-    } else if (native.forecast.values.get(change.key)?.after === change.after) {
-      physical.push(change);
-      if (native.acceptNative) carry.push(change);
-    }
+    if (allowed.get(change.key) !== change.after) continue;
+    const final = finalAssignment(native, projected, change);
+    if (final === native.number) physical.push(change);
+    if (final === undefined || native.number < final || native.acceptNative) carry.push(change);
   }
   const candidate = selectChanges(projected, actual, physical);
   if (candidate !== undefined) native.intents.push(candidate);
   return selectChanges(projected, world.facts.get(projected.targetId), carry);
 }
-function nativeStage(
-  native: NativePass,
-  stage: Stage,
-  world: RuleWorld,
-  options: PassOptions,
-): RuleWorld {
+function nativeStage(native: NativePass, stage: Stage, options: PassOptions): void {
+  const world = native.world;
   const eligible =
     world === stage.before
       ? undefined
@@ -365,20 +375,38 @@ function nativeStage(
     const virtual = selectCandidate(native, world, projected, candidate);
     if (virtual !== undefined) transient.push(virtual);
   }
-  return applyRuleIntents(world, transient, options.context.links?.resolve);
+  native.world = applyRuleIntents(world, transient, options.context.links?.resolve);
+}
+function replayRound(pass: NativePass, round: Round, number: number, options: PassOptions): void {
+  pass.round = round;
+  pass.number = number;
+  for (const stage of round.stages) nativeStage(pass, stage, options);
 }
 function nativeCandidates(
   first: Round,
   options: PassOptions,
   forecast: Forecast,
-  acceptNative: boolean,
-): RuleIntent[] {
+  rounds: number,
+): [RuleIntent[], RuleIntent[]] {
   const initial = first.stages[0]?.before;
-  if (initial === undefined) return [];
-  const native: NativePass = { initial, first, forecast, intents: [], acceptNative };
-  let world = initial;
-  for (const stage of first.stages) world = nativeStage(native, stage, world, options);
-  return native.intents;
+  if (initial === undefined) return [[], []];
+  const ready: NativePass = {
+    initial,
+    world: initial,
+    round: first,
+    number: 1,
+    forecast,
+    intents: [],
+    acceptNative: false,
+  };
+  const accepted: NativePass = { ...ready, intents: [], acceptNative: true };
+  const passes = rounds === 1 && first.stages.length < 2 ? [ready] : [ready, accepted];
+  let round = first;
+  for (let n = 1; n <= rounds; n++) {
+    if (n > 1) round = orderedRound(round.world, options);
+    for (const pass of passes) replayRound(pass, round, n, options);
+  }
+  return [ready.intents, passes.length === 1 ? ready.intents : accepted.intents];
 }
 /** Replaying with and without native acceptance separates unconditional writes from guarded continuations. */
 function guardedCandidates(
@@ -386,10 +414,21 @@ function guardedCandidates(
   options: PassOptions,
   forecast: Forecast,
 ): Pick<RulePlan, 'intents' | 'afterAcceptance'> {
-  const ready = nativeCandidates(first, options, forecast, false);
-  if (first.stages.length < 2) return { intents: ready };
+  // An earlier rule may consume a later rule's intermediate value on the next pass.
+  // Follow that field to its stable assignment before committing a one-shot qualification.
+  let rounds = 1;
+  for (const [key, cell] of first.cells) {
+    const goal = forecast.values.get(key);
+    if (
+      goal !== undefined &&
+      cell.before !== cell.last.change.after &&
+      cell.last.change.after !== goal.after
+    )
+      rounds = Math.max(rounds, goal.round);
+  }
+  const [ready, intents] = nativeCandidates(first, options, forecast, rounds);
+  if (ready === intents) return { intents };
   const independent = new Set(ready.map((i) => JSON.stringify(i)));
-  const intents = nativeCandidates(first, options, forecast, true);
   const afterAcceptance = intents.flatMap((intent, i) =>
     independent.has(JSON.stringify(intent)) ? [] : [i],
   );

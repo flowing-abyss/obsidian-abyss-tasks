@@ -132,6 +132,67 @@ describe('reconciling enabled rules', () => {
     expect(result.intents).toMatchObject([{ ruleId: 'other', field: 'description' }]);
     expect(result.issues.some((i) => i.message.includes('conflicting'))).toBe(true);
   });
+  it('folds a reverse chain even when the first matching rule consumes its qualification', () => {
+    const advance = (from: string, to: string): RuleDefinition => ({
+      ...rule(from, [{ kind: 'setText', field: 'title', id: 'rename', value: to }]),
+      when: {
+        ...rule('', []).when,
+        children: [{ kind: 'predicate', id: 'p', field: 'title', op: 'equals', value: from }],
+      },
+    });
+    const entry = advance('Read', 'Draft'),
+      qualify: RuleDefinition = {
+        ...entry,
+        when: {
+          ...entry.when,
+          children: [
+            ...entry.when.children,
+            { kind: 'predicate', id: 'tag', field: 'tags', op: 'has', value: '#apply' },
+          ],
+        },
+        then: [...entry.then, { kind: 'removeTag', id: 'consume', value: '#apply' }],
+      };
+    const stages = ['Draft', ...Array.from({ length: 16 }, (_, i) => String(i)), 'Review', 'Final'];
+    const rules = [
+      ...stages
+        .slice(1)
+        .map((to, i) => advance(stages[i] ?? '', to))
+        .reverse(),
+      qualify,
+    ];
+    const data = input(rules, [{ ...task, tags: ['#apply'] }]);
+    const result = reconcileRules(data);
+    expect(result.issues).toEqual([]);
+    expect(result.intents).toHaveLength(2);
+    expect(result.intents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'title',
+          ruleId: 'Review',
+          before: 'Read',
+          after: 'Final',
+        }),
+        expect.objectContaining({ field: 'tags', ruleId: 'Read', after: [] }),
+      ]),
+    );
+    expect(reconcileRules({ ...data, inspectRule: 'Review' }).inspection?.changes).toEqual(['a']);
+    expect(reconcileRules(input(rules, [{ ...task, title: 'Final' }])).intents).toEqual([]);
+  });
+  it('holds a rule that keeps moving the same date indefinitely', () => {
+    const shift = rule('keep-moving', [
+      {
+        id: 'later',
+        kind: 'setDate',
+        field: 'due',
+        mode: 'set',
+        source: { source: 'task', field: 'due', offset: 1 },
+      },
+    ]);
+    expect(reconcileRules(input([shift], [{ ...task, due: '2026-12-10' }]))).toEqual({
+      intents: [],
+      issues: [{ ruleId: shift.id, message: 'The rule did not reach a stable value.' }],
+    });
+  });
   it('lets a one-shot condition settle before judging a repeated projected value a cycle', () => {
     const change = (id: string, from: string, to: string): RuleDefinition => ({
       ...rule(id, [{ kind: 'setText', field: 'title', id: 'set', value: to }]),
