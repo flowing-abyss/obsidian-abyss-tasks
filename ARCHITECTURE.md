@@ -101,6 +101,18 @@ can send. A field that saves from the inspector can still be rejected at either 
 Test selecting it from a larger proposal and confirm that the other fields remain pending.
 [Public field-selection tests](test/public-api-content-selection.test.ts)
 
+### Evaluate a task rule
+
+The [rule language](src/rules/ruleSchema.ts) defines the conditions, related-task groups and
+ordered actions that an author can combine. [Projection](src/rules/ruleFacts.ts) reads each
+occurrence's own Markdown fields and resolves outgoing note links through a caller-supplied
+resolver. Separate host maps retain the source-bound task and comment references.
+The [evaluator](src/rules/ruleEvaluation.ts) accepts these facts, a civil date and the
+configured statuses. It returns matching evidence, skipped actions and proposed changes
+with their original and requested values. Preview and reconciliation can apply those
+changes to a copy of the facts. Arbitrary regex matching requires the worker path.
+[Language tests](test/rules-language.test.ts) · [Examples](test/rules-examples.test.ts)
+
 ### Create a task or change completion behavior
 
 Capture asks the application to plan a destination, such as the configured task file or today's

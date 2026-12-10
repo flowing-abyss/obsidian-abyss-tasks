@@ -1,0 +1,270 @@
+import { sameTag } from '../markdown/tagSyntax';
+import { ruleStatus, type RuleFact, type RuleWorld } from './ruleFacts';
+import { matchCondition, type Match } from './ruleMatching';
+import { related, resolveRuleDate } from './ruleRelations';
+import type {
+  RuleAction,
+  RuleDefinition,
+  RuleEvaluation,
+  RuleIntent,
+  RuleIssue,
+} from './ruleSchema';
+import { factAfterIntent } from './ruleSimulation';
+import { replacedText, type TextHit } from './ruleText';
+
+type Payload<T> = T extends RuleIntent
+  ? Omit<T, 'ruleId' | 'actionId' | 'sourceId' | 'targetId'>
+  : never;
+type Change = Payload<RuleIntent>;
+interface Context {
+  readonly rule: RuleDefinition;
+  readonly source: RuleFact;
+  readonly world: RuleWorld;
+  readonly match: Match;
+  readonly updated: Map<string, RuleFact>;
+  readonly intents: RuleIntent[];
+  readonly skipped: RuleIssue[];
+  runningCount: number;
+  archived: boolean;
+}
+interface Step {
+  readonly ctx: Context;
+  readonly id: string;
+}
+function skip(step: Step, reason: string): void {
+  step.ctx.skipped.push({ path: step.id, message: reason });
+}
+function same(before: Change['before'], after: Change['after']): boolean {
+  if (Array.isArray(before) && Array.isArray(after))
+    return before.length === after.length && before.every((v, i) => v === after[i]);
+  return before === after;
+}
+function emit(step: Step, f: RuleFact, change: Change): void {
+  if (same(change.before, change.after)) return;
+  const { ctx } = step;
+  const intent: RuleIntent = {
+    ...change,
+    ruleId: ctx.rule.id,
+    actionId: step.id,
+    sourceId: ctx.source.id,
+    targetId: f.id,
+  };
+  ctx.intents.push(intent);
+  const after = factAfterIntent(f, intent);
+  if (after !== undefined) ctx.updated.set(f.id, after);
+  if (intent.field === 'running') ctx.runningCount += intent.after ? 1 : -1;
+  if (intent.field === 'archive') ctx.archived = true;
+}
+function completionHasSideEffects(f: RuleFact): boolean {
+  return f.recurrence !== undefined || f.onCompletion === 'delete';
+}
+function setStatus(a: Extract<RuleAction, { kind: 'setStatus' }>, f: RuleFact, step: Step): void {
+  const w = step.ctx.world,
+    choice = a.value;
+  const status =
+    typeof choice === 'string'
+      ? ruleStatus(w, choice)
+      : w.statuses.find((s) => s.type === choice.defaultFor && s.defaultForType === true);
+  if (status === undefined) {
+    skip(step, 'The selected status is unavailable.');
+    return;
+  }
+  const nodes = a.target === 'self' ? [f] : related(w, f, 'descendants').nodes;
+  for (const node of nodes) {
+    const n = step.ctx.updated.get(node.id) ?? node;
+    if (ruleStatus(w, n.status)?.symbol === status.symbol) continue;
+    if (status.type === 'done' && completionHasSideEffects(n)) {
+      skip(
+        step,
+        `Automatic completion skipped for ${n.id} because it recurs or deletes on completion.`,
+      );
+      continue;
+    }
+    emit(step, n, { field: 'status', before: n.status, after: status.symbol });
+  }
+}
+function writeHit(hit: TextHit, template: string, step: Step): void {
+  const f = step.ctx.updated.get(hit.targetId) ?? step.ctx.world.facts.get(hit.targetId);
+  if (f === undefined) return;
+  const after = replacedText(hit, template);
+  if (after === undefined) {
+    skip(
+      step,
+      'The replacement has a missing capture, invalid output, empty match or repeated change.',
+    );
+    return;
+  }
+  if (hit.field === 'comment') {
+    const comment = f.comments.find((c) => c.id === hit.commentId);
+    if (comment?.text !== hit.text) {
+      skip(step, 'The matching comment changed.');
+      return;
+    }
+    emit(step, f, { field: 'comment', commentId: comment.id, before: hit.text, after });
+    return;
+  }
+  if (hit.field !== 'description' && hit.field !== 'title') return;
+  if (f[hit.field] !== hit.text) {
+    skip(step, 'The matching text changed.');
+    return;
+  }
+  emit(step, f, { field: hit.field, before: hit.text, after });
+}
+function replacement(a: Extract<RuleAction, { kind: 'replace' }>, step: Step): void {
+  const seen = new Set<TextHit>();
+  for (const hit of step.ctx.match.hits) {
+    if (hit.predicate.id !== a.conditionId || seen.has(hit)) continue;
+    seen.add(hit);
+    writeHit(hit, a.value, step);
+  }
+}
+function writeTags(
+  a: Extract<RuleAction, { kind: 'addTag' | 'removeTag' | 'copyParentTags' }>,
+  f: RuleFact,
+  step: Step,
+): void {
+  let after = [...f.tags];
+  if (a.kind === 'removeTag') after = after.filter((t) => !sameTag(t, a.value));
+  else {
+    const additions =
+      a.kind === 'addTag' ? [a.value] : (related(step.ctx.world, f, 'parent').nodes[0]?.tags ?? []);
+    for (const tag of additions) if (!after.some((t) => sameTag(t, tag))) after.push(tag);
+  }
+  emit(step, f, { field: 'tags', before: f.tags, after });
+}
+function clear(
+  field: Extract<RuleAction, { kind: 'clear' }>['field'],
+  f: RuleFact,
+  step: Step,
+): void {
+  if (field === 'priority') emit(step, f, { field, before: f.priority, after: 'D' });
+  else if (field === 'duration') emit(step, f, { field, before: f.duration ?? null, after: null });
+  else emit(step, f, { field, before: f[field] ?? null, after: null });
+}
+function effect(
+  a: Extract<RuleAction, { kind: 'archive' | 'startTimer' | 'stopTimer' }>,
+  f: RuleFact,
+  step: Step,
+): void {
+  if (a.kind === 'archive') {
+    if (f.parentId !== undefined) {
+      skip(step, 'Only root tasks can be archived.');
+      return;
+    }
+    emit(step, f, { field: 'archive', before: false, after: true });
+    return;
+  }
+  if (a.kind === 'startTimer' && !f.running && step.ctx.runningCount > 0) {
+    skip(step, 'Another task has a running timer.');
+    return;
+  }
+  emit(step, f, { field: 'running', before: f.running, after: a.kind === 'startTimer' });
+}
+function setDate(a: Extract<RuleAction, { kind: 'setDate' }>, f: RuleFact, step: Step): void {
+  if (a.mode === 'fill' && f[a.field] !== undefined) return;
+  const day = resolveRuleDate(a.source, step.ctx.world, f);
+  if (day === undefined) {
+    skip(step, 'The date source is incomplete or outside the supported range.');
+    return;
+  }
+  emit(step, f, { field: a.field, before: f[a.field] ?? null, after: day });
+}
+function planning(
+  a: Extract<RuleAction, { kind: 'setDate' | 'setTime' | 'setPriority' | 'setDuration' | 'clear' }>,
+  f: RuleFact,
+  step: Step,
+): void {
+  switch (a.kind) {
+    case 'clear':
+      clear(a.field, f, step);
+      return;
+    case 'setDate':
+      setDate(a, f, step);
+      return;
+    case 'setPriority':
+      emit(step, f, { field: 'priority', before: f.priority, after: a.value });
+      return;
+    case 'setTime':
+      emit(step, f, { field: 'time', before: f.time ?? null, after: a.value });
+      return;
+    case 'setDuration':
+      emit(step, f, { field: 'duration', before: f.duration ?? null, after: a.value });
+      return;
+  }
+}
+function isTagAction(
+  a: RuleAction,
+): a is Extract<RuleAction, { kind: 'addTag' | 'removeTag' | 'copyParentTags' }> {
+  return a.kind === 'addTag' || a.kind === 'removeTag' || a.kind === 'copyParentTags';
+}
+function isEffect(
+  a: RuleAction,
+): a is Extract<RuleAction, { kind: 'archive' | 'startTimer' | 'stopTimer' }> {
+  return a.kind === 'archive' || a.kind === 'startTimer' || a.kind === 'stopTimer';
+}
+function action(a: RuleAction, f: RuleFact, step: Step): void {
+  if (a.kind === 'setStatus') {
+    setStatus(a, f, step);
+    return;
+  }
+  if (a.kind === 'replace') {
+    replacement(a, step);
+    return;
+  }
+  if (a.kind === 'setText') {
+    const change: Change =
+      a.field === 'title'
+        ? { field: 'title', before: f.title, after: a.value }
+        : { field: 'description', before: f.description ?? null, after: a.value };
+    emit(step, f, change);
+    return;
+  }
+  if (isTagAction(a)) {
+    writeTags(a, f, step);
+    return;
+  }
+  if (isEffect(a)) {
+    effect(a, f, step);
+    return;
+  }
+  planning(a, f, step);
+}
+/** Evaluate a validated rule against accepted facts. A host must route arbitrary regex to its worker. */
+export function evaluateRule(
+  rule: RuleDefinition,
+  world: RuleWorld,
+  taskId: string,
+): RuleEvaluation {
+  const source = world.facts.get(taskId);
+  if (source === undefined)
+    return {
+      matched: 'unknown',
+      intents: [],
+      evidence: [],
+      skipped: [{ path: taskId, message: 'The task is unavailable.' }],
+    };
+  const match = matchCondition(rule.when, source, world);
+  const ctx: Context = {
+    world,
+    rule,
+    source,
+    match,
+    intents: [],
+    updated: new Map(),
+    skipped: [],
+    runningCount: world.runningCount,
+    archived: false,
+  };
+  if (match.value === true) {
+    for (const a of rule.then) {
+      if (ctx.archived) break;
+      action(a, ctx.updated.get(taskId) ?? source, { ctx, id: a.id });
+    }
+  }
+  return {
+    matched: match.value ?? 'unknown',
+    evidence: match.evidence,
+    intents: ctx.intents,
+    skipped: ctx.skipped,
+  };
+}
