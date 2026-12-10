@@ -16,7 +16,6 @@ import {
   createAppWithFiles,
   expectDefined,
   queryApiForTasks,
-  subtask,
   task,
   taskQueryApi,
   useRealMoment,
@@ -144,17 +143,6 @@ function recordWrites(app: App): readonly string[] {
     return await original(file, fn, options);
   });
   return written;
-}
-
-/** Rejects every vault write after the first, so a follow-up write fails on its own. */
-function failWritesAfterFirst(app: App): void {
-  const original = app.vault.process.bind(app.vault);
-  let writes = 0;
-  vi.spyOn(app.vault, 'process').mockImplementation(async (file, fn, options) => {
-    writes += 1;
-    if (writes > 1) throw new Error('disk full');
-    return await original(file, fn, options);
-  });
 }
 
 describe('time tracking orchestration', () => {
@@ -616,78 +604,47 @@ describe('time tracking orchestration', () => {
     }
   });
 
-  it('closes a running entry when the task is completed', async () => {
-    const stack = await stackFor({ 'a.md': `- [ ] Alpha\n  - ${HOUR_AGO_ATOM} →\n` });
-    try {
-      const result = await stack.tasks.execute({
-        type: 'toggle-completion',
-        target: taskNode(rootIn(stack, 'a.md')),
+  it.each([
+    { symbol: 'x', stamp: '✅' },
+    { symbol: '-', stamp: '❌' },
+  ])(
+    'keeps short, long and descendant timers running on $symbol until explicitly paused',
+    async ({ symbol, stamp }) => {
+      const entries = `  - ${atomAt(-SHORT_SESSION_MS)} →\n  - ${HOUR_AGO_ATOM} →\n`;
+      const child = `  - [ ] Child\n    - ${HOUR_AGO_ATOM} →\n`;
+      const stack = await stackFor({
+        'a.md': `- [ ] Alpha\n${entries}${child}`,
+        'b.md': `- [ ] Bravo\n  - ${HOUR_AGO_ATOM} →\n`,
       });
-
-      expect(result).toMatchObject({ type: 'ok', outcome: { type: 'task' } });
-      expect(await read(stack.app, 'a.md')).toBe(
-        `- [x] Alpha ✅ 2026-09-18\n  - ${HOUR_AGO_ATOM} → ${NOW_ATOM}\n`,
-      );
-      expect(active(stack)).toEqual([]);
-    } finally {
-      stack.index.destroy();
-    }
-  });
-
-  it('says so when completing a task drops the session it was running', async () => {
-    const stack = await stackFor({
-      'a.md': `- [ ] Alpha\n  - ${atomAt(-SHORT_SESSION_MS)} \u2192\n`,
-    });
-    try {
-      const result = await stack.tasks.execute({
-        type: 'toggle-completion',
-        target: taskNode(rootIn(stack, 'a.md')),
-      });
-
-      expect(result).toMatchObject({
-        type: 'ok',
-        outcome: { type: 'task', discardedShortEntry: true },
-      });
-      expect(await read(stack.app, 'a.md')).toBe('- [x] Alpha \u2705 2026-09-18\n');
-      expect(active(stack)).toEqual([]);
-    } finally {
-      stack.index.destroy();
-    }
-  });
-
-  it('keeps a completion silent when the session it closed was worth recording', async () => {
-    const stack = await stackFor({ 'a.md': `- [ ] Alpha\n  - ${HOUR_AGO_ATOM} \u2192\n` });
-    try {
-      const result = await stack.tasks.execute({
-        type: 'toggle-completion',
-        target: taskNode(rootIn(stack, 'a.md')),
-      });
-
-      expect(result).toMatchObject({ type: 'ok', outcome: { type: 'task' } });
-      expect(result).not.toMatchObject({ outcome: { discardedShortEntry: true } });
-    } finally {
-      stack.index.destroy();
-    }
-  });
-
-  it('closes a running entry when the task is cancelled', async () => {
-    const stack = await stackFor({ 'a.md': `- [ ] Alpha\n  - ${HOUR_AGO_ATOM} →\n` });
-    try {
-      const result = await stack.tasks.execute({
-        type: 'set-status',
-        target: taskNode(rootIn(stack, 'a.md')),
-        symbol: '-',
-      });
-
-      expect(result).toMatchObject({ type: 'ok', outcome: { type: 'task' } });
-      expect(await read(stack.app, 'a.md')).toBe(
-        `- [-] Alpha ❌ 2026-09-18\n  - ${HOUR_AGO_ATOM} → ${NOW_ATOM}\n`,
-      );
-      expect(active(stack)).toEqual([]);
-    } finally {
-      stack.index.destroy();
-    }
-  });
+      try {
+        const target = taskNode(rootIn(stack, 'a.md'));
+        const result = await stack.tasks.execute(
+          symbol === 'x'
+            ? { type: 'toggle-completion', target }
+            : { type: 'set-status', target, symbol },
+        );
+        const finished = `- [${symbol}] Alpha ${stamp} 2026-09-18\n`;
+        expect(result).toMatchObject({ type: 'ok', changed: true });
+        expect(await read(stack.app, 'a.md')).toBe(finished + entries + child);
+        expect(activeTitles(stack)).toEqual(['Alpha', 'Alpha', 'Bravo', 'Child']);
+        const stopped = await stack.tasks.execute({
+          type: 'stop-tracking',
+          parent: taskNode(rootIn(stack, 'a.md')),
+        });
+        expect(stopped).toMatchObject({
+          type: 'ok',
+          changed: true,
+          outcome: { type: 'stopped', discardedShortEntry: true },
+        });
+        expect(await read(stack.app, 'a.md')).toBe(
+          `${finished}  - ${HOUR_AGO_ATOM} → ${NOW_ATOM}\n${child}`,
+        );
+        expect(activeTitles(stack)).toEqual(['Bravo', 'Child']);
+      } finally {
+        stack.index.destroy();
+      }
+    },
+  );
 
   it('keeps the timer running when a status change is not a completion', async () => {
     const source = `- [x] Alpha ✅ 2026-09-17\n  - ${HOUR_AGO_ATOM} →\n`;
@@ -701,26 +658,6 @@ describe('time tracking orchestration', () => {
       expect(result).toMatchObject({ type: 'ok', outcome: { type: 'task' } });
       expect(await read(stack.app, 'a.md')).toBe(`- [ ] Alpha\n  - ${HOUR_AGO_ATOM} →\n`);
       expect(activeTitles(stack)).toEqual(['Alpha']);
-    } finally {
-      stack.index.destroy();
-    }
-  });
-
-  it('closes a subtask entry when its parent is completed', async () => {
-    const stack = await stackFor({
-      'a.md': `- [ ] Alpha\n  - [ ] Child\n    - ${HOUR_AGO_ATOM} →\n`,
-    });
-    try {
-      const result = await stack.tasks.execute({
-        type: 'toggle-completion',
-        target: taskNode(rootIn(stack, 'a.md')),
-      });
-
-      expect(result).toMatchObject({ type: 'ok', outcome: { type: 'task' } });
-      expect(await read(stack.app, 'a.md')).toBe(
-        `- [x] Alpha ✅ 2026-09-18\n  - [ ] Child\n    - ${HOUR_AGO_ATOM} → ${NOW_ATOM}\n`,
-      );
-      expect(active(stack)).toEqual([]);
     } finally {
       stack.index.destroy();
     }
@@ -741,62 +678,8 @@ describe('time tracking orchestration', () => {
       expect(expectDefined(next).status).toBe('open');
       expect(expectDefined(next).timeEntries).toEqual([]);
       expect(expectDefined(completed).status).toBe('done');
-      expect(expectDefined(completed).timeEntries).toMatchObject([{ state: 'closed' }]);
-      expect(active(stack)).toEqual([]);
-    } finally {
-      stack.index.destroy();
-    }
-  });
-
-  it('keeps a completed status when its tracking follow-up fails', async () => {
-    const diagnostics = vi.fn();
-    const stack = await stackFor(
-      { 'a.md': `- [ ] Alpha\n  - ${HOUR_AGO_ATOM} →\n` },
-      { diagnostics },
-    );
-    failWritesAfterFirst(stack.app);
-    try {
-      const result = await stack.tasks.execute({
-        type: 'toggle-completion',
-        target: taskNode(rootIn(stack, 'a.md')),
-      });
-
-      expect(result).toMatchObject({ type: 'ok', outcome: { type: 'task' } });
-      expect(await read(stack.app, 'a.md')).toBe(
-        `- [x] Alpha ✅ 2026-09-18\n  - ${HOUR_AGO_ATOM} →\n`,
-      );
-      expect(diagnostics.mock.calls).toEqual([
-        [{ operation: 'close-time-entry', phase: 'completion-follow-up', cause: 'io-error' }],
-      ]);
-      expect(activeTitles(stack)).toEqual(['Alpha']);
-    } finally {
-      vi.restoreAllMocks();
-      stack.index.destroy();
-    }
-  });
-
-  it('closes the timers it can when a completed subtree holds one it cannot', async () => {
-    const diagnostics = vi.fn();
-    const stack = await stackFor(
-      {
-        'a.md': `- [ ] Alpha\n  - [ ] Foreign\n    - ${FUTURE_ATOM} →\n  - [ ] Mine\n    - ${HOUR_AGO_ATOM} →\n`,
-      },
-      { diagnostics },
-    );
-    try {
-      const result = await stack.tasks.execute({
-        type: 'toggle-completion',
-        target: taskNode(rootIn(stack, 'a.md')),
-      });
-
-      expect(result).toMatchObject({ type: 'ok', outcome: { type: 'task' } });
-      expect(await read(stack.app, 'a.md')).toBe(
-        `- [x] Alpha ✅ 2026-09-18\n  - [ ] Foreign\n    - ${FUTURE_ATOM} →\n  - [ ] Mine\n    - ${HOUR_AGO_ATOM} → ${NOW_ATOM}\n`,
-      );
-      expect(activeTitles(stack)).toEqual(['Foreign']);
-      expect(diagnostics.mock.calls).toEqual([
-        [{ operation: 'close-time-entry', phase: 'completion-follow-up', cause: 'conflict' }],
-      ]);
+      expect(expectDefined(completed).timeEntries).toMatchObject([{ state: 'running' }]);
+      expect(activeTitles(stack)).toEqual(['Repeat']);
     } finally {
       stack.index.destroy();
     }
@@ -1153,35 +1036,6 @@ describe('time tracking service guards', () => {
     });
   });
 
-  it('closes nothing when the committed node does not read as completed', async () => {
-    const edit = vi.fn();
-    const reading = clockFrom(NOW_MS, OFFSET_MINUTES).read();
-    const open = trackedRoot(' ');
-
-    await trackingService({ edit }).closeAfterCompletion(
-      open,
-      { type: 'task', ref: open.ref },
-      reading,
-    );
-
-    expect(edit).not.toHaveBeenCalled();
-  });
-
-  it('closes the subtree when the committed node does read as completed', async () => {
-    const edit = vi.fn().mockResolvedValue({ type: 'conflict', current: trackedRoot('x') });
-    const reading = clockFrom(NOW_MS, OFFSET_MINUTES).read();
-    const done = trackedRoot('x');
-
-    await trackingService({ edit }).closeAfterCompletion(
-      done,
-      { type: 'task', ref: done.ref },
-      reading,
-    );
-
-    expect(edit).toHaveBeenCalledTimes(1);
-    expect(edit.mock.calls[0]?.[0]).toMatchObject({ type: 'close-time-entry' });
-  });
-
   it('surfaces a committed close whose outcome carries no root', async () => {
     const running = trackedRoot(' ');
     const surprising = { type: 'ok', changed: true, outcome: { type: 'stopped' } } as const;
@@ -1257,71 +1111,6 @@ describe('time tracking service guards', () => {
     expect(edit).not.toHaveBeenCalled();
   });
 
-  it('closes nothing when the completed node is gone from the root it was read from', async () => {
-    const edit = vi.fn();
-    const done = trackedRoot('x');
-
-    await trackingService({ edit }).closeAfterCompletion(
-      done,
-      childRef(done),
-      clockFrom(NOW_MS, OFFSET_MINUTES).read(),
-    );
-
-    expect(edit).not.toHaveBeenCalled();
-  });
-
-  it('closes the completed sub-task and leaves its root and its sibling running', async () => {
-    const open = trackedRoot(' ').timeEntries;
-    const child = subtask({
-      title: 'Child',
-      statusSymbol: 'x',
-      status: 'done',
-      ref: { relativeLine: 1 },
-      timeEntries: open,
-    });
-    const sibling = subtask({ title: 'Sibling', ref: { relativeLine: 2 }, timeEntries: open });
-    const root = task({ title: 'Alpha', subtasks: [child, sibling], timeEntries: open });
-    const settled = task({
-      title: 'Alpha',
-      subtasks: [subtask({ title: 'Child', ref: { relativeLine: 1 } }), sibling],
-      timeEntries: open,
-    });
-    const edit = vi
-      .fn()
-      .mockResolvedValue({ type: 'ok', changed: true, outcome: { type: 'task', task: settled } });
-
-    await trackingService({ edit }).closeAfterCompletion(
-      root,
-      { type: 'subtask', ref: child.ref },
-      clockFrom(NOW_MS, OFFSET_MINUTES).read(),
-    );
-
-    expect(edit).toHaveBeenCalledTimes(1);
-    expect(edit.mock.calls[0]?.[0]).toMatchObject({
-      type: 'close-time-entry',
-      entry: { parent: { type: 'subtask', ref: { relativeLine: 1 } } },
-    });
-  });
-
-  it('reports a follow-up close that threw instead of letting it escape', async () => {
-    const diagnostics = vi.fn();
-    const edit = vi.fn().mockRejectedValue(new Error('disk full'));
-    const done = trackedRoot('x');
-
-    await trackingService({ edit, diagnostics }).closeAfterCompletion(
-      done,
-      { type: 'task', ref: done.ref },
-      clockFrom(NOW_MS, OFFSET_MINUTES).read(),
-    );
-
-    expect(diagnostics.mock.calls).toEqual([
-      [
-        { operation: 'close-time-entry', phase: 'completion-follow-up', cause: 'repository-error' },
-        new Error('disk full'),
-      ],
-    ]);
-  });
-
   it('sets aside a running entry whose root the index can no longer address', async () => {
     const diagnostics = vi.fn();
     const stranded = trackedRoot(' ');
@@ -1377,145 +1166,3 @@ describe('time tracking service guards', () => {
     });
   });
 });
-
-it('reports known set-aside timers as unclosed in completion details', async () => {
-  const done = trackedRoot('x');
-  const diagnostics = vi.fn();
-  const edit = vi.fn().mockResolvedValue({ type: 'conflict', current: done });
-  const result = await trackingService({ edit, diagnostics }).closeAfterCompletion(
-    done,
-    taskNode(done),
-    clockFrom(NOW_MS, OFFSET_MINUTES).read(),
-  );
-  expect(result).toEqual({
-    root: done,
-    closed: 0,
-    unclosed: 1,
-    discardedShortEntry: false,
-    state: 'partial',
-  });
-  expect(diagnostics.mock.calls).toEqual([
-    [{ operation: 'close-time-entry', phase: 'completion-follow-up', cause: 'conflict' }],
-  ]);
-});
-
-it('keeps discarded progress and the last proven root when a later close throws', async () => {
-  const initial = trackedRoot('x');
-  const remaining = task({
-    ...initial,
-    timeEntries: [{ ...expectDefined(initial.timeEntries[0]), originalMarkdown: 'second timer' }],
-  });
-  const first = task({
-    ...initial,
-    timeEntries: [...initial.timeEntries, ...remaining.timeEntries],
-  });
-  const fallback = vi.fn();
-  const edit = vi
-    .fn()
-    .mockResolvedValueOnce({
-      type: 'ok',
-      changed: true,
-      outcome: { type: 'task', task: remaining, discardedShortEntry: true },
-    })
-    .mockRejectedValueOnce(new Error('disk full'));
-  const result = await trackingService({ edit: fallback }).closeAfterCompletion(
-    first,
-    taskNode(first),
-    clockFrom(NOW_MS, OFFSET_MINUTES).read(),
-    { edit, stopOnFailure: true },
-  );
-  expect(result).toEqual({
-    root: remaining,
-    closed: 1,
-    unclosed: 1,
-    discardedShortEntry: true,
-    state: 'unknown',
-  });
-  expect(fallback).not.toHaveBeenCalled();
-});
-
-it('reports an unprovable successful close as unknown rather than an unchanged timer', async () => {
-  const done = trackedRoot('x');
-  const edit = vi
-    .fn()
-    .mockResolvedValue({ type: 'ok', changed: true, outcome: { type: 'stopped' } });
-  expect(
-    await trackingService({ edit }).closeAfterCompletion(
-      done,
-      taskNode(done),
-      clockFrom(NOW_MS, OFFSET_MINUTES).read(),
-      { stopOnFailure: true },
-    ),
-  ).toEqual({ root: done, closed: 0, unclosed: 1, discardedShortEntry: false, state: 'unknown' });
-});
-
-it('preserves the ordinary suppressed discarded-entry notice when a later follow-up write fails', async () => {
-  const diagnostics = vi.fn();
-  const stack = await stackFor(
-    {
-      'a.md': `- [ ] Alpha\n  - ${atomAt(-SHORT_SESSION_MS)} →\n  - ${HOUR_AGO_ATOM} →\n`,
-    },
-    { diagnostics },
-  );
-  const process = stack.app.vault.process.bind(stack.app.vault);
-  let writes = 0;
-  vi.spyOn(stack.app.vault, 'process').mockImplementation(async (file, fn, options) => {
-    writes += 1;
-    if (writes === 3) throw new Error('disk full');
-    return await process(file, fn, options);
-  });
-  try {
-    const result = await stack.tasks.execute({
-      type: 'toggle-completion',
-      target: taskNode(rootIn(stack, 'a.md')),
-    });
-    expect(result).toMatchObject({ type: 'ok', changed: true, outcome: { type: 'task' } });
-    expect(result).not.toMatchObject({ outcome: { discardedShortEntry: true } });
-    const content = await read(stack.app, 'a.md');
-    expect(content).toContain('- [x] Alpha');
-    expect(content).not.toContain(atomAt(-SHORT_SESSION_MS));
-    expect(content).toContain(`${HOUR_AGO_ATOM} →`);
-    expect(diagnostics.mock.calls).toEqual([
-      [{ operation: 'close-time-entry', phase: 'completion-follow-up', cause: 'io-error' }],
-    ]);
-  } finally {
-    vi.restoreAllMocks();
-    stack.index.destroy();
-  }
-});
-
-it.each([false, true])(
-  'reports unknown completion state when the status reader fails (guarded writer %s)',
-  async (guarded) => {
-    const done = trackedRoot('x');
-    const error = new Error('status catalog unavailable');
-    const diagnostics = vi.fn();
-    const edit = vi.fn();
-    const service = trackingService({
-      edit,
-      diagnostics,
-      statusOf: () => {
-        throw error;
-      },
-    });
-    const result = await service.closeAfterCompletion(
-      done,
-      taskNode(done),
-      clockFrom(NOW_MS, OFFSET_MINUTES).read(),
-      guarded ? { stopOnFailure: true } : undefined,
-    );
-    expect(result).toMatchObject({
-      discardedShortEntry: false,
-      closed: 0,
-      unclosed: 1,
-      state: 'unknown',
-    });
-    expect(edit).not.toHaveBeenCalled();
-    expect(diagnostics.mock.calls).toEqual([
-      [
-        { operation: 'close-time-entry', phase: 'completion-follow-up', cause: 'repository-error' },
-        error,
-      ],
-    ]);
-  },
-);

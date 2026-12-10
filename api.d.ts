@@ -354,7 +354,7 @@ export interface MutationWarningV1 {
  * Describes effects, not a new read. Keep recurrence retains original and may return
  * a distinct next occurrence; Delete recurrence removes original and may return next.
  * A nonrecurring deletion has no next. Nested deletion refers to the selected node.
- * Unproven never claims deletion. Tracking warnings can accompany a committed status.
+ * Unproven never claims deletion. Status changes preserve time entries on retained occurrences.
  * Snapshots reflect final proven identities and may be unavailable or redacted under
  * current disclosure policy. Replayed receipts describe the original operation and
  * do not invite repeating committed effects. Follow recovery, then reread if needed.

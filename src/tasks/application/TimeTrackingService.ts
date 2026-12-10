@@ -29,24 +29,10 @@ import type {
 } from './TaskApplicationApi';
 import type { TaskDiagnosticSink } from './TaskDependencyService';
 import type { TaskEditCommand, TaskPreparedRootEdit } from './TaskRepository';
-import type { CompletionFollowUpDetails } from './TaskStatusMutationApi';
 import type { TaskWriteCheck } from './TaskWriteCheck';
 
 /** A session shorter than this leaves no trace, so a mistaken start costs the note nothing. */
 export { MINIMUM_TRACKED_MS } from '../domain/timeTracking';
-
-const NO_FOLLOW_UP: CompletionFollowUpDetails = {
-  discardedShortEntry: false,
-  closed: 0,
-  unclosed: 0,
-  state: 'complete',
-};
-interface CompletionCloseOptions {
-  readonly edit?: (command: TaskEditCommand) => Promise<TaskCommandResult>;
-  readonly stopOnFailure?: true;
-  /** Eligibility captured by the strict main command before awaiting its write. */
-  readonly completionConfirmed?: boolean;
-}
 
 export interface TimeTrackingDependencies {
   readonly queries: TaskQueryApi & TaskDependencyQueryApi & TimeTrackingQueryApi;
@@ -101,37 +87,10 @@ interface LocatedNode {
   readonly target: TaskNodeRef;
 }
 
-/** Which pass is closing entries, which is what a set-aside entry is reported under. */
-type ClosePhase = 'close-others' | 'stop-tracking' | 'completion-follow-up';
-
-interface CloseProgress {
-  readonly root: TaskSnapshot;
-  readonly closed: number;
-  readonly unclosed: number;
-  readonly discarded: boolean;
-}
-type RootClose = CloseProgress &
-  (
-    | { readonly type: 'closed' }
-    | { readonly type: 'failed'; readonly result: TaskCommandResult; readonly error?: unknown }
-  );
-
-function followUpDetails(closed: RootClose): CompletionFollowUpDetails {
-  let state: CompletionFollowUpDetails['state'] = closed.unclosed > 0 ? 'partial' : 'complete';
-  if (
-    closed.type === 'failed' &&
-    (closed.result.type === 'ok' ||
-      (closed.result.type === 'io-error' && closed.result.contentState === 'unknown'))
-  )
-    state = 'unknown';
-  return {
-    root: closed.root,
-    discardedShortEntry: closed.discarded,
-    closed: closed.closed,
-    unclosed: closed.unclosed,
-    state,
-  };
-}
+type StopPhase = 'close-others' | 'stop-tracking';
+type RootClose =
+  | { readonly type: 'closed'; readonly closed: number; readonly discarded: boolean }
+  | { readonly type: 'failed'; readonly result: TaskCommandResult };
 
 type TrackingTarget =
   | { readonly root: TaskSnapshot; readonly path: NodePath; readonly located: LocatedNode }
@@ -171,12 +130,6 @@ function rebaseTrackingTarget(
   return located === undefined ? undefined : { root: current, path: original.path, located };
 }
 
-function failedStop(pass: Extract<RootClose, { type: 'failed' }>): TaskCommandResult {
-  if (pass.error !== undefined)
-    throw pass.error instanceof Error ? pass.error : new Error('Time entry edit failed');
-  return pass.result;
-}
-
 function ambiguousTrackingTarget(
   resolution: Extract<TaskResolution, { readonly type: 'ambiguous' }>,
   parent: TaskNodeRef,
@@ -211,16 +164,9 @@ function samePath(left: NodePath, right: NodePath): boolean {
   return left.length === right.length && left.every((index, at) => index === right[at]);
 }
 
-function withinSubtree(candidate: NodePath, ancestor: NodePath): boolean {
-  return (
-    candidate.length >= ancestor.length && ancestor.every((index, at) => candidate[at] === index)
-  );
-}
-
 /**
- * Child indices from a root down to a node. Entry lines and status stamps rewrite text without
- * reordering children, so this address survives every write one tracking operation makes, while a
- * relative line moves as soon as a discarded entry disappears above it.
+ * An entry write preserves child order. Discarding a short session changes the line numbers
+ * below it, so subsequent writes in the same pause use the child indices to find the owner.
  */
 function childIndexPath(root: TaskSnapshot, target: TaskNodeRef): NodePath | undefined {
   const path: number[] = [];
@@ -310,9 +256,9 @@ export class TimeTrackingService {
         resolved.root,
         reading,
         (path) => samePath(path, resolved.path),
-        { phase: 'stop-tracking', stopOnFailure: true },
+        'stop-tracking',
       );
-      return pass.type === 'failed' ? failedStop(pass) : stopped(pass.closed, pass.discarded);
+      return pass.type === 'failed' ? pass.result : stopped(pass.closed, pass.discarded);
     });
   }
 
@@ -351,78 +297,6 @@ export class TimeTrackingService {
     return this.serialize_abyssPrivate(async () => await this.stopNow_abyssPrivate(reading));
   }
 
-  /** Closes a completed subtree, retaining proven progress even if a later timer fails. */
-  async closeAfterCompletion(
-    root: TaskSnapshot,
-    target: TaskNodeRef,
-    reading: ClockReading,
-    options?: CompletionCloseOptions,
-  ): Promise<CompletionFollowUpDetails> {
-    let details: CompletionFollowUpDetails = { ...NO_FOLLOW_UP, root };
-    try {
-      const path = childIndexPath(root, target);
-      if (path === undefined) return NO_FOLLOW_UP;
-      details = {
-        ...details,
-        unclosed: runningEntries(root).filter((entry) => withinSubtree(entry.path, path)).length,
-      };
-      const closed = await this.closeCompletedSubtree_abyssPrivate(root, path, reading, options);
-      if (closed === undefined) return NO_FOLLOW_UP;
-      details = followUpDetails(closed);
-      if (closed.type === 'failed') {
-        this.reportCloseFailure_abyssPrivate(closed);
-        // Ordinary UI results historically suppress the short-entry notice on a failed pass.
-        if (options === undefined) return { ...details, discardedShortEntry: false };
-      }
-      return details;
-    } catch (error) {
-      this.diagnostics_abyssPrivate(
-        {
-          operation: 'close-time-entry',
-          phase: 'completion-follow-up',
-          cause: 'repository-error',
-        },
-        error,
-      );
-      return {
-        ...details,
-        state: 'unknown',
-        discardedShortEntry: options === undefined ? false : details.discardedShortEntry,
-      };
-    }
-  }
-
-  private reportCloseFailure_abyssPrivate(
-    closed: Extract<RootClose, { readonly type: 'failed' }>,
-  ): void {
-    this.diagnostics_abyssPrivate(
-      {
-        operation: 'close-time-entry',
-        phase: 'completion-follow-up',
-        cause: closed.error === undefined ? closed.result.type : 'repository-error',
-      },
-      ...(closed.error === undefined ? [] : [closed.error]),
-    );
-  }
-
-  private async closeCompletedSubtree_abyssPrivate(
-    root: TaskSnapshot,
-    path: NodePath,
-    reading: ClockReading,
-    options?: CompletionCloseOptions,
-  ): Promise<RootClose | undefined> {
-    const completed = nodeAtIndexPath(root, path);
-    if (completed === undefined) return undefined;
-    if (!(options?.completionConfirmed ?? this.isCompleted_abyssPrivate(completed.node)))
-      return undefined;
-    return await this.closeInRoot_abyssPrivate(
-      root,
-      reading,
-      (candidate) => withinSubtree(candidate, path),
-      { ...options, phase: 'completion-follow-up' },
-    );
-  }
-
   private trackingTarget_abyssPrivate(parent: TaskNodeRef): TrackingTarget {
     const resolution = this.resolveRoot_abyssPrivate(taskNodeRootRef(parent), parent);
     if (resolution.type === 'ambiguous')
@@ -456,10 +330,8 @@ export class TimeTrackingService {
         this.setAside_abyssPrivate({ type: 'not-found', target: entry.target }, 'close-others');
         continue;
       }
-      const pass = await this.closeInRoot_abyssPrivate(root, reading, () => true, {
-        phase: 'close-others',
-      });
-      if (pass.type === 'failed') return failedStop(pass);
+      const pass = await this.closeInRoot_abyssPrivate(root, reading, () => true, 'close-others');
+      if (pass.type === 'failed') return pass.result;
       closed += pass.closed;
       discarded ||= pass.discarded;
     }
@@ -479,7 +351,7 @@ export class TimeTrackingService {
     root: TaskSnapshot,
     reading: ClockReading,
     accepts: (path: NodePath) => boolean,
-    options: CompletionCloseOptions & { readonly phase: ClosePhase },
+    phase: StopPhase,
   ): Promise<RootClose> {
     let current = root;
     let closed = 0;
@@ -488,16 +360,16 @@ export class TimeTrackingService {
     for (;;) {
       const running = runningEntries(current).filter((candidate) => accepts(candidate.path));
       const next = running.find((candidate) => !setAside.has(entryKey(candidate)));
-      const progress = {
-        root: current,
-        closed,
-        discarded,
-        unclosed: running.length,
-      };
-      if (next === undefined) return { type: 'closed', ...progress };
-      const attempted = await this.closeEntry_abyssPrivate(next, reading, options);
-      const { result } = attempted;
-      if ('error' in attempted) return { type: 'failed', ...progress, ...attempted };
+      if (next === undefined) return { type: 'closed', closed, discarded };
+      const result = await this.edit_abyssPrivate({
+        type: 'close-time-entry',
+        entry: timeEntryRef(next.target, next.entry),
+        stamp: reading.atom,
+        endMs: reading.epochMs,
+        minimumMs: MINIMUM_TRACKED_MS,
+      }).catch((error: unknown) => {
+        throw error instanceof Error ? error : new Error('Time entry edit failed');
+      });
       // A committed close always answers with its fresh root; without one nothing can be re-read.
       if (result.type === 'ok' && result.changed && result.outcome.type === 'task') {
         closed += 1;
@@ -505,38 +377,15 @@ export class TimeTrackingService {
         current = result.outcome.task;
         continue;
       }
-      if (options.stopOnFailure === true || !this.setAside_abyssPrivate(result, options.phase)) {
-        return { type: 'failed', ...progress, result };
+      if (phase === 'stop-tracking' || !this.setAside_abyssPrivate(result, phase)) {
+        return { type: 'failed', result };
       }
       setAside.add(entryKey(next));
     }
   }
 
-  private async closeEntry_abyssPrivate(
-    next: RunningEntry,
-    reading: ClockReading,
-    options: CompletionCloseOptions & { readonly phase: ClosePhase },
-  ): Promise<{ readonly result: TaskCommandResult; readonly error?: unknown }> {
-    try {
-      const result = await (options.edit ?? this.edit_abyssPrivate)({
-        type: 'close-time-entry',
-        ...(options.phase === 'completion-follow-up' ? { completionFollowUp: true as const } : {}),
-        entry: timeEntryRef(next.target, next.entry),
-        stamp: reading.atom,
-        endMs: reading.epochMs,
-        minimumMs: MINIMUM_TRACKED_MS,
-      });
-      return { result };
-    } catch (error) {
-      return {
-        error,
-        result: { type: 'io-error', cause: 'repository-error', contentState: 'unknown' },
-      };
-    }
-  }
-
   /** True when a foreign entry the plugin cannot write may be left alone instead of aborting. */
-  private setAside_abyssPrivate(result: TaskCommandResult, phase: ClosePhase): boolean {
+  private setAside_abyssPrivate(result: TaskCommandResult, phase: StopPhase): boolean {
     if (result.type === 'ok' || result.type === 'io-error') return false;
     this.diagnostics_abyssPrivate({ operation: 'close-time-entry', phase, cause: result.type });
     return true;

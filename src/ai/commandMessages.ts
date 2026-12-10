@@ -30,7 +30,7 @@ export const relatedContentReviewMessage =
 export const mergeAssessmentReviewMessage =
   'The earlier write invalidated the merge assessment. The source is retained for a fresh review.';
 export const savedContentStatusMessage =
-  'Status uses ordinary completion, recurrence, deletion, timer and blocker rules after the content is saved.';
+  'After saving the content, the status change applies completion, recurrence, deletion and dependency rules. Running timers stay on retained occurrences.';
 export const changedProposalMessage =
   'The proposal changed while this input was recorded. Review the current version before confirming.';
 export const microphoneUnavailableMessage = 'Microphone unavailable. Try the microphone again.';

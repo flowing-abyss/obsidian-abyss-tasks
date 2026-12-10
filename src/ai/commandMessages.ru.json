@@ -70,7 +70,7 @@
     "Refine the current note proposal to retain its pending sections.": "Уточните текущее предложение заметки, чтобы сохранить ожидающие изменения разделов.",
     "The project changed while its earlier edits were pending. Review them before continuing.": "Проект изменился, пока предыдущие правки ожидали сохранения. Проверьте их перед продолжением.",
     "Save or discard the pending changes to these notes before moving tasks. All current work is retained.": "Сохраните или отмените изменения этих заметок перед переносом задач. Вся текущая работа сохранена.",
-    "Status uses ordinary completion, recurrence, deletion, timer and blocker rules after the content is saved.": "После сохранения содержимого статус применяет обычные правила завершения, повторения, удаления, таймера и блокировок.",
+    "After saving the content, the status change applies completion, recurrence, deletion and dependency rules. Running timers stay on retained occurrences.": "После сохранения содержимого при смене статуса применяются правила завершения, повторения, удаления и зависимостей. Таймеры продолжают идти у задач, которые остались в заметке.",
     "Custom servers require an Obsidian desktop runtime with secure HTTP support.": "Для подключения к своему серверу нужна настольная версия Obsidian с поддержкой запросов без переадресации.",
     "Could not access the ChatGPT connection in Obsidian secret storage.": "Не удалось получить подключение ChatGPT из хранилища секретов Obsidian.",
     "Sign in with ChatGPT requires Obsidian desktop.": "Для входа с ChatGPT нужна настольная версия Obsidian.",

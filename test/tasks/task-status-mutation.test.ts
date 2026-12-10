@@ -260,14 +260,16 @@ describe('guarded desired-state status', () => {
     expect(await h.read('a.md')).toBe(expected);
   });
 
-  it('runs one strict follow-up without duplicating the status writer', async () => {
+  it('writes only the checkbox and its completion date when the selected task is tracking', async () => {
     const h = await harness('- [ ] task\n  - 2026-08-01T11:00:00+00:00 →\n');
     const process = vi.spyOn(h.app.vault, 'process');
     expect(
       await h.service.mutateStatus({ ...request(h), intent: { type: 'complete' } }),
     ).toMatchObject({ type: 'result', result: { type: 'ok' } });
-    expect(await h.read('a.md')).toContain('→ 2026-08-01T12:00:00+00:00');
-    expect(process).toHaveBeenCalledTimes(2);
+    expect(await h.read('a.md')).toBe(
+      '- [x] task ✅ 2026-08-01\n  - 2026-08-01T11:00:00+00:00 →\n',
+    );
+    expect(process).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a source changed inside the writer without retrying', async () => {

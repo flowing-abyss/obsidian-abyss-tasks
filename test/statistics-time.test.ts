@@ -46,7 +46,11 @@ it('separates task minutes from elapsed minutes across midnight, idle gaps and o
       task('Overnight', { timeEntries: [closed('2026-09-30T23:15Z', '2026-10-01T00:30Z')] }),
       task('Nested', { timeEntries: [closed('2026-10-01T00:05Z', '2026-10-01T00:15Z')] }),
       task('Late', { timeEntries: [running('2026-10-01T00:45Z')] }),
-      task('Concurrent', { timeEntries: [running('2026-10-01T01:00Z')] }),
+      task('Completed while running', {
+        status: 'done',
+        statusSymbol: 'x',
+        timeEntries: [running('2026-10-01T01:00Z')],
+      }),
     ],
     { period: 'today', nowMs: Date.parse('2026-10-01T01:30Z') },
   );

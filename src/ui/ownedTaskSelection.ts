@@ -5,7 +5,6 @@ import {
   normalizeCommentText,
   sameTaskNodeRef,
   sameTaskTreeWithOwnedChanges,
-  type CompletionTrackingWitness,
   type SubtaskSnapshot,
   type TaskCommand,
   type TaskCommentSnapshot,
@@ -644,62 +643,4 @@ function rebuildCommentSelection(
   )
     return undefined;
   return follow(current, paths.selectedPath, false);
-}
-
-/** Accept only the exact application-witnessed timer step of a still-pending completed status command. */
-export function proveOwnedCompletionFollowUp(
-  current: TaskSnapshot,
-  selection: readonly TaskSelectionNode[],
-  context: {
-    readonly original: readonly TaskSelectionNode[];
-    readonly command: TaskCommand;
-    readonly witness: CompletionTrackingWitness | undefined;
-  },
-): OwnedTaskSelectionProof | undefined {
-  const { original, command, witness } = context;
-  if (
-    (command.type !== 'set-status' && command.type !== 'toggle-completion') ||
-    witness === undefined
-  )
-    return undefined;
-  const paths = completionFollowUpPaths(current, selection, {
-    original,
-    target: command.target,
-    witness,
-  });
-  if (paths === undefined) return undefined;
-  if (
-    !sameTaskTreeWithOwnedChanges(paths.before, current, paths.editedPath, {
-      fields: new Set(['timeEntries']),
-      tracking: witness,
-    })
-  )
-    return undefined;
-  const rebuilt = follow(current, paths.selectedPath, false);
-  return rebuilt === undefined
-    ? undefined
-    : indexSelectionProof(current, paths.before, command, rebuilt);
-}
-
-function completionFollowUpPaths(
-  current: TaskSnapshot,
-  selection: readonly TaskSelectionNode[],
-  context: {
-    readonly original: readonly TaskSelectionNode[];
-    readonly target: TaskNodeRef;
-    readonly witness: CompletionTrackingWitness;
-  },
-): ReturnType<typeof selectionPaths> {
-  const { original, target, witness } = context;
-  const initial = original[0];
-  if (initial === undefined || !('source' in initial)) return undefined;
-  const targetPath = childPath(initial, target, false);
-  const paths = selectionPaths(current, selection, witness.entry.parent, false);
-  if (
-    paths === undefined ||
-    targetPath?.every((index, position) => paths.editedPath[position] === index) !== true
-  )
-    return undefined;
-  const completed = follow(paths.before, targetPath, false)?.[targetPath.length];
-  return ['done', 'cancelled'].includes(completed?.status ?? '') ? paths : undefined;
 }

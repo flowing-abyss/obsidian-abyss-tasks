@@ -757,29 +757,82 @@ it('withholds actions that depend on a failed native prerequisite while applying
   expect(f.store.state.rules.map((r) => r.runCount)).toEqual([0, 0, 1]);
   expect(f.runtime.status.report.issues.map((i) => i.message)).toContain('Save failed');
 });
-it('counts a confirmed status change even if closing its timer fails', async () => {
-  const f = await fixture({ 'Tasks.md': '- [ ] Finish\n  - 2026-08-01T10:00:00+00:00 →' }, false);
-  const write = f.h.app.vault.process.bind(f.h.app.vault);
-  vi.spyOn(f.h.app.vault, 'process')
-    .mockImplementationOnce(write)
-    .mockRejectedValueOnce(Error('Disk full'));
-  const subject = expectDefined(ruleExamples[0]);
+it('keeps timers through a rule status change and pauses only matching occurrences when a stop rule is enabled', async () => {
+  const started = '2026-08-01T10:00:00+00:00';
+  const child = `  - [ ] Child\n    - ${started} →\n`;
+  const other = `- [ ] Other\n  - ${started} →\n`;
+  const f = await fixture({ 'Tasks.md': `- [ ] Finish\n  - ${started} →\n${child}${other}` });
+  const base = expectDefined(ruleExamples[0]);
   await f.enable({
-    ...subject,
+    ...base,
+    id: 'finish',
     when: {
-      ...subject.when,
+      ...base.when,
       children: [{ kind: 'predicate', id: 'p', field: 'title', op: 'equals', value: 'Finish' }],
     },
     then: [{ id: 'a', kind: 'setStatus', target: 'self', value: 'x' }],
   });
-  f.makeReady();
-  const report = await f.runtime.runAll();
-  expect(await f.h.read('Tasks.md')).toContain('[x] Finish');
-  expect(report.issues[0]?.message).toContain('timer');
-  expect(report.changed).toBe(1);
-  expect(f.store.state.rules[0]?.runCount).toBe(1);
+  await f.runtime.idle();
+  const finished = '- [x] Finish ✅ 2026-08-01\n';
+  expect(await f.h.read('Tasks.md')).toBe(`${finished}  - ${started} →\n${child}${other}`);
+  expect(f.h.index.activeEntries()).toHaveLength(3);
+  await f.enable({
+    ...base,
+    id: 'pause',
+    when: {
+      ...base.when,
+      children: [{ kind: 'predicate', id: 'done', field: 'status', op: 'equals', value: 'x' }],
+    },
+    then: [{ id: 'stop', kind: 'stopTimer' }],
+  });
+  await f.runtime.idle();
+  expect(await f.h.read('Tasks.md')).toBe(
+    `${finished}  - ${started} → 2026-08-01T12:00:00+00:00\n${child}${other}`,
+  );
+  expect(f.h.index.activeEntries()).toHaveLength(2);
+  expect(f.store.state.rules.map((r) => r.runCount)).toEqual([1, 1]);
   expect((await f.runtime.runAll()).changed).toBe(0);
 });
+
+it.each(['checkbox', 'Markdown'] as const)(
+  'runs an enabled stop rule when a %s edit completes one tracked task',
+  async (edit) => {
+    const started = '2026-08-01T10:00:00+00:00';
+    const later = `- [ ] Other\n  - ${started} →\n`;
+    const source = `- [ ] First\n  - ${started} →\n${later}`;
+    const f = await fixture({ 'Tasks.md': source });
+    const base = expectDefined(ruleExamples[0]);
+    await f.enable({
+      ...base,
+      id: 'pause-done',
+      when: {
+        ...base.when,
+        children: [
+          { kind: 'predicate', id: 'is-done', field: 'category', op: 'equals', value: 'done' },
+        ],
+      },
+      then: [{ id: 'stop', kind: 'stopTimer' }],
+    });
+    await f.runtime.idle();
+    expect(f.store.state.rules[0]?.runCount).toBe(0);
+    if (edit === 'Markdown')
+      await f.h.external('Tasks.md', source.replace('[ ] First', '[x] First'));
+    else {
+      const first = expectDefined(f.h.index.list().find((task) => task.title === 'First'));
+      await f.h.service.execute({
+        type: 'toggle-completion',
+        target: { type: 'task', ref: first.ref },
+      });
+    }
+    await f.runtime.idle();
+    const stamp = edit === 'checkbox' ? ' ✅ 2026-08-01' : '';
+    expect(await f.h.read('Tasks.md')).toBe(
+      `- [x] First${stamp}\n  - ${started} → 2026-08-01T12:00:00+00:00\n${later}`,
+    );
+    expect(f.h.index.activeEntries().map((entry) => entry.title)).toEqual(['Other']);
+    expect(f.store.state.rules[0]?.runCount).toBe(1);
+  },
+);
 
 it('drops an obsolete worker result after another editor disables the rule', async () => {
   const f = await fixture({ 'Tasks.md': '- [ ] прочитать книгу' });

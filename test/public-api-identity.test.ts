@@ -212,7 +212,7 @@ it('reserves capacity through unrelated projections and claims an unproven disti
   expect(registry.reserveNext()).toMatchObject({ ok: false, error: { code: 'RESOURCE_LIMIT' } });
 });
 
-it('reuses a reentrant next projection after witnessed timer shifts and releases reserved capacity', async () => {
+it('reuses a reentrant next projection and releases reserved capacity when the original keeps its timer', async () => {
   const { h, registry } = await setup(
     '- [ ] root\n  - [ ] Repeat 🔁 every day 🛫 2026-08-01\n    - 2026-08-01T11:59:59+00:00 →\n',
     4,
@@ -231,12 +231,8 @@ it('reuses a reentrant next projection after witnessed timer shifts and releases
   if (result.type !== 'result' || result.occurrences.next === undefined)
     throw new Error('Missing next');
   expect(reentrant).toBeDefined();
-  expect(result.followUp).toMatchObject({
-    discardedShortEntry: true,
-    closed: 1,
-    state: 'complete',
-  });
-  expect(result.occurrences.next.current).not.toEqual(result.occurrences.next.origin);
+  expect(await h.read('secret.md')).toContain('2026-08-01T11:59:59+00:00 →\n');
+  expect(result.occurrences.next.current).toEqual(result.occurrences.next.origin);
   const claimed = registry.claimNext(reservation, result.occurrences.next);
   expect(claimed.target).toBe(reentrant);
   expect(claimed.target).not.toBe(original.target);

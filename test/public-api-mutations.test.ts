@@ -99,7 +99,7 @@ it.each([false, true])('reports selected deletion, nested=%s', async (nested) =>
   expect(await h.read('a.md')).not.toContain(nested ? 'Child' : 'Task');
 });
 it.each(['before', 'after'] as const)(
-  'hydrates final nested recurrence identities after timer offsets (%s)',
+  'hydrates both nested recurrence identities while active timers stay with the completed occurrence (%s)',
   async (placement) => {
     const { h, client } = await setup(
       '- [ ] Root\n  - [ ] Repeat 🔁 every day 📅 2026-08-01\n    - 2026-08-01T11:59:30Z →\n    - [ ] Child\n      - 2026-08-01T11:00:00Z →\n',
@@ -114,7 +114,7 @@ it.each(['before', 'after'] as const)(
         snapshots: 'complete',
         original: { target: input.target, state: 'retained', task: { status: 'done' } },
         next: { task: { status: 'open' } },
-        warnings: [{ code: 'TRACKING_ENTRY_DISCARDED' }],
+        warnings: [],
       },
     });
     if (!result.ok || result.receipt.next === undefined) throw new Error('Missing recurrence');
@@ -128,7 +128,12 @@ it.each(['before', 'after'] as const)(
       value: result.receipt.next.task,
     });
     expect(await client.tasks.complete(input)).toEqual(result);
-    expect(await h.read('a.md')).not.toContain('11:59:30');
+    expect(
+      h.index
+        .activeEntries()
+        .map((entry) => entry.title)
+        .sort((a, b) => a.localeCompare(b)),
+    ).toEqual(['Child', 'Repeat']);
   },
 );
 it.each(['keep', 'delete'])(
@@ -150,39 +155,6 @@ it.each(['keep', 'delete'])(
     });
   },
 );
-it.each(['partial', 'unknown'] as const)(
-  'preserves committed status when tracking is %s',
-  async (failure) => {
-    const { h, client } = await setup('- [ ] Task\n  - 2026-08-01T11:00:00Z →\n');
-    const input = request(await task(client));
-    const process = h.app.vault.process.bind(h.app.vault);
-    let calls = 0;
-    vi.spyOn(h.app.vault, 'process').mockImplementation(async (file, fn, options) => {
-      if (++calls === 2) {
-        if (failure === 'unknown') throw new Error('secret vault text');
-        await h.external('a.md', (await h.read('a.md')).replace('Task', 'External'));
-      }
-      return process(file, fn, options);
-    });
-    const result = await client.tasks.complete(input);
-    expect(result).toMatchObject({
-      ok: true,
-      receipt: {
-        effects: 'partial',
-        original: { state: 'retained' },
-        warnings: expect.arrayContaining([
-          {
-            code: failure === 'unknown' ? 'TRACKING_UNKNOWN' : 'TRACKING_INCOMPLETE',
-            message: expect.any(String) as unknown,
-          },
-        ]) as unknown,
-      },
-    });
-    expect(JSON.stringify(result)).not.toContain('secret vault text');
-    if (failure === 'partial') expect(result.receipt?.original.task).toBeUndefined();
-  },
-);
-
 it('rejects old revisions after effective semantics change before reserving work', async () => {
   const { h, client } = await setup('- [ ] Task\n');
   const input = request(await task(client));

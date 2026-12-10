@@ -137,7 +137,6 @@ import {
 } from './taskRetryPolicy';
 import type { TaskReadProjectionApi } from './TaskSearchApi';
 import type {
-  CompletionFollowUpDetails,
   TaskStatusMutationApi,
   TaskStatusMutationOutcome,
   TaskStatusMutationRequest,
@@ -147,45 +146,6 @@ import type {
 } from './TaskStatusMutationApi';
 import { withTaskWriteCheck, type TaskWriteCheck } from './TaskWriteCheck';
 import { TimeTrackingService } from './TimeTrackingService';
-
-function runningEntryCount(node: TaskSnapshot | SubtaskSnapshot): number {
-  return (
-    node.timeEntries.filter((entry) => entry.state === 'running').length +
-    node.subtasks.reduce((count, child) => count + runningEntryCount(child), 0)
-  );
-}
-
-function pendingCompletionTracking(
-  request: TaskStatusMutationRequest,
-  prepared: PreparedMutation,
-): CompletionFollowUpDetails | undefined {
-  if (prepared.validateCurrent === undefined || !('atom' in prepared.clock)) return undefined;
-  const current = snapshotForTarget(request.root, request.target);
-  const unclosed = current === undefined ? 0 : runningEntryCount(current);
-  return unclosed > 0
-    ? { closed: 0, unclosed, discardedShortEntry: false, state: 'partial' }
-    : undefined;
-}
-
-function trackingAfterDispatch(
-  result: TaskCommandResult,
-  pending: CompletionFollowUpDetails | undefined,
-): CompletionFollowUpDetails | undefined {
-  // Once a successful dispatch starts the pass, an unexpected exception cannot establish
-  // timer effects. A failed dispatch instead leaves required tracking known to be skipped.
-  return result.type === 'ok' && result.changed && pending !== undefined
-    ? { ...pending, state: 'unknown' }
-    : pending;
-}
-
-function confirmedPendingTracking(
-  lease: TaskStatusReadLease,
-  pending: CompletionFollowUpDetails | undefined,
-): CompletionFollowUpDetails | undefined {
-  // A removed original has no remaining completion subtree to close. Unknown main writes
-  // cannot establish that the captured completion plan became applicable.
-  return lease.occurrences().original.state === 'retained' ? pending : undefined;
-}
 
 function uniqueInOrder(values: readonly string[]): string[] {
   const seen = new Set<string>();
@@ -313,12 +273,6 @@ type PreparedTaskCommand =
   | { readonly command: TaskEditCommand }
   | { readonly recurrence: RecurrenceCompletionRequest }
   | { readonly result: TaskCommandResult };
-interface StrictTrackingContext {
-  readonly lease: TaskStatusReadLease;
-  readonly settings: TaskBehaviorSettings;
-  readonly reading: ClockReading | { readonly localDate: ClockReading['localDate'] };
-}
-
 interface RecentOutcome {
   readonly task: TaskSnapshot;
   readonly permittedTarget?: TaskNodeRef;
@@ -1105,65 +1059,22 @@ export class TaskApplicationService
     request: TaskStatusMutationRequest,
     lease: TaskStatusReadLease,
   ): Promise<TaskStatusMutationOutcome> {
-    let pendingTracking: CompletionFollowUpDetails | undefined;
     try {
       const prepared = this.prepareStrictStatus_abyssPrivate(request, lease);
       if ('type' in prepared) return prepared;
       const strict: { rejection?: TaskStrictStatusFailure } = {};
-      const completionConfirmed = prepared.validateCurrent !== undefined;
-      pendingTracking = pendingCompletionTracking(request, prepared);
       const result = await this.dispatchPrepared_abyssPrivate(prepared, undefined, strict);
       if (strict.rejection !== undefined) return { type: 'rejected', reason: strict.rejection };
       if (result.type === 'io-error' && result.contentState === 'unknown') lease.markMainUnknown();
-      pendingTracking = trackingAfterDispatch(result, pendingTracking);
-      const followUp =
-        result.type === 'io-error' && result.contentState === 'unknown'
-          ? confirmedPendingTracking(lease, pendingTracking)
-          : await this.closeStrictTracking_abyssPrivate(request, result, {
-              lease,
-              settings: prepared.settings,
-              reading: prepared.clock,
-              completionConfirmed,
-            });
-      return {
-        type: 'result',
-        result,
-        occurrences: lease.occurrences(),
-        ...(followUp === undefined ? {} : { followUp }),
-      };
+      return { type: 'result', result, occurrences: lease.occurrences() };
     } catch {
       lease.markMainUnknown();
-      const followUp = confirmedPendingTracking(lease, pendingTracking);
       return {
         type: 'result',
         result: { type: 'io-error', cause: 'repository-error', contentState: 'unknown' },
         occurrences: lease.occurrences(),
-        ...(followUp === undefined ? {} : { followUp }),
       };
     }
-  }
-
-  private async closeStrictTracking_abyssPrivate(
-    request: TaskStatusMutationRequest,
-    result: TaskCommandResult,
-    context: StrictTrackingContext & { readonly completionConfirmed: boolean },
-  ): Promise<CompletionFollowUpDetails | undefined> {
-    if (result.type !== 'ok' || !result.changed || !('atom' in context.reading)) return undefined;
-    const outcome = result.outcome;
-    if (outcome.type !== 'task' && outcome.type !== 'recurrence') return undefined;
-    const follow =
-      outcome.type === 'task' ? { root: outcome.task, target: request.target } : outcome.completed;
-    if (follow === undefined) return undefined;
-    return await this.tracking_abyssPrivate.closeAfterCompletion(
-      follow.root,
-      follow.target,
-      context.reading,
-      {
-        edit: (command) => this.executeTrackingEdit_abyssPrivate(command, context),
-        stopOnFailure: true,
-        completionConfirmed: context.completionConfirmed,
-      },
-    );
   }
 
   async execute(
@@ -1253,10 +1164,7 @@ export class TaskApplicationService
   /** Writes one internal tracking edit through the resolution, retry and outcome path of a command. */
   private async executeTrackingEdit_abyssPrivate(
     command: TaskEditCommand,
-    strictContext?: StrictTrackingContext,
   ): Promise<TaskCommandResult> {
-    if (strictContext !== undefined)
-      return await this.executeStrictTrackingEdit_abyssPrivate(command, strictContext);
     const settings = snapshotBehaviorSettings(this.behaviorSettings_abyssPrivate);
     const reading = captureClock(this.clock_abyssPrivate);
     const targetBase = taskEditMutationTarget(command);
@@ -1281,58 +1189,6 @@ export class TaskApplicationService
       settings,
       retry: retryPolicy(command),
     });
-  }
-
-  private async executeStrictTrackingEdit_abyssPrivate(
-    command: TaskEditCommand,
-    context: StrictTrackingContext,
-  ): Promise<TaskCommandResult> {
-    if (context.lease.failure() !== undefined) return invalidTaskTarget('target');
-    const target = taskMutationNodeRef(taskEditMutationTarget(command));
-    const resolution = this.queries.resolve(rootRefOf(target));
-    if (resolution.type !== 'exact') return invalidTaskTarget('target');
-    const root = resolution.task;
-    return await this.dispatchPrepared_abyssPrivate({
-      repositoryRequest: {
-        command,
-        baseRoot: root,
-        baseTarget: target,
-        reconciliation: { observed: root },
-        strictStatus: context.lease.guard(root, target),
-      },
-      base: root,
-      targetBase: target,
-      clock: context.reading,
-      settings: context.settings,
-      retry: 'never',
-    });
-  }
-
-  /**
-   * Closes the entries a completed node was still tracking, as a follow-up write with the same
-   * clock reading. The status command keeps its own result apart from one note: a session the
-   * follow-up dropped for being under a minute is said so on the outcome, because the reader would
-   * otherwise see the line vanish without a word. A failed follow-up only reports to diagnostics
-   * and leaves the running entry visible for repair.
-   */
-  private async closeTrackingAfterCompletion_abyssPrivate(
-    command: EditableTaskCommand,
-    result: TaskCommandResult,
-    reading: ClockReading | { readonly localDate: ClockReading['localDate'] },
-  ): Promise<TaskCommandResult> {
-    if (!isStatusCommand(command) || result.type !== 'ok' || !('atom' in reading)) return result;
-    const outcome = result.outcome;
-    if (outcome.type !== 'task' && outcome.type !== 'recurrence') return result;
-    const follow =
-      outcome.type === 'task' ? { root: outcome.task, target: command.target } : outcome.completed;
-    if (follow === undefined) return result;
-    const closed = await this.tracking_abyssPrivate.closeAfterCompletion(
-      follow.root,
-      follow.target,
-      reading,
-    );
-    if (!closed.discardedShortEntry) return result;
-    return { ...result, outcome: { ...outcome, discardedShortEntry: true } };
   }
 
   private async createDependencySubtask_abyssPrivate(
@@ -1429,18 +1285,16 @@ export class TaskApplicationService
         'recurrence' in preparedCommand ? 'exact-target' : retryPolicy(preparedCommand.command),
       ...(validateCurrent === undefined ? {} : { validateCurrent }),
     };
-    // A completion validation means the command lands on done or cancelled, which is exactly when
-    // the tracking follow-up belongs inside the same serialized mutation.
+    // A queued dependency edit may have changed which tasks block completion.
     if (validateCurrent !== undefined && !serialized) {
-      return await this.dependencies_abyssPrivate.serializeMutation(async (queued) => {
-        const result = queued
+      return await this.dependencies_abyssPrivate.serializeMutation(async (queued) =>
+        queued
           ? await this.executeExistingCommand_abyssPrivate(command, settings, reading, {
               serialized: true,
               options,
             })
-          : await this.dispatchPrepared_abyssPrivate(prepared, options);
-        return await this.closeTrackingAfterCompletion_abyssPrivate(command, result, reading);
-      });
+          : await this.dispatchPrepared_abyssPrivate(prepared, options),
+      );
     }
     return await this.dispatchPrepared_abyssPrivate(prepared, options);
   }

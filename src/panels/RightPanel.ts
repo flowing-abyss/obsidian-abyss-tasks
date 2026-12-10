@@ -29,7 +29,6 @@ import {
   type CommentRef,
   type CommentTimeContext,
   type CommentTimeContextProvider,
-  type CompletionTrackingWitness,
   type CreateDependencySubtaskCommand,
   type DependencyDirection,
   type LocalDate,
@@ -53,7 +52,6 @@ import { type DependencyPickerCommitResult } from '../ui/dependencySearch';
 import { createInlineTaskUndo, type InlineUndoPosition } from '../ui/inlineTaskUndo';
 import { InteractionRegistry, type InteractionOwnershipPort } from '../ui/interactionOwnership';
 import {
-  proveOwnedCompletionFollowUp,
   proveOwnedTaskSelection,
   rebuildOwnedTaskSelection,
   taskNodeOccurrencePath,
@@ -608,8 +606,6 @@ export class RightPanel {
         ? this.planningSurfaces_abyssPrivate.planningFocusKeys()
         : undefined;
       this.advanceSelectionEpoch_abyssPrivate(sameSelection, continuesOwnedSelection);
-      if (this.isCompletionSubmission_abyssPrivate(owned) && owned !== undefined)
-        owned.epoch = this.selectionEpoch_abyssPrivate;
       this.render_abyssPrivate(statusFocus, controls);
     });
     const offHistory = this.state_abyssPrivate.onCommit((changed) => {
@@ -909,47 +905,20 @@ export class RightPanel {
     };
   }
 
-  private isCompletionSubmission_abyssPrivate(submitted: SubmittedDraft | undefined): boolean {
-    return (
-      submitted?.command?.type === 'set-status' || submitted?.command?.type === 'toggle-completion'
-    );
-  }
-
-  ownedRefForCompletionFollowUp(
-    current: TaskSnapshot,
-    stack: readonly TaskLike[],
-    witness: CompletionTrackingWitness | undefined,
-  ): TaskRef | undefined {
-    if (witness === undefined || !sameTaskRef(witness.after, current.ref)) return undefined;
-    const submitted = this.submissionForOwnedTransition_abyssPrivate(witness.before, stack);
-    if (submitted?.consumed !== true || !this.isCompletionSubmission_abyssPrivate(submitted))
-      return undefined;
-    return this.selectionForOwnedTransition(witness.before, current, stack, witness) === undefined
-      ? undefined
-      : witness.before;
-  }
-
   selectionForOwnedTransition(
     consumedRef: TaskRef | undefined,
     current: TaskSnapshot,
     stack: readonly TaskLike[],
-    witness?: CompletionTrackingWitness,
   ): TaskLike[] | undefined {
     if (consumedRef === undefined) return undefined;
     const submitted = this.submissionForOwnedTransition_abyssPrivate(consumedRef, stack);
     if (submitted?.command === undefined) return undefined;
-    const proof = submitted.consumed
-      ? proveOwnedCompletionFollowUp(current, stack, {
-          original: submitted.selection,
-          command: submitted.command,
-          witness,
-        })
-      : proveOwnedTaskSelection(
-          current,
-          submitted.selection,
-          submitted.command,
-          submitted.creationPolicy,
-        );
+    const proof = proveOwnedTaskSelection(
+      current,
+      submitted.selection,
+      submitted.command,
+      submitted.creationPolicy,
+    );
     if (proof !== undefined) {
       submitted.proof = proof;
       submitted.successorSelection = proof.selection;
@@ -964,11 +933,15 @@ export class RightPanel {
     const submitted = [...this.submittedDrafts_abyssPrivate.values()].find((candidate) =>
       candidate.rootAliases.some((alias) => sameTaskRef(alias, consumedRef)),
     );
-    if (submitted?.command === undefined || submitted.epoch !== this.selectionEpoch_abyssPrivate)
-      return undefined;
-    const basis = submitted.consumed ? submitted.successorSelection : submitted.selection;
     if (
-      stack.length !== basis?.length ||
+      submitted?.command === undefined ||
+      submitted.consumed ||
+      submitted.epoch !== this.selectionEpoch_abyssPrivate
+    )
+      return undefined;
+    const basis = submitted.selection;
+    if (
+      stack.length !== basis.length ||
       !stack.every((node, index) => {
         const previous = basis[index];
         return previous !== undefined && sameTaskNodeRef(taskNodeRef(node), taskNodeRef(previous));
@@ -991,11 +964,7 @@ export class RightPanel {
     if (!submitted.rootAliases.some((alias) => sameTaskRef(alias, successorRef))) {
       submitted.rootAliases.push({ ...successorRef });
     }
-    if (submitted.consumed) {
-      if (this.isCompletionSubmission_abyssPrivate(submitted))
-        this.captureOwnedConvergence_abyssPrivate(submitted);
-      return this.mapOwnedDraftBundle_abyssPrivate(bundle, submitted.proof);
-    }
+    if (submitted.consumed) return this.mapOwnedDraftBundle_abyssPrivate(bundle, submitted.proof);
     submitted.consumed = true;
     this.captureUndoConvergence_abyssPrivate(submitted);
     this.captureOwnedConvergence_abyssPrivate(submitted);

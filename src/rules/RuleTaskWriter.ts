@@ -70,10 +70,7 @@ function statusOutcome(status: TaskStatusMutationOutcome): RuleWriteOutcome {
           : 'skipped',
       message: status.reason,
     };
-  const main = outcome(status.result);
-  if (status.followUp !== undefined && status.followUp.state !== 'complete')
-    return { ...main, message: 'Check the task status and its remaining timer entries.' };
-  return main;
+  return outcome(status.result);
 }
 
 function field<T, V>(after: T | null, parse: (value: T) => V): FieldUpdate<V> {

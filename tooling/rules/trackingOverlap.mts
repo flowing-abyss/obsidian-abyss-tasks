@@ -8,6 +8,7 @@ import { click, ensure, named, panel, pause, press, shown, waitFor } from './ui/
 const alpha = 'QA tracked alpha';
 const bravo = 'QA tracked bravo';
 const ruleId = 'qa-track-in-progress';
+const stopRuleId = 'qa-pause-completed';
 const minute = 60_000;
 
 function stamp(ms: number): string {
@@ -135,10 +136,15 @@ async function capture(cfg: Config, name: string, element: HTMLElement) {
   });
 }
 
-function rule(filePath: string): RuleDefinition {
+function openEntries(markdown: string): string[] {
+  return markdown.split('\n').filter((line) => line.endsWith(' →'));
+}
+
+function rule(filePath: string, action: 'startTimer' | 'stopTimer'): RuleDefinition {
+  const start = action === 'startTimer';
   return {
-    id: ruleId,
-    name: 'QA track work in progress',
+    id: start ? ruleId : stopRuleId,
+    name: start ? 'QA track work in progress' : 'QA pause completed tasks',
     when: {
       id: 'when',
       kind: 'group',
@@ -146,15 +152,15 @@ function rule(filePath: string): RuleDefinition {
       children: [
         { id: 'file', kind: 'predicate', field: 'filePath', op: 'equals', value: filePath },
         {
-          id: 'progress',
+          id: 'status',
           kind: 'predicate',
           field: 'category',
           op: 'equals',
-          value: 'in-progress',
+          value: start ? 'in-progress' : 'done',
         },
       ],
     },
-    then: [{ id: 'start', kind: 'startTimer' }],
+    then: [{ id: 'timer', kind: action }],
   };
 }
 async function rulesAndRail(cfg: Config, filePath: string) {
@@ -166,10 +172,6 @@ async function rulesAndRail(cfg: Config, filePath: string) {
     statuses.find((s) => s.type === 'in-progress'),
     'In-progress status',
   ).symbol;
-  const done = requireValue(
-    statuses.find((s) => s.type === 'done'),
-    'Done status',
-  ).symbol;
   const note = await application.vault.create(
     filePath,
     `- [${progress}] ${alpha}\n- [${progress}] ${bravo}\n`,
@@ -178,7 +180,7 @@ async function rulesAndRail(cfg: Config, filePath: string) {
     () => p.tasks.queries.list({ filePath }).length === 2,
     'both fixture tasks indexed',
   );
-  const entry = await store.addRule(rule(filePath));
+  const entry = await store.addRule(rule(filePath, 'startTimer'));
   const observer = observeWorkers();
   try {
     await store.setEnabled(ruleId, entry.revision, true);
@@ -194,10 +196,8 @@ async function rulesAndRail(cfg: Config, filePath: string) {
     );
     ensure(observer.plans.includes(2), 'No native worker returned two timer starts');
     const before = await application.vault.read(note);
-    ensure(
-      (before.match(/ →$/gmu) ?? []).length === 2,
-      'Expected exactly two open Markdown entries',
-    );
+    const started = openEntries(before);
+    ensure(started.length === 2, 'Expected exactly two open Markdown entries');
     ensure(application.commands.executeCommandById('abyss-tasks:open-panel'), 'Open panel command');
     await press('Rules');
     const counter = () => panel().querySelector('[data-rule-count="' + ruleId + '"]')?.textContent;
@@ -229,19 +229,41 @@ async function rulesAndRail(cfg: Config, filePath: string) {
       'Alpha task',
     );
     await p.tasks.execute({
-      type: 'set-status',
+      type: 'toggle-completion',
       target: { type: 'task', ref: first.ref },
-      symbol: done,
     });
     await waitFor(
       () =>
         p.tasks.queries
           .list({ filePath })
           .some((task) => task.title === alpha && task.status === 'done') &&
-        activeLabels().join() === bravo,
-      'completion closes only Alpha',
+        activeLabels().join() === [alpha, bravo].join(),
+      'both timers still running after completing Alpha',
     );
     await runtime.idle();
+    const remainingAfterCompletion = activeLabels();
+    const afterCompletion = await application.vault.read(note);
+    ensure(
+      JSON.stringify(openEntries(afterCompletion)) === JSON.stringify(started),
+      'Completing Alpha changed its running time entries',
+    );
+    await capture(cfg, 'running-after-completion', await showBoth());
+    await toggleList();
+    const stop = await store.addRule(rule(filePath, 'stopTimer'));
+    await store.setEnabled(stopRuleId, stop.revision, true);
+    await runtime.idle();
+    await waitFor(
+      () =>
+        activeLabels().join() === bravo &&
+        store.state.rules.find((r) => r.definition.id === stopRuleId)?.runCount === 1,
+      'the stop rule pauses only the completed task',
+    );
+    const remainingAfterRuleStop = activeLabels();
+    const afterRuleStop = await application.vault.read(note);
+    ensure(
+      JSON.stringify(openEntries(afterRuleStop)) === JSON.stringify(started.slice(1)),
+      'Expected one open Markdown entry after the stop rule',
+    );
     await store.setEnabled(ruleId, current().revision, false);
     await runtime.idle();
     await toggleList();
@@ -257,13 +279,18 @@ async function rulesAndRail(cfg: Config, filePath: string) {
       workerPlannedStarts: observer.plans,
       counterAfterEnabling: 2,
       counterAfterRunAll: current().runCount,
-      remainingAfterCompletion: [bravo],
+      remainingAfterCompletion,
+      remainingAfterRuleStop,
+      afterCompletion,
+      afterRuleStop,
       remainingAfterRailPause: activeLabels(),
     };
   } finally {
     observer.restore();
-    const remaining = store.state.rules.find((r) => r.definition.id === ruleId);
-    if (remaining) await store.removeRule(ruleId, remaining.revision);
+    for (const id of [ruleId, stopRuleId]) {
+      const remaining = store.state.rules.find((r) => r.definition.id === id);
+      if (remaining) await store.removeRule(id, remaining.revision);
+    }
     await runtime.idle();
     await application.vault.delete(note);
     await waitFor(

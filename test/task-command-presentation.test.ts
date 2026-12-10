@@ -455,16 +455,8 @@ describe('task command result presentation', () => {
 
   it.each([
     ['task', { type: 'task', task: {} as never, discardedShortEntry: true }],
-    [
-      'recurrence',
-      {
-        type: 'recurrence',
-        active: { root: {} as never, target: {} as never },
-        completed: { root: {} as never, target: {} as never },
-        discardedShortEntry: true,
-      },
-    ],
-  ] as const)('says a %s completion dropped a session under a minute', (_type, outcome) => {
+    ['stopped', { type: 'stopped', discardedShortEntry: true }],
+  ] as const)('reports a short entry discarded by a %s outcome', (_type, outcome) => {
     presentTaskCommandResult({ type: 'ok', changed: true, outcome });
 
     expect(noticeCalls()).toEqual([['Tracking under a minute was not saved']]);

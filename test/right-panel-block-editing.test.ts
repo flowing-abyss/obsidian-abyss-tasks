@@ -4,7 +4,6 @@ import { AppState } from '../src/app/AppState';
 import { RightPanel } from '../src/panels/RightPanel';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import type {
-  CompletionTrackingWitness,
   SubtaskSnapshot,
   TaskApplicationApi,
   TaskCommandResult,
@@ -3387,7 +3386,7 @@ describe('owned tracked completion publications', () => {
   it.each(
     ['Owner', 'Leaf'].flatMap((selected) => [false, true].map((short) => ({ selected, short }))),
   )(
-    'keeps selected $selected controls through status and timer close publications (short=$short)',
+    'keeps the selected $selected controls and both timers after completion (short=$short)',
     async ({ selected, short }) => {
       const h = await inspectorHarness(
         `- [ ] Root\n  - [ ] Owner\n    - [ ] Leaf\n      - 2026-09-05T11:00:00Z → 2026-09-05T11:01:00Z\n      - 2026-09-05T${short ? '11:59:30' : '11:58:00'}Z →\n  - [ ] Neighbor\n    - 2026-09-05T11:55:00Z →`,
@@ -3406,14 +3405,15 @@ describe('owned tracked completion publications', () => {
         await call<Promise<void>>(h.panel, 'toggleTaskLike', leaf);
         await flushMicrotasks(30);
         expect(h.node('Leaf').node.status).toBe('done');
-        expect(h.node('Leaf').node.timeEntries.map((entry) => entry.state)).toEqual(
-          short ? ['closed'] : ['closed', 'closed'],
-        );
+        expect(h.node('Leaf').node.timeEntries.map((entry) => entry.state)).toEqual([
+          'closed',
+          'running',
+        ]);
         expect(h.node('Neighbor').node.timeEntries[0]?.state).toBe('running');
         expect(h.state.get('taskStack').map((node) => node.title)).toEqual(
           selected === 'Owner' ? ['Root', 'Owner'] : ['Root', 'Owner', 'Leaf'],
         );
-        expect(observations.length).toBeGreaterThanOrEqual(2);
+        expect(observations.length).toBeGreaterThan(0);
         expect(observations.every(Boolean)).toBe(true);
         expect(h.el.querySelector('.abyss-right-header')).toBe(header);
         expect(h.el.querySelector('.abyss-comment-input')).toBe(input);
@@ -3425,137 +3425,6 @@ describe('owned tracked completion publications', () => {
       }
     },
   );
-});
-
-it('retires completion follow-up ownership with newer selection and settled commands', async () => {
-  const h = await inspectorHarness(
-    '- [ ] Root\n  - [ ] Owner\n    - [ ] Leaf\n      - 2026-09-05T11:58:00Z →\n  - [ ] Neighbor',
-    'Owner',
-  );
-  const held = deferred<void>();
-  const execute = h.api.execute.bind(h.api);
-  vi.spyOn(h.api, 'execute').mockImplementation(async (command) => {
-    const result = await execute(command);
-    await held.promise;
-    return result;
-  });
-  let follow:
-    | {
-        witness: CompletionTrackingWitness;
-        current: TaskSnapshot;
-        stack: Array<TaskSnapshot | SubtaskSnapshot>;
-      }
-    | undefined;
-  const off = h.index.subscribe(() => {
-    const stack = h.state.get('taskStack');
-    const root = expectDefined(stack[0]);
-    const resolution = h.index.resolve((root as TaskSnapshot).ref);
-    if (resolution.type !== 'rebased' || resolution.evidence !== 'authority-transition') return;
-    const witness = resolution.basis.authorityTransition?.completionTracking;
-    if (witness !== undefined) {
-      follow = { witness, current: resolution.current, stack };
-      expect(
-        h.panel.ownedRefForCompletionFollowUp(resolution.current, stack, undefined),
-      ).toBeUndefined();
-      expect(
-        h.panel.ownedRefForCompletionFollowUp(resolution.current, stack, {
-          ...witness,
-          before: { ...witness.before, line: 99 },
-        }),
-      ).toBeUndefined();
-      expect(
-        h.panel.ownedRefForCompletionFollowUp(resolution.current, stack, {
-          ...witness,
-          entry: { ...witness.entry, originalMarkdown: 'forged' },
-        }),
-      ).toBeUndefined();
-      expect(h.panel.ownedRefForCompletionFollowUp(resolution.current, stack, witness)).toEqual(
-        witness.before,
-      );
-      return;
-    }
-    const owned = h.panel.selectionForOwnedTransition(
-      resolution.previous.ref,
-      resolution.current,
-      stack,
-    );
-    const draft = h.panel.captureDraftStateForOwnedTransition(
-      resolution.previous.ref,
-      resolution.current.ref,
-    );
-    h.state.updateInspectorSelection(expectDefined(owned));
-    h.panel.restoreDraftState(draft, resolution.current);
-  });
-  try {
-    const completion = call<Promise<void>>(h.panel, 'toggleTaskLike', h.node('Leaf').node);
-    await flushMicrotasks(30);
-    const captured = expectDefined(follow);
-    h.state.set('taskStack', [h.node('Root').root]);
-    expect(
-      h.panel.ownedRefForCompletionFollowUp(captured.current, captured.stack, captured.witness),
-    ).toBeUndefined();
-    held.resolve();
-    await completion;
-    expect(
-      h.panel.ownedRefForCompletionFollowUp(captured.current, captured.stack, captured.witness),
-    ).toBeUndefined();
-  } finally {
-    off();
-    held.resolve();
-    for (const cleanup of inspectorCleanups.splice(0)) cleanup();
-    vi.restoreAllMocks();
-  }
-});
-
-it('ordinary stop does not acquire completion follow-up evidence', async () => {
-  const h = await inspectorHarness('- [ ] Current\n  - 2026-09-05T11:58:00Z →');
-  const previous = expectDefined(h.index.list()[0]);
-  const evidence: unknown[] = [];
-  const off = h.index.subscribe(() => {
-    const resolution = h.index.resolve(previous.ref);
-    if (resolution.type === 'rebased')
-      evidence.push(resolution.basis.authorityTransition?.completionTracking);
-  });
-  try {
-    expect((await h.api.execute({ type: 'stop-tracking' })).type).toBe('ok');
-    expect(evidence.length).toBeGreaterThan(0);
-    expect(evidence.every((item) => item === undefined)).toBe(true);
-  } finally {
-    off();
-    for (const cleanup of inspectorCleanups.splice(0)) cleanup();
-  }
-});
-
-it('aborts completion witness staging when its source callback rejects', async () => {
-  const h = await inspectorHarness('- [ ] Current\n  - 2026-09-05T11:58:00Z →');
-  const process = h.app.vault.process.bind(h.app.vault);
-  vi.spyOn(h.app.vault, 'process').mockImplementation((file, transform, options) =>
-    process(
-      file,
-      (content) => {
-        const candidate = transform(content);
-        if (candidate.includes('→ 2026-09-05T12:00:00')) throw new Error('rejected close callback');
-        return candidate;
-      },
-      options,
-    ),
-  );
-  try {
-    const original = expectDefined(h.index.list()[0]);
-    await h.api.execute({ type: 'toggle-completion', target: { type: 'task', ref: original.ref } });
-    const content = await h.app.vault.read(h.file);
-    const current = expectDefined(h.index.installCommittedContent('tasks.md', content)[0]);
-    expect(current.status).toBe('done');
-    expect(current.timeEntries[0]?.state).toBe('running');
-    const resolution = h.index.resolve(current.ref);
-    expect(resolution.type).toBe('exact');
-    if (resolution.type === 'exact')
-      expect(resolution.basis.authorityTransition?.completionTracking).toBeUndefined();
-    expect(content).not.toContain('→ 2026-09-05T12:00:00');
-  } finally {
-    vi.restoreAllMocks();
-    for (const cleanup of inspectorCleanups.splice(0)) cleanup();
-  }
 });
 
 describe('transient inspector editor ownership', () => {

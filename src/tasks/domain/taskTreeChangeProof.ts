@@ -4,9 +4,6 @@ import {
   type CommentSource,
 } from './commentSource';
 import { matchesSubmittedChild, type TaskCreationProofPolicy } from './dependencySubtaskProof';
-import type { CompletionTrackingWitness } from './taskReconciliation';
-import { closeEntryLine, parseTimeEntryLine, type ParsedTimeEntry } from './timeEntry';
-import { MINIMUM_TRACKED_MS, type TimeEntrySnapshot } from './timeTracking';
 import { sameTaskNodeRef, type CommentRef, type SubtaskSnapshot, type TaskSnapshot } from './types';
 
 type Node = TaskSnapshot | SubtaskSnapshot;
@@ -76,7 +73,6 @@ export function sameTaskTreeWithOwnedChanges(
       readonly target: number;
       readonly placement: 'before' | 'after';
     };
-    readonly tracking?: CompletionTrackingWitness;
     readonly comment?: { readonly ref: CommentRef; readonly text?: string };
     readonly insertion?: {
       readonly type: 'add-subtask' | 'add-comment';
@@ -120,7 +116,6 @@ function validOwnedSource(
   change: Parameters<typeof sameTaskTreeWithOwnedChanges>[3],
 ): boolean {
   return (
-    validTracking(before, after, path, change.tracking) &&
     validInsertion(before, after, path, change.insertion) &&
     (path === undefined ||
       change.reorder === undefined ||
@@ -394,104 +389,4 @@ function replacementCommentLines(
       suffix = lines[at]?.endsWith('\r') === true ? '\r' : '';
     return `${line}${suffix}`;
   });
-}
-
-function validTracking(
-  before: Node,
-  after: Node,
-  path: readonly number[] | undefined,
-  witness: CompletionTrackingWitness | undefined,
-): boolean {
-  if (path === undefined || witness === undefined) return true;
-  const location = commentOwner(before, after, path);
-  if (location === undefined) return false;
-  const { owner, next, offset } = location;
-  const tracked = confirmedTracking(owner, witness);
-  if (tracked === undefined || !trackingSnapshotsMatch(owner, next, tracked, witness)) return false;
-  return trackingSourceMatches(before, after, { offset, entry: tracked.entry, witness });
-}
-
-interface ConfirmedTracking {
-  readonly index: number;
-  readonly entry: TimeEntrySnapshot & { readonly startMs: number };
-  readonly closed: string | undefined;
-  readonly parsed: ParsedTimeEntry;
-}
-function confirmedTracking(
-  owner: Node,
-  witness: CompletionTrackingWitness,
-): ConfirmedTracking | undefined {
-  const index = owner.timeEntries.findIndex(
-    (entry) =>
-      entry.relativeLine === witness.entry.relativeLine &&
-      entry.originalMarkdown === witness.entry.originalMarkdown,
-  );
-  const entry = owner.timeEntries[index];
-  if (entry?.state !== 'running' || entry.startMs === undefined) return undefined;
-  const closed = closeEntryLine(entry.originalMarkdown, witness.stamp);
-  const parsed = closed === undefined ? undefined : parseTimeEntryLine(closed, () => 0);
-  if (
-    parsed?.state !== 'closed' ||
-    parsed.startMs !== entry.startMs ||
-    !validCompletionReading(parsed, witness)
-  )
-    return undefined;
-  return { index, entry: { ...entry, startMs: entry.startMs }, closed, parsed };
-}
-
-function validCompletionReading(
-  parsed: ParsedTimeEntry,
-  witness: CompletionTrackingWitness,
-): boolean {
-  return (
-    Number.isSafeInteger(witness.endMs) &&
-    parsed.endMs === Math.floor(witness.endMs / 1000) * 1000 &&
-    witness.minimumMs === MINIMUM_TRACKED_MS
-  );
-}
-
-function trackingSnapshotsMatch(
-  owner: Node,
-  next: Node,
-  tracked: ConfirmedTracking,
-  witness: CompletionTrackingWitness,
-): boolean {
-  const { index, entry, closed, parsed } = tracked;
-  const discard = witness.disposition === 'discarded';
-  const shouldDiscard =
-    witness.endMs - entry.startMs < witness.minimumMs && (entry.tail ?? '') === '';
-  if (discard !== shouldDiscard) return false;
-  const expected = owner.timeEntries.flatMap((old, position) => {
-    if (position !== index) return [old];
-    return discard ? [] : [{ ...old, ...parsed, originalMarkdown: closed }];
-  });
-  return sameSnapshotValues(expected, next.timeEntries);
-}
-
-function trackingSourceMatches(
-  before: Node,
-  after: Node,
-  context: {
-    readonly offset: number;
-    readonly entry: ConfirmedTracking['entry'];
-    readonly witness: CompletionTrackingWitness;
-  },
-): boolean {
-  const { offset, entry, witness } = context;
-  const discard = witness.disposition === 'discarded';
-  const closed = closeEntryLine(entry.originalMarkdown, witness.stamp);
-  if (!('source' in before)) return true;
-  if (
-    !('source' in after) ||
-    !sameTaskNodeRef({ type: 'task', ref: before.ref }, { type: 'task', ref: witness.before }) ||
-    !sameTaskNodeRef({ type: 'task', ref: after.ref }, { type: 'task', ref: witness.after })
-  )
-    return false;
-  const lines = sourceBlock(before).split('\n');
-  const at = offset + entry.relativeLine;
-  if (lines[at] !== entry.originalMarkdown) return false;
-  lines.splice(at, 1, ...(discard ? [] : [closed ?? '']));
-  let source = lines.join('\n');
-  if (!sourceBlock(before).endsWith('\r')) source = source.replace(/\r$/u, '');
-  return source === sourceBlock(after);
 }

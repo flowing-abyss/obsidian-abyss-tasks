@@ -202,15 +202,12 @@ function droppedShortSession(result: TaskCommandResult): boolean {
   if (result.type !== 'ok') return false;
   const outcome = result.outcome;
   return (
-    (outcome.type === 'task' || outcome.type === 'stopped' || outcome.type === 'recurrence') &&
-    outcome.discardedShortEntry === true
+    (outcome.type === 'task' || outcome.type === 'stopped') && outcome.discardedShortEntry === true
   );
 }
 
 export function presentTaskCommandResult(result: TaskCommandResult): void {
   if (result.type === 'ok') {
-    // Completing a task closes the session it was running, and a session under a minute leaves no
-    // line, so the note changes in a way nothing else on screen would explain.
     if (droppedShortSession(result)) new Notice(SHORT_ENTRY_NOTICE);
     if (result.outcome.type === 'deleted' && result.outcome.noteCleanupWarning !== undefined) {
       const { cause, path } = result.outcome.noteCleanupWarning;

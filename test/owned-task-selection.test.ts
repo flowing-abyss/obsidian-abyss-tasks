@@ -1,21 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import {
-  localDate,
-  taskPrefixForSubtask,
-  type CompletionTrackingWitness,
-  type TaskCommand,
-} from '../src/tasks';
-import { atomDateTime } from '../src/tasks/domain/commentTimestamp';
+import { localDate, taskPrefixForSubtask, type TaskCommand } from '../src/tasks';
 import { TaskRefAuthority } from '../src/tasks/infrastructure/TaskRefAuthority';
 import { TaskBlockEditor } from '../src/tasks/infrastructure/markdown/TaskBlockEditor';
 import { TaskMarkdownCodec } from '../src/tasks/infrastructure/markdown/TaskMarkdownCodec';
 import { projectTaskSnapshot } from '../src/tasks/infrastructure/markdown/TaskSnapshotProjector';
-import {
-  proveOwnedCompletionFollowUp,
-  proveOwnedTaskSelection,
-  rebuildOwnedTaskSelection,
-} from '../src/ui/ownedTaskSelection';
+import { proveOwnedTaskSelection, rebuildOwnedTaskSelection } from '../src/ui/ownedTaskSelection';
 import { canonicalStatusCatalog, expectDefined } from './helpers';
 
 function snapshot(markdown: string, revision: string, offsetMinutes = 0) {
@@ -979,114 +969,6 @@ it.each(
       : `${rootPrefix}- [ ] Root${ending}${prefix}- [ ] Owner`;
   const proof = proveOwnedTaskSelection(snapshot(changed, 'after'), [original, owner], command);
   expect(proof?.selection.map((node) => node.title)).toEqual(['Root', 'Owner']);
-});
-
-it.each([false, true])(
-  'requires exact completion tracking witness including discard policy (short=%s)',
-  (short) => {
-    const initialText = `- [ ] Root\n  - [ ] Owner\n    - [ ] Leaf\n      - 2026-09-05T${short ? '11:59:30' : '11:58:00'}Z →\n  - [ ] Neighbor`;
-    const initial = snapshot(initialText, 'initial');
-    const branch = expectDefined(initial.subtasks[0]);
-    const leaf = expectDefined(branch.subtasks[0]);
-    const command: TaskCommand = {
-      type: 'toggle-completion',
-      target: { type: 'subtask', ref: leaf.ref },
-    };
-    const completedText = initialText.replace('[ ] Leaf', '[x] Leaf ✅ 2026-09-05');
-    const completed = snapshot(completedText, 'completed');
-    const completedOwner = expectDefined(completed.subtasks[0]);
-    const completedLeaf = expectDefined(completedOwner.subtasks[0]);
-    const entry = expectDefined(completedLeaf.timeEntries[0]);
-    const afterText = short
-      ? completedText.replace(`${entry.originalMarkdown}\n`, '')
-      : completedText.replace(
-          entry.originalMarkdown,
-          `${entry.originalMarkdown} 2026-09-05T12:00:00Z`,
-        );
-    const current = snapshot(afterText, 'after');
-    const witness: CompletionTrackingWitness = {
-      before: completed.ref,
-      after: current.ref,
-      entry: {
-        parent: { type: 'subtask', ref: completedLeaf.ref },
-        relativeLine: entry.relativeLine,
-        originalMarkdown: entry.originalMarkdown,
-      },
-      stamp: atomDateTime('2026-09-05T12:00:00Z'),
-      endMs: Date.parse('2026-09-05T12:00:00Z'),
-      minimumMs: 60_000,
-      disposition: short ? 'discarded' : 'closed',
-    };
-    const selection = [completed, completedOwner];
-    const original = [initial, branch];
-    expect(
-      proveOwnedCompletionFollowUp(current, selection, {
-        original,
-        command,
-        witness,
-      })?.selection.map((node) => node.title),
-    ).toEqual(['Root', 'Owner']);
-    for (const forged of [
-      undefined,
-      { ...witness, before: { ...witness.before, line: 99 } },
-      { ...witness, after: { ...witness.after, filePath: 'other.md' } },
-      { ...witness, entry: { ...witness.entry, originalMarkdown: 'foreign' } },
-      { ...witness, entry: { ...witness.entry, relativeLine: 99 } },
-      { ...witness, endMs: witness.endMs + 1000 },
-      { ...witness, minimumMs: 120_000 },
-      { ...witness, disposition: short ? ('closed' as const) : ('discarded' as const) },
-    ]) {
-      expect(
-        proveOwnedCompletionFollowUp(current, selection, { original, command, witness: forged }),
-      ).toBeUndefined();
-    }
-    expect(
-      proveOwnedCompletionFollowUp(
-        snapshot(afterText.replace('Neighbor', 'Foreign'), 'after'),
-        selection,
-        { original, command, witness },
-      ),
-    ).toBeUndefined();
-    expect(
-      proveOwnedCompletionFollowUp(current, selection, {
-        original,
-        command: { type: 'set-description', target: command.target, text: 'foreign' },
-        witness,
-      }),
-    ).toBeUndefined();
-  },
-);
-
-it('rejects an offsetless completion witness whose wall time cannot prove the acquired instant', () => {
-  const initialText = '- [ ] Root\n  - [ ] Owner\n    - 2026-09-05T11:58:00 →';
-  const initial = snapshot(initialText, 'initial', 420);
-  const owner = expectDefined(initial.subtasks[0]);
-  const completedText = initialText.replace('[ ] Owner', '[x] Owner ✅ 2026-09-05');
-  const completed = snapshot(completedText, 'completed', 420);
-  const completedOwner = expectDefined(completed.subtasks[0]);
-  const entry = expectDefined(completedOwner.timeEntries[0]);
-  const current = snapshot(`${completedText} 2026-09-05T12:00:00`, 'after', 420);
-  const witness: CompletionTrackingWitness = {
-    before: completed.ref,
-    after: current.ref,
-    entry: {
-      parent: { type: 'subtask', ref: completedOwner.ref },
-      relativeLine: entry.relativeLine,
-      originalMarkdown: entry.originalMarkdown,
-    },
-    stamp: atomDateTime('2026-09-05T12:00:00'),
-    endMs: Date.parse('2026-09-05T12:00:00+07:00'),
-    minimumMs: 60_000,
-    disposition: 'closed',
-  };
-  expect(entry.startMs).toBe(Date.parse('2026-09-05T11:58:00+07:00'));
-  expect(
-    proveOwnedCompletionFollowUp(current, [completed], {
-      original: [initial],
-      command: { type: 'toggle-completion', target: { type: 'subtask', ref: owner.ref } },
-      witness,
-    }),
-  ).toBeUndefined();
 });
 
 it('indexes source-bearing occurrences without serializing the root for every child', () => {

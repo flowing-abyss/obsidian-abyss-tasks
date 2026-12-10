@@ -205,19 +205,18 @@ it.each([false, true])(
       });
     });
     if (loseProof) {
-      const process = h.app.vault.process.bind(h.app.vault);
-      let calls = 0;
-      vi.spyOn(h.app.vault, 'process').mockImplementation(async (file, fn, options) => {
-        if (++calls === 2)
-          await h.external('a.md', (await h.read('a.md')).replace('Repeat', 'Changed'));
-        return process(file, fn, options);
+      const edit = h.service.mutateStatus.bind(h.service);
+      vi.spyOn(h.service, 'mutateStatus').mockImplementationOnce(async (request) => {
+        const outcome = await edit(request);
+        await h.external('a.md', (await h.read('a.md')).replace('Repeat', 'Changed'));
+        return outcome;
       });
     }
     const result = await tasks.complete(input);
     expect(result).toMatchObject({
       ok: true,
       receipt: {
-        effects: loseProof ? 'partial' : 'committed',
+        effects: 'committed',
         next: { target: expect.any(String) as unknown },
       },
     });
@@ -227,7 +226,7 @@ it.each([false, true])(
     else expect(expectDefined(next.task).status).toBe('open');
   },
 );
-it('reuses a reentrantly projected next after a short timer changes its physical offset', async () => {
+it('reuses a reentrantly projected next while the original keeps its timers', async () => {
   const { h, tasks, identities, input } = await bounded(
     '- [ ] Repeat 🔁 every day 📅 2026-08-01\n  - 2026-08-01T11:59:30Z →\n  - 2026-08-01T11:00:00Z →\n',
     3,
@@ -251,7 +250,7 @@ it('reuses a reentrantly projected next after a short timer changes its physical
     ok: true,
     receipt: {
       next: { target: projected, task: { source: { line: 0 } } },
-      warnings: [{ code: 'TRACKING_ENTRY_DISCARDED', message: expect.any(String) as unknown }],
+      warnings: [],
     },
   });
   const final = result.receipt?.next;
@@ -357,7 +356,7 @@ it('retains the reserved next when final parent DTO allocation exhausts capacity
 });
 
 it.each([false, true])(
-  'reports skipped tracking after confirmed main publication fails, recurring=%s',
+  'reports the confirmed status change when snapshot publication fails, recurring=%s',
   async (recurring) => {
     const { h, client, input } = await setup(
       `- [ ] Task${recurring ? ' 🔁 every day 📅 2026-08-01' : ''}\n  - 2026-08-01T11:00:00Z →\n`,
@@ -375,13 +374,11 @@ it.each([false, true])(
       ok: true,
       receipt: {
         outcome: 'changed',
-        effects: 'partial',
+        effects: 'committed',
         recovery: 'reread',
         original: { target: input.target, state: 'retained' },
         snapshots: 'unavailable',
-        warnings: expect.arrayContaining([
-          { code: 'TRACKING_INCOMPLETE', message: expect.any(String) as unknown },
-        ]) as unknown,
+        warnings: [{ code: 'RESULT_SNAPSHOT_UNAVAILABLE', message: expect.any(String) as unknown }],
       },
     });
     if (recurring)

@@ -688,6 +688,7 @@ async function changeTracking(
 }
 
 const PREVIOUS_INTERVAL = '  - 2026-09-18T09:12:00+03:00 → 2026-09-18T09:15:00+03:00\n';
+const OPEN_INTERVAL = `  - ${NOW_ATOM} →\n`;
 const FINISHED_INTERVAL = `  - ${NOW_ATOM} → 2026-09-18T14:07:32+03:00\n`;
 
 describe.each(FINISH_ACTIONS)('$surface $action → $status', (choice) => {
@@ -715,10 +716,21 @@ describe.each(FINISH_ACTIONS)('$surface $action → $status', (choice) => {
 
       const task =
         choice.status === 'Done' ? '- [x] Alpha ✅ 2026-09-18' : '- [-] Alpha ❌ 2026-09-18';
-      const interval = tracking === 'never started' ? '' : FINISHED_INTERVAL;
+      const interval = { active: OPEN_INTERVAL, stopped: FINISHED_INTERVAL, 'never started': '' }[
+        tracking
+      ];
       expect(await h.read()).toBe(`${task}\n${history}${interval}- [ ] Beta\n`);
-      expect(h.tasks.queries.activeEntries()).toEqual([]);
-      expect(h.el.querySelector(`${badgeSelector}.is-tracking`)).toBeNull();
+      expect(h.tasks.queries.activeEntries().map((entry) => entry.title)).toEqual(
+        tracking === 'active' ? ['Alpha'] : [],
+      );
+      expect(h.el.querySelector(`${badgeSelector}.is-tracking`) !== null).toBe(
+        tracking === 'active',
+      );
+      if (tracking === 'active') {
+        await changeTracking(h.el, choice.surface, 'Pause tracking');
+        expect(await h.read()).toBe(`${task}\n${history}${FINISHED_INTERVAL}- [ ] Beta\n`);
+        expect(h.tasks.queries.activeEntries()).toEqual([]);
+      }
     },
   );
 });
@@ -729,6 +741,7 @@ it.each(['Done', 'Cancelled'] as const)(
     const h = await center(`- [ ] Alpha\n${PREVIOUS_INTERVAL}- [ ] Beta\n`);
     await changeTracking(h.el, 'card', 'Start tracking');
     h.advance(2 * MINUTE);
+    await changeTracking(h.el, 'card', 'Pause tracking');
     const choice = { surface: 'card', action: 'context menu', status } as const;
     finishTask(h.el, choice);
     await flushMicrotasks();
@@ -750,7 +763,7 @@ it.each([
   { action: 'checkbox', status: 'Done', line: '    - [x] Child ✅ 2026-09-18' },
   { action: 'context menu', status: 'Done', line: '    - [x] Child ✅ 2026-09-18' },
   { action: 'context menu', status: 'Cancelled', line: '    - [-] Child ❌ 2026-09-18' },
-] as const)('closes the clicked grandchild timer via $action → $status', async (choice) => {
+] as const)('keeps the clicked grandchild timer running via $action → $status', async (choice) => {
   const shown = captureMenus();
   const h = await inspector(
     '- [ ] Alpha\n  - [ ] Owner\n    - [ ] Child\n    - [ ] Sibling\n',
@@ -771,16 +784,16 @@ it.each([
   await flushMicrotasks();
 
   expect(await h.read()).toBe(
-    `- [ ] Alpha\n  - [ ] Owner\n${choice.line}\n    \t- ${NOW_ATOM} → 2026-09-18T14:07:32+03:00\n    - [ ] Sibling\n`,
+    `- [ ] Alpha\n  - [ ] Owner\n${choice.line}\n    \t- ${NOW_ATOM} →\n    - [ ] Sibling\n`,
   );
-  expect(h.tasks.queries.activeEntries()).toEqual([]);
+  expect(h.tasks.queries.activeEntries().map((entry) => entry.title)).toEqual(['Child']);
   expect(h.state.get('taskStack').map((node) => node.title)).toEqual(['Alpha', 'Owner']);
 });
 
 it.each([
   { status: 'Done', alpha: '- [x] Alpha ✅ 2026-09-18', beta: '- [x] Beta ✅ 2026-09-18' },
   { status: 'Cancelled', alpha: '- [-] Alpha ❌ 2026-09-18', beta: '- [-] Beta ❌ 2026-09-18' },
-] as const)('closes only the existing timer during bulk $status', async (choice) => {
+] as const)('keeps the existing timer running during bulk $status', async (choice) => {
   const h = await center(`- [ ] Alpha\n${PREVIOUS_INTERVAL}- [ ] Beta\n`);
   await changeTracking(h.el, 'card', 'Start tracking');
   h.advance(2 * MINUTE);
@@ -795,7 +808,7 @@ it.each([
   await flushMicrotasks();
 
   expect(await h.read()).toBe(
-    `${choice.alpha}\n${PREVIOUS_INTERVAL}${FINISHED_INTERVAL}${choice.beta}\n`,
+    `${choice.alpha}\n${PREVIOUS_INTERVAL}${OPEN_INTERVAL}${choice.beta}\n`,
   );
-  expect(h.tasks.queries.activeEntries()).toEqual([]);
+  expect(h.tasks.queries.activeEntries().map((entry) => entry.title)).toEqual(['Alpha']);
 });

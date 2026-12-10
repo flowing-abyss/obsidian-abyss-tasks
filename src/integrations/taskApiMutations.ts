@@ -50,9 +50,6 @@ interface AdmissionTicket {
   release(): void;
 }
 const warnings = {
-  TRACKING_INCOMPLETE: 'Some running tracking entries could not be closed.',
-  TRACKING_UNKNOWN: 'Some tracking effects could not be confirmed.',
-  TRACKING_ENTRY_DISCARDED: 'A tracking entry was too short to record.',
   RESULT_SNAPSHOT_UNAVAILABLE:
     'Current result snapshots are unavailable. Reread before further actions.',
   RESULT_SNAPSHOT_REDACTED: 'Result snapshots are no longer available for disclosure.',
@@ -120,8 +117,7 @@ function operationFacts(outcome: TaskStatusMutationOutcome): OperationFacts {
   const result = outcome.result;
   if (result.type === 'ok') {
     if (!result.changed) return { outcome: 'noop', effects: 'unchanged' };
-    const incomplete = outcome.followUp !== undefined && outcome.followUp.state !== 'complete';
-    return { outcome: 'changed', effects: incomplete ? 'partial' : 'committed' };
+    return { outcome: 'changed', effects: 'committed' };
   }
   if (result.type === 'io-error' && result.contentState === 'unknown') {
     return unknownMainFacts(outcome);
@@ -132,45 +128,12 @@ function unknownMainFacts(
   outcome: Extract<TaskStatusMutationOutcome, { type: 'result' }>,
 ): OperationFacts {
   if (outcome.occurrences.original.state !== 'unproven')
-    return {
-      outcome: 'changed',
-      effects:
-        outcome.followUp !== undefined && outcome.followUp.state !== 'complete'
-          ? 'partial'
-          : 'committed',
-    };
+    return { outcome: 'changed', effects: 'committed' };
   return { outcome: 'failed', effects: 'unknown', error: rejection('io-error') };
 }
-function discardedEntry(outcome: Extract<TaskStatusMutationOutcome, { type: 'result' }>): boolean {
-  if (outcome.followUp?.discardedShortEntry === true) return true;
-  const result = outcome.result;
-  return (
-    result.type === 'ok' &&
-    'discardedShortEntry' in result.outcome &&
-    result.outcome.discardedShortEntry
-  );
-}
-function operationWarnings(outcome: TaskStatusMutationOutcome): MutationWarningV1[] {
-  if (outcome.type !== 'result') return [];
-  const messages: MutationWarningV1[] = [];
-  if (outcome.followUp?.state === 'partial') messages.push(warning('TRACKING_INCOMPLETE'));
-  if (outcome.followUp?.state === 'unknown') messages.push(warning('TRACKING_UNKNOWN'));
-  if (discardedEntry(outcome)) messages.push(warning('TRACKING_ENTRY_DISCARDED'));
-  return messages;
-}
-function recoveryFor(
-  facts: OperationFacts,
-  missing: boolean,
-  warnings: readonly MutationWarningV1[],
-): RecoveryV1 {
-  if (facts.effects === 'unknown' || warnings.some((value) => value.code === 'TRACKING_UNKNOWN'))
-    return 'reconcile';
-  if (
-    missing ||
-    facts.effects === 'partial' ||
-    facts.error?.category === 'conflict' ||
-    facts.error?.category === 'unavailable'
-  )
+function recoveryFor(facts: OperationFacts, missing: boolean): RecoveryV1 {
+  if (facts.effects === 'unknown') return 'reconcile';
+  if (missing || facts.error?.category === 'conflict' || facts.error?.category === 'unavailable')
     return 'reread';
   return 'none';
 }
@@ -221,10 +184,9 @@ function mutationReceipt(
 ): MutationResultV1 {
   const facts = operationFacts(outcome);
   const roles = receiptRoles(input, outcome, context);
-  const messages = operationWarnings(outcome);
   const missing = roles.snapshots === 'unavailable';
-  if (missing) messages.push(warning('RESULT_SNAPSHOT_UNAVAILABLE'));
-  const recovery = recoveryFor(facts, missing, messages);
+  const messages = missing ? [warning('RESULT_SNAPSHOT_UNAVAILABLE')] : [];
+  const recovery = recoveryFor(facts, missing);
   const receipt: MutationReceiptV1 = {
     providerEpoch: input.epoch,
     requestId: input.request.requestId,

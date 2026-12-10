@@ -83,7 +83,7 @@ interface DependencyPair {
 
 export type TaskDependencyIdGenerator = (reserved: ReadonlySet<string>) => string;
 interface TaskCommandDiagnostic {
-  /** A public command, or the internal write a successful command follows up with. */
+  /** The command or time-entry write that encountered the problem. */
   readonly operation: TaskCommand['type'] | 'close-time-entry';
   readonly phase:
     | 'unexpected'
@@ -91,7 +91,6 @@ interface TaskCommandDiagnostic {
     | 'cross-file-edge-write'
     | 'close-others'
     | 'stop-tracking'
-    | 'completion-follow-up'
     | `reversal-${DependencyReversalPhase}`
     | `hierarchy-${TaskHierarchyPhase}`;
   readonly path?: string;
