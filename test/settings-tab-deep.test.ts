@@ -57,9 +57,7 @@ afterEach(() => {
 const css = await loadPluginStyles();
 
 function declarationsFor(selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  const match = new RegExp(`${escaped}\\s*\\{(?<body>[^}]*)\\}`, 'u').exec(css);
-  return match?.groups?.['body'] ?? '';
+  return cssDeclarationsFor(css, selector);
 }
 
 interface StubPlugin {

@@ -8,6 +8,7 @@ import { ownerDocument, ownerWindow } from '../host.mts';
 
 const labels: Record<string, string> = {
   title: 'Title',
+  category: 'Status type',
   description: 'Description',
   comment: 'Comment',
   filePath: 'Source path',
