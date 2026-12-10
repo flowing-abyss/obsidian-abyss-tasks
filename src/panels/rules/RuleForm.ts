@@ -6,16 +6,20 @@ import {
   type RuleCondition,
   type RuleDefinition,
   type RuleGroup,
+  type RuleIssue,
   type RulePredicate,
   type RuleRelated,
   type RuleStatusCatalog,
 } from '../../rules/ruleSchema';
+import { rulePredicates, validateRule } from '../../rules/ruleValidation';
 import { ViewModeSwitcher } from '../../ui/ViewModeSwitcher';
 import { choiceButton, displayChoice, RuleChoicePicker } from './ruleChoicePicker';
 import { addButton, choices, icon, ruleLabel } from './ruleFormControls';
-import { changeCondition, group, operatorValue } from './ruleFormModel';
+import { RuleFormFeedback } from './ruleFormFeedback';
+import { changeCondition, group, nodeCount, operatorValue, textConditions } from './ruleFormModel';
 import { showFieldPicker } from './ruleFormPicker';
 import { RuleReorder } from './RuleReorder';
+import { renderReplacement } from './ruleReplacementControls';
 import { actionValue, predicateValue } from './ruleValueControls';
 
 export interface RuleFormOptions {
@@ -25,6 +29,10 @@ export interface RuleFormOptions {
   change(rule: RuleDefinition, structure: boolean): void;
 }
 const kinds = Object.keys(ruleCatalog.actions) as Array<keyof typeof ruleCatalog.actions>;
+interface Position {
+  depth: number;
+  path: string;
+}
 interface FieldEdit {
   predicate: RulePredicate;
   related: RuleRelated | undefined;
@@ -43,12 +51,8 @@ function moveById<T extends { id: string }>(
     side,
   );
 }
-function nodeCount(c: RuleCondition): number {
-  if (c.kind === 'group') return c.children.reduce((sum, child) => sum + nodeCount(child), 1);
-  if (c.kind === 'related' && c.where !== undefined) return 1 + nodeCount(c.where);
-  return 1;
-}
 class RuleForm {
+  readonly feedback = new RuleFormFeedback();
   private readonly remaining_abyssPrivate: number;
   private readonly picker_abyssPrivate = new RuleChoicePicker();
   constructor(
@@ -78,9 +82,14 @@ class RuleForm {
     choose: (condition: RuleCondition) => void,
   ): void {
     const edit = typeof mode === 'object' ? mode : undefined;
-    const replace = edit?.predicate,
-      related = edit?.related;
+    const related = edit?.related;
     this.picker_abyssPrivate.bind(button, (page) => {
+      const replace =
+        edit === undefined
+          ? undefined
+          : rulePredicates(this.options_abyssPrivate.read().when).find(
+              (p) => p.id === edit.predicate.id,
+            );
       showFieldPicker(page, {
         field: replace?.field,
         source: related?.relation ?? 'self',
@@ -136,8 +145,10 @@ class RuleForm {
       options: choices(ruleCatalog.fields[p.field]),
       value: p.op,
       change: (op) => {
-        this.edit_abyssPrivate(p.id, () =>
-          operatorValue(p, op, this.options_abyssPrivate.statuses()),
+        this.edit_abyssPrivate(p.id, (current) =>
+          current.kind === 'predicate'
+            ? operatorValue(current, op, this.options_abyssPrivate.statuses())
+            : current,
         );
       },
     });
@@ -172,11 +183,12 @@ class RuleForm {
   private condition_abyssPrivate(
     host: HTMLElement,
     c: RuleCondition,
-    depth: number,
+    pos: Position,
     parent?: RuleRelated,
   ): void {
+    const { depth, path } = pos;
     if (c.kind === 'group') {
-      this.conditions(host, c, depth);
+      this.conditions(host, c, pos);
       return;
     }
     const block = host.createDiv({
@@ -187,6 +199,9 @@ class RuleForm {
     const row = line.createDiv({ cls: 'abyss-rule-line' });
     if (c.kind === 'predicate') this.predicate(row, c, depth, parent);
     else this.related(row, c);
+    this.feedback.register(path, line, 'Condition issue', [
+      ...row.querySelectorAll<HTMLElement>('[data-rule-control]'),
+    ]);
     this.remove_abyssPrivate(line, c);
     if (c.kind === 'predicate') return;
     const child = block.createDiv({ cls: 'abyss-rule-nested' });
@@ -195,9 +210,10 @@ class RuleForm {
       this.fieldPicker_abyssPrivate(filter, depth + 1, 'filter', (where) => {
         this.edit_abyssPrivate(c.id, (current) => ({ ...current, where }));
       });
-    } else this.condition_abyssPrivate(child, c.where, depth + 1, c);
+    } else
+      this.condition_abyssPrivate(child, c.where, { depth: depth + 1, path: `${path}.where` }, c);
   }
-  conditions(host: HTMLElement, g: RuleGroup, depth: number): void {
+  conditions(host: HTMLElement, g: RuleGroup, { depth, path }: Position): void {
     const root = depth === 1;
     const section = host.createDiv({
       cls: root ? 'abyss-rule-section' : 'abyss-rule-nested',
@@ -222,7 +238,12 @@ class RuleForm {
     for (const button of modes.element.querySelectorAll('button'))
       button.dataset['ruleControl'] = button.textContent;
     if (!root) this.remove_abyssPrivate(heading, g);
-    for (const item of g.children) this.condition_abyssPrivate(body, item, depth + 1);
+    g.children.forEach((item, index) => {
+      this.condition_abyssPrivate(body, item, {
+        depth: depth + 1,
+        path: `${path}.children[${String(index)}]`,
+      });
+    });
     this.order.bind(
       [...body.querySelectorAll<HTMLElement>(':scope > [data-rule-node]')],
       'Condition',
@@ -240,12 +261,9 @@ class RuleForm {
         current.kind === 'group' ? { ...current, children: [...current.children, c] } : current,
       );
     };
-    this.fieldPicker_abyssPrivate(
-      addButton(add, 'Add condition', this.unavailable_abyssPrivate(depth)),
-      depth + 1,
-      'add',
-      append,
-    );
+    const addCondition = addButton(add, 'Add condition', this.unavailable_abyssPrivate(depth));
+    this.fieldPicker_abyssPrivate(addCondition, depth + 1, 'add', append);
+    this.feedback.register(path, heading, 'Group issue', [modes.element, addCondition]);
     const unavailable =
       this.unavailable_abyssPrivate(depth + 1) ??
       (this.remaining_abyssPrivate < 2 ? 'Maximum condition count reached.' : undefined);
@@ -255,6 +273,15 @@ class RuleForm {
   }
   private actionsChanged_abyssPrivate(then: readonly RuleAction[], structure = true): void {
     this.options_abyssPrivate.change({ ...this.options_abyssPrivate.read(), then }, structure);
+  }
+  private newAction(id: string, kind: RuleAction['kind']): RuleAction {
+    const options = this.options_abyssPrivate;
+    const action = newRuleAction(id, kind, options.statuses());
+    if (action.kind !== 'replace') return action;
+    const [first, second] = textConditions(options.read().when);
+    return first !== undefined && second === undefined
+      ? { ...action, conditionId: first.predicate.id }
+      : action;
   }
   private action(host: HTMLElement, a: RuleAction, index: number): void {
     const line = host.createDiv({ cls: 'abyss-rule-clause', attr: { 'data-rule-node': a.id } });
@@ -275,15 +302,20 @@ class RuleForm {
       options: choices(kinds),
       value: a.kind,
       change: (kind) => {
-        edit(newRuleAction(a.id, kind, this.options_abyssPrivate.statuses()), true);
+        if (kind !== a.kind) edit(this.newAction(a.id, kind), true);
       },
     });
-    actionValue(row, a, {
-      picker: this.picker_abyssPrivate,
-      statuses: () => this.options_abyssPrivate.statuses(),
-      when: this.options_abyssPrivate.read().when,
-      change: edit,
-    });
+    if (a.kind === 'replace')
+      renderReplacement(row, a, this.picker_abyssPrivate, this.options_abyssPrivate);
+    else
+      actionValue(row, a, {
+        picker: this.picker_abyssPrivate,
+        statuses: () => this.options_abyssPrivate.statuses(),
+        change: edit,
+      });
+    this.feedback.register(`then[${String(index)}]`, line, 'Action issue', [
+      ...row.querySelectorAll<HTMLElement>('[data-rule-control]'),
+    ]);
     icon(line, 'Remove action', {
       icon: 'x',
       click: () => {
@@ -310,11 +342,13 @@ class RuleForm {
         );
       },
     );
+    const addRow = body.createDiv({ cls: 'abyss-rule-line' });
     const add = addButton(
-      body,
+      addRow,
       'Add action',
       actions.length >= ruleCatalog.limits.actions ? 'Maximum action count reached.' : undefined,
     );
+    this.feedback.register('then', addRow, 'Actions issue', [add]);
     this.picker_abyssPrivate.bind(add, (page) => {
       page.show({
         label: 'Add action',
@@ -325,30 +359,49 @@ class RuleForm {
           page.close();
           this.actionsChanged_abyssPrivate([
             ...this.options_abyssPrivate.read().then,
-            newRuleAction(
-              this.options_abyssPrivate.id(),
-              kind,
-              this.options_abyssPrivate.statuses(),
-            ),
+            this.newAction(this.options_abyssPrivate.id(), kind),
           ]);
         },
       });
     });
   }
 }
+export interface RuleFormView {
+  refresh(issues: readonly RuleIssue[]): void;
+  dispose(): void;
+}
 export function renderRuleForm(
   host: HTMLElement,
   options: RuleFormOptions,
   sharedOrder?: RuleReorder,
-): () => void {
+): RuleFormView {
   host.empty();
   const order = sharedOrder ?? new RuleReorder(host);
   const form = new RuleForm(options, order);
-  form.conditions(host, options.read().when, 1);
+  form.conditions(host, options.read().when, { depth: 1, path: 'when' });
   form.actions(host);
-  return () => {
-    form.closePicker();
-    if (sharedOrder === undefined) order.dispose();
-    else order.clear();
+  const fields = [
+    ...host.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-rule-text-match]'),
+  ];
+  const view: RuleFormView = {
+    refresh(issues) {
+      form.feedback.update(issues);
+      if (fields.length === 0) return;
+      const values = new Map(
+        textConditions(options.read().when).map(({ predicate: p }) => [p.id, p.value]),
+      );
+      for (const field of fields) {
+        const value = values.get(field.dataset['ruleTextMatch'] ?? '');
+        if (value !== undefined && value !== field.value) field.value = value;
+      }
+    },
+    dispose() {
+      form.feedback.dispose();
+      form.closePicker();
+      if (sharedOrder === undefined) order.dispose();
+      else order.clear();
+    },
   };
+  view.refresh(validateRule(options.read(), options.statuses()));
+  return view;
 }

@@ -1,11 +1,16 @@
+import { setIcon } from 'obsidian';
+import type { TaskPriority } from '../../tasks';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
 import { createControlName } from '../../ui/guardedDomWrites';
+import { renderPriorityFlag } from '../../ui/priorityFlag';
 import { createViewOptionButton } from '../../ui/ViewOptionsPopover';
 
 export interface Choice<V extends string = string> {
   value: V;
   label: string;
   section?: string;
+  icon?: string;
+  priority?: TaskPriority;
 }
 interface ChoiceSpec<V extends string> {
   value: string;
@@ -44,6 +49,23 @@ export function displayChoice(button: HTMLButtonElement, value: string, label: s
   button.value = value;
   button.querySelector('.abyss-rule-choice-value')?.setText(label);
 }
+function decorateChoice(caption: HTMLElement | null, choice: Choice | undefined): void {
+  if (caption === null || choice === undefined) return;
+  if (choice.priority !== undefined) caption.prepend(renderPriorityFlag(caption, choice.priority));
+  else if (choice.icon !== undefined) {
+    const mark = caption.createSpan({
+      cls: 'abyss-rule-choice-icon',
+      attr: { 'aria-hidden': 'true' },
+    });
+    setIcon(mark, choice.icon);
+    caption.prepend(mark);
+  }
+}
+function selectChoice(button: HTMLButtonElement, value: string, items: readonly Choice[]): void {
+  const selected = items.find((item) => item.value === value);
+  displayChoice(button, value, selected?.label ?? value);
+  decorateChoice(button.querySelector('.abyss-rule-choice-value'), selected);
+}
 export class RulePickerPage {
   constructor(private readonly popup: AnchoredPopover) {}
   close(): void {
@@ -80,6 +102,7 @@ export class RulePickerPage {
           list.createDiv({ cls: 'abyss-rule-hint', text: section });
         }
         const button = createViewOptionButton(list, option.label, option.value === spec.value);
+        decorateChoice(button.querySelector('.abyss-view-state-option-label'), option);
         button.addClass('clickable-icon');
         button.value = option.value;
         button.onclick = () => {
@@ -163,11 +186,7 @@ export class RuleChoicePicker {
   }
   configure<V extends string>(button: HTMLButtonElement, label: string, spec: ChoiceSpec<V>): void {
     if (button.getAttribute('aria-expanded') === 'true') this.active?.close(true);
-    displayChoice(
-      button,
-      spec.value,
-      spec.options.find((item) => item.value === spec.value)?.label ?? spec.value,
-    );
+    selectChoice(button, spec.value, spec.options);
     this.bind(button, (page) => {
       const options = spec.options;
       page.show({
@@ -177,11 +196,7 @@ export class RuleChoicePicker {
         value: button.value,
         change: (value) => {
           page.close();
-          displayChoice(
-            button,
-            value,
-            options.find((item) => item.value === value)?.label ?? value,
-          );
+          selectChoice(button, value, options);
           spec.change(value);
         },
       });

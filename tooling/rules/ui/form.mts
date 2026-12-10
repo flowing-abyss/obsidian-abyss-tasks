@@ -303,8 +303,8 @@ async function writeAction(action: RuleAction, ids: Map<string, string>) {
   } else if (action.kind === 'replace') {
     const selected = ids.get(action.conditionId);
     ensure(selected, 'Missing referenced UI capture ' + action.conditionId);
-    await pick('Matched text', selected, area);
-    await typeValue('Replacement', action.value, area);
+    await pick('Find in', selected, area);
+    await typeValue('Replace with', action.value, area);
   } else if (action.kind === 'addTag' || action.kind === 'removeTag')
     await typeValue('Tag', action.value, area);
   else if (action.kind === 'setPriority') await pick('Priority', action.value, area);

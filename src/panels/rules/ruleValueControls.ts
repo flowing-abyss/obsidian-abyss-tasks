@@ -1,26 +1,28 @@
+import { PRIORITY_LEVELS } from '../../priority';
 import {
   ruleCatalog,
   type RuleAction,
-  type RuleGroup,
   type RulePredicate,
   type RuleStatusCatalog,
 } from '../../rules/ruleSchema';
 import type { Choice, RuleChoicePicker } from './ruleChoicePicker';
 import { choices, dateSource, input, ruleLabel, statuses } from './ruleFormControls';
-import { textConditions } from './ruleFormModel';
+import { isTextMatch } from './ruleFormModel';
+
+const priorities = PRIORITY_LEVELS.map(({ value, label }) => ({ value, label, priority: value }));
 
 function enumChoices(
   field: RulePredicate['field'],
   catalog: RuleStatusCatalog,
 ): Choice[] | undefined {
   const basic = {
-    priority: ruleCatalog.priorities,
     category: ruleCatalog.categories,
     kind: ruleCatalog.kinds,
     blocking: ruleCatalog.blocking,
     onCompletion: ruleCatalog.onCompletion,
     running: ['true', 'false'],
   } as const;
+  if (field === 'priority') return priorities;
   if (field === 'status') return statuses(catalog);
   if (!Object.prototype.hasOwnProperty.call(basic, field)) return undefined;
   return choices(basic[field as keyof typeof basic]);
@@ -59,19 +61,20 @@ export function predicateValue(
   let type = 'text';
   if (numeric) type = 'number';
   if (p.field === 'time') type = 'time';
-  input(row, p.op === 'regex' ? 'Pattern' : 'Condition value', {
+  const field = input(row, p.op === 'regex' ? 'Pattern' : 'Condition value', {
     tag: p.field === 'tags',
+    multiline: ['description', 'comment'].includes(p.field),
     type,
-    value: String(typeof p.value === 'object' ? '' : p.value),
+    value: String(p.value),
     change: (v) => {
       set(numeric ? Number(v) : v);
     },
   });
+  if (isTextMatch(p)) field.dataset['ruleTextMatch'] = p.id;
 }
 interface ActionOptions {
   picker: RuleChoicePicker;
   statuses(): RuleStatusCatalog;
-  when: RuleGroup;
   change: (a: RuleAction, redraw?: boolean) => void;
 }
 function statusAction(
@@ -109,29 +112,6 @@ function statusAction(
         },
         true,
       );
-    },
-  });
-}
-function replacement(
-  row: HTMLElement,
-  a: Extract<RuleAction, { kind: 'replace' }>,
-  o: ActionOptions,
-): void {
-  const captures = textConditions(o.when).map((p) => ({
-    value: p.id,
-    label: `${ruleLabel(p.field)} · ${String(typeof p.value === 'object' ? '' : p.value)}`,
-  }));
-  o.picker.select(row, 'Matched text', {
-    options: [{ value: '', label: 'Choose a text condition' }, ...captures],
-    value: a.conditionId,
-    change: (conditionId) => {
-      o.change({ ...a, conditionId }, true);
-    },
-  });
-  input(row, 'Replacement', {
-    value: a.value,
-    change: (value) => {
-      o.change({ ...a, value });
     },
   });
 }
@@ -196,17 +176,17 @@ function basicAction(row: HTMLElement, a: Plain, o: ActionOptions): void {
       },
     });
 }
-export function actionValue(row: HTMLElement, a: RuleAction, o: ActionOptions): void {
+export function actionValue(
+  row: HTMLElement,
+  a: Exclude<RuleAction, { kind: 'replace' }>,
+  o: ActionOptions,
+): void {
   if (a.kind === 'setStatus') {
     statusAction(row, a, o);
     return;
   }
   if (a.kind === 'setDate') {
     dateAction(row, a, o);
-    return;
-  }
-  if (a.kind === 'replace') {
-    replacement(row, a, o);
     return;
   }
   if (a.kind === 'clear') {
@@ -237,7 +217,7 @@ export function actionValue(row: HTMLElement, a: RuleAction, o: ActionOptions): 
   }
   if (a.kind === 'setPriority') {
     o.picker.select(row, 'Priority', {
-      options: choices(ruleCatalog.priorities),
+      options: priorities,
       value: a.value,
       change: (value) => {
         o.change({ ...a, value }, true);

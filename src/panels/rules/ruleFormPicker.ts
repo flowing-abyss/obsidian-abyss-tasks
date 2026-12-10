@@ -1,4 +1,9 @@
-import { ruleCatalog, type RuleField, type RuleRelation } from '../../rules/ruleSchema';
+import {
+  ruleCatalog,
+  type RuleField,
+  type RuleRelation,
+  type RuleTextField,
+} from '../../rules/ruleSchema';
 import { choiceButton, displayChoice, type RulePickerPage } from './ruleChoicePicker';
 import { choices, ruleLabel } from './ruleFormControls';
 
@@ -21,13 +26,18 @@ interface FieldPickerOptions {
   source: RuleRelation | 'self';
   canGroup: boolean;
   canScope: boolean;
+  textOnly?: boolean;
   choose(entry: Entry, scope: RuleRelation | 'self'): void;
 }
 
 export function showFieldPicker(page: RulePickerPage, options: FieldPickerOptions): void {
   let scope = options.source;
   const fields = (query = ''): void => {
-    const entries = sections.flatMap(([section, group]) =>
+    const available =
+      options.textOnly === true
+        ? [['Text fields', ruleCatalog.actions.replace.fields] as const]
+        : sections;
+    const entries = available.flatMap(([section, group]) =>
       group
         .filter(
           (entry) =>
@@ -39,7 +49,7 @@ export function showFieldPicker(page: RulePickerPage, options: FieldPickerOption
         .map((entry) => ({ value: entry, label: label(entry), section })),
     );
     page.show({
-      label: 'Choose a field',
+      label: options.textOnly === true ? 'Add a text condition' : 'Choose a field',
       search: { label: 'Search fields', query },
       value: scope === options.source ? (options.field ?? '') : '',
       options: entries,
@@ -68,4 +78,21 @@ export function showFieldPicker(page: RulePickerPage, options: FieldPickerOption
     });
   };
   fields();
+}
+
+export function showTextFieldPicker(
+  page: RulePickerPage,
+  canScope: boolean,
+  choose: (field: RuleTextField, scope: RuleRelation | 'self') => void,
+): void {
+  showFieldPicker(page, {
+    field: undefined,
+    source: 'self',
+    canScope,
+    canGroup: false,
+    textOnly: true,
+    choose: (entry, scope) => {
+      if (entry === 'title' || entry === 'description' || entry === 'comment') choose(entry, scope);
+    },
+  });
 }

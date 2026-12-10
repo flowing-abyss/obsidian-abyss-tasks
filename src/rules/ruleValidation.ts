@@ -142,6 +142,11 @@ function node(input: unknown, path: string, ctx: Validation): input is Input {
   ctx.ids.add(id);
   return true;
 }
+function comparisonError(field: RuleField, op: string): string {
+  if (op === 'regex') return 'Enter a valid regular expression.';
+  if (field === 'status') return 'Choose a configured status. The selected symbol is unavailable.';
+  return 'Enter a valid comparison value.';
+}
 function predicate(input: Input, path: string, ctx: Validation, positive: boolean): void {
   const field = input['field'],
     op = input['op'];
@@ -150,13 +155,7 @@ function predicate(input: Input, path: string, ctx: Validation, positive: boolea
     return;
   }
   if (!valueFor(field, op, input['value'], ctx.statuses)) {
-    issue(
-      ctx,
-      path,
-      field === 'status'
-        ? 'Choose a configured status. The selected symbol is unavailable.'
-        : 'Enter a valid comparison value.',
-    );
+    issue(ctx, path, comparisonError(field, op));
     return;
   }
   if (
@@ -250,13 +249,28 @@ const checks: Partial<Record<keyof typeof c.actions, ActionCheck>> = {
   setStatus: (a, ctx) =>
     member(c.actions.setStatus.targets, a['target']) && targetStatus(a['value'], ctx.statuses),
   setText: (a) => textOutput(a['field'], a['value']),
-  replace: (a, ctx) => {
-    const conditionId = a['conditionId'];
-    if (typeof conditionId !== 'string') return false;
-    const shape = ctx.captures.get(conditionId);
-    return shape !== undefined && str(a['value']) && validReplacement(shape, a['value']);
-  },
 };
+function replacementIssue(input: Input, ctx: Validation): string | undefined {
+  const id = input['conditionId'],
+    value = input['value'];
+  const capture = typeof id === 'string' ? ctx.captures.get(id) : undefined;
+  if (capture === undefined)
+    return 'In Find in, choose or add a title, description or comment condition with a valid match.';
+  if (!capture.consumes) return 'Use a search pattern that always matches at least one character.';
+  if (!str(value)) return `Use at most ${String(c.limits.text)} characters in the replacement.`;
+  if (!validReplacement(capture, value))
+    return 'Use only capture groups defined in the search pattern for replacement references such as $1 or $<name>.';
+  return undefined;
+}
+function actionValueIssue(
+  kind: keyof typeof c.actions,
+  input: Input,
+  ctx: Validation,
+): string | undefined {
+  if (kind === 'replace') return replacementIssue(input, ctx);
+  const check = checks[kind];
+  return check === undefined || check(input, ctx) ? undefined : actionError(kind);
+}
 function action(input: unknown, path: string, ctx: Validation): void {
   if (!node(input, path, ctx)) return;
   const kind = input['kind'];
@@ -275,15 +289,13 @@ function action(input: unknown, path: string, ctx: Validation): void {
     issue(ctx, path, 'Choose a writable field.');
     return;
   }
-  const check = checks[kind];
-  if (check !== undefined && !check(input, ctx)) issue(ctx, path, actionError(kind));
+  const message = actionValueIssue(kind, input, ctx);
+  if (message !== undefined) issue(ctx, path, message);
 }
 function actionError(kind: keyof typeof c.actions): string {
   if (kind === 'addTag' || kind === 'removeTag')
     return 'Provide a tag such as #review in the value field.';
   if (kind === 'setStatus') return 'Choose a configured status and target.';
-  if (kind === 'replace')
-    return 'Choose a positive text condition with a nonempty match. Check the capture names and numbers in the replacement.';
   return 'Choose a valid action value, date source or write mode.';
 }
 function metadata(input: Input, ctx: Validation): void {

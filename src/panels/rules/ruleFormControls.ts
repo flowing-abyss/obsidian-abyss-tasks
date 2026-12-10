@@ -79,11 +79,20 @@ export function statuses(values: RuleStatusCatalog): Choice[] {
 export function input(
   host: HTMLElement,
   label: string,
-  spec: { type?: string; value: string; tag?: boolean; change: (v: string) => void },
-): void {
-  const field = host.createEl('input', {
-    attr: { placeholder: label, type: spec.type ?? 'text' },
-  });
+  spec: {
+    type?: string;
+    placeholder?: string;
+    multiline?: boolean;
+    value: string;
+    tag?: boolean;
+    change: (v: string) => void;
+  },
+): HTMLInputElement | HTMLTextAreaElement {
+  const placeholder = spec.placeholder ?? label;
+  const field =
+    spec.multiline === true
+      ? host.createEl('textarea', { cls: 'abyss-rule-text', attr: { placeholder, rows: '1' } })
+      : host.createEl('input', { attr: { placeholder, type: spec.type ?? 'text' } });
   nameRuleControl(field, label, host);
   field.value = spec.value;
   const value = (): string =>
@@ -95,6 +104,7 @@ export function input(
     field.addEventListener('blur', () => {
       field.value = value();
     });
+  return field;
 }
 export function icon(
   host: HTMLElement,

@@ -5,6 +5,7 @@ import {
   parseDurationInputMinutes,
   parseDurationToMinutes,
 } from '../../parser/TaskParser';
+import { PRIORITY_LEVELS } from '../../priority';
 import { DEFAULT_SETTINGS } from '../../settings/defaults';
 import type { CalendarSettings } from '../../settings/types';
 import type { StatusRegistry } from '../../status/StatusRegistry';
@@ -35,6 +36,7 @@ import { type InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { focusOpeningDateInput } from '../../ui/nativeDateInput';
 import { showMenuAtMouseEventWithFocus } from '../../ui/nativeMenuFocus';
 import type { OwnedTaskSelectionProof } from '../../ui/ownedTaskSelection';
+import { renderPriorityFlag } from '../../ui/priorityFlag';
 import {
   mountRecurrenceEditor,
   type RecurrenceEditorHandle,
@@ -1127,22 +1129,13 @@ export class InspectorPlanningSurfaces {
       attr: { role: 'listbox', 'aria-label': 'Priority' },
     });
 
-    const options: Array<{ value: TaskPriority; label: string }> = [
-      { value: 'A', label: 'Highest' },
-      { value: 'B', label: 'High' },
-      { value: 'C', label: 'Medium' },
-      { value: 'D', label: 'None' },
-      { value: 'E', label: 'Low' },
-      { value: 'F', label: 'Lowest' },
-    ];
-    for (const opt of options) {
+    for (const opt of PRIORITY_LEVELS) {
       const btn = pop.createEl('button', {
         cls: 'abyss-priority-option',
         attr: { 'data-priority': opt.value, role: 'option' },
       });
       btn.createSpan({ cls: 'abyss-priority-option-check' });
-      const flagEl = btn.createSpan({ cls: 'abyss-priority-option-flag' });
-      setIcon(flagEl, 'flag');
+      renderPriorityFlag(btn, opt.value);
       btn.createSpan({ cls: 'abyss-priority-option-label', text: opt.label });
       btn.addEventListener('click', () => {
         const previous = shownPriority(anchor, currentTask);
