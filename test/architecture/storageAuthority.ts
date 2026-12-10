@@ -37,9 +37,23 @@ export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
   {
     file: 'src/rules/ObsidianRuleStorage.ts',
     owner: 'ObsidianRuleStorage.migrateLegacy',
-    api: 'DataAdapter.remove',
+    api: 'DataAdapter.rename',
     reason:
-      'Removes only automation.json after validating the legacy rules and verifying both files still contain the copied bytes.',
+      'Isolates the legacy configuration under the plugin recovery name before verifying the bytes the host actually moved.',
+  },
+  {
+    file: 'src/rules/ObsidianRuleStorage.ts',
+    owner: 'ObsidianRuleStorage.copyMissing',
+    api: 'DataAdapter.copy',
+    reason:
+      'Creates only an absent canonical or legacy configuration during a verified migration or recovery.',
+  },
+  {
+    file: 'src/rules/ObsidianRuleStorage.ts',
+    owner: 'ObsidianRuleStorage.finishMigration',
+    api: 'DataAdapter.trashLocal',
+    reason:
+      'Retires only the isolated migration copy to recoverable vault trash after a named configuration was verified.',
   },
   {
     file: 'src/main.ts',
@@ -208,6 +222,9 @@ const SINKS = new Set([
   'Vault.append',
   'Vault.create',
   'DataAdapter.process',
+  'DataAdapter.copy',
+  'DataAdapter.rename',
+  'DataAdapter.trashLocal',
   'DataAdapter.remove',
   'DataAdapter.mkdir',
   'DataAdapter.write',

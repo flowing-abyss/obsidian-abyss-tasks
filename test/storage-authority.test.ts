@@ -27,6 +27,9 @@ const denied = [
   ["await app.vault.adapter.append('a.md', 'text');", 'DataAdapter.append'],
   ["await app.vault.adapter.process('a.md', text => text);", 'DataAdapter.process'],
   ["await app.vault.adapter.remove('a.md');", 'DataAdapter.remove'],
+  ["await app.vault.adapter.copy('a.md', 'b.md');", 'DataAdapter.copy'],
+  ["await app.vault.adapter.rename('a.md', 'b.md');", 'DataAdapter.rename'],
+  ["await app.vault.adapter.trashLocal('a.md');", 'DataAdapter.trashLocal'],
   ["await app.vault.adapter.mkdir('folder');", 'DataAdapter.mkdir'],
   ['await app.fileManager.processFrontMatter(file, () => {});', 'FileManager.processFrontMatter'],
   ["const writer: NoteVault = app.vault; await writer.create('a.md', '- [ ] x');", 'Vault.create'],
@@ -243,7 +246,13 @@ export class ObsidianRuleStorage {
     await app.vault.adapter.process('rules.JSON', previous => previous);
   }
   async migrateLegacy() {
-    await app.vault.adapter.remove('automation.json');
+    await app.vault.adapter.rename('automation.json', 'automation.json.migrating');
+  }
+  async copyMissing() {
+    await app.vault.adapter.copy('automation.json', 'rules.JSON');
+  }
+  async finishMigration() {
+    await app.vault.adapter.trashLocal('automation.json.migrating');
   }
 }`,
 );
@@ -358,7 +367,7 @@ describe('resolved Obsidian storage authority', () => {
           'src/rules/ObsidianRuleStorage.ts',
         ]),
       ].flatMap(accesses);
-      expect(found).toHaveLength(26);
+      expect(found).toHaveLength(28);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,
@@ -507,7 +516,7 @@ describe('resolved Obsidian storage authority', () => {
           .map((source) => source.fileName),
       ).toEqual([]);
       const found = collectStorageAccesses(sourceProgram, sourceFiles);
-      expect(found).toHaveLength(26);
+      expect(found).toHaveLength(28);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,

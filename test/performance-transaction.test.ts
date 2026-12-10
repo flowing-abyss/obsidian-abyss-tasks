@@ -82,6 +82,7 @@ describe('recoverable performance transaction', () => {
       const directory = path.join(vault, configDir, 'plugins/abyss-tasks');
       const file = path.join(directory, 'rules.JSON');
       const legacy = path.join(directory, 'automation.json');
+      const recovery = path.join(directory, 'automation.json.migrating');
       const original = `${JSON.stringify(
         {
           version: 1,
@@ -92,7 +93,10 @@ describe('recoverable performance transaction', () => {
         2,
       )}\r\n`;
       if (canonicalPresent) await writeFile(file, original);
-      if (legacyPresent) await writeFile(legacy, 'old config');
+      if (legacyPresent) {
+        await writeFile(legacy, 'old config');
+        await writeFile(recovery, 'interrupted move');
+      }
       const tx = await VaultTransaction.begin(vault, output, configDir);
       for (const name of ['main.js', 'styles.css', 'manifest.json'])
         await writeFile(path.join(output, name), '');
@@ -100,9 +104,12 @@ describe('recoverable performance transaction', () => {
       await prepareVault(tx, { configDir }, output, { files: {}, settings: {} });
       await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
       await expect(readFile(legacy)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(readFile(recovery)).rejects.toMatchObject({ code: 'ENOENT' });
       // The host may create the configuration while the measured plugin is loaded.
       await writeFile(file, '{"version":1,"groups":[],"rules":[]}');
       await (await VaultTransaction.load(output)).restore();
+      if (legacyPresent) expect(await readFile(recovery, 'utf8')).toBe('interrupted move');
+      else await expect(readFile(recovery)).rejects.toMatchObject({ code: 'ENOENT' });
       if (canonicalPresent) expect(await readFile(file, 'utf8')).toBe(original);
       else await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
       if (legacyPresent) expect(await readFile(legacy, 'utf8')).toBe('old config');

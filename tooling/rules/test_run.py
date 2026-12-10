@@ -128,6 +128,7 @@ class TransactionTest(unittest.TestCase):
         (installed / "main.js").write_bytes(b"candidate")
         (installed / "automation.json").write_bytes(b"generated")
         (installed / "rules.JSON").write_bytes(b"generated candidate")
+        (installed / "automation.json.migrating").write_bytes(b"held source")
         fixture = self.vault / NAMESPACE
         fixture.mkdir()
         (fixture / "note.md").write_bytes(b"QA note")
@@ -141,6 +142,7 @@ class TransactionTest(unittest.TestCase):
         )
         self.assertFalse((installed / "automation.json").exists())
         self.assertFalse((installed / "rules.JSON").exists())
+        self.assertFalse((installed / "automation.json.migrating").exists())
         self.assertFalse(fixture.exists())
         self.assertEqual(
             (self.vault / "unrelated.md").read_bytes(), b"concurrent user edit"

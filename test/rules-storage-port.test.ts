@@ -14,8 +14,18 @@ function adapter() {
   const port = {
     exists: async (path: string) => files.has(path),
     read: vi.fn(read),
-    remove: vi.fn(async (path: string) => {
-      if (!files.delete(path)) throw Error('Missing file');
+    copy: vi.fn(async (source: string, destination: string) => {
+      if (files.has(destination)) throw Error('Destination exists');
+      files.set(destination, await read(source));
+    }),
+    rename: vi.fn(async (source: string, destination: string) => {
+      if (files.has(destination)) throw Error('Destination exists');
+      files.set(destination, await read(source));
+      files.delete(source);
+    }),
+    trashLocal: vi.fn(async (path: string) => {
+      files.set(`.trash/${String(files.size)}`, await read(path));
+      files.delete(path);
     }),
     write: vi.fn(async (path: string, value: string) => {
       files.set(path, value);
@@ -33,6 +43,7 @@ describe('Rule settings storage authority', () => {
   const directory = '.custom/plugins/abyss-tasks';
   const legacy = `${directory}/automation.json`;
   const canonical = `${directory}/rules.JSON`;
+  const recovery = `${directory}/automation.json.migrating`;
   const entry = {
     definition: { ...expectDefined(ruleExamples[0]), groupId: 'reading' },
     enabled: true,
@@ -87,16 +98,16 @@ describe('Rule settings storage authority', () => {
     const { files, port } = adapter();
     files.set(legacy, bytes);
     const store = new RulesStore(new ObsidianRuleStorage(port, directory), () => []);
-    port.write.mockRejectedValueOnce(Error('Disk full'));
+    port.copy.mockRejectedValueOnce(Error('Disk full'));
     await expect(store.load()).rejects.toThrow(/disk full/iu);
     expect(files.has(canonical)).toBe(false);
     expect(files.get(legacy)).toBe(bytes);
-    port.remove.mockRejectedValueOnce(Error('Read-only'));
+    port.rename.mockRejectedValueOnce(Error('Read-only'));
     await expect(store.retry()).rejects.toThrow(/read-only/iu);
     expect(store.state.ready).toBe(false);
     expect(files.get(canonical)).toBe(bytes);
     expect(files.get(legacy)).toBe(bytes);
-    port.remove.mockResolvedValueOnce(undefined);
+    port.rename.mockResolvedValueOnce(undefined);
     await expect(store.retry()).rejects.toThrow(/automation\.json/u);
     expect(store.state.ready).toBe(false);
     await store.retry();
@@ -108,8 +119,8 @@ describe('Rule settings storage authority', () => {
     const { files, port } = adapter();
     files.set(legacy, bytes);
     const edited = bytes.replace('Books', 'Other books');
-    port.write.mockImplementationOnce(async (path, content) => {
-      files.set(path, content);
+    port.copy.mockImplementationOnce(async (from, to) => {
+      files.set(to, await port.read(from));
       files.set(legacy, edited);
     });
     const store = new RulesStore(new ObsidianRuleStorage(port, directory), () => []);
@@ -117,6 +128,62 @@ describe('Rule settings storage authority', () => {
     expect(store.state.ready).toBe(false);
     expect(files.get(legacy)).toBe(edited);
     expect(files.get(canonical)).toBe(bytes);
+  });
+
+  it('keeps a legacy edit made just as the host moves the source, also after an interrupted move', async () => {
+    const { files, port } = adapter();
+    const edited = bytes.replace('Books', 'Synced before rename');
+    files.set(legacy, bytes);
+    port.rename.mockImplementationOnce(async (from, to) => {
+      files.set(to, edited);
+      files.delete(from);
+      throw Error('Host closed after renaming');
+    });
+    const open = () => new RulesStore(new ObsidianRuleStorage(port, directory), () => []);
+    await expect(open().load()).rejects.toThrow();
+    expect(files.get(recovery)).toBe(edited);
+    const reopened = open();
+    await expect(reopened.load()).rejects.toThrow(/automation\.json.*rules\.JSON/u);
+    expect(reopened.state.ready).toBe(false);
+    expect(files.get(canonical)).toBe(bytes);
+    expect(files.get(legacy)).toBe(edited);
+    files.delete(legacy);
+    await reopened.retry();
+    expect(reopened.state.ready).toBe(true);
+  });
+
+  it('retains a concurrently created canonical file without replacing it', async () => {
+    const { files, port } = adapter();
+    const edited = bytes.replace('Books', 'Canonical from another device');
+    files.set(legacy, bytes);
+    port.copy.mockImplementationOnce(async (_source, destination) => {
+      files.set(destination, edited);
+      throw Error('Destination exists');
+    });
+    const store = new RulesStore(new ObsidianRuleStorage(port, directory), () => []);
+    await expect(store.load()).rejects.toThrow(/automation\.json.*rules\.JSON/u);
+    expect(files.get(canonical)).toBe(edited);
+    expect(files.get(legacy)).toBe(bytes);
+  });
+
+  it('leaves a new legacy file and changed recovery bytes available during cleanup', async () => {
+    const { files, port } = adapter();
+    const replacement = bytes.replace('Books', 'New legacy');
+    const lastEdit = bytes.replace('Books', 'Late recovery edit');
+    files.set(legacy, bytes);
+    const trash = expectDefined(port.trashLocal.getMockImplementation());
+    port.trashLocal.mockImplementationOnce(async (path) => {
+      files.set(legacy, replacement);
+      files.set(path, lastEdit);
+      await trash(path);
+    });
+    const store = new RulesStore(new ObsidianRuleStorage(port, directory), () => []);
+    await expect(store.load()).rejects.toThrow(/automation\.json.*rules\.JSON/u);
+    expect(files.get(canonical)).toBe(bytes);
+    expect(files.get(legacy)).toBe(replacement);
+    expect(
+      [...files].filter(([path]) => path.startsWith('.trash/')).map(([, value]) => value),
+    ).toEqual([lastEdit]);
   });
 
   it.each(['{broken', '{"version":15}', '{"version":1,"rules":[{"unknown":true}],"groups":[]}'])(

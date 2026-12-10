@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ruleCatalog, type RuleCondition, type RuleDefinition } from '../src/rules/ruleSchema';
 import { RuleStorageConflict, RulesStore, type RuleStoragePort } from '../src/rules/RuleStore';
 import { validateRule } from '../src/rules/ruleValidation';
+import { expectDefined } from './helpers';
 
 function rule(name = 'Reading'): RuleDefinition {
   return {
@@ -160,6 +161,40 @@ describe('Rules configuration', () => {
     expect(h.store.state.groups).toEqual([work]);
     await h.store.removeRule('reading', current.revision + 1);
     expect(JSON.parse(h.bytes() ?? 'null')).toHaveProperty('groups', []);
+  });
+
+  it('merges independent group edits and rejects competing changes to the same field', async () => {
+    const h = setup();
+    await h.store.load();
+    const entry = await h.store.addRule(rule());
+    const group = { id: 'work', name: 'Work', icon: 'book-open', custom: 'keep' };
+    await h.store.putGroup(group, { ruleId: entry.definition.id, revision: entry.revision });
+    const opened = expectDefined(h.store.state.groups[0]);
+    await h.store.putGroup({ ...opened, icon: 'star' }, undefined, opened);
+    await h.store.putGroup({ ...opened, name: 'Focus' }, undefined, opened);
+    expect(h.store.state.groups).toEqual([{ ...group, name: 'Focus', icon: 'star' }]);
+    await expect(h.store.putGroup({ ...opened, icon: 'heart' }, undefined, opened)).rejects.toThrow(
+      /group.*changed/iu,
+    );
+    expect(JSON.parse(h.bytes() ?? 'null')).toHaveProperty('groups', h.store.state.groups);
+  });
+
+  it('retries an already assigned new group after a failed save without revising the rule again', async () => {
+    const h = setup();
+    await h.store.load();
+    const entry = await h.store.addRule(rule());
+    const group = { id: 'work', name: 'Work' };
+    const assign = { ruleId: entry.definition.id, revision: entry.revision };
+    h.write.mockRejectedValueOnce(Error('Disk full'));
+    await expect(h.store.putGroup(group, assign)).rejects.toThrow('Disk full');
+    await h.store.putGroup(group, assign);
+    const reopened = setup(h.bytes());
+    await reopened.store.load();
+    expect(reopened.store.state.groups).toEqual([group]);
+    expect(reopened.store.state.rules[0]).toMatchObject({
+      revision: entry.revision + 1,
+      definition: { groupId: group.id },
+    });
   });
 
   it.each([false, true])(

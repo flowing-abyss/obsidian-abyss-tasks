@@ -565,6 +565,7 @@ class Transaction:
             "data.json",
             "state.json",
             "automation.json",
+            "automation.json.migrating",
             "rules.JSON",
         ]
         if self.cfg["css"]:

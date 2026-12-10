@@ -2,12 +2,22 @@ import { normalizePath, type DataAdapter } from 'obsidian';
 import { RuleStorageConflict, type RuleStoragePort } from './RuleStore';
 import { LEGACY_RULES_FILENAME, readRuleFile, RULES_FILENAME } from './ruleFile';
 
-type RuleAdapter = Pick<DataAdapter, 'exists' | 'read' | 'process' | 'write' | 'remove'>;
+type RuleAdapter = Pick<
+  DataAdapter,
+  'exists' | 'read' | 'process' | 'write' | 'copy' | 'rename' | 'trashLocal'
+>;
 const writes = new WeakMap<RuleAdapter, Promise<void>>();
+const recovering = 'automation.json.migrating';
+function migrationConflict(): RuleStorageConflict {
+  return new RuleStorageConflict(
+    'automation.json and rules.JSON differ. Back up both files, keep the desired version as rules.JSON, move automation.json out of the plugin folder, then retry.',
+  );
+}
 
 export class ObsidianRuleStorage implements RuleStoragePort {
   private readonly path: string;
   private readonly legacyPath: string;
+  private readonly recoveryPath: string;
   private lastAttempt: string | undefined;
 
   constructor(
@@ -16,6 +26,7 @@ export class ObsidianRuleStorage implements RuleStoragePort {
   ) {
     this.path = normalizePath(`${pluginDirectory}/${RULES_FILENAME}`);
     this.legacyPath = normalizePath(`${pluginDirectory}/${LEGACY_RULES_FILENAME}`);
+    this.recoveryPath = normalizePath(`${pluginDirectory}/${recovering}`);
   }
 
   read(): Promise<string | null> {
@@ -48,25 +59,55 @@ export class ObsidianRuleStorage implements RuleStoragePort {
   }
 
   private async migrateLegacy(): Promise<void> {
+    const interrupted = await this.readPath(this.recoveryPath);
+    if (interrupted !== null) await this.finishMigration(interrupted);
     const legacy = await this.readPath(this.legacyPath);
     if (legacy === null) return;
     const current = await this.readPath(this.path);
-    const conflict = (): RuleStorageConflict =>
-      new RuleStorageConflict(
-        'automation.json and rules.JSON differ. Back up both files, keep the desired version as rules.JSON, move automation.json out of the plugin folder, then retry.',
-      );
-    if (current !== null && current !== legacy) throw conflict();
+    if (current !== null && current !== legacy) throw migrationConflict();
     readRuleFile(legacy, LEGACY_RULES_FILENAME);
-    // Copy raw bytes to keep extensions, ordering and even the original formatting.
-    if (current === null) await this.replace(null, legacy);
+    if (current === null) await this.copyMissing(this.legacyPath, this.path);
     const [source, destination] = await Promise.all([
       this.readPath(this.legacyPath),
       this.readPath(this.path),
     ]);
-    if (source !== legacy || destination !== legacy) throw conflict();
-    await this.adapter.remove(this.legacyPath);
-    if (await this.adapter.exists(this.legacyPath))
+    if (source !== legacy || destination !== legacy) throw migrationConflict();
+    // Isolate the actual bytes moved. A synchronizer can replace the original path at any time.
+    await this.adapter.rename(this.legacyPath, this.recoveryPath);
+    const moved = await this.readPath(this.recoveryPath);
+    if (moved === null)
       throw Error('Could not finish moving automation.json. Retry after the folder is writable.');
+    await this.finishMigration(moved);
+    if (await this.adapter.exists(this.legacyPath)) throw migrationConflict();
+  }
+
+  private async copyMissing(source: string, destination: string): Promise<void> {
+    try {
+      // DataAdapter.copy refuses an occupied destination. Callers verify the winning bytes.
+      await this.adapter.copy(source, destination);
+    } catch (cause) {
+      if (!(await this.adapter.exists(destination))) throw cause;
+    }
+  }
+
+  private async finishMigration(moved: string): Promise<void> {
+    if (!(await this.adapter.exists(this.path))) {
+      readRuleFile(moved, recovering);
+      await this.copyMissing(this.recoveryPath, this.path);
+    }
+    const conflict = (await this.readPath(this.path)) !== moved;
+    if (conflict) {
+      await this.copyMissing(this.recoveryPath, this.legacyPath);
+      if ((await this.readPath(this.legacyPath)) !== moved)
+        throw new RuleStorageConflict(
+          'automation.json, rules.JSON and automation.json.migrating contain different versions. Back up all three, keep the desired version as rules.JSON and move the other two out of the plugin folder before retrying.',
+        );
+    }
+    // Local trash retains the bytes even if sync writes to the recovery name during cleanup.
+    await this.adapter.trashLocal(this.recoveryPath);
+    if (await this.adapter.exists(this.recoveryPath))
+      throw Error('Could not retire automation.json.migrating. Check the vault trash and retry.');
+    if (conflict) throw migrationConflict();
   }
 
   private async replace(expected: string | null, content: string): Promise<void> {

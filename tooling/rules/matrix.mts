@@ -443,7 +443,7 @@ async function install(cfg: Config) {
     ...(cfg.css ? ['styles.css'] : []),
   ])
     fs.copyFileSync(path.join(cfg.temp, 'candidate', name), path.join(dir, name));
-  for (const name of ['automation.json', 'rules.JSON']) {
+  for (const name of ['automation.json', 'rules.JSON', 'automation.json.migrating']) {
     const file = path.join(dir, name);
     if (fs.existsSync(file)) fs.unlinkSync(file);
   }
@@ -551,6 +551,7 @@ async function restore(cfg: Config) {
     'data.json',
     'state.json',
     'automation.json',
+    'automation.json.migrating',
     'rules.JSON',
     ...(cfg.css ? ['styles.css'] : []),
   ]) {

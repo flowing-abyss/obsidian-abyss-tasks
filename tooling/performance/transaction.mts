@@ -160,6 +160,7 @@ export class VaultTransaction {
       'state.json',
       'rules.JSON',
       'automation.json',
+      'automation.json.migrating',
     ].map((name) => `${this.journal.configDir}/plugins/abyss-tasks/${name}`);
     if (!managed.includes(relative) && !relative.startsWith(`${FIXTURE_FOLDER}/`))
       throw new Error(`Unowned path: ${relative}`);

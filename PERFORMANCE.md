@@ -52,7 +52,7 @@ on an older plugin. The selection is recorded as `apiOnly` in comparison identit
 ordinary reports without that field remain readable.
 
 The API run measures absolute new-path cost. There is no API baseline on the pre-feature runtime.
-The ordinary profiler unloads the plugin and sets aside `rules.JSON` and the older `automation.json`
+The ordinary profiler unloads the plugin and sets aside `rules.JSON`, the older `automation.json` and any interrupted `automation.json.migrating`
 before installing the fixture. Rules stay empty during measurement. Recovery restores each file's
 original bytes and removes files created by the run. API profiling and rule isolation both change the protocol hash.
 Collect the ordinary baseline on the base runtime with the same harness used for the candidate.

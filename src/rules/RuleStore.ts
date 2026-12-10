@@ -27,6 +27,11 @@ export interface RulesStoreState extends RuleFile {
 
 export type RulesStoreEvent = 'rules' | 'groups' | 'counts' | 'archive' | 'storage';
 
+interface GroupAssignment {
+  ruleId: string;
+  revision: number;
+}
+
 function freezeTree<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.freeze(value);
@@ -43,6 +48,27 @@ function withoutEmptyGroups(file: RuleFile): RuleFile {
   const members = new Set(file.rules.map((entry) => entry.definition.groupId));
   const groups = file.groups.filter((group) => members.has(group.id));
   return groups.length === file.groups.length ? file : { ...file, groups };
+}
+
+function editedFolder(
+  draft: RuleFolder,
+  current: RuleFolder | undefined,
+  opened: RuleFolder | undefined,
+): RuleFolder {
+  const submitted = { ...draft, name: draft.name.trim() };
+  if (opened === undefined) return { ...current, ...submitted };
+  if (current === undefined) throw Error('This group was removed. Reopen the Rules library.');
+  const next = { ...current };
+  for (const key of ['name', 'description', 'icon'] as const) {
+    const value = submitted[key] ?? '';
+    const original = opened[key] ?? '';
+    if (value === original) continue;
+    const latest = current[key] ?? '';
+    if (latest !== original && latest !== value)
+      throw Error(`The group ${key} changed in another view. Reopen the group to review it.`);
+    next[key] = value;
+  }
+  return next;
 }
 
 function withFixCounts(file: RuleFile, increments: ReadonlyMap<string, number>): RuleFile {
@@ -399,12 +425,30 @@ export class RulesStore {
     );
   }
 
-  async putGroup(group: RuleFolder, assign?: { ruleId: string; revision: number }): Promise<void> {
+  private alreadyAssigned(
+    assign: GroupAssignment | undefined,
+    current: RuleFolder | undefined,
+    next: RuleFolder,
+  ): boolean {
+    if (assign === undefined || current === undefined) return false;
+    const entry = this.get(assign.ruleId);
+    return (
+      entry.revision === assign.revision + 1 &&
+      entry.definition.groupId === current.id &&
+      JSON.stringify(current) === JSON.stringify(next)
+    );
+  }
+
+  async putGroup(group: RuleFolder, assign?: GroupAssignment, opened?: RuleFolder): Promise<void> {
     this.requireReady_abyssPrivate();
     if (group.id.length === 0 || group.name.trim().length === 0) throw Error('Enter a group name.');
     const current = this.file_abyssPrivate.groups.find((item) => item.id === group.id);
-    const next = { ...current, ...group, name: group.name.trim() };
+    const next = { ...editedFolder(group, current, opened) };
     if (next.icon === '') delete next.icon;
+    if (this.alreadyAssigned(assign, current, next)) {
+      await this.save();
+      return;
+    }
     const groups =
       current === undefined
         ? [...this.file_abyssPrivate.groups, next]
