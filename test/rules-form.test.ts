@@ -34,6 +34,8 @@ it('keeps Match controls and add buttons visible and switches dates between all 
   expect(e.host.textContent).toContain('Add condition');
   expect(e.host.textContent).toContain('Add action');
   const modes = ruleControl(e.host, 'Match conditions');
+  expect(modes.hasAttribute('aria-labelledby')).toBe(true);
+  expect(modes.hasAttribute('aria-label')).toBe(false);
   expect(Array.from(modes.querySelectorAll('button'), (b) => b.textContent)).toEqual([
     'All',
     'Any',

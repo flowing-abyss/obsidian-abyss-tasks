@@ -133,6 +133,7 @@ export class RuleInspector {
       ] as const,
       {
         family: 'abyss-rule-tab',
+        groupTooltip: false,
         onSelect: (value) => {
           this.tab(value === 'preview' ? 0 : 1);
         },

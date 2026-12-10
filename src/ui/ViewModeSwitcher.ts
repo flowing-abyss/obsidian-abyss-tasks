@@ -15,14 +15,21 @@ export class ViewModeSwitcher<T extends string> {
     host: HTMLElement,
     label: string,
     choices: ReadonlyArray<ViewModeChoice<T>>,
-    options: { readonly onSelect: (value: T) => void; readonly family?: string },
+    options: {
+      readonly onSelect: (value: T) => void;
+      readonly family?: string;
+      /** Obsidian shows an aria-label on hover. Text-labelled Rules controls use a connected name instead. */
+      readonly groupTooltip?: boolean;
+    },
   ) {
     const family = options.family ?? 'abyss-view';
     this.element = host.createDiv({
       cls: `abyss-view-switcher ${family}-switcher`,
       attr: { role: 'group' },
     });
-    createControlName(this.element, this.element).setText(label);
+    if (options.groupTooltip === false)
+      createControlName(this.element, this.element).setText(label);
+    else this.element.setAttribute('aria-label', label);
     for (const choice of choices) {
       const button = this.element.createEl('button', {
         cls: `abyss-view-mode ${family}-mode ${family}-mode--${choice.value}`,
@@ -34,9 +41,9 @@ export class ViewModeSwitcher<T extends string> {
       });
       if (choice.icon !== undefined) setIcon(button, choice.icon);
       else {
-        button.setText(choice.text ?? choice.label);
-        if (choice.text !== undefined && choice.text !== choice.label)
-          createControlName(button, this.element).setText(choice.label);
+        const text = choice.text ?? choice.label;
+        button.setText(text);
+        if (text !== choice.label) createControlName(button, this.element).setText(choice.label);
       }
       button.addEventListener('click', () => {
         options.onSelect(choice.value);

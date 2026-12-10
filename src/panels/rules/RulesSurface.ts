@@ -338,6 +338,7 @@ export class RulesSurface {
         { value: 'cards', label: 'Cards', icon: 'layout-grid' },
       ] as const,
       {
+        groupTooltip: false,
         onSelect: (v) => {
           this.format_abyssPrivate = v;
           this.collection_abyssPrivate();

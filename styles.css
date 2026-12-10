@@ -6079,7 +6079,8 @@ body.abyss-modal-open .popover.hover-popover {
   border-inline-start: 1px solid var(--background-modifier-border-hover);
 }
 
-:is(.abyss-view-state-popover, .abyss-rule-picker) button.abyss-view-state-option {
+.abyss-view-state-popover button.abyss-view-state-option,
+.abyss-rule-picker button.abyss-view-state-option {
   display: flex;
   align-items: center;
   gap: var(--size-2-3);
@@ -9936,7 +9937,7 @@ body.is-tablet .abyss-view-state-popover button.abyss-view-state-row-main {
   padding: 10px 14px;
 }
 
-body.is-tablet :is(.abyss-view-state-popover, .abyss-rule-picker) button.abyss-view-state-option {
+body.is-tablet .abyss-view-state-popover button.abyss-view-state-option {
   padding: 7px var(--size-4-3) 7px 14px;
 }
 

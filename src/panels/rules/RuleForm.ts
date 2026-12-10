@@ -194,6 +194,7 @@ class RuleForm {
       ruleCatalog.matches.map((value) => ({ value, label: ruleLabel(value) })),
       {
         family: 'abyss-rule-match',
+        groupTooltip: false,
         onSelect: (match) => {
           this.edit_abyssPrivate(g.id, (c) => ({ ...c, match }));
         },
