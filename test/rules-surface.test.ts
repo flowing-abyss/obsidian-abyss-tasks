@@ -33,8 +33,16 @@ it('places Rules immediately before Analysis and names its phone header', () => 
   expect(panelTitle('rules', () => '')).toBe('Rules');
 });
 async function harness(write = vi.fn(async () => {}), saved: string | null = null) {
-  const store = new RulesStore({ read: async () => saved, write }, (def) =>
-    validateRule(def, exampleRuleStatuses),
+  let bytes = saved;
+  const store = new RulesStore(
+    {
+      read: async () => bytes,
+      write: async (_expected, content) => {
+        await write();
+        bytes = content;
+      },
+    },
+    (def) => validateRule(def, exampleRuleStatuses),
   );
   await store.load();
   const rule = expectDefined(ruleExamples[0]);

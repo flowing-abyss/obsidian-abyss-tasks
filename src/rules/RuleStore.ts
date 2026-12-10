@@ -72,6 +72,13 @@ function countsSince(
 export class RulesStore {
   private file = freezeTree(emptyRuleFile());
   private raw: string | null = null;
+  private unconfirmed:
+    | {
+        expected: string | null;
+        content: string;
+        counts: ReadonlyMap<string, number> | undefined;
+      }
+    | undefined;
   private ready = false;
   private closed = false;
   private error: string | undefined;
@@ -144,11 +151,11 @@ export class RulesStore {
 
   private save(): Promise<void> {
     const requested = this.version;
-    const work = this.tail.then(async () => {
+    return this.enqueue(async () => {
       if (requested <= this.savedVersion) return;
       const writing = this.version;
       try {
-        this.raw = await this.writeCurrent(this.file);
+        this.raw = await this.writeCurrent();
         this.savedVersion = writing;
         this.error = undefined;
       } catch (cause) {
@@ -158,6 +165,10 @@ export class RulesStore {
         this.notify('storage');
       }
     });
+  }
+
+  private enqueue(operation: () => Promise<void>): Promise<void> {
+    const work = this.tail.then(operation);
     // The returned operation rejects. Later operations must still be able to retry.
     this.tail = work.then(
       () => undefined,
@@ -166,21 +177,56 @@ export class RulesStore {
     return work;
   }
 
-  private async writeCurrent(file: RuleFile): Promise<string> {
-    const text = `${JSON.stringify(file, null, 2)}\n`;
+  private async writeCurrent(): Promise<string> {
+    await this.resolveUnconfirmed();
+    const file = this.file;
     try {
-      await this.writeConfirmed(this.raw, text);
-      return text;
+      return await this.persist(this.raw, file);
     } catch (cause) {
-      // A late acknowledgement can increment counters after this instance loaded. Preserve only
-      // verified positive deltas; unrelated on-disk edits must still surface as a conflict.
+      // Only a compare-and-write refusal proves another owner produced the increment.
+      if (!(cause instanceof RuleStorageConflict)) throw cause;
       const current = await this.port.read(),
         delta = countsSince(this.raw, current);
       if (delta === undefined) throw cause;
-      const merged = `${JSON.stringify(withFixCounts(file, delta), null, 2)}\n`;
-      await this.writeConfirmed(current, merged);
-      this.file = freezeTree(withFixCounts(this.file, delta));
-      return merged;
+      return await this.persist(current, withFixCounts(file, delta), delta);
+    }
+  }
+
+  private async persist(
+    expected: string | null,
+    file: RuleFile,
+    counts?: ReadonlyMap<string, number>,
+  ): Promise<string> {
+    const content = `${JSON.stringify(file, null, 2)}\n`;
+    try {
+      await this.writeConfirmed(expected, content);
+    } catch (cause) {
+      if (!(cause instanceof RuleStorageConflict)) this.unconfirmed = { expected, content, counts };
+      throw cause;
+    }
+    if (counts !== undefined) this.file = freezeTree(withFixCounts(this.file, counts));
+    return content;
+  }
+
+  private async resolveUnconfirmed(): Promise<void> {
+    const pending = this.unconfirmed;
+    if (pending === undefined) return;
+    const observed = await this.port.read();
+    if (observed === pending.content) {
+      this.raw = observed;
+      if (pending.counts !== undefined)
+        this.file = freezeTree(withFixCounts(this.file, pending.counts));
+    } else if (observed !== pending.expected) {
+      throw Error('Could not confirm the previous save. Reload Rules to review automation.json.');
+    }
+    this.unconfirmed = undefined;
+  }
+
+  private async readConfirmation(): Promise<string | null> {
+    try {
+      return await this.port.read();
+    } catch {
+      return await this.port.read();
     }
   }
 
@@ -188,7 +234,8 @@ export class RulesStore {
     try {
       await this.port.write(expected, text);
     } catch (cause) {
-      if (cause instanceof RuleStorageConflict || (await this.port.read()) !== text) throw cause;
+      if (cause instanceof RuleStorageConflict || (await this.readConfirmation()) !== text)
+        throw cause;
     }
   }
 
@@ -326,26 +373,27 @@ export class RulesStore {
   /** A running wave may acknowledge its last native commit after the plugin has unloaded. */
   counterWriter(): (increments: ReadonlyMap<string, number>) => Promise<void> {
     this.requireReady();
-    return async (increments) => {
-      if (!this.closed) {
-        await this.recordFixes(increments);
+    return (increments) =>
+      this.closed
+        ? this.enqueue(() => this.recordLateFixes(increments))
+        : this.recordFixes(increments);
+  }
+
+  private async recordLateFixes(increments: ReadonlyMap<string, number>): Promise<void> {
+    await this.resolveUnconfirmed();
+    // A replacement lifetime can commit independent fixes between the read and guarded write.
+    for (let attempt = 0; ; attempt++) {
+      const raw = await this.port.read(),
+        file = readRuleFile(raw),
+        next = withFixCounts(file, increments);
+      if (next === file) return;
+      try {
+        await this.writeConfirmed(raw, `${JSON.stringify(next, null, 2)}\n`);
         return;
+      } catch (error) {
+        if (attempt >= 2 || !(error instanceof RuleStorageConflict)) throw error;
       }
-      await this.tail;
-      // A replacement plugin instance or sync may have edited rules while the native write finished.
-      for (let attempt = 0; ; attempt++) {
-        const raw = await this.port.read(),
-          file = readRuleFile(raw),
-          next = withFixCounts(file, increments);
-        if (next === file) return;
-        try {
-          await this.writeConfirmed(raw, `${JSON.stringify(next, null, 2)}\n`);
-          return;
-        } catch (error) {
-          if (attempt >= 2 || (await this.port.read()) === raw) throw error;
-        }
-      }
-    };
+    }
   }
 
   async beginArchive(id: string, expected: number, pending: PendingRuleArchive): Promise<void> {

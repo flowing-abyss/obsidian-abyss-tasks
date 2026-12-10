@@ -27,6 +27,21 @@ function adapter() {
 }
 
 describe('Rule settings storage authority', () => {
+  it('serializes independent late increments from one retired plugin instance', async () => {
+    const { port } = adapter();
+    const storage = new ObsidianRuleStorage(port, '.obsidian/plugins/abyss-tasks');
+    const store = new RulesStore(storage, () => []);
+    await store.load();
+    const rule = expectDefined(ruleExamples[0]);
+    await store.addRule(rule);
+    const increment = store.counterWriter();
+    store.dispose();
+    await Promise.all([increment(new Map([[rule.id, 1]])), increment(new Map([[rule.id, 1]]))]);
+    const reopened = new RulesStore(storage, () => []);
+    await reopened.load();
+    expect(reopened.state.rules[0]?.runCount).toBe(2);
+  });
+
   it('counts separate confirmed fixes from two plugin lifetimes even when they request identical bytes', async () => {
     const { port } = adapter();
     const store = () =>

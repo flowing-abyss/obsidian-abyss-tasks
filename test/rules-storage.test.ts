@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { ruleCatalog, type RuleCondition, type RuleDefinition } from '../src/rules/ruleSchema';
-import { RulesStore, type RuleStoragePort } from '../src/rules/RuleStore';
+import { RuleStorageConflict, RulesStore, type RuleStoragePort } from '../src/rules/RuleStore';
 import { validateRule } from '../src/rules/ruleValidation';
 
 function rule(name = 'Reading'): RuleDefinition {
@@ -20,15 +20,17 @@ function rule(name = 'Reading'): RuleDefinition {
 
 function setup(initial: string | null = null) {
   let bytes = initial;
+  const read = vi.fn<RuleStoragePort['read']>(async () => bytes);
   const write = vi.fn<RuleStoragePort['write']>(async (expected, content) => {
-    if (expected !== bytes) throw Error('automation.json changed on disk');
+    if (expected !== bytes) throw new RuleStorageConflict('automation.json changed on disk');
     bytes = content;
   });
-  const store = new RulesStore({ read: async () => bytes, write }, (value) =>
+  const store = new RulesStore({ read, write }, (value) =>
     value.then.length > 0 ? [] : [{ path: 'then', message: 'Add an action.' }],
   );
   return {
     store,
+    read,
     write,
     bytes: () => bytes,
     external: (content: string) => {
@@ -38,6 +40,65 @@ function setup(initial: string | null = null) {
 }
 
 describe('Rules configuration', () => {
+  it.each([false, true])(
+    'recovers the exact counter payload after consecutive read failures (closed %s)',
+    async (closed) => {
+      const h = setup();
+      await h.store.load();
+      await h.store.addRule(rule());
+      const record = h.store.counterWriter();
+      if (closed) h.store.dispose();
+      h.write.mockImplementationOnce(async (_expected, next) => {
+        h.external(next);
+        h.read.mockRejectedValueOnce(Error('Verification read unavailable'));
+        throw Error('First verification read failed after committing');
+      });
+      await record(new Map([['reading', 1]]));
+      expect(JSON.parse(h.bytes() ?? 'null')).toHaveProperty('rules.0.runCount', 1);
+      expect(h.write).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('resolves an unconfirmed save before combining a later editor change with counts', async () => {
+    const h = setup();
+    await h.store.load();
+    const entry = await h.store.addRule(rule());
+    h.write.mockImplementationOnce(async (_expected, next) => {
+      h.external(next);
+      h.read.mockRejectedValue(Error('Offline'));
+      throw Error('Write acknowledgement lost');
+    });
+    await expect(h.store.recordFixes(new Map([['reading', 1]]))).rejects.toThrow();
+    h.read.mockImplementation(async () => h.bytes());
+    await h.store.editRule(rule('Edited after recovery'), entry.revision);
+    expect(h.store.state.rules[0]).toMatchObject({
+      definition: { name: 'Edited after recovery' },
+      runCount: 1,
+    });
+    expect(JSON.parse(h.bytes() ?? 'null')).toHaveProperty('rules.0.runCount', 1);
+  });
+
+  it('recovers the foreign count in an unconfirmed merged save exactly once', async () => {
+    const h = setup();
+    await h.store.load();
+    const entry = await h.store.addRule(rule());
+    const previous = h.bytes();
+    if (previous === null) throw Error('Missing rule data');
+    const foreign = previous.replace('"runCount": 0', '"runCount": 3');
+    h.external(foreign);
+    h.write.mockRejectedValueOnce(new RuleStorageConflict('Confirmed peer change'));
+    h.write.mockImplementationOnce(async (expected, next) => {
+      expect(expected).toBe(foreign);
+      h.external(next);
+      h.read.mockRejectedValue(Error('Offline'));
+      throw Error('Acknowledgement lost');
+    });
+    await expect(h.store.recordFixes(new Map([['reading', 1]]))).rejects.toThrow();
+    h.read.mockImplementation(async () => h.bytes());
+    await h.store.editRule(rule('Reviewed after recovery'), entry.revision);
+    expect(h.store.state.rules[0]?.runCount).toBe(4);
+    expect(JSON.parse(h.bytes() ?? 'null')).toHaveProperty('rules.0.runCount', 4);
+  });
   it.each([false, true])(
     'counts a durable write once when its acknowledgement is lost (closed %s)',
     async (closed) => {

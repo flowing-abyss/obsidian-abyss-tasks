@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { RulesStore } from '../src/rules/RuleStore';
+import { RuleStorageConflict, RulesStore } from '../src/rules/RuleStore';
 import type { RuleTaskWriter } from '../src/rules/RuleTaskWriter';
 import { createRuleTaskWriter } from '../src/rules/RuleTaskWriter';
 import { RulesRuntime } from '../src/rules/RulesRuntime';
@@ -24,7 +24,7 @@ async function fixture(files: Record<string, string>, initialReady = true) {
   const port = {
     read: async () => raw,
     write: async (expected: string | null, next: string) => {
-      if (expected !== raw) throw Error('Concurrent edit');
+      if (expected !== raw) throw new RuleStorageConflict('Concurrent edit');
       raw = next;
     },
   };
