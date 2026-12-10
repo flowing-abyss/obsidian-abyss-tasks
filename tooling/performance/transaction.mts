@@ -152,20 +152,29 @@ export class VaultTransaction {
   }
 
   private async target(relative: string): Promise<string> {
-    const managed = ['main.js', 'styles.css', 'manifest.json', 'data.json', 'state.json'].map(
-      (name) => `${this.journal.configDir}/plugins/abyss-tasks/${name}`,
-    );
+    const managed = [
+      'main.js',
+      'styles.css',
+      'manifest.json',
+      'data.json',
+      'state.json',
+      'automation.json',
+    ].map((name) => `${this.journal.configDir}/plugins/abyss-tasks/${name}`);
     if (!managed.includes(relative) && !relative.startsWith(`${FIXTURE_FOLDER}/`))
       throw new Error(`Unowned path: ${relative}`);
     return await safePath(this.vault, relative);
   }
 
-  async write(relative: string, content: Buffer): Promise<void> {
+  async write(relative: string, content: Buffer | null): Promise<void> {
     if (this.journal.restored) throw new Error('Transaction already restored');
     const file = await this.target(relative);
     if (!Object.prototype.hasOwnProperty.call(this.journal.originals, relative)) {
       this.journal.originals[relative] = (await readOptional(file))?.toString('base64') ?? null;
       await this.save();
+    }
+    if (content === null) {
+      await rm(file, { force: true });
+      return;
     }
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, content);

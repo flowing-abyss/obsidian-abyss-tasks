@@ -91,11 +91,11 @@ async function inject(
     window.__abyssProfile=window.__abyssProfileModule.install(app,bridge,${JSON.stringify(options)});return true;`);
 }
 
-async function prepareVault(
+export async function prepareVault(
   tx: VaultTransaction,
-  before: HostBefore,
+  before: Pick<HostBefore, 'configDir'>,
   output: string,
-  fixture: Fixture,
+  fixture: Pick<Fixture, 'settings' | 'files'>,
 ): Promise<void> {
   await evaluate(`await app.plugins.disablePlugin('abyss-tasks');return true;`);
   for (const name of ['main.js', 'styles.css', 'manifest.json'])
@@ -103,6 +103,7 @@ async function prepareVault(
       `${before.configDir}/plugins/abyss-tasks/${name}`,
       await readFile(path.join(output, name)),
     );
+  await tx.write(`${before.configDir}/plugins/abyss-tasks/automation.json`, null);
   const settings = effectiveSettings(fixture.settings);
   await tx.write(
     `${before.configDir}/plugins/abyss-tasks/data.json`,

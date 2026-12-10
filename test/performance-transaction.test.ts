@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { Platform } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ruleExamples } from '../src/rules/ruleExamples';
 import { evaluate, type HostBefore } from '../tooling/performance/driver.mts';
 import { FIXTURE_FOLDER } from '../tooling/performance/fixture.mts';
 import { hostRunning } from '../tooling/performance/recovery.mts';
-import { restoreHost } from '../tooling/performance/runner.mts';
+import { prepareVault, restoreHost } from '../tooling/performance/runner.mts';
 import { VaultTransaction } from '../tooling/performance/transaction.mts';
 vi.mock('../tooling/performance/driver.mts', () => ({
   evaluate: vi.fn(),
@@ -68,6 +69,36 @@ describe('recoverable performance transaction', () => {
     await restoreHost(current, before);
     await expect(readFile(lock)).rejects.toThrow();
   });
+  it.each([true, false])(
+    'isolates rules in the ordinary profile and restores prior file presence %s',
+    async (present) => {
+      const { vault, output } = await setup();
+      const configDir = '.test-config';
+      const file = path.join(vault, configDir, 'plugins/abyss-tasks/automation.json');
+      const original = `${JSON.stringify(
+        {
+          version: 1,
+          groups: [],
+          rules: [{ definition: ruleExamples[0], enabled: true, revision: 1, runCount: 7 }],
+        },
+        null,
+        2,
+      )}\r\n`;
+      if (present) await writeFile(file, original);
+      const tx = await VaultTransaction.begin(vault, output, configDir);
+      for (const name of ['main.js', 'styles.css', 'manifest.json'])
+        await writeFile(path.join(output, name), '');
+      vi.mocked(evaluate).mockResolvedValue(true);
+      await prepareVault(tx, { configDir }, output, { files: {}, settings: {} });
+      await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+      // The host may create the configuration while the measured plugin is loaded.
+      await writeFile(file, '{"version":1,"groups":[],"rules":[]}');
+      await (await VaultTransaction.load(output)).restore();
+      if (present) expect(await readFile(file, 'utf8')).toBe(original);
+      else await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(await tx.verify()).toBe(true);
+    },
+  );
   it('recognizes desktop host processes without confusing QuickLook with a running app', () => {
     expect(hostRunning('/Applications/Obsidian.app/Contents/MacOS/Obsidian\n/usr/bin/node')).toBe(
       true,
