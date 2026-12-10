@@ -12,6 +12,7 @@ export type RuleWorkMessage =
   | { type: 'finish' };
 
 export interface RulePreview {
+  readonly notes?: readonly string[];
   readonly evaluation: RuleEvaluation;
   readonly before: readonly RuleFact[];
   readonly after: readonly RuleFact[];
@@ -39,6 +40,12 @@ export function runRuleWork(mode: RuleWorkMode, input: RulePlanInput): RuleWorkR
     !after.facts.has(subject) || evaluateRule(rule, after, subject).intents.length === 0;
   return {
     mode,
-    preview: { evaluation, before: input.facts, after: [...after.facts.values()], stable },
+    preview: {
+      evaluation,
+      before: input.facts,
+      after: [...after.facts.values()],
+      stable,
+      notes: input.previewNotes ?? [],
+    },
   };
 }

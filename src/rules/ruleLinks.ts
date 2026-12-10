@@ -27,7 +27,9 @@ export function resolveLocalLinks(
 }
 
 /** Resolve only the notes present in the synthetic preview. */
-export function sampleLinkResolver(paths: readonly string[]): RuleLinkResolver {
+export function sampleLinkResolver(
+  paths: readonly string[],
+): (target: string) => string | undefined {
   const names = new Map<string, string | undefined>();
   for (const path of paths) {
     const full = path.replace(/\.md$/iu, '');

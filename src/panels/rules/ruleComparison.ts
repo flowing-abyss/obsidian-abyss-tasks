@@ -2,6 +2,7 @@ import { parseLinks } from '../../markdown/links';
 import { sameTag, tagHasPrefix } from '../../markdown/tagSyntax';
 import { PRIORITY_LEVELS } from '../../priority';
 import type { RuleFact } from '../../rules/ruleFacts';
+import { sampleLinkResolver } from '../../rules/ruleLinks';
 import type {
   RuleDefinition,
   RuleEvidence,
@@ -87,22 +88,22 @@ function selectedTag(c: RulePredicate | undefined, value: string): boolean {
   if (c?.field !== 'tags' || c.op === 'lacks') return false;
   return c.op === 'subtree' ? tagHasPrefix(value, c.value) : sameTag(value, c.value);
 }
-function linkRanges(e: RuleEvidence, t: Token, conditions: readonly RulePredicate[]): Span[] {
-  const condition = conditions.find((c) => c.id === e.conditionId);
+function linkRanges(e: RuleEvidence, t: Token, lane: Lane): Span[] {
+  const condition = lane.conditions.find((c) => c.id === e.conditionId);
   if (condition?.field !== 'linkedNote') return [];
   const folder = `${condition.value.replace(/\/$/u, '')}/`;
   return parseLinks(t.value)
-    .filter((link) => link.target.startsWith(folder))
+    .filter((link) => lane.resolve(link.target)?.startsWith(folder) === true)
     .map((link) => ({ from: link.index, to: link.index + link.raw.length }));
 }
-function rangeFor(e: RuleEvidence, t: Token, conditions: readonly RulePredicate[]): Span[] {
+function rangeFor(e: RuleEvidence, t: Token, lane: Lane): Span[] {
   if (e.field === 'linkedNote' && ['title', 'description', 'comment'].includes(t.field))
-    return linkRanges(e, t, conditions);
+    return linkRanges(e, t, lane);
   if (e.commentId !== t.comment || !relatedField(e.field, t)) return [];
   if (
     t.field === 'tags' &&
     !selectedTag(
-      conditions.find((c) => c.id === e.conditionId),
+      lane.conditions.find((c) => c.id === e.conditionId),
       t.value,
     )
   )
@@ -151,13 +152,14 @@ interface Lane {
   after: boolean;
   result: RulePreview;
   conditions: RulePredicate[];
+  resolve: ReturnType<typeof sampleLinkResolver>;
 }
 function renderTask(el: HTMLElement, f: RuleFact, depth: number, lane: Lane): void {
-  const { after, result, conditions } = lane;
+  const { after, result } = lane;
   const evidence = result.evaluation.evidence.filter((e) => e.targetId === f.id);
   const intents = result.evaluation.intents.filter((i) => i.targetId === f.id);
   const spans = (t: Token): Span[] =>
-    after ? afterSpans(t, intents) : evidence.flatMap((e) => rangeFor(e, t, conditions));
+    after ? afterSpans(t, intents) : evidence.flatMap((e) => rangeFor(e, t, lane));
   for (const row of rows(f, depth)) {
     const line = el.createEl('code');
     line.appendText(row.indent + row.prefix);
@@ -184,7 +186,8 @@ export function renderRuleComparison(
   result: RulePreview,
 ): void {
   const conditions = rulePredicates(rule.when);
-  for (const after of [false, true]) renderLane(host, { after, result, conditions });
+  const resolve = sampleLinkResolver(result.notes ?? []);
+  for (const after of [false, true]) renderLane(host, { after, result, conditions, resolve });
   if (result.evaluation.matched !== true)
     host.createEl('p', { text: 'The sample does not satisfy this rule.' });
   else if (result.evaluation.intents.length === 0)

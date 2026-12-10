@@ -178,6 +178,17 @@ it('highlights only the link and changes the two matches without marking interve
     await previewRule(linked, options, new AbortController().signal),
   );
   expect(host.querySelector('[aria-label="Before"] mark')?.textContent).toContain('[[Research/');
+  const edited = await previewRule(linked, options, new AbortController().signal, {
+    task: {
+      title: 'No title link',
+      description: '[[Release brief|draft]] and [[Research/Missing]]',
+    },
+  });
+  host.empty();
+  renderRuleComparison(host, linked, edited);
+  expect(
+    Array.from(host.querySelectorAll('[aria-label="Before"] mark'), (m) => m.textContent),
+  ).toEqual(['[[Release brief|draft]]']);
   const rule = {
     ...expectDefined(ruleExamples[10]),
     when: {
