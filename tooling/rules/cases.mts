@@ -139,7 +139,9 @@ function pathFixture(
   let title = p.title ?? 'Subject';
   const fields = fieldTokens(p);
   if (field === 'linkedNote')
-    title += ' [[' + ctx.scope + '/' + (positive ? 'Research' : 'Researchers') + '/Paper]]';
+    title += positive
+      ? ' [paper](' + ctx.scope + '/Research/My%20Paper.md#Methods)'
+      : ' [[' + ctx.scope + '/Researchers/My Paper|paper]]';
   let body = task(title, fields, p.status ?? ' ');
   if (p.description) body += '\t- > ' + p.description + '\n';
   for (const comment of p.comments ?? []) body += '\t- 2026-03-01: ' + comment.text + '\n';
@@ -195,8 +197,8 @@ function fieldCase(scope: string, today: string, field: RuleField, op: string) {
   };
   if (field === 'blocking') f['Blocker.md'] = task('Active dependency', ['🆔 active'], ' ', false);
   if (field === 'linkedNote') {
-    f['Research/Paper.md'] = 'Research target\n';
-    f['Researchers/Paper.md'] = 'Prefix sibling\n';
+    f['Research/My Paper.md'] = '## Methods\n';
+    f['Researchers/My Paper.md'] = 'Prefix sibling\n';
   }
   const c = create(
     'field-' + field + '-' + op,

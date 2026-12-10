@@ -1,5 +1,11 @@
-import { parseLinks } from '../markdown/links';
+import { parseLinks, type LinkToken } from '../markdown/links';
+import { markdownLinkTargetParts } from '../markdown/linkTarget';
 export type RuleLinkResolver = (target: string, sourcePath: string) => string | undefined;
+
+export function localLinkTarget(link: LinkToken): string | undefined {
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(link.target)) return undefined;
+  return markdownLinkTargetParts(link).resolverTarget;
+}
 
 export function localLinkTargets(
   title: string,
@@ -9,7 +15,8 @@ export function localLinkTargets(
   const texts = [title, description ?? '', ...comments.map((c) => c.text)];
   const targets = new Set<string>();
   for (const token of texts.flatMap((text) => parseLinks(text))) {
-    if (!/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(token.target)) targets.add(token.target);
+    const target = localLinkTarget(token);
+    if (target !== undefined) targets.add(target);
   }
   return [...targets];
 }
@@ -38,5 +45,5 @@ export function sampleLinkResolver(
     if (short !== full)
       names.set(short, names.has(short) && names.get(short) !== path ? undefined : path);
   }
-  return (target) => names.get((target.split('#')[0] ?? '').replace(/\.md$/iu, ''));
+  return (target) => names.get(target.replace(/\.md$/iu, ''));
 }

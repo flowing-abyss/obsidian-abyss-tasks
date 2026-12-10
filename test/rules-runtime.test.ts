@@ -254,6 +254,22 @@ it('reprojects outgoing links after Obsidian resolves the source note', async ()
   await f.runtime.idle();
   expect(await f.h.read('Tasks.md')).toContain('#category/research');
 });
+it.each([
+  ['[paper](Research/My%20Paper.md#Methods)', 'Research/My Paper.md'],
+  ['[[Research/My%20Paper.md#Methods|paper]]', 'Research/My%20Paper.md'],
+  ['[diagram](Research/Figure%232.md#Caption)', 'Research/Figure#2.md'],
+  ['[draft](Research/100%.md#Draft)', 'Research/100%.md'],
+])('reprojects %s when its decoded or literal destination appears', async (link, target) => {
+  const f = await fixture({ 'Tasks.md': `- [ ] Review ${link}` });
+  await f.enable(expectDefined(ruleExamples[7]));
+  await f.runtime.idle();
+  expect(f.resolve).toHaveBeenCalledWith(target, 'Tasks.md');
+  expect(await f.h.read('Tasks.md')).not.toContain('#category/research');
+  f.resolve.mockImplementation((path) => (path === target ? path : undefined));
+  f.runtime.linkChanged(target);
+  await f.runtime.idle();
+  expect(await f.h.read('Tasks.md')).toContain('#category/research');
+});
 it('persists confirmed targets before unload even while another checked write is pending', async () => {
   const f = await fixture({
     'One.md': '- [ ] прочитать первую',

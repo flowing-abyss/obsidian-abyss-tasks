@@ -4,7 +4,6 @@ import {
   getLanguage,
   normalizePath,
   Notice,
-  parseLinktext,
   Plugin,
   requestUrl,
   TFile,
@@ -449,8 +448,7 @@ export default class TaskCalendarPlugin extends Plugin {
       ...this.taskIndex.ruleSources(),
       ready: () => reads.capture().lifecycle === 'ready',
       settled: (path) => reads.coverage({ path }).type === 'ok',
-      resolve: (target, from) =>
-        this.app.metadataCache.getFirstLinkpathDest(parseLinktext(target).path, from)?.path,
+      resolve: (target, from) => this.app.metadataCache.getFirstLinkpathDest(target, from)?.path,
       statuses: () => this.ruleStatuses(),
       today,
       yield: (signal) => scheduler.yield(signal),

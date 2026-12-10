@@ -16,7 +16,7 @@ function membership(map: LinkMap, key: string, value: string, add: boolean): voi
 }
 
 function linkName(path: string): string {
-  return (path.split('#')[0]?.split('/').pop() ?? '').replace(/\.md$/iu, '').toLowerCase();
+  return (path.split('/').pop() ?? '').replace(/\.md$/iu, '').toLowerCase();
 }
 
 interface ProjectedRoot {

@@ -2,7 +2,7 @@ import { parseLinks } from '../../markdown/links';
 import { sameTag, tagHasPrefix } from '../../markdown/tagSyntax';
 import { PRIORITY_LEVELS } from '../../priority';
 import type { RuleFact } from '../../rules/ruleFacts';
-import { sampleLinkResolver } from '../../rules/ruleLinks';
+import { localLinkTarget, sampleLinkResolver } from '../../rules/ruleLinks';
 import type {
   RuleDefinition,
   RuleEvidence,
@@ -93,7 +93,10 @@ function linkRanges(e: RuleEvidence, t: Token, lane: Lane): Span[] {
   if (condition?.field !== 'linkedNote') return [];
   const folder = `${condition.value.replace(/\/$/u, '')}/`;
   return parseLinks(t.value)
-    .filter((link) => lane.resolve(link.target)?.startsWith(folder) === true)
+    .filter((link) => {
+      const target = localLinkTarget(link);
+      return target !== undefined && lane.resolve(target)?.startsWith(folder) === true;
+    })
     .map((link) => ({ from: link.index, to: link.index + link.raw.length }));
 }
 function rangeFor(e: RuleEvidence, t: Token, lane: Lane): Span[] {
