@@ -8,6 +8,7 @@ import {
   ruleCatalog,
   type RuleAction,
   type RuleDefinition,
+  type RuleIssue,
   type RuleStatusCatalog,
 } from '../../rules/ruleSchema';
 import type { RulesStore } from '../../rules/RuleStore';
@@ -50,7 +51,18 @@ function sampleValue(value: string | number | boolean | null | readonly string[]
 }
 function guidance(name: string, statuses: RuleStatusCatalog): object {
   if (name === 'priority' || name === 'setPriority') return { values: PRIORITY_LEVELS };
-  if (name === 'status' || name === 'setStatus') return { values: statuses };
+  if (name === 'status') return { values: statuses };
+  if (name === 'category') return { values: ruleCatalog.categories };
+  if (name === 'setStatus')
+    return {
+      values: statuses,
+      descendant: {
+        id: 'children',
+        kind: 'setStatus',
+        target: 'descendants',
+        value: { defaultFor: 'done' },
+      } satisfies RuleAction,
+    };
   if (name === 'setDate')
     return {
       modes: ruleCatalog.writeModes,
@@ -139,6 +151,16 @@ function readPatch(patch: string, creating: boolean): Record<string, unknown> {
     throw Error('Edit by ID or replace a full section in a separate check.');
   return input;
 }
+function rootCondition(requested: unknown, rootId: string): unknown {
+  if (!object(requested) || (requested['kind'] !== 'predicate' && requested['kind'] !== 'related'))
+    return requested;
+  return {
+    id: requested['id'] === rootId ? `group-${rootId}` : rootId,
+    kind: 'group',
+    match: 'all',
+    children: [requested],
+  };
+}
 function propose(
   base: RuleDefinition,
   patch: string,
@@ -146,7 +168,7 @@ function propose(
 ): { candidate: unknown; sample?: PreviewEdits } {
   const input = readPatch(patch, creating);
   const parts = replaceParts(base, input['replaceNodes']);
-  const when = input['when'] ?? parts.when;
+  const when = rootCondition(input['when'] ?? parts.when, base.when.id);
   const candidate = {
     ...base,
     name: input['name'] ?? base.name,
@@ -183,14 +205,29 @@ function readSample(sample: unknown): PreviewEdits {
   }
   return edits;
 }
+interface RejectedRule {
+  errors: RuleIssue[];
+  help: string;
+}
+interface CheckedRule {
+  definition: RuleDefinition;
+  preview: {
+    matched: RulePreview['evaluation']['matched'];
+    changes: Array<{ field: string; before: unknown; after: unknown }>;
+    skipped: RuleIssue[];
+  };
+}
 export class RuleAssistantTurn {
+  requestedSave = false;
   answer: string | undefined;
   applied: string | undefined;
   issue: string | undefined;
   get checked(): boolean {
     return this.reviewed_abyssPrivate !== undefined;
   }
-  private reviewed_abyssPrivate: { token: string; definition: RuleDefinition } | undefined;
+  private reviewed_abyssPrivate:
+    | { token: string; definition: RuleDefinition; creating: boolean; companions: RuleDefinition[] }
+    | undefined;
   private checks = 0;
   readonly base: RuleDefinition;
   constructor(
@@ -210,19 +247,20 @@ export class RuleAssistantTurn {
     if (live?.revision !== this.attached_abyssPrivate.revision)
       throw Error('The attached rule has changed. Check its current revision.');
   }
-  private async check(patch: string): Promise<unknown> {
-    this.current_abyssPrivate();
-    this.reviewed_abyssPrivate = undefined;
-    const { candidate, sample } = propose(
-        this.base,
-        patch,
-        this.attached_abyssPrivate === undefined,
-      ),
+  private async inspect(
+    base: RuleDefinition,
+    patch: string,
+    creating: boolean,
+  ): Promise<RejectedRule | CheckedRule> {
+    const { candidate, sample } = propose(base, patch, creating),
       statuses = this.ports_abyssPrivate.statuses();
     if (!isRuleDefinition(candidate, statuses)) {
       const errors = validateRule(candidate, statuses).slice(0, 6);
       this.issue = errors.map((e) => e.message).join(' ');
-      return { errors };
+      return {
+        errors,
+        help: 'Use lookup for exact field operators and action arguments. setStatus.target is self or descendants.',
+      };
     }
     const example = await this.ports_abyssPrivate.preview(
       candidate,
@@ -233,10 +271,7 @@ export class RuleAssistantTurn {
     if (!example.stable)
       throw Error('The changes would apply again. Make the rule converge and check it again.');
     this.issue = undefined;
-    const token = `checked-${String(++this.checks)}`;
-    this.reviewed_abyssPrivate = { token, definition: candidate };
-    return {
-      token,
+    const preview = {
       matched: example.evaluation.matched,
       changes: example.evaluation.intents.slice(0, 6).map((i) => ({
         field: i.field,
@@ -245,6 +280,51 @@ export class RuleAssistantTurn {
       })),
       skipped: example.evaluation.skipped.slice(0, 3),
     };
+    return { definition: candidate, preview };
+  }
+  private async inspectCompanions(
+    patches: string[],
+    creating: boolean,
+  ): Promise<RuleDefinition[] | RejectedRule> {
+    if (patches.length > 0 && !creating) throw Error('Use create=true for multiple new rules.');
+    const companions: RuleDefinition[] = [];
+    for (const patch of patches) {
+      const checked = await this.inspect(emptyRule(this.ports_abyssPrivate.id()), patch, true);
+      if ('errors' in checked) return checked;
+      companions.push(checked.definition);
+    }
+    return companions;
+  }
+  verifySave(): void {
+    if (this.requestedSave && this.applied === undefined)
+      throw Error(this.issue ?? 'The rule was checked but the save did not complete.');
+  }
+  private async check(
+    patch: string,
+    create: boolean,
+    save?: string,
+    alsoCreate: string[] = [],
+  ): Promise<unknown> {
+    this.current_abyssPrivate();
+    this.reviewed_abyssPrivate = undefined;
+    if (save !== undefined) this.requestedSave = true;
+    const creating = create || this.attached_abyssPrivate === undefined;
+    const base =
+      create && this.attached_abyssPrivate !== undefined
+        ? emptyRule(this.ports_abyssPrivate.id())
+        : this.base;
+    const checked = await this.inspect(base, patch, creating);
+    if ('errors' in checked) return checked;
+    const companions = await this.inspectCompanions(alsoCreate, creating);
+    if (!Array.isArray(companions)) return companions;
+    const token = `checked-${String(++this.checks)}`;
+    this.reviewed_abyssPrivate = { token, definition: checked.definition, creating, companions };
+    if (save !== undefined) return await this.apply(token, save);
+    return {
+      token,
+      ...checked.preview,
+      ...(companions.length > 0 && { alsoChecked: companions.map((c) => c.name) }),
+    };
   }
   private async apply(token: string, explanation: string): Promise<unknown> {
     this.current_abyssPrivate();
@@ -252,8 +332,8 @@ export class RuleAssistantTurn {
     if (draft?.token !== token) return { error: 'Check the proposed rule in this turn first.' };
     this.reviewed_abyssPrivate = undefined;
     const entry =
-      this.attached_abyssPrivate === undefined
-        ? await this.ports_abyssPrivate.store.addRule(draft.definition)
+      draft.creating || this.attached_abyssPrivate === undefined
+        ? await this.ports_abyssPrivate.store.addRule(draft.definition, draft.companions)
         : await this.ports_abyssPrivate.store.applyCheckedRule(
             draft.definition,
             this.attached_abyssPrivate.revision,
@@ -287,9 +367,15 @@ export class RuleAssistantTurn {
     }),
     check_rule: tool({
       description:
-        'Preview a JSON patch: name, description, when, then, appendConditions, appendActions, replaceNodes. Optional sample: {task:{title,description,comment}}.',
-      inputSchema: z.object({ patch: z.string().max(24000) }),
-      execute: async ({ patch }) => await this.guarded_abyssPrivate(() => this.check(patch)),
+        'Validate and dry-run a JSON patch. Pass save with a brief description to commit. create=true creates a separate disabled rule. For several requested new rules, put their remaining JSON patches in alsoCreate. All must pass before any is saved. Omit save for preview.',
+      inputSchema: z.object({
+        patch: z.string().max(24000),
+        create: z.boolean().optional(),
+        alsoCreate: z.array(z.string().max(24000)).max(7).optional(),
+        save: z.string().trim().min(1).max(2000).optional(),
+      }),
+      execute: async ({ patch, create, save, alsoCreate }) =>
+        await this.guarded_abyssPrivate(() => this.check(patch, create === true, save, alsoCreate)),
     }),
     apply_rule: tool({
       description:

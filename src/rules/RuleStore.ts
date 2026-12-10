@@ -297,18 +297,23 @@ export class RulesStore {
     return entry;
   }
 
-  async addRule(definition: RuleDefinition): Promise<StoredRule> {
+  async addRule(
+    definition: RuleDefinition,
+    companions: readonly RuleDefinition[] = [],
+  ): Promise<StoredRule> {
     this.requireReady_abyssPrivate();
-    if (this.file_abyssPrivate.rules.some((entry) => entry.definition.id === definition.id))
-      throw Error('This rule already exists.');
-    const entry = {
-      definition: copyRuleDraft(definition),
-      revision: 1,
-      enabled: false,
-      runCount: 0,
+    const ids = new Set(this.file_abyssPrivate.rules.map((r) => r.definition.id));
+    const create = (rule: RuleDefinition): StoredRule => {
+      if (ids.has(rule.id)) throw Error('This rule already exists.');
+      ids.add(rule.id);
+      return { definition: copyRuleDraft(rule), revision: 1, enabled: false, runCount: 0 };
     };
+    const entry = create(definition);
     await this.changed_abyssPrivate(
-      { ...this.file_abyssPrivate, rules: [...this.file_abyssPrivate.rules, entry] },
+      {
+        ...this.file_abyssPrivate,
+        rules: [...this.file_abyssPrivate.rules, entry, ...companions.map(create)],
+      },
       'rules',
     );
     return entry;

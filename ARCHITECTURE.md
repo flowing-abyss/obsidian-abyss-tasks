@@ -41,7 +41,7 @@ releases plugin-owned services on unload. A new view receives the existing servi
 | Task hierarchy, fields, comments, dependencies, time entries | Vault Markdown. The index, search results, forecasts, and totals can be rebuilt.                                                  |
 | Project membership and properties                            | Project notes and configured membership rules. Each panel's ProjectStore derives its project list and statistics.                 |
 | Configuration and saved views                                | Static preferences in `data.json` and versioned view preferences in `state.json`. Both contribute to the runtime settings object. |
-| Rule definitions, groups and confirmed fix counts            | The plugin directory’s versioned `automation.json`, owned by RulesStore.                                                          |
+| Rule definitions, groups and confirmed run counts            | The plugin directory’s versioned `automation.json`, owned by RulesStore.                                                          |
 | Current navigation, selection, inspector drafts and undo     | The view's AppState and interaction controllers. Their lifetime is the open view.                                                 |
 | Command conversations, proposals, write journal              | Session files in the plugin directory, managed by CommandSessionStore. They survive reopening.                                    |
 | Credentials                                                  | Obsidian SecretStorage. Settings hold provider choices and secret bindings.                                                       |
@@ -135,6 +135,8 @@ The [vault preview](src/rules/ruleVaultPreview.ts) projects a separate snapshot 
 tasks. The worker evaluates the draft alongside enabled rules and returns the initial matches
 and the targets its actions would change. The editor can subscribe with all rules disabled.
 An incomplete index or a change to the evidence invalidates the preview.
+Opening a result checks the indexed occurrence and the current note bytes before revealing its
+source line. If the note moved or changed, the editor offers to refresh the preview.
 
 [RulesStore](src/rules/RuleStore.ts) serializes writes to `automation.json` and verifies the previous
 contents. It removes groups without members on load and after rule edits. Creating a group and
@@ -147,13 +149,15 @@ that can no longer be found, holds all automatic archives until inspection.
 
 The [Rules surface](src/panels/rules/RulesSurface.ts) owns the list, open editor and its edit lease.
 The right pane builds one synthetic task family from the draft and previews it with the same
-[evaluator](src/rules/rulePreview.ts) used for vault tasks. The family and its text edits stay in
-the pane's memory. [Rules chat](src/ai/rules/RuleChatSession.ts) uses the connection and model
+[evaluator](src/rules/rulePreview.ts) used for vault tasks. It highlights matching conditions in the
+original sample and shows changed text on either side. [Rules chat](src/ai/rules/RuleChatSession.ts) uses the connection and model
 selected for Command Mode. One in-memory thread per vault holds the transcript and unsent message
 across rule changes and panel switches. Each editor owns its attachment and its pending turn.
 Removing the attachment clears the model's previous context. New session clears the thread.
-The assistant can answer directly and request field or action details on demand. A save
-requires local validation, a stable preview and the same rule revision.
+The assistant can answer directly and look up the vault's status symbols and supported actions.
+A requested edit runs local validation and a stability preview before it commits to the checked
+revision. An explicit creation starts a separate disabled rule even when an editor is attached.
+The assistant can check several requested rules together and save them in one store write.
 [Editor tests](test/rules-surface.test.ts) · [Assistant tests](test/rules-chat.test.ts)
 
 ### Create a task or change completion behavior
@@ -181,6 +185,11 @@ configured recurrence behavior, and closes affected running timers through the t
 A failed timer follow-up can leave the status change committed. Use the existing status command
 from every surface that changes completion, and report the actual effects. Changing a checkbox
 directly in Markdown causes the index to reread it without replaying those command side effects.
+
+Manual starts and rule actions share the same tracking service. A task can have one running
+session while other tasks continue tracking independently. The activity rail lists active tasks
+across dates and can pause each individually. Completion closes sessions on the affected tasks,
+including descendants whose status changed.
 [Dependency service](src/tasks/application/TaskDependencyService.ts) · [Status follow-up tests](test/tasks/task-status-follow-up.test.ts)
 
 ### Move, archive, or change which component writes
@@ -261,7 +270,9 @@ explicit time and data. Analysis consumes a separate [statistics projection](src
 that can include permitted archive evidence without introducing archived tasks into ordinary
 lists. The projection reads cancellation dates and date errors from each physical task line
 using the [canonical Markdown grammar](src/tasks/domain/taskLineSourceModel.ts). It reports gaps
-in coverage alongside totals.
+in coverage alongside totals. Time statistics clip each session to the selected period.
+Task time sums those clipped sessions. Elapsed tracked time merges overlapping intervals so
+an hour spent tracking two tasks contributes one elapsed hour and two task-hours.
 [Project write tests](test/project-integration-writes.test.ts) · [Statistics source tests](test/tasks/task-statistics-source.test.ts)
 
 When a project is created from the dashboard or Command mode, NoteTemplateService reads the

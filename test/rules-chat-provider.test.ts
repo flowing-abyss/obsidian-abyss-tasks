@@ -131,10 +131,11 @@ async function harness(provider: Provider, answers: Answer[], reject = false) {
   };
   const store = new RulesStore({ read: async () => null, write: async () => {} }, validateRule);
   await store.load();
+  let nextId = 0;
   const chat = new RuleChatSession(
     {
       store,
-      id: () => 'saved-rule',
+      id: () => (++nextId === 1 ? 'saved-rule' : `saved-rule-${nextId}`),
       statuses: () => exampleRuleStatuses,
       available: () => connections.availability(settings).agent,
       model: () => connections.model(parseAgentSettings(settings)),
@@ -155,6 +156,157 @@ async function harness(provider: Provider, answers: Answer[], reject = false) {
   return { chat, store, requests };
 }
 const providers: Provider[] = ['openai', 'openai-compatible', 'chatgpt-plan'];
+it('replaces a negative group with a single positive condition without duplicating its ID', async () => {
+  const condition = {
+    id: 'when',
+    kind: 'predicate',
+    field: 'category',
+    op: 'equals',
+    value: 'done',
+  };
+  const h = await harness('chatgpt-plan', [
+    { tool: 'check_rule', args: { patch: JSON.stringify({ when: condition }), save: 'Updated.' } },
+  ]);
+  const entry = await h.store.addRule({
+    id: 'existing',
+    name: 'Existing',
+    when: {
+      id: 'when',
+      kind: 'group',
+      match: 'none',
+      children: [{ id: 'old', kind: 'predicate', field: 'tags', op: 'has', value: '#old' }],
+    },
+    then: [{ id: 'action', kind: 'addTag', value: '#review' }],
+  });
+  h.chat.attach(entry.definition.id);
+  await h.chat.send('Change the condition to a completed task.');
+  expect(h.chat.state.error).toBeUndefined();
+  const group = h.store.state.rules[0]?.definition.when;
+  expect(group).toMatchObject({ match: 'all', children: [condition] });
+  expect(group?.id).not.toBe(condition.id);
+});
+it.each([true, false])(
+  'checks all explicitly requested new rules before publishing the group (valid companion %s)',
+  async (valid) => {
+    const patch = (category: string) =>
+      JSON.stringify({
+        name: category,
+        when: { id: 'source', kind: 'predicate', field: 'category', op: 'equals', value: category },
+        then: [
+          {
+            id: 'children',
+            kind: 'setStatus',
+            target: 'descendants',
+            value: { defaultFor: category },
+          },
+        ],
+      });
+    const h = await harness('chatgpt-plan', [
+      {
+        tool: 'check_rule',
+        args: {
+          create: true,
+          save: 'Created both rules.',
+          patch: patch('done'),
+          alsoCreate: [patch(valid ? 'cancelled' : 'unsupported')],
+        },
+      },
+      'Created both.',
+    ]);
+    const publications: number[] = [];
+    h.store.subscribe((event) => {
+      if (event === 'rules') publications.push(h.store.state.rules.length);
+    });
+    await h.chat.send(
+      'Create two rules, one that completes subtasks and one that cancels them with the parent.',
+    );
+    expect(h.store.state.rules.map((r) => [r.definition.name, r.enabled])).toEqual(
+      valid
+        ? [
+            ['done', false],
+            ['cancelled', false],
+          ]
+        : [],
+    );
+    expect(publications).toEqual(valid ? [2] : []);
+    if (valid) expect(h.chat.state.error).toBeUndefined();
+    else {
+      expect(h.chat.state.error).toMatch(/status|value/i);
+      expect(h.chat.state.messages.some((m) => m.text === 'Created both.')).toBe(false);
+    }
+  },
+);
+it('creates separate completion and cancellation rules on their first authoring turns', async () => {
+  const request = (category: 'done' | 'cancelled') => ({
+    tool: 'check_rule',
+    args: {
+      create: true,
+      save: `Saved the ${category} rule.`,
+      patch: JSON.stringify({
+        name: category,
+        when: { id: 'parent', kind: 'predicate', field: 'category', op: 'equals', value: category },
+        then: [
+          {
+            id: 'children',
+            kind: 'setStatus',
+            target: 'descendants',
+            value: { defaultFor: category },
+          },
+        ],
+      }),
+    },
+  });
+  const h = await harness('chatgpt-plan', [request('done'), request('cancelled')]);
+  await h.chat.send(
+    'Создай правило, которое будет завершать подзадачи, когда выполняется родительская задача.',
+  );
+  expect(h.chat.state.error).toBeUndefined();
+  expect(h.chat.state.ruleId).toBe('saved-rule');
+  await h.chat.send(
+    'Также создай новое правило, которое отменяет подзадачи, если отменена главная задача.',
+  );
+  expect(h.chat.state.error).toBeUndefined();
+  expect(
+    h.store.state.rules.map(({ revision, enabled, definition }) => [
+      revision,
+      enabled,
+      definition.name,
+      definition.when.children,
+      definition.then,
+    ]),
+  ).toEqual(
+    ['done', 'cancelled'].map((value) => [
+      1,
+      false,
+      value,
+      [{ id: 'parent', kind: 'predicate', field: 'category', op: 'equals', value }],
+      [{ id: 'children', kind: 'setStatus', target: 'descendants', value: { defaultFor: value } }],
+    ]),
+  );
+  expect(h.requests).toHaveLength(2);
+});
+
+it('repairs an invalid direct save inside the same turn and only writes the checked rule', async () => {
+  const request = (target: string) => ({
+    tool: 'check_rule',
+    args: {
+      save: 'Created.',
+      patch: JSON.stringify({
+        name: 'Descendants',
+        when: { id: 'parent', kind: 'predicate', field: 'category', op: 'equals', value: 'done' },
+        appendActions: [{ id: 'a', kind: 'setStatus', value: { defaultFor: 'done' }, target }],
+      }),
+    },
+  });
+  const h = await harness('chatgpt-plan', [request('children'), request('descendants')]);
+  await h.chat.send('Create a rule that completes subtasks.');
+  expect(h.chat.state.error).toBeUndefined();
+  expect(h.store.state.rules).toHaveLength(1);
+  expect(h.store.state.rules[0]?.definition.then[0]).toMatchObject({ target: 'descendants' });
+  const second = JSON.parse(h.requests[1] ?? '{}') as { input: Array<{ output?: string }> };
+  expect(second.input.find((item) => item.output !== undefined)?.output).toContain('descendants');
+});
+
 it.each(providers)(
   'delivers an ordinary discussion through the selected %s SDK and native transport',
   async (provider) => {
