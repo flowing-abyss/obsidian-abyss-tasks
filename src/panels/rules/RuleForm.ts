@@ -23,6 +23,7 @@ import { renderReplacement } from './ruleReplacementControls';
 import { actionValue, predicateValue } from './ruleValueControls';
 
 export interface RuleFormOptions {
+  readonly initialIssues?: readonly RuleIssue[];
   read(): RuleDefinition;
   statuses(): RuleStatusCatalog;
   id(): string;
@@ -402,6 +403,6 @@ export function renderRuleForm(
       else order.clear();
     },
   };
-  view.refresh(validateRule(options.read(), options.statuses()));
+  view.refresh(options.initialIssues ?? validateRule(options.read(), options.statuses()));
   return view;
 }
