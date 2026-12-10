@@ -6080,7 +6080,7 @@ body.abyss-modal-open .popover.hover-popover {
   border-inline-start: 1px solid var(--background-modifier-border-hover);
 }
 
-:is(.abyss-view-state-popover, .abyss-rule-picker) button.abyss-view-state-option {
+button.abyss-view-state-option[aria-pressed] {
   display: flex;
   align-items: center;
   gap: var(--size-2-3);
@@ -6097,7 +6097,7 @@ body.abyss-modal-open .popover.hover-popover {
   white-space: normal;
 }
 
-:is(.abyss-view-state-popover, .abyss-rule-picker) button.abyss-view-state-option:hover {
+button.abyss-view-state-option[aria-pressed]:hover {
   background: var(--background-modifier-hover);
 }
 
@@ -9948,8 +9948,8 @@ body.is-tablet .abyss-view-state-popover button.abyss-view-state-row-main {
   padding: 10px 14px;
 }
 
-body.is-tablet .abyss-view-state-popover button.abyss-view-state-option {
-  padding: 7px var(--size-4-3) 7px 14px;
+body.is-tablet button.abyss-view-state-option[aria-pressed] {
+  padding: 7px var(--size-4-3);
 }
 
 body.is-tablet button.abyss-view-state-reset-btn {

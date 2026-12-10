@@ -5,6 +5,7 @@ import { RulesRuntime } from '../src/rules/RulesRuntime';
 import { exampleRuleStatuses } from '../src/rules/ruleSchema';
 import { validateRule } from '../src/rules/ruleValidation';
 import { runRuleWork } from '../src/rules/ruleWork';
+import { StatusCatalog } from '../src/tasks/domain/StatusCatalog';
 import { bind } from '../tooling/rules/host.mts';
 import { runNativeLifecycle } from '../tooling/rules/lifecycle.mts';
 import { metadataChangedEmitter } from './helpers';
@@ -14,7 +15,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 it('exercises the native lifecycle protocol against checked Markdown commands and durable counters', async () => {
-  const h = await publicApiHarness({});
+  const statusCatalog = new StatusCatalog(
+    exampleRuleStatuses.map((status) => ({
+      ...status,
+      id: status.name,
+      defaultForType: status.defaultForType === true,
+    })),
+  );
+  const h = await publicApiHarness({}, { index: { statusCatalog } });
   let bytes = '';
   const store = new RulesStore(
     {
@@ -93,6 +101,8 @@ it('exercises the native lifecycle protocol against checked Markdown commands an
       protocol: '',
     });
     expect(report.cascade.counts).toEqual([1, 1]);
+    expect(report.statusStages).toMatchObject({ counts: [1, 0], replay: 0 });
+    expect(report.linkedDates.counts).toEqual([1, 2]);
     expect(report.stale.outcome).toBe('stale');
     expect(report.rollover.counts).toEqual([0, 1]);
     expect(report.timer.counts).toEqual([1]);
