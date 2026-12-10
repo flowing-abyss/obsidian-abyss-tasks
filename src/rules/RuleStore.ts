@@ -70,104 +70,105 @@ function countsSince(
 }
 
 export class RulesStore {
-  private file = freezeTree(emptyRuleFile());
+  private file_abyssPrivate = freezeTree(emptyRuleFile());
   private raw: string | null = null;
-  private unconfirmed:
+  private unconfirmed_abyssPrivate:
     | {
         expected: string | null;
         content: string;
         counts: ReadonlyMap<string, number> | undefined;
       }
     | undefined;
-  private ready = false;
-  private closed = false;
-  private error: string | undefined;
-  private version = 0;
-  private savedVersion = 0;
+  private ready_abyssPrivate = false;
+  private closed_abyssPrivate = false;
+  private error_abyssPrivate: string | undefined;
+  private version_abyssPrivate = 0;
+  private savedVersion_abyssPrivate = 0;
   private tail = Promise.resolve();
-  private loading: Promise<void> | undefined;
-  private readonly editors = new Map<string, symbol>();
-  private readonly listeners = new Set<(event: RulesStoreEvent) => void>();
+  private loading_abyssPrivate: Promise<void> | undefined;
+  private readonly editors_abyssPrivate = new Map<string, symbol>();
+  private readonly listeners_abyssPrivate = new Set<(event: RulesStoreEvent) => void>();
 
   constructor(
-    private readonly port: RuleStoragePort,
-    private readonly validate: (rule: RuleDefinition) => readonly RuleIssue[],
+    private readonly port_abyssPrivate: RuleStoragePort,
+    private readonly validate_abyssPrivate: (rule: RuleDefinition) => readonly RuleIssue[],
   ) {}
 
   get state(): RulesStoreState {
     return {
-      ...this.file,
-      ready: this.ready && !this.closed,
-      saved: this.version === this.savedVersion,
-      ...(this.error === undefined ? {} : { error: this.error }),
+      ...this.file_abyssPrivate,
+      ready: this.ready_abyssPrivate && !this.closed_abyssPrivate,
+      saved: this.version_abyssPrivate === this.savedVersion_abyssPrivate,
+      ...(this.error_abyssPrivate === undefined ? {} : { error: this.error_abyssPrivate }),
     };
   }
 
   subscribe(listener: (event: RulesStoreEvent) => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    this.listeners_abyssPrivate.add(listener);
+    return () => this.listeners_abyssPrivate.delete(listener);
   }
 
   load(): Promise<void> {
-    if (this.ready) return Promise.resolve();
-    this.loading ??= this.read().finally(() => {
-      this.loading = undefined;
+    if (this.ready_abyssPrivate) return Promise.resolve();
+    this.loading_abyssPrivate ??= this.read().finally(() => {
+      this.loading_abyssPrivate = undefined;
     });
-    return this.loading;
+    return this.loading_abyssPrivate;
   }
 
   private async read(): Promise<void> {
     try {
-      const bytes = await this.port.read();
+      const bytes = await this.port_abyssPrivate.read();
       const file = readRuleFile(bytes);
-      if (this.closed) return;
-      this.file = freezeTree(file);
+      if (this.closed_abyssPrivate) return;
+      this.file_abyssPrivate = freezeTree(file);
       this.raw = bytes;
-      this.ready = true;
-      this.error = undefined;
+      this.ready_abyssPrivate = true;
+      this.error_abyssPrivate = undefined;
     } catch (cause) {
-      this.error = failure(cause);
+      this.error_abyssPrivate = failure(cause);
       throw cause;
     } finally {
-      this.notify('storage');
+      this.notify_abyssPrivate('storage');
     }
   }
 
-  private requireReady(): void {
-    if (this.closed || !this.ready) throw Error(this.error ?? 'Rules are not available.');
+  private requireReady_abyssPrivate(): void {
+    if (this.closed_abyssPrivate || !this.ready_abyssPrivate)
+      throw Error(this.error_abyssPrivate ?? 'Rules are not available.');
   }
 
-  private notify(event: RulesStoreEvent): void {
-    for (const listener of this.listeners) listener(event);
+  private notify_abyssPrivate(event: RulesStoreEvent): void {
+    for (const listener of this.listeners_abyssPrivate) listener(event);
   }
 
-  private changed(file: RuleFile, event: RulesStoreEvent): Promise<void> {
-    this.file = freezeTree(file);
-    this.version++;
+  private changed_abyssPrivate(file: RuleFile, event: RulesStoreEvent): Promise<void> {
+    this.file_abyssPrivate = freezeTree(file);
+    this.version_abyssPrivate++;
     // Disabling or deleting a rule takes effect before a pending worker can commit.
-    this.notify(event);
+    this.notify_abyssPrivate(event);
     return this.save();
   }
 
   private save(): Promise<void> {
-    const requested = this.version;
-    return this.enqueue(async () => {
-      if (requested <= this.savedVersion) return;
-      const writing = this.version;
+    const requested = this.version_abyssPrivate;
+    return this.enqueue_abyssPrivate(async () => {
+      if (requested <= this.savedVersion_abyssPrivate) return;
+      const writing = this.version_abyssPrivate;
       try {
-        this.raw = await this.writeCurrent();
-        this.savedVersion = writing;
-        this.error = undefined;
+        this.raw = await this.writeCurrent_abyssPrivate();
+        this.savedVersion_abyssPrivate = writing;
+        this.error_abyssPrivate = undefined;
       } catch (cause) {
-        this.error = failure(cause);
+        this.error_abyssPrivate = failure(cause);
         throw cause;
       } finally {
-        this.notify('storage');
+        this.notify_abyssPrivate('storage');
       }
     });
   }
 
-  private enqueue(operation: () => Promise<void>): Promise<void> {
+  private enqueue_abyssPrivate(operation: () => Promise<void>): Promise<void> {
     const work = this.tail.then(operation);
     // The returned operation rejects. Later operations must still be able to retry.
     this.tail = work.then(
@@ -177,93 +178,101 @@ export class RulesStore {
     return work;
   }
 
-  private async writeCurrent(): Promise<string> {
-    await this.resolveUnconfirmed();
-    const file = this.file;
+  private async writeCurrent_abyssPrivate(): Promise<string> {
+    await this.resolveUnconfirmed_abyssPrivate();
+    const file = this.file_abyssPrivate;
     try {
-      return await this.persist(this.raw, file);
+      return await this.persist_abyssPrivate(this.raw, file);
     } catch (cause) {
       // Only a compare-and-write refusal proves another owner produced the increment.
       if (!(cause instanceof RuleStorageConflict)) throw cause;
-      const current = await this.port.read(),
+      const current = await this.port_abyssPrivate.read(),
         delta = countsSince(this.raw, current);
       if (delta === undefined) throw cause;
-      return await this.persist(current, withFixCounts(file, delta), delta);
+      return await this.persist_abyssPrivate(current, withFixCounts(file, delta), delta);
     }
   }
 
-  private async persist(
+  private async persist_abyssPrivate(
     expected: string | null,
     file: RuleFile,
     counts?: ReadonlyMap<string, number>,
   ): Promise<string> {
     const content = `${JSON.stringify(file, null, 2)}\n`;
     try {
-      await this.writeConfirmed(expected, content);
+      await this.writeConfirmed_abyssPrivate(expected, content);
     } catch (cause) {
-      if (!(cause instanceof RuleStorageConflict)) this.unconfirmed = { expected, content, counts };
+      if (!(cause instanceof RuleStorageConflict))
+        this.unconfirmed_abyssPrivate = { expected, content, counts };
       throw cause;
     }
-    if (counts !== undefined) this.file = freezeTree(withFixCounts(this.file, counts));
+    if (counts !== undefined)
+      this.file_abyssPrivate = freezeTree(withFixCounts(this.file_abyssPrivate, counts));
     return content;
   }
 
-  private async resolveUnconfirmed(): Promise<void> {
-    const pending = this.unconfirmed;
+  private async resolveUnconfirmed_abyssPrivate(): Promise<void> {
+    const pending = this.unconfirmed_abyssPrivate;
     if (pending === undefined) return;
-    const observed = await this.port.read();
+    const observed = await this.port_abyssPrivate.read();
     if (observed === pending.content) {
       this.raw = observed;
       if (pending.counts !== undefined)
-        this.file = freezeTree(withFixCounts(this.file, pending.counts));
+        this.file_abyssPrivate = freezeTree(withFixCounts(this.file_abyssPrivate, pending.counts));
     } else if (observed !== pending.expected) {
       throw Error('Could not confirm the previous save. Reload Rules to review automation.json.');
     }
-    this.unconfirmed = undefined;
+    this.unconfirmed_abyssPrivate = undefined;
   }
 
-  private async readConfirmation(): Promise<string | null> {
+  private async readConfirmation_abyssPrivate(): Promise<string | null> {
     try {
-      return await this.port.read();
+      return await this.port_abyssPrivate.read();
     } catch {
-      return await this.port.read();
+      return await this.port_abyssPrivate.read();
     }
   }
 
-  private async writeConfirmed(expected: string | null, text: string): Promise<void> {
+  private async writeConfirmed_abyssPrivate(expected: string | null, text: string): Promise<void> {
     try {
-      await this.port.write(expected, text);
+      await this.port_abyssPrivate.write(expected, text);
     } catch (cause) {
-      if (cause instanceof RuleStorageConflict || (await this.readConfirmation()) !== text)
+      if (
+        cause instanceof RuleStorageConflict ||
+        (await this.readConfirmation_abyssPrivate()) !== text
+      )
         throw cause;
     }
   }
 
   async retry(): Promise<void> {
-    if (!this.ready) return this.load();
-    this.requireReady();
+    if (!this.ready_abyssPrivate) return this.load();
+    this.requireReady_abyssPrivate();
     await this.save();
   }
 
   private get(id: string, revision?: number): StoredRule {
-    this.requireReady();
-    const entry = this.file.rules.find((item) => item.definition.id === id);
+    this.requireReady_abyssPrivate();
+    const entry = this.file_abyssPrivate.rules.find((item) => item.definition.id === id);
     if (entry === undefined || (revision !== undefined && entry.revision !== revision)) {
       throw Error('This rule changed. Reopen its current version.');
     }
     return entry;
   }
 
-  private assertValid(definition: RuleDefinition): void {
-    const issue = this.validate(definition)[0];
+  private assertValid_abyssPrivate(definition: RuleDefinition): void {
+    const issue = this.validate_abyssPrivate(definition)[0];
     if (issue !== undefined) throw Error(issue.message);
   }
 
-  private async replace(entry: StoredRule, event: RulesStoreEvent): Promise<StoredRule> {
-    await this.changed(
+  private async replace_abyssPrivate(
+    entry: StoredRule,
+    event: RulesStoreEvent,
+  ): Promise<StoredRule> {
+    await this.changed_abyssPrivate(
       {
-        ...this.file,
-        rules: this.file.rules.map((item) =>
+        ...this.file_abyssPrivate,
+        rules: this.file_abyssPrivate.rules.map((item) =>
           item.definition.id === entry.definition.id ? entry : item,
         ),
       },
@@ -273,8 +282,8 @@ export class RulesStore {
   }
 
   async addRule(definition: RuleDefinition): Promise<StoredRule> {
-    this.requireReady();
-    if (this.file.rules.some((entry) => entry.definition.id === definition.id))
+    this.requireReady_abyssPrivate();
+    if (this.file_abyssPrivate.rules.some((entry) => entry.definition.id === definition.id))
       throw Error('This rule already exists.');
     const entry = {
       definition: copyRuleDraft(definition),
@@ -282,7 +291,10 @@ export class RulesStore {
       enabled: false,
       runCount: 0,
     };
-    await this.changed({ ...this.file, rules: [...this.file.rules, entry] }, 'rules');
+    await this.changed_abyssPrivate(
+      { ...this.file_abyssPrivate, rules: [...this.file_abyssPrivate.rules, entry] },
+      'rules',
+    );
     return entry;
   }
 
@@ -293,18 +305,18 @@ export class RulesStore {
     editor?: symbol,
   ): Promise<StoredRule> {
     const entry = this.get(definition.id, expected);
-    if (editor === undefined) this.assertValid(definition);
+    if (editor === undefined) this.assertValid_abyssPrivate(definition);
     const semanticsChanged =
       JSON.stringify([entry.definition.when, entry.definition.then]) !==
       JSON.stringify([definition.when, definition.then]);
-    const activeEditor = this.editors.get(definition.id);
+    const activeEditor = this.editors_abyssPrivate.get(definition.id);
     if (semanticsChanged && activeEditor !== undefined && activeEditor !== editor) {
       throw Error('This rule is being edited in another view.');
     }
     const pause = semanticsChanged && entry.enabled && editor !== undefined;
     const updated = copyRuleEdit(entry.definition, definition);
-    if (pause) this.editors.set(definition.id, editor);
-    return await this.replace(
+    if (pause) this.editors_abyssPrivate.set(definition.id, editor);
+    return await this.replace_abyssPrivate(
       {
         ...entry,
         definition: updated,
@@ -320,75 +332,83 @@ export class RulesStore {
     expected: number,
     owner?: symbol,
   ): Promise<StoredRule> {
-    const lease = this.editors.get(definition.id);
+    const lease = this.editors_abyssPrivate.get(definition.id);
     // A checked change can join its own paused draft. Other views keep their lease.
     if (lease === undefined || lease !== owner) return await this.editRule(definition, expected);
-    this.assertValid(definition);
+    this.assertValid_abyssPrivate(definition);
     return await this.editRule(definition, expected, owner);
   }
 
   async finishEditing(id: string, editor: symbol): Promise<void> {
-    if (this.editors.get(id) !== editor) return;
+    if (this.editors_abyssPrivate.get(id) !== editor) return;
     const entry = this.get(id);
-    this.editors.delete(id);
-    if (this.validate(entry.definition).length === 0)
+    this.editors_abyssPrivate.delete(id);
+    if (this.validate_abyssPrivate(entry.definition).length === 0)
       await this.setEnabled(id, entry.revision, true);
   }
 
   async setEnabled(id: string, expected: number, enabled: boolean): Promise<StoredRule> {
     const entry = this.get(id, expected);
-    if (enabled) this.assertValid(entry.definition);
-    this.editors.delete(id);
-    return await this.replace({ ...entry, enabled, revision: entry.revision + 1 }, 'rules');
+    if (enabled) this.assertValid_abyssPrivate(entry.definition);
+    this.editors_abyssPrivate.delete(id);
+    return await this.replace_abyssPrivate(
+      { ...entry, enabled, revision: entry.revision + 1 },
+      'rules',
+    );
   }
 
   async removeRule(id: string, expected: number): Promise<void> {
     if (this.get(id, expected).pendingArchive !== undefined)
       throw Error('Inspect the pending archive and resume it before deleting this rule.');
-    this.editors.delete(id);
-    await this.changed(
-      { ...this.file, rules: this.file.rules.filter((entry) => entry.definition.id !== id) },
+    this.editors_abyssPrivate.delete(id);
+    await this.changed_abyssPrivate(
+      {
+        ...this.file_abyssPrivate,
+        rules: this.file_abyssPrivate.rules.filter((entry) => entry.definition.id !== id),
+      },
       'rules',
     );
   }
 
   async putGroup(group: RuleFolder): Promise<void> {
-    this.requireReady();
+    this.requireReady_abyssPrivate();
     if (group.id.length === 0 || group.name.trim().length === 0) throw Error('Enter a group name.');
-    const current = this.file.groups.find((item) => item.id === group.id);
+    const current = this.file_abyssPrivate.groups.find((item) => item.id === group.id);
     const next = { ...current, ...group, name: group.name.trim() };
     const groups =
       current === undefined
-        ? [...this.file.groups, next]
-        : this.file.groups.map((item) => (item === current ? next : item));
-    await this.changed({ ...this.file, groups }, 'groups');
+        ? [...this.file_abyssPrivate.groups, next]
+        : this.file_abyssPrivate.groups.map((item) => (item === current ? next : item));
+    await this.changed_abyssPrivate({ ...this.file_abyssPrivate, groups }, 'groups');
   }
 
   async recordFixes(increments: ReadonlyMap<string, number>): Promise<void> {
-    this.requireReady();
-    const next = withFixCounts(this.file, increments);
-    if (next !== this.file) await this.changed(next, 'counts');
+    this.requireReady_abyssPrivate();
+    const next = withFixCounts(this.file_abyssPrivate, increments);
+    if (next !== this.file_abyssPrivate) await this.changed_abyssPrivate(next, 'counts');
   }
 
   /** A running wave may acknowledge its last native commit after the plugin has unloaded. */
   counterWriter(): (increments: ReadonlyMap<string, number>) => Promise<void> {
-    this.requireReady();
+    this.requireReady_abyssPrivate();
     return (increments) =>
-      this.closed
-        ? this.enqueue(() => this.recordLateFixes(increments))
+      this.closed_abyssPrivate
+        ? this.enqueue_abyssPrivate(() => this.recordLateFixes_abyssPrivate(increments))
         : this.recordFixes(increments);
   }
 
-  private async recordLateFixes(increments: ReadonlyMap<string, number>): Promise<void> {
-    await this.resolveUnconfirmed();
+  private async recordLateFixes_abyssPrivate(
+    increments: ReadonlyMap<string, number>,
+  ): Promise<void> {
+    await this.resolveUnconfirmed_abyssPrivate();
     // A replacement lifetime can commit independent fixes between the read and guarded write.
     for (let attempt = 0; ; attempt++) {
-      const raw = await this.port.read(),
+      const raw = await this.port_abyssPrivate.read(),
         file = readRuleFile(raw),
         next = withFixCounts(file, increments);
       if (next === file) return;
       try {
-        await this.writeConfirmed(raw, `${JSON.stringify(next, null, 2)}\n`);
+        await this.writeConfirmed_abyssPrivate(raw, `${JSON.stringify(next, null, 2)}\n`);
         return;
       } catch (error) {
         if (attempt >= 2 || !(error instanceof RuleStorageConflict)) throw error;
@@ -400,7 +420,7 @@ export class RulesStore {
     const entry = this.get(id, expected);
     if (!entry.enabled || entry.pendingArchive !== undefined)
       throw Error('This archive is paused or awaiting recovery.');
-    await this.replace({ ...entry, pendingArchive: { ...pending } }, 'archive');
+    await this.replace_abyssPrivate({ ...entry, pendingArchive: { ...pending } }, 'archive');
   }
 
   /** Called after a confirmed native result or explicit inspection of the same pending copy. */
@@ -410,12 +430,12 @@ export class RulesStore {
       throw Error('The pending archive changed. Reopen the rule.');
     const resumed = { ...entry };
     delete resumed.pendingArchive;
-    await this.replace(resumed, 'archive');
+    await this.replace_abyssPrivate(resumed, 'archive');
   }
 
   dispose(): void {
-    this.closed = true;
-    this.editors.clear();
-    this.listeners.clear();
+    this.closed_abyssPrivate = true;
+    this.editors_abyssPrivate.clear();
+    this.listeners_abyssPrivate.clear();
   }
 }

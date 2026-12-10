@@ -104,197 +104,213 @@ function tally(wave: Wave, intent: RuleIntent, occurrence: string): void {
 
 /** Coalesces accepted Markdown changes. No parsing, worker or traversal runs in an index callback. */
 export class RulesRuntime {
-  private readonly index: RuleFactIndex;
-  private readonly archiveSources: RuleArchiveSources;
-  private readonly dirty = new Map<string, boolean>();
-  private readonly archiveTokens = new Set<string>();
-  private globalReads = new Set<string>();
-  private awaitingCoverage = false;
-  private readonly retryPaths = new Set<string>();
-  private readonly versions = new Map<string, number>();
-  private readonly listeners = new Set<() => void>();
-  private readonly unsubscribe: () => void;
-  private active: StoredRule[] = [];
-  private signature = '';
+  private readonly index_abyssPrivate: RuleFactIndex;
+  private readonly archiveSources_abyssPrivate: RuleArchiveSources;
+  private readonly dirty_abyssPrivate = new Map<string, boolean>();
+  private readonly archiveTokens_abyssPrivate = new Set<string>();
+  private globalReads_abyssPrivate = new Set<string>();
+  private awaitingCoverage_abyssPrivate = false;
+  private readonly retryPaths_abyssPrivate = new Set<string>();
+  private readonly versions_abyssPrivate = new Map<string, number>();
+  private readonly listeners_abyssPrivate = new Set<() => void>();
+  private readonly unsubscribe_abyssPrivate: () => void;
+  private active_abyssPrivate: StoredRule[] = [];
+  private signature_abyssPrivate = '';
   private day = '';
-  private full = false;
-  private disposed = false;
-  private observed = false;
+  private full_abyssPrivate = false;
+  private disposed_abyssPrivate = false;
+  private observed_abyssPrivate = false;
   private epoch = 0;
-  private clock = 0;
-  private work: Promise<RuleRunReport> | undefined;
-  private controller: AbortController | undefined;
-  private currentWave: Wave | undefined;
-  private previous: RuleRunReport = emptyReport;
+  private clock_abyssPrivate = 0;
+  private work_abyssPrivate: Promise<RuleRunReport> | undefined;
+  private controller_abyssPrivate: AbortController | undefined;
+  private currentWave_abyssPrivate: Wave | undefined;
+  private previous_abyssPrivate: RuleRunReport = emptyReport;
+  // The native lifecycle harness observes the injected clock and writer through this property.
   constructor(private readonly ports: RuntimePorts) {
-    this.index = new RuleFactIndex(ports.resolve);
-    this.archiveSources = new RuleArchiveSources(ports);
-    this.unsubscribe = ports.store.subscribe((event) => {
-      if (event === 'rules' || event === 'storage') this.configure();
-      if (event === 'archive' && this.work === undefined) {
-        this.signature = '';
-        this.configure();
+    this.index_abyssPrivate = new RuleFactIndex(ports.resolve);
+    this.archiveSources_abyssPrivate = new RuleArchiveSources(ports);
+    this.unsubscribe_abyssPrivate = ports.store.subscribe((event) => {
+      if (event === 'rules' || event === 'storage') this.configure_abyssPrivate();
+      if (event === 'archive' && this.work_abyssPrivate === undefined) {
+        this.signature_abyssPrivate = '';
+        this.configure_abyssPrivate();
       }
     });
-    this.configure();
+    this.configure_abyssPrivate();
   }
   get status(): { running: boolean; report: RuleRunReport } {
-    return { running: this.work !== undefined, report: this.previous };
+    return { running: this.work_abyssPrivate !== undefined, report: this.previous_abyssPrivate };
   }
   subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    this.listeners_abyssPrivate.add(listener);
+    return () => this.listeners_abyssPrivate.delete(listener);
   }
   private notify(): void {
-    for (const listener of this.listeners) listener();
+    for (const listener of this.listeners_abyssPrivate) listener();
   }
-  private configure(): void {
+  private configure_abyssPrivate(): void {
     const s = this.ports.store.state;
-    if (this.disposed || !s.ready) return;
+    if (this.disposed_abyssPrivate || !s.ready) return;
     // Archive interlocks change eligibility for future passes, without cancelling their own write.
     const signature = JSON.stringify(
       s.rules
         .filter((r) => r.enabled)
         .map((r) => [r.definition.id, r.definition.when, r.definition.then]),
     );
-    if (signature !== this.signature) {
-      this.signature = signature;
+    if (signature !== this.signature_abyssPrivate) {
+      this.signature_abyssPrivate = signature;
       this.epoch++;
-      this.controller?.abort();
-      this.active = activeEntries(this.ports);
-      this.globalReads = new Set(
-        this.active.filter((r) => needsCompleteRead(r.definition)).map((r) => r.definition.id),
+      this.controller_abyssPrivate?.abort();
+      this.active_abyssPrivate = activeEntries(this.ports);
+      this.globalReads_abyssPrivate = new Set(
+        this.active_abyssPrivate
+          .filter((r) => needsCompleteRead(r.definition))
+          .map((r) => r.definition.id),
       );
-      this.full = this.active.length > 0;
-      if (!this.full) {
-        this.index.clear();
-        this.dirty.clear();
-        this.retryPaths.clear();
-        this.retrySubjects.clear();
-        this.versions.clear();
+      this.full_abyssPrivate = this.active_abyssPrivate.length > 0;
+      if (!this.full_abyssPrivate) {
+        this.index_abyssPrivate.clear();
+        this.dirty_abyssPrivate.clear();
+        this.retryPaths_abyssPrivate.clear();
+        this.retrySubjects_abyssPrivate.clear();
+        this.versions_abyssPrivate.clear();
       }
     }
-    if (s.saved && s.error === undefined) this.schedule();
+    if (s.saved && s.error === undefined) this.schedule_abyssPrivate();
   }
   indexReady(): void {
-    this.schedule();
+    this.schedule_abyssPrivate();
   }
   semanticsChanged(): void {
-    this.signature = '';
-    this.configure();
+    this.signature_abyssPrivate = '';
+    this.configure_abyssPrivate();
   }
   dayChanged(): void {
-    if (this.active.some((r) => ruleUsesToday(r.definition)) && this.day !== this.ports.today()) {
-      this.full = true;
-      this.controller?.abort();
-      this.schedule();
+    if (
+      this.active_abyssPrivate.some((r) => ruleUsesToday(r.definition)) &&
+      this.day !== this.ports.today()
+    ) {
+      this.full_abyssPrivate = true;
+      this.controller_abyssPrivate?.abort();
+      this.schedule_abyssPrivate();
     }
   }
   accepted(change: TaskAcceptedOccurrenceChange): void {
-    this.currentWave?.occurrences.accept(change);
+    this.currentWave_abyssPrivate?.occurrences.accept(change);
     this.changed(change.paths);
   }
   changed(paths: readonly string[], links = false): void {
-    if (this.disposed || this.active.length === 0 || !this.ports.ready()) return;
+    if (this.disposed_abyssPrivate || this.active_abyssPrivate.length === 0 || !this.ports.ready())
+      return;
     for (const path of paths) {
-      this.versions.set(path, ++this.clock);
-      this.dirty.set(path, links || this.dirty.get(path) === true);
+      this.versions_abyssPrivate.set(path, ++this.clock_abyssPrivate);
+      this.dirty_abyssPrivate.set(path, links || this.dirty_abyssPrivate.get(path) === true);
     }
-    this.schedule();
+    this.schedule_abyssPrivate();
   }
   sourceHealth(path: string, phase: 'pending' | 'failed' | 'settled'): void {
-    if (this.disposed || this.active.length === 0) return;
+    if (this.disposed_abyssPrivate || this.active_abyssPrivate.length === 0) return;
     if (phase === 'settled') {
-      this.retryPaths.add(path);
+      this.retryPaths_abyssPrivate.add(path);
       this.changed([path]);
-    } else this.versions.set(path, ++this.clock);
+    } else this.versions_abyssPrivate.set(path, ++this.clock_abyssPrivate);
   }
   linkResolved(path: string): void {
-    const paths = this.index.linkedFrom(path);
-    if (this.index.hasLinks(path)) paths.push(path);
+    const paths = this.index_abyssPrivate.linkedFrom(path);
+    if (this.index_abyssPrivate.hasLinks(path)) paths.push(path);
     this.changed(paths, true);
   }
   linkChanged(path: string): void {
-    this.changed(this.index.linkedFrom(path), true);
+    this.changed(this.index_abyssPrivate.linkedFrom(path), true);
   }
   async resumeArchive(ruleId: string, token: string, revision: number): Promise<void> {
-    if (this.archiveTokens.has(token)) throw Error('The archive operation is still running.');
+    if (this.archiveTokens_abyssPrivate.has(token))
+      throw Error('The archive operation is still running.');
     await this.ports.store.resumeArchive(ruleId, token, revision);
     this.semanticsChanged();
   }
   idle(): Promise<RuleRunReport> {
-    return this.work ?? Promise.resolve(emptyReport);
+    return this.work_abyssPrivate ?? Promise.resolve(emptyReport);
   }
   runAll(): Promise<RuleRunReport> {
-    this.full = true;
-    this.schedule();
+    this.full_abyssPrivate = true;
+    this.schedule_abyssPrivate();
     return this.idle();
   }
-  private eligible(): boolean {
+  private eligible_abyssPrivate(): boolean {
     const s = this.ports.store.state;
     return (
-      !this.disposed &&
-      this.active.length > 0 &&
+      !this.disposed_abyssPrivate &&
+      this.active_abyssPrivate.length > 0 &&
       s.ready &&
       s.saved &&
       s.error === undefined &&
       this.ports.ready()
     );
   }
-  private schedule(): void {
-    if (this.awaitingCoverage && !this.disposed && this.ports.complete()) {
-      this.full = true;
-      this.awaitingCoverage = false;
+  private schedule_abyssPrivate(): void {
+    if (
+      this.awaitingCoverage_abyssPrivate &&
+      !this.disposed_abyssPrivate &&
+      this.ports.complete()
+    ) {
+      this.full_abyssPrivate = true;
+      this.awaitingCoverage_abyssPrivate = false;
     }
     if (
-      this.work !== undefined ||
-      !this.eligible() ||
-      (!this.full && this.dirty.size === 0 && this.retrySubjects.size === 0)
+      this.work_abyssPrivate !== undefined ||
+      !this.eligible_abyssPrivate() ||
+      (!this.full_abyssPrivate &&
+        this.dirty_abyssPrivate.size === 0 &&
+        this.retrySubjects_abyssPrivate.size === 0)
     )
       return;
     const controller = new AbortController();
-    this.controller = controller;
-    this.work = Promise.resolve()
+    this.controller_abyssPrivate = controller;
+    this.work_abyssPrivate = Promise.resolve()
       .then(() => this.drain(controller.signal))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return emptyReport;
         const message = error instanceof Error ? error.message : 'Could not reconcile task rules.';
         this.ports.report(message);
-        this.previous = { changed: 0, issues: [{ ruleId: '', message }] };
-        return this.previous;
+        this.previous_abyssPrivate = { changed: 0, issues: [{ ruleId: '', message }] };
+        return this.previous_abyssPrivate;
       })
       .finally(() => {
-        this.work = undefined;
-        this.controller = undefined;
+        this.work_abyssPrivate = undefined;
+        this.controller_abyssPrivate = undefined;
         this.notify();
-        this.schedule();
+        this.schedule_abyssPrivate();
       });
     this.notify();
   }
   private async hydrate(signal: AbortSignal): Promise<RuleFact[]> {
-    this.index.clear();
+    this.index_abyssPrivate.clear();
     let count = 0;
     for (const path of this.ports.paths()) {
       signal.throwIfAborted();
-      this.index.replace(path, this.ports.roots(path), false, false);
+      this.index_abyssPrivate.replace(path, this.ports.roots(path), false, false);
       if (++count % 24 === 0) await this.ports.yield(signal);
     }
-    return this.index.all();
+    return this.index_abyssPrivate.all();
   }
   private async collect(full: boolean, signal: AbortSignal): Promise<RuleFact[]> {
-    const dirty = new Map(this.dirty);
-    this.dirty.clear();
-    const retry = [...this.retrySubjects];
-    this.retrySubjects.clear();
-    const retryPaths = [...this.retryPaths];
-    this.retryPaths.clear();
+    const dirty = new Map(this.dirty_abyssPrivate);
+    this.dirty_abyssPrivate.clear();
+    const retry = [...this.retrySubjects_abyssPrivate];
+    this.retrySubjects_abyssPrivate.clear();
+    const retryPaths = [...this.retryPaths_abyssPrivate];
+    this.retryPaths_abyssPrivate.clear();
     if (full) return await this.hydrate(signal);
     const ids = new Set<string>(retry);
     for (const [path, links] of dirty) {
-      for (const f of this.index.replace(path, this.ports.roots(path), links)) ids.add(f.id);
+      for (const f of this.index_abyssPrivate.replace(path, this.ports.roots(path), links))
+        ids.add(f.id);
     }
-    for (const path of retryPaths) for (const f of this.index.inFile(path)) ids.add(f.id);
-    return this.index.connected(ids);
+    for (const path of retryPaths)
+      for (const f of this.index_abyssPrivate.inFile(path)) ids.add(f.id);
+    return this.index_abyssPrivate.connected(ids);
   }
   private async drain(signal: AbortSignal): Promise<RuleRunReport> {
     const wave: Wave = {
@@ -306,30 +322,30 @@ export class RulesRuntime {
       occurrences: new RuleRunOccurrences(),
       failed: new Map(),
     };
-    this.currentWave = wave;
+    this.currentWave_abyssPrivate = wave;
     try {
       await this.ports.yield(signal);
-      if (!this.observed && !signal.aborted) {
-        this.observed = true;
+      if (!this.observed_abyssPrivate && !signal.aborted) {
+        this.observed_abyssPrivate = true;
         this.ports.observe?.();
       }
       while (this.hasWork(signal)) {
         await this.pass(wave, signal);
-        if (this.dirty.size > 0) await this.ports.yield(signal);
+        if (this.dirty_abyssPrivate.size > 0) await this.ports.yield(signal);
       }
     } finally {
-      await this.flushCounts();
-      this.currentWave = undefined;
+      await this.flushCounts_abyssPrivate();
+      this.currentWave_abyssPrivate = undefined;
     }
     const report = {
       changed: [...wave.counts.values()].reduce((s, t) => s + t.size, 0),
       issues: [...wave.issues].map(([ruleId, message]) => ({ ruleId, message })),
     };
-    this.previous = report;
+    this.previous_abyssPrivate = report;
     return report;
   }
-  private flushCounts(): Promise<void> {
-    const wave = this.currentWave;
+  private flushCounts_abyssPrivate(): Promise<void> {
+    const wave = this.currentWave_abyssPrivate;
     if (wave === undefined) return Promise.resolve();
     const increments = new Map<string, number>();
     for (const [id, targets] of wave.counts) {
@@ -341,39 +357,43 @@ export class RulesRuntime {
     }
     return increments.size > 0 ? wave.writeCounts(increments) : Promise.resolve();
   }
-  private timerBecameAvailable(previousRunning: number): boolean {
+  private timerBecameAvailable_abyssPrivate(previousRunning: number): boolean {
     return (
       previousRunning > 0 &&
-      this.index.runningCount === 0 &&
-      this.active.some((r) => r.definition.then.some((action) => action.kind === 'startTimer'))
+      this.index_abyssPrivate.runningCount === 0 &&
+      this.active_abyssPrivate.some((r) =>
+        r.definition.then.some((action) => action.kind === 'startTimer'),
+      )
     );
   }
   private hasWork(signal: AbortSignal): boolean {
     return (
       !signal.aborted &&
-      this.eligible() &&
-      (this.full || this.dirty.size > 0 || this.retrySubjects.size > 0)
+      this.eligible_abyssPrivate() &&
+      (this.full_abyssPrivate ||
+        this.dirty_abyssPrivate.size > 0 ||
+        this.retrySubjects_abyssPrivate.size > 0)
     );
   }
   private async pass(wave: Wave, signal: AbortSignal): Promise<void> {
-    const full = this.full,
-      stamp = this.clock;
-    this.full = false;
-    const previousRunning = this.index.runningCount;
+    const full = this.full_abyssPrivate,
+      stamp = this.clock_abyssPrivate;
+    this.full_abyssPrivate = false;
+    const previousRunning = this.index_abyssPrivate.runningCount;
     const facts = await this.collect(full, signal);
-    if (!full && this.timerBecameAvailable(previousRunning)) {
-      this.full = true;
+    if (!full && this.timerBecameAvailable_abyssPrivate(previousRunning)) {
+      this.full_abyssPrivate = true;
       return;
     }
     if (facts.length === 0) return;
-    if (stamp !== this.clock) {
-      this.requeue(facts);
+    if (stamp !== this.clock_abyssPrivate) {
+      this.requeue_abyssPrivate(facts);
       return;
     }
     this.day = this.ports.today();
     const rules = activeEntries(this.ports)
       .map((r) => r.definition)
-      .filter((r) => this.canRead(r.id));
+      .filter((r) => this.canRead_abyssPrivate(r.id));
     if (rules.length === 0) return;
     const input: RulePlanInput = {
       facts,
@@ -381,7 +401,7 @@ export class RulesRuntime {
       rules,
       statuses: this.ports.statuses(),
       today: this.day,
-      runningCount: this.index.runningCount,
+      runningCount: this.index_abyssPrivate.runningCount,
     };
     const plan = await planWithRecovery(input, {
       compute: this.ports.compute,
@@ -393,40 +413,42 @@ export class RulesRuntime {
     });
     signal.throwIfAborted();
     for (const [id, message] of wave.failed) wave.issues.set(id, message);
-    if (stamp !== this.clock) {
-      this.requeue(facts);
+    if (stamp !== this.clock_abyssPrivate) {
+      this.requeue_abyssPrivate(facts);
       return;
     }
     for (const issue of plan.issues) wave.issues.set(issue.ruleId, issue.message);
     await this.apply(plan.intents, facts, wave, signal);
   }
-  private requeue(facts: readonly RuleFact[]): void {
+  private requeue_abyssPrivate(facts: readonly RuleFact[]): void {
     // Force reevaluation even when a plan was displaced by an accepted change in another component.
-    for (const f of facts) this.retrySubjects.add(f.id);
+    for (const f of facts) this.retrySubjects_abyssPrivate.add(f.id);
   }
-  private canRead(ruleId: string): boolean {
-    if (!this.globalReads.has(ruleId) || this.ports.complete()) return true;
+  private canRead_abyssPrivate(ruleId: string): boolean {
+    if (!this.globalReads_abyssPrivate.has(ruleId) || this.ports.complete()) return true;
     // A previously empty source may contain a new blocker ID or an open timer.
-    this.awaitingCoverage = true;
+    this.awaitingCoverage_abyssPrivate = true;
     return false;
   }
-  private readonly retrySubjects = new Set<string>();
+  private readonly retrySubjects_abyssPrivate = new Set<string>();
   private group(
     sourceId: string,
     original: ReadonlyMap<string, RuleFact>,
     initial: ReadonlyMap<string, number>,
   ): WriteGroup {
-    const evidence = this.index.connected([sourceId]);
+    const evidence = this.index_abyssPrivate.connected([sourceId]);
     const changed = evidence.some(
       (f) =>
-        initial.get(f.filePath) !== this.versions.get(f.filePath) &&
+        initial.get(f.filePath) !== this.versions_abyssPrivate.get(f.filePath) &&
         JSON.stringify(original.get(f.id)) !== JSON.stringify(f),
     );
-    if (changed) this.requeue(evidence);
+    if (changed) this.requeue_abyssPrivate(evidence);
     return {
       changed,
       evidence,
-      expected: new Map(evidence.map((f) => [f.filePath, this.versions.get(f.filePath) ?? 0])),
+      expected: new Map(
+        evidence.map((f) => [f.filePath, this.versions_abyssPrivate.get(f.filePath) ?? 0]),
+      ),
     };
   }
   private async apply(
@@ -437,7 +459,7 @@ export class RulesRuntime {
   ): Promise<void> {
     if (intents.length === 0) return;
     const original = new Map(facts.map((f) => [f.id, f])),
-      initial = new Map(this.versions),
+      initial = new Map(this.versions_abyssPrivate),
       epoch = this.epoch;
     let key = '',
       group: WriteGroup | undefined;
@@ -449,32 +471,43 @@ export class RulesRuntime {
         group = this.group(intent.sourceId, original, initial);
       }
       if (group.changed) continue;
-      if (await this.writeIntent(intent, group, wave, { signal, epoch, stamp: this.clock })) {
-        this.requeue(facts);
+      if (
+        await this.writeIntent_abyssPrivate(intent, group, wave, {
+          signal,
+          epoch,
+          stamp: this.clock_abyssPrivate,
+        })
+      ) {
+        this.requeue_abyssPrivate(facts);
         return;
       }
     }
   }
-  private changedOutside(stamp: number, path?: string, other?: string): boolean {
-    if (stamp === this.clock) return false;
-    for (const [name, time] of this.versions)
+  private changedOutside_abyssPrivate(stamp: number, path?: string, other?: string): boolean {
+    if (stamp === this.clock_abyssPrivate) return false;
+    for (const [name, time] of this.versions_abyssPrivate)
       if (time > stamp && name !== path && name !== other) return true;
     return false;
   }
-  private current(context: WriteContext, group: WriteGroup, destination?: string): boolean {
+  private current_abyssPrivate(
+    context: WriteContext,
+    group: WriteGroup,
+    destination?: string,
+  ): boolean {
     if (
-      this.disposed ||
+      this.disposed_abyssPrivate ||
       context.signal.aborted ||
       context.epoch !== this.epoch ||
       this.ports.store.state.error !== undefined
     )
       return false;
-    if (this.changedOutside(context.stamp, destination)) return false;
+    if (this.changedOutside_abyssPrivate(context.stamp, destination)) return false;
     return [...group.expected].every(
-      ([path, version]) => (this.versions.get(path) ?? 0) === version && this.ports.settled(path),
+      ([path, version]) =>
+        (this.versions_abyssPrivate.get(path) ?? 0) === version && this.ports.settled(path),
     );
   }
-  private archiveJournal(
+  private archiveJournal_abyssPrivate(
     entry: StoredRule,
     target: RuleFact,
     witness: ArchiveWitness | undefined,
@@ -484,7 +517,7 @@ export class RulesRuntime {
       before: async (path) => {
         if (witness === undefined) throw Error('The archive source could not be identified.');
         token = this.ports.id();
-        this.archiveTokens.add(token);
+        this.archiveTokens_abyssPrivate.add(token);
         journal.destination = path;
         await this.ports.store.beginArchive(entry.definition.id, entry.revision, {
           token,
@@ -498,12 +531,12 @@ export class RulesRuntime {
         if (token !== undefined) await this.ports.store.resumeArchive(entry.definition.id, token);
       },
       close: () => {
-        if (token !== undefined) this.archiveTokens.delete(token);
+        if (token !== undefined) this.archiveTokens_abyssPrivate.delete(token);
       },
     };
     return journal;
   }
-  private async writeIntent(
+  private async writeIntent_abyssPrivate(
     intent: RuleIntent,
     group: WriteGroup,
     wave: Wave,
@@ -512,24 +545,26 @@ export class RulesRuntime {
     const entry = this.ports.store.state.rules.find(
       (r) => r.definition.id === intent.ruleId && r.enabled && r.pendingArchive === undefined,
     );
-    const target = this.index.get(intent.targetId);
+    const target = this.index_abyssPrivate.get(intent.targetId);
     if (entry === undefined || target === undefined) return false;
-    const ref = this.index.ref(target);
-    if (ref === undefined || !this.current(ctx, group)) return false;
+    const ref = this.index_abyssPrivate.ref(target);
+    if (ref === undefined || !this.current_abyssPrivate(ctx, group)) return false;
     let witness: ArchiveWitness | undefined;
     if (intent.field === 'archive') {
-      witness = await this.archiveWitness(intent.ruleId, ref, wave);
+      witness = await this.archiveWitness_abyssPrivate(intent.ruleId, ref, wave);
       if (witness === undefined) return false;
     }
     const occurrence = wave.occurrences.token(ref);
     if (!canAttempt(wave, intent, occurrence)) return false;
-    const journal = this.archiveJournal(entry, target, witness);
+    const journal = this.archiveJournal_abyssPrivate(entry, target, witness);
     const guard = (): boolean =>
-      this.canRead(intent.ruleId) &&
-      this.current(ctx, group, journal.destination) &&
+      this.canRead_abyssPrivate(intent.ruleId) &&
+      this.current_abyssPrivate(ctx, group, journal.destination) &&
       target.filePath !== journal.destination;
     const comment =
-      intent.field === 'comment' ? this.index.comment(target, intent.commentId) : undefined;
+      intent.field === 'comment'
+        ? this.index_abyssPrivate.comment(target, intent.commentId)
+        : undefined;
     const outcome = await this.ports.write(intent, ref, comment, guard, journal).finally(() => {
       journal.close();
     });
@@ -540,21 +575,26 @@ export class RulesRuntime {
       occurrence,
     });
     if (replan) return true;
-    return this.changedOutside(ctx.stamp, target.filePath, journal.destination);
+    return this.changedOutside_abyssPrivate(ctx.stamp, target.filePath, journal.destination);
   }
-  private async archiveWitness(
+  private async archiveWitness_abyssPrivate(
     ruleId: string,
     ref: TaskNodeRef,
     wave: Wave,
   ): Promise<ArchiveWitness | undefined> {
     if (ref.type !== 'task') return undefined;
-    const witness = await this.archiveSources.capture(ref.ref);
+    const witness = await this.archiveSources_abyssPrivate.capture(ref.ref);
     if (witness === undefined) return undefined;
     for (const rule of this.ports.store.state.rules) {
       const marker = rule.pendingArchive;
       if (
         marker === undefined ||
-        !(await this.archiveSources.holds(marker, ref.ref.filePath, witness, this.clock))
+        !(await this.archiveSources_abyssPrivate.holds(
+          marker,
+          ref.ref.filePath,
+          witness,
+          this.clock_abyssPrivate,
+        ))
       )
         continue;
       wave.issues.set(
@@ -575,31 +615,34 @@ export class RulesRuntime {
     if (outcome.message !== undefined) wave.issues.set(intent.ruleId, outcome.message);
     if (outcome.state === 'changed') {
       tally(wave, intent, observation.occurrence);
-      if (this.disposed) return true;
-      const previousRunning = this.index.runningCount;
-      this.requeue(this.index.replace(target.filePath, this.ports.roots(target.filePath)));
-      if (this.timerBecameAvailable(previousRunning)) this.full = true;
-      group.expected.set(target.filePath, this.versions.get(target.filePath) ?? 0);
+      if (this.disposed_abyssPrivate) return true;
+      const previousRunning = this.index_abyssPrivate.runningCount;
+      this.requeue_abyssPrivate(
+        this.index_abyssPrivate.replace(target.filePath, this.ports.roots(target.filePath)),
+      );
+      if (this.timerBecameAvailable_abyssPrivate(previousRunning)) this.full_abyssPrivate = true;
+      group.expected.set(target.filePath, this.versions_abyssPrivate.get(target.filePath) ?? 0);
       // The next action needs both the native candidate and the same physical occurrence.
       return (
         outcome.retainsSource?.() !== true ||
-        !wave.occurrences.retains(this.index.ref(target), observation.occurrence)
+        !wave.occurrences.retains(this.index_abyssPrivate.ref(target), observation.occurrence)
       );
     }
-    if (outcome.state === 'stale' && this.clock !== stamp) this.requeue(group.evidence);
+    if (outcome.state === 'stale' && this.clock_abyssPrivate !== stamp)
+      this.requeue_abyssPrivate(group.evidence);
     return false;
   }
   dispose(): void {
-    this.disposed = true;
-    void this.flushCounts().catch((cause: unknown) => {
+    this.disposed_abyssPrivate = true;
+    void this.flushCounts_abyssPrivate().catch((cause: unknown) => {
       this.ports.report(cause instanceof Error ? cause.message : 'Could not save rule counters.');
     });
-    this.controller?.abort();
-    this.unsubscribe();
-    this.listeners.clear();
-    this.index.clear();
-    this.dirty.clear();
-    this.versions.clear();
-    this.retrySubjects.clear();
+    this.controller_abyssPrivate?.abort();
+    this.unsubscribe_abyssPrivate();
+    this.listeners_abyssPrivate.clear();
+    this.index_abyssPrivate.clear();
+    this.dirty_abyssPrivate.clear();
+    this.versions_abyssPrivate.clear();
+    this.retrySubjects_abyssPrivate.clear();
   }
 }

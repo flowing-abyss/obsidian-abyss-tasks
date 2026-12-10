@@ -91,7 +91,7 @@ function count(value: number, op: string): number {
 class SampleBuilder {
   readonly nodes = new Map<string, Sample>();
   readonly subject: Sample;
-  constructor(private readonly options: PreviewOptions) {
+  constructor(private readonly options_abyssPrivate: PreviewOptions) {
     this.subject = this.node('task');
   }
   private node(id: string, label = id): Sample {
@@ -106,7 +106,7 @@ class SampleBuilder {
       dependsOn: [],
       linkedNotes: [],
       comments: [],
-      status: this.options.statuses.find((s) => s.type === 'todo')?.symbol ?? ' ',
+      status: this.options_abyssPrivate.statuses.find((s) => s.type === 'todo')?.symbol ?? ' ',
       priority: 'D',
       running: false,
       onCompletion: 'keep',
@@ -114,7 +114,7 @@ class SampleBuilder {
     this.nodes.set(id, value);
     return value;
   }
-  private relation(task: Sample, relation: RuleRelation, n = 0): Sample {
+  private relation_abyssPrivate(task: Sample, relation: RuleRelation, n = 0): Sample {
     const labels: Record<RuleRelation, string> = {
       parent: 'parent',
       ancestors: 'parent',
@@ -133,7 +133,7 @@ class SampleBuilder {
     if (label === 'child') other.parentId = task.id;
     if (label === 'blocker') {
       other.dependencyId = 'copy';
-      other.due ??= this.options.today;
+      other.due ??= this.options_abyssPrivate.today;
       task.dependsOn = ['copy'];
     }
     if (label === 'dependent') {
@@ -154,7 +154,7 @@ class SampleBuilder {
       return;
     }
     if (c.quantifier === 'none') return;
-    const related = this.relation(f, c.relation);
+    const related = this.relation_abyssPrivate(f, c.relation);
     if (c.where !== undefined) this.condition(c.where, related);
   }
   private text(
@@ -180,7 +180,7 @@ class SampleBuilder {
     f[p.field] = value;
   }
   private status(p: Extract<RulePredicate, { field: 'category' | 'status' }>, f: Sample): void {
-    const catalog = this.options.statuses;
+    const catalog = this.options_abyssPrivate.statuses;
     const s = catalog.find(
       (s) => ((p.field === 'category' ? s.type : s.symbol) === p.value) === (p.op === 'equals'),
     );
@@ -198,7 +198,7 @@ class SampleBuilder {
       return;
     }
     const reference = typeof p.value === 'object' ? p.value : undefined;
-    const day = reference?.source === 'fixed' ? reference.day : this.options.today;
+    const day = reference?.source === 'fixed' ? reference.day : this.options_abyssPrivate.today;
     const offset = (reference?.offset ?? 0) + Number(p.op === 'after') - Number(p.op === 'before');
     f[p.field] = shifted(day, offset);
   }
@@ -226,15 +226,15 @@ class SampleBuilder {
       this.blocking(p, f);
       return;
     }
-    this.simpleEnum(p, f);
+    this.simpleEnum_abyssPrivate(p, f);
   }
   private blocking(p: Extract<EnumTest, { field: 'blocking' }>, f: Sample): void {
     const alternative = p.value === 'clear' ? 'blocked' : 'clear';
     const state = p.op === 'equals' ? p.value : alternative;
-    if (state === 'blocked') this.relation(f, 'blockers');
+    if (state === 'blocked') this.relation_abyssPrivate(f, 'blockers');
     else f.dependsOn = state === 'unresolved' ? ['missing'] : [];
   }
-  private simpleEnum(
+  private simpleEnum_abyssPrivate(
     p: Exclude<EnumTest, { field: 'status' | 'category' | 'blocking' }>,
     f: Sample,
   ): void {
@@ -250,7 +250,8 @@ class SampleBuilder {
         f.running = p.value === (p.op === 'equals');
         break;
       case 'kind':
-        if ((p.value === 'subtask') === (p.op === 'equals')) this.relation(f, 'parent');
+        if ((p.value === 'subtask') === (p.op === 'equals'))
+          this.relation_abyssPrivate(f, 'parent');
         break;
     }
   }
@@ -267,7 +268,7 @@ class SampleBuilder {
         break;
       }
       case 'childCount':
-        for (let i = 0; i < count(p.value, p.op); i++) this.relation(f, 'children', i);
+        for (let i = 0; i < count(p.value, p.op); i++) this.relation_abyssPrivate(f, 'children', i);
         break;
       case 'commentCount':
         f.comments = Array.from(
@@ -309,9 +310,10 @@ class SampleBuilder {
     f.time = p.op === 'greater' ? '23:59' : (p.value ?? '09:00');
   }
   private source(s: RuleDateSource, f: Sample): void {
-    if (s.source === 'latestBlockerDue') this.relation(f, 'blockers');
-    if (s.source === 'parent') this.relation(f, 'parent')[s.field] ??= this.options.today;
-    if (s.source === 'task') f[s.field] ??= this.options.today;
+    if (s.source === 'latestBlockerDue') this.relation_abyssPrivate(f, 'blockers');
+    if (s.source === 'parent')
+      this.relation_abyssPrivate(f, 'parent')[s.field] ??= this.options_abyssPrivate.today;
+    if (s.source === 'task') f[s.field] ??= this.options_abyssPrivate.today;
   }
   private seedClear(a: Extract<RuleAction, { kind: 'clear' }>, f: Sample): void {
     const values: Pick<Required<Sample>, typeof a.field> = {
@@ -319,17 +321,17 @@ class SampleBuilder {
       duration: 30,
       time: '09:00',
       description: 'Draft ready for review',
-      due: this.options.today,
-      start: this.options.today,
-      scheduled: this.options.today,
+      due: this.options_abyssPrivate.today,
+      start: this.options_abyssPrivate.today,
+      scheduled: this.options_abyssPrivate.today,
     };
     Object.assign(f, { [a.field]: values[a.field] });
   }
   private action(a: RuleAction, f: Sample): void {
     if (a.kind === 'clear') this.seedClear(a, f);
     if (a.kind === 'setPriority' && a.value === f.priority) f.priority = 'B';
-    if (a.kind === 'setStatus' && a.target !== 'self') this.relation(f, a.target);
-    if (a.kind === 'copyParentTags') this.relation(f, 'parent');
+    if (a.kind === 'setStatus' && a.target !== 'self') this.relation_abyssPrivate(f, a.target);
+    if (a.kind === 'copyParentTags') this.relation_abyssPrivate(f, 'parent');
     if (a.kind === 'stopTimer') f.running = true;
     if (a.kind === 'removeTag') f.tags = [...new Set([...f.tags, a.value])];
     if (a.kind === 'setDate') this.source(a.source, f);

@@ -184,37 +184,43 @@ function readSample(sample: unknown): PreviewEdits {
 export class RuleAssistantTurn {
   answer: string | undefined;
   applied: string | undefined;
-  private reviewed: { token: string; definition: RuleDefinition } | undefined;
+  private reviewed_abyssPrivate: { token: string; definition: RuleDefinition } | undefined;
   private checks = 0;
   readonly base: RuleDefinition;
   constructor(
-    private readonly ports: RuleAuthoringPorts,
-    private readonly attached: StoredRule | undefined,
-    private readonly signal: AbortSignal,
+    private readonly ports_abyssPrivate: RuleAuthoringPorts,
+    private readonly attached_abyssPrivate: StoredRule | undefined,
+    private readonly signal_abyssPrivate: AbortSignal,
   ) {
-    this.base = attached?.definition ?? emptyRule(ports.id());
+    this.base = attached_abyssPrivate?.definition ?? emptyRule(ports_abyssPrivate.id());
   }
-  private current(): void {
-    this.signal.throwIfAborted();
+  private current_abyssPrivate(): void {
+    this.signal_abyssPrivate.throwIfAborted();
     if (this.answer !== undefined) throw Error('This turn is complete.');
-    if (this.attached === undefined) return;
-    const live = this.ports.store.state.rules.find((r) => r.definition.id === this.base.id);
-    if (live?.revision !== this.attached.revision)
+    if (this.attached_abyssPrivate === undefined) return;
+    const live = this.ports_abyssPrivate.store.state.rules.find(
+      (r) => r.definition.id === this.base.id,
+    );
+    if (live?.revision !== this.attached_abyssPrivate.revision)
       throw Error('The attached rule has changed. Check its current revision.');
   }
   private async check(patch: string): Promise<unknown> {
-    this.current();
-    this.reviewed = undefined;
+    this.current_abyssPrivate();
+    this.reviewed_abyssPrivate = undefined;
     const { candidate, sample } = propose(this.base, patch),
-      statuses = this.ports.statuses();
+      statuses = this.ports_abyssPrivate.statuses();
     if (!isRuleDefinition(candidate, statuses))
       return { errors: validateRule(candidate, statuses).slice(0, 6) };
-    const example = await this.ports.preview(candidate, this.signal, sample);
-    this.current();
+    const example = await this.ports_abyssPrivate.preview(
+      candidate,
+      this.signal_abyssPrivate,
+      sample,
+    );
+    this.current_abyssPrivate();
     if (!example.stable)
       return { error: 'The changes would apply again. Make the rule converge and check it again.' };
     const token = `checked-${String(++this.checks)}`;
-    this.reviewed = { token, definition: candidate };
+    this.reviewed_abyssPrivate = { token, definition: candidate };
     return {
       token,
       matched: example.evaluation.matched,
@@ -227,19 +233,19 @@ export class RuleAssistantTurn {
     };
   }
   private async apply(token: string, explanation: string): Promise<unknown> {
-    this.current();
-    const draft = this.reviewed;
+    this.current_abyssPrivate();
+    const draft = this.reviewed_abyssPrivate;
     if (draft?.token !== token) return { error: 'Check the proposed rule in this turn first.' };
-    this.reviewed = undefined;
+    this.reviewed_abyssPrivate = undefined;
     const entry =
-      this.attached === undefined
-        ? await this.ports.store.addRule(draft.definition)
-        : await this.ports.store.applyCheckedRule(
+      this.attached_abyssPrivate === undefined
+        ? await this.ports_abyssPrivate.store.addRule(draft.definition)
+        : await this.ports_abyssPrivate.store.applyCheckedRule(
             draft.definition,
-            this.attached.revision,
-            this.ports.editor,
+            this.attached_abyssPrivate.revision,
+            this.ports_abyssPrivate.editor,
           );
-    this.signal.throwIfAborted();
+    this.signal_abyssPrivate.throwIfAborted();
     this.applied = entry.definition.id;
     this.answer = explanation;
     return { saved: true, enabled: entry.enabled };
@@ -255,14 +261,14 @@ export class RuleAssistantTurn {
       }),
       execute: ({ name, id, offset }) =>
         name === 'attached'
-          ? attachedInfo(this.attached?.definition, id, offset)
-          : lookup(name, this.ports.statuses()),
+          ? attachedInfo(this.attached_abyssPrivate?.definition, id, offset)
+          : lookup(name, this.ports_abyssPrivate.statuses()),
     }),
     check_rule: tool({
       description:
         'Validate and dry-run a JSON edit. Replace name, description, when or then, or use appendConditions / appendActions / replaceNodes (existing IDs). Optional sample: {task:{title,description,comment}}.',
       inputSchema: z.object({ patch: z.string().max(24000) }),
-      execute: async ({ patch }) => await this.guarded(() => this.check(patch)),
+      execute: async ({ patch }) => await this.guarded_abyssPrivate(() => this.check(patch)),
     }),
     apply_rule: tool({
       description:
@@ -272,23 +278,23 @@ export class RuleAssistantTurn {
         explanation: z.string().trim().min(1).max(2000),
       }),
       execute: async ({ token, explanation }) =>
-        await this.guarded(() => this.apply(token, explanation)),
+        await this.guarded_abyssPrivate(() => this.apply(token, explanation)),
     }),
     reply: tool({
       description: 'Answer a question or request missing details.',
       inputSchema: z.object({ text: z.string().trim().min(1).max(2000) }),
       execute: ({ text }) => {
-        this.current();
+        this.current_abyssPrivate();
         this.answer = text;
         return { answered: true };
       },
     }),
   };
-  private async guarded(operation: () => Promise<unknown>): Promise<unknown> {
+  private async guarded_abyssPrivate(operation: () => Promise<unknown>): Promise<unknown> {
     try {
       return await operation();
     } catch (cause) {
-      this.signal.throwIfAborted();
+      this.signal_abyssPrivate.throwIfAborted();
       return { error: cause instanceof Error ? cause.message : 'The edit could not be completed.' };
     }
   }
