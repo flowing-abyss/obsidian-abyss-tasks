@@ -490,6 +490,12 @@ export default class TaskCalendarPlugin extends Plugin {
     const options: Omit<RulesPanelServices, 'createChat'> = {
       store,
       runtime,
+      openSource: async (task, signal) => {
+        const file = await this.taskIndex.fileForOccurrence(task);
+        if (file === undefined || signal.aborted) return false;
+        await this.app.workspace.getLeaf('tab').openFile(file, { eState: { line: task.line } });
+        return true;
+      },
       id: () => crypto.randomUUID(),
       statuses: () => this.ruleStatuses(),
       preview: (rule, signal, edits) =>

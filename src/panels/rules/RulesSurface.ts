@@ -149,8 +149,7 @@ export class RulesSurface {
   constructor(private readonly options_abyssPrivate: Options) {
     this.vaultPreview = new RuleVaultPreviewSection(
       options_abyssPrivate.services.runtime,
-      (path, line) =>
-        options_abyssPrivate.app.workspace.openLinkText(path, '', false, { eState: { line } }),
+      (task, signal) => options_abyssPrivate.services.openSource(task, signal),
     );
     this.root_abyssPrivate = options_abyssPrivate.center.createDiv({ cls: 'abyss-rule-surface' });
     this.diagnostic_abyssPrivate = this.root_abyssPrivate.createDiv({

@@ -1,4 +1,10 @@
-import { taskNodeAddress, type TaskSnapshot } from '../tasks';
+import {
+  taskNodeAddress,
+  taskNodeRootRef,
+  type TaskOccurrenceAddress,
+  type TaskRef,
+  type TaskSnapshot,
+} from '../tasks';
 import { RuleArchiveSources } from './RuleArchiveSources';
 import type { RuleCompute } from './RuleComputer';
 import { projectRuleFacts, type RuleFact, type RuleLinkResolver } from './ruleFacts';
@@ -6,7 +12,7 @@ import type { PendingRuleArchive } from './ruleFile';
 import { planWithRecovery } from './rulePlanRecovery';
 import type { RuleDefinition, RuleStatusCatalog } from './ruleSchema';
 
-export type RuleVaultTask = Pick<RuleFact, 'id' | 'title' | 'filePath' | 'line'>;
+export type RuleVaultTask = Pick<RuleFact, 'id' | 'title' | 'line'> & TaskOccurrenceAddress;
 export interface RuleVaultPreview {
   readonly matches: readonly RuleVaultTask[];
   readonly changes: readonly RuleVaultTask[];
@@ -67,21 +73,27 @@ async function archiveIssues(
   return issues;
 }
 
+interface VaultSnapshot {
+  facts: RuleFact[];
+  rootsByTask: Map<string, TaskRef>;
+}
 function appendBatch(
-  facts: RuleFact[],
+  snapshot: VaultSnapshot,
   roots: readonly TaskSnapshot[],
   resolve: RuleLinkResolver,
   held?: ReadonlyMap<string, string>,
 ): void {
-  for (const fact of projectRuleFacts(roots, resolve).facts) {
+  const projection = projectRuleFacts(roots, resolve);
+  for (const [id, target] of projection.refs) snapshot.rootsByTask.set(id, taskNodeRootRef(target));
+  for (const fact of projection.facts) {
     const archiveIssue = held?.get(fact.id);
-    facts.push(archiveIssue === undefined ? fact : { ...fact, archiveIssue });
+    snapshot.facts.push(archiveIssue === undefined ? fact : { ...fact, archiveIssue });
   }
 }
 
 /** Take a separate projection so an editor and the writer can evaluate concurrently. */
-async function snapshot(sources: VaultSources, inspection: Inspection): Promise<RuleFact[]> {
-  const facts: RuleFact[] = [];
+async function snapshot(sources: VaultSources, inspection: Inspection): Promise<VaultSnapshot> {
+  const result: VaultSnapshot = { facts: [], rootsByTask: new Map() };
   let rootsSinceYield = 0;
   const archives = inspection.rules.some((rule) =>
     rule.then.some((action) => action.kind === 'archive'),
@@ -94,7 +106,7 @@ async function snapshot(sources: VaultSources, inspection: Inspection): Promise<
       archives === undefined ? undefined : await archiveIssues(roots, archives, inspection);
     for (let offset = 0; offset < roots.length; offset += 48) {
       const batch = roots.slice(offset, offset + 48);
-      appendBatch(facts, batch, sources.resolve, held);
+      appendBatch(result, batch, sources.resolve, held);
       rootsSinceYield += batch.length;
       if (rootsSinceYield < 48) continue;
       await sources.yield(inspection.signal);
@@ -102,15 +114,29 @@ async function snapshot(sources: VaultSources, inspection: Inspection): Promise<
       rootsSinceYield = 0;
     }
   }
-  return facts;
+  return result;
 }
 
-function tasks(ids: readonly string[], facts: ReadonlyMap<string, RuleFact>): RuleVaultTask[] {
+function tasks(
+  ids: readonly string[],
+  facts: ReadonlyMap<string, RuleFact>,
+  rootsByTask: ReadonlyMap<string, TaskRef>,
+): RuleVaultTask[] {
   return ids
     .map((id) => {
       const fact = facts.get(id);
-      if (fact === undefined) throw Error('A preview task is no longer available.');
-      return { id, title: fact.title, filePath: fact.filePath, line: fact.line };
+      const root = rootsByTask.get(id);
+      if (fact === undefined || root === undefined)
+        throw Error('A preview task is no longer available.');
+      return {
+        id,
+        title: fact.title,
+        filePath: fact.filePath,
+        line: fact.line,
+        rootLine: root.line,
+        rootRevision: root.revision,
+        nodeOffset: fact.line - root.line,
+      };
     })
     .sort((a, b) =>
       a.filePath === b.filePath ? a.line - b.line : a.filePath.localeCompare(b.filePath),
@@ -121,7 +147,7 @@ export async function inspectVaultRule(
   sources: VaultSources,
   inspection: Inspection,
 ): Promise<RuleVaultPreview> {
-  const facts = await snapshot(sources, inspection);
+  const { facts, rootsByTask } = await snapshot(sources, inspection);
   inspection.current();
   const failed = new Map<string, string>();
   const plan = await planWithRecovery(
@@ -147,8 +173,8 @@ export async function inspectVaultRule(
   if (plan.inspection === undefined) throw Error('Could not complete the vault preview.');
   const byId = new Map(facts.map((fact) => [fact.id, fact]));
   return {
-    matches: tasks(plan.inspection.matches, byId),
-    changes: tasks(plan.inspection.changes, byId),
+    matches: tasks(plan.inspection.matches, byId, rootsByTask),
+    changes: tasks(plan.inspection.changes, byId, rootsByTask),
     issues: [...new Set(plan.issues.map((issue) => issue.message))],
   };
 }

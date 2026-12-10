@@ -282,8 +282,28 @@ it('forecasts later target changes from a relation while listing the initial mat
   const preview = await f.runtime.previewVault(rule, new AbortController().signal);
   expect(preview.matches.map((task) => task.title)).toEqual(['Child']);
   expect(preview.changes.map((task) => task.title)).toEqual(['Child', 'Grandchild']);
+  const grandchild = expectDefined(preview.changes[1]);
+  const root = expectDefined(f.h.index.list({ filePath: 'Family.md' })[0]);
+  expect(grandchild).toMatchObject({
+    rootLine: root.ref.line,
+    rootRevision: root.ref.revision,
+    nodeOffset: 2,
+  });
+  const file = expectDefined(f.h.app.vault.getFileByPath('Family.md'));
+  expect(await f.h.index.fileForOccurrence(grandchild)).toBe(file);
+  const physical = await f.h.read('Family.md');
+  // An equal-length external edit can precede both the file-stat and metadata events.
+  const contrary = vi
+    .spyOn(f.h.app.vault, 'read')
+    .mockResolvedValueOnce(physical.replace('Grandchild', 'Other task'));
+  try {
+    expect(await f.h.index.fileForOccurrence(grandchild)).toBeUndefined();
+  } finally {
+    contrary.mockRestore();
+  }
   await f.enable(rule);
   expect((await f.runtime.idle()).changed).toBe(2);
+  expect(await f.h.index.fileForOccurrence(grandchild)).toBeUndefined();
 });
 
 it('previews active completion blockers and keeps already matched blocked tasks in the list', async () => {

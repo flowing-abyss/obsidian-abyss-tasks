@@ -2,13 +2,13 @@ import type { RulesRuntime, RuleVaultPreview, RuleVaultTask } from '../../rules/
 import type { RuleDefinition } from '../../rules/ruleSchema';
 
 type Source = Pick<RulesRuntime, 'previewVault' | 'subscribeVault'>;
-type OpenSource = (path: string, line: number) => Promise<void>;
+type OpenSource = (task: RuleVaultTask, signal: AbortSignal) => Promise<boolean>;
 
 function evidence(
   host: HTMLElement,
   label: string,
   tasks: readonly RuleVaultTask[],
-  openSource: OpenSource,
+  navigation: { open: OpenSource; signal: AbortSignal; refresh: () => void },
 ): void {
   if (tasks.length === 0) return;
   host.createEl('h4', { text: label });
@@ -23,9 +23,23 @@ function evidence(
         attr: { type: 'button' },
       });
       button.onclick = () => {
-        void openSource(task.filePath, task.line).catch(() => {
-          row.createDiv({ text: 'Could not open this task’s source.', attr: { role: 'alert' } });
-        });
+        const current = (): boolean => !navigation.signal.aborted && host.contains(row);
+        if (!current()) return;
+        const failed = (): void => {
+          if (!current() || row.querySelector('[role="alert"]') !== null) return;
+          const alert = row.createDiv({
+            text: 'The task’s source changed or is unavailable. ',
+            attr: { role: 'alert' },
+          });
+          alert.createEl('button', { text: 'Refresh dry run', attr: { type: 'button' } }).onclick =
+            navigation.refresh;
+        };
+        void navigation
+          .open(task, navigation.signal)
+          .then((opened) => {
+            if (!opened) failed();
+          })
+          .catch(failed);
       };
       row.createDiv({
         cls: 'abyss-statistics-context',
@@ -86,16 +100,17 @@ export class RuleVaultPreviewSection {
         const retry = rows.createEl('button', { text: 'Retry', attr: { type: 'button' } });
         retry.onclick = refresh;
       }
-      if (result === undefined) return;
+      if (result === undefined || active === undefined) return;
+      const navigation = { open: this.openSource, signal: active.signal, refresh };
       for (const issue of result.issues)
         rows.createDiv({ text: issue, cls: 'abyss-statistics-context' });
       const changed = new Set(result.changes.map((task) => task.id));
-      evidence(rows, 'Would change', result.changes, this.openSource);
+      evidence(rows, 'Would change', result.changes, navigation);
       evidence(
         rows,
         changed.size === 0 ? 'Matching tasks' : 'Other matching tasks',
         result.matches.filter((task) => !changed.has(task.id)),
-        this.openSource,
+        navigation,
       );
     };
     details.ontoggle = display;

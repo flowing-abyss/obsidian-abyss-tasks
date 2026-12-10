@@ -1,6 +1,6 @@
 import type { PreviewEdits } from './rulePreview';
 import type { RuleDefinition, RuleStatusCatalog } from './ruleSchema';
-import type { RulesRuntime } from './RulesRuntime';
+import type { RulesRuntime, RuleVaultTask } from './RulesRuntime';
 import type { RulesStore } from './RuleStore';
 import type { RulePreview } from './ruleWork';
 
@@ -32,6 +32,7 @@ export interface RulesPanelServices {
   store: RulesStore;
   runtime: RulesRuntime;
   statuses(): RuleStatusCatalog;
+  openSource(task: RuleVaultTask, signal: AbortSignal): Promise<boolean>;
   preview(rule: RuleDefinition, signal: AbortSignal, edits?: PreviewEdits): Promise<RulePreview>;
   createChat(onApply: (ruleId: string) => void, editor?: symbol): RuleChatApi;
   id(): string;

@@ -11,17 +11,30 @@ function result(total: number): RuleVaultPreview {
     title: `Source ${line}`,
     filePath: 'Notes.md',
     line,
+    rootLine: line,
+    rootRevision: `notes-${String(line)}`,
+    nodeOffset: 0,
   }));
   return {
     matches,
-    changes: [{ id: 'child', title: 'A descendant', filePath: 'Child.md', line: 5 }],
+    changes: [
+      {
+        id: 'child',
+        title: 'A descendant',
+        filePath: 'Child.md',
+        line: 5,
+        rootRevision: 'family',
+        rootLine: 3,
+        nodeOffset: 2,
+      },
+    ],
     issues: [],
   };
 }
 function harness(evaluate: (r: RuleDefinition, signal: AbortSignal) => Promise<RuleVaultPreview>) {
   vi.useFakeTimers();
   const host = document.createElement('div'),
-    openSource = vi.fn(async () => {});
+    openSource = vi.fn(async () => true);
   let changed = () => {};
   const unsubscribe = vi.fn();
   const runtime = {
@@ -65,7 +78,7 @@ it('shows actual match and change counts before mounting evidence, then pages an
   const button = (label: string) =>
     Array.from(h.host.querySelectorAll('button')).find((b) => b.textContent === label);
   button('A descendant')?.click();
-  expect(h.openSource).toHaveBeenCalledWith('Child.md', 5);
+  expect(h.openSource).toHaveBeenCalledWith(result(0).changes[0], expect.any(AbortSignal));
   button('Load more')?.click();
   expect(h.host.querySelectorAll('.abyss-statistics-evidence-row').length).toBeGreaterThan(60);
   h.expanded(false);
@@ -75,6 +88,23 @@ it('shows actual match and change counts before mounting evidence, then pages an
   expect(h.runtime.previewVault).toHaveBeenCalledTimes(1);
   h.view.clear();
   expect(h.unsubscribe).toHaveBeenCalledOnce();
+});
+
+it('gives local feedback when a source changed and retires buttons from older results', async () => {
+  const h = harness(async () => result(1));
+  h.view.render(h.host, draft);
+  await vi.runAllTimersAsync();
+  h.expanded(true);
+  await vi.runAllTimersAsync();
+  const old = h.host.querySelector<HTMLButtonElement>('.abyss-statistics-evidence-action');
+  h.openSource.mockResolvedValue(false);
+  old?.click();
+  await vi.runAllTimersAsync();
+  expect(h.host.querySelector('[role="alert"]')?.textContent).toMatch(/changed|unavailable/iu);
+  h.changed();
+  old?.click();
+  expect(h.openSource).toHaveBeenCalledOnce();
+  h.view.clear();
 });
 
 it('cancels stale work on vault edits and disposal, and shows unavailable coverage as a diagnostic', async () => {

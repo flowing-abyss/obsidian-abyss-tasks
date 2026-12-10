@@ -48,7 +48,7 @@ import {
   type TaskDependencyProjection,
   type TaskNodeSnapshot,
 } from '../domain/taskDependencies';
-import type { TaskOccurrenceWitness } from '../domain/taskOccurrence';
+import type { TaskOccurrenceAddress, TaskOccurrenceWitness } from '../domain/taskOccurrence';
 import { reconcileOccurrenceWitnesses } from '../domain/taskOccurrence';
 import {
   reconcileRootTransitions,
@@ -1117,6 +1117,20 @@ export class TaskIndex
 
   integrationReads(): TaskIntegrationReadApi {
     return this.integrationProjection_abyssPrivate;
+  }
+
+  /** Opening evidence requires the same occurrence and native note bytes that supplied it. */
+  async fileForOccurrence(address: TaskOccurrenceAddress): Promise<TFile | undefined> {
+    const source = this.acceptedStatisticsSources_abyssPrivate.get(address.filePath);
+    if (source?.fileIdentity === undefined || this.integrationReads().node(address).type !== 'ok')
+      return undefined;
+    const file = source.fileIdentity;
+    const live = await readVaultText(this.app_abyssPrivate.vault, file);
+    return live === source.content &&
+      this.acceptedStatisticsSources_abyssPrivate.get(address.filePath) === source &&
+      this.integrationReads().node(address).type === 'ok'
+      ? file
+      : undefined;
   }
 
   /** Host structure is available only from an exact metadata event for this accepted version. */
