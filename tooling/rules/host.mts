@@ -13,7 +13,6 @@ export interface Config {
   scope: string;
   namespace: string;
   filter?: string;
-  maximizeWindow?: boolean;
   bundle: string;
   protocol: string;
   css?: string;

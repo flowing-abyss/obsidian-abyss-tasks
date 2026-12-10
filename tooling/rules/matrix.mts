@@ -21,9 +21,9 @@ import {
 import { runNativeLifecycle } from './lifecycle.mts';
 import { retirePlugin } from './retire.mts';
 import { outsideControl } from './scope-control.mts';
-import { maximizeWindow, processIdentity, windowState } from './window.mts';
+import { processIdentity, windowState } from './window.mts';
 export { bind } from './host.mts';
-export { identity, quit, restoreWindow } from './window.mts';
+export { identity, prepareForeground, quit, restoreWindow, verifyWindow } from './window.mts';
 export {
   automation,
   awaitSources,
@@ -409,13 +409,13 @@ async function perform(c: MatrixCase, cfg: Config, plugin: NativePlugin): Promis
   }
   return { id: c.id, group: c.group, passed: log.errors.length === 0, errors: log.errors };
 }
-async function identify(cfg: Config) {
+function identify(cfg: Config) {
   guard(cfg);
   const original = application.plugins.plugins[id];
   check(original, 'Original plugin not enabled');
   check(!application.vault.getAbstractFileByPath(cfg.namespace), 'QA namespace exists');
   const data = {
-    window: cfg.maximizeWindow ? await maximizeWindow(cfg) : windowState(),
+    window: windowState(),
     process: processIdentity(cfg),
     layout: application.workspace.getLayout(),
     recent: application.workspace.recentFileTracker.serialize(),

@@ -127,6 +127,18 @@ export async function screenshot(cfg: Config, name: string) {
       };
     });
   const inspector = root.querySelector('.abyss-rule-inspector');
+  const shortDescription =
+    name === 'rules-editor-constrained'
+      ? requireValue(
+          root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Rule description"]'),
+          'Missing constrained rule description',
+        )
+      : undefined;
+  const descriptionGeometry = shortDescription && {
+    text: shortDescription.value,
+    clientHeight: shortDescription.clientHeight,
+    scrollHeight: shortDescription.scrollHeight,
+  };
   save(cfg, name, {
     viewport: [innerWidth, innerHeight],
     scale: devicePixelRatio,
@@ -134,6 +146,7 @@ export async function screenshot(cfg: Config, name: string) {
     center: root.querySelector<HTMLElement>('.abyss-rule-surface')?.innerText,
     inspector: inspector && shown(inspector) ? inspector.innerText : undefined,
     controls,
+    descriptionGeometry,
     alerts: [...root.querySelectorAll<HTMLElement>('[role="alert"]')]
       .map((e) => e.innerText)
       .filter(Boolean),
@@ -144,6 +157,13 @@ export async function screenshot(cfg: Config, name: string) {
     fromSurface: true,
   });
   fs.writeFileSync(path.join(cfg.out, name + '.png'), result.data, 'base64');
+  if (descriptionGeometry)
+    ensure(
+      descriptionGeometry.text.length > 0 &&
+        descriptionGeometry.clientHeight > 0 &&
+        descriptionGeometry.scrollHeight <= descriptionGeometry.clientHeight + 1,
+      'The short example description is clipped in the constrained editor',
+    );
 }
 export async function constrained(cfg: Config, action: () => Promise<void>) {
   guard(cfg);

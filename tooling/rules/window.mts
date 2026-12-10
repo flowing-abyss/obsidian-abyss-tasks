@@ -63,7 +63,7 @@ async function settledWindow(maximized: boolean, focused: boolean) {
     await new Promise<void>((r) => ownerWindow.setTimeout(r, 25));
   return windowState();
 }
-export async function maximizeWindow(cfg: Config) {
+export async function prepareForeground(cfg: Config) {
   processIdentity(cfg);
   const w = remote.getCurrentWindow();
   if (!w.isVisible()) w.show();
@@ -73,34 +73,57 @@ export async function maximizeWindow(cfg: Config) {
   const state = await settledWindow(true, true);
   if (!state.maximized || !state.focused)
     throw Error('Dedicated window did not maximize and focus');
-  return state;
+  return JSON.stringify(state);
 }
-export async function restoreWindow(cfg: Config) {
-  processIdentity(cfg);
+function originalWindow(cfg: Config) {
   const state = JSON.parse(fs.readFileSync(path.join(cfg.temp, 'host.json'), 'utf8')) as {
     window: HostWindowState;
   };
-  const prior = state.window,
+  return state.window;
+}
+function restoreBounds(w: ReturnType<typeof remote.getCurrentWindow>, prior: HostWindowState) {
+  if (prior.maximized) {
+    if (JSON.stringify(w.getNormalBounds()) !== JSON.stringify(prior.normal)) {
+      if (w.isMaximized()) w.unmaximize();
+      w.setBounds(prior.normal, false);
+    }
+    w.maximize();
+  } else if (w.isMaximized()) w.unmaximize();
+  if (!prior.maximized && JSON.stringify(w.getBounds()) !== JSON.stringify(prior.bounds))
+    w.setBounds(prior.bounds, false);
+}
+export function restoreWindow(cfg: Config) {
+  processIdentity(cfg);
+  const prior = originalWindow(cfg),
     w = remote.getCurrentWindow();
   if (prior.visible && !w.isVisible()) w.show();
   if (prior.focused) {
     remote.app.focus({ steal: true });
     w.focus();
   }
-  if (prior.maximized) w.maximize();
-  else if (w.isMaximized()) w.unmaximize();
-  if (!prior.maximized && JSON.stringify(w.getBounds()) !== JSON.stringify(prior.bounds))
-    w.setBounds(prior.bounds, false);
+  restoreBounds(w, prior);
   if (!prior.visible && w.isVisible()) w.hide();
   if (prior.focused) w.focus();
   else if (w.isFocused()) w.blur();
-  const after = await settledWindow(prior.maximized, prior.focused);
-  return JSON.stringify({
-    before: prior,
-    after,
-    matched:
-      after.maximized === prior.maximized &&
-      after.focused === prior.focused &&
-      after.visible === prior.visible,
-  });
+  return JSON.stringify(windowState());
+}
+export function matchingWindow(before: HostWindowState, after: HostWindowState) {
+  return (
+    after.maximized === before.maximized &&
+    after.focused === before.focused &&
+    after.visible === before.visible &&
+    JSON.stringify(after.bounds) === JSON.stringify(before.bounds) &&
+    JSON.stringify(after.normal) === JSON.stringify(before.normal)
+  );
+}
+export async function verifyWindow(cfg: Config) {
+  processIdentity(cfg);
+  const before = originalWindow(cfg),
+    until = Date.now() + 3000;
+  let after = windowState();
+  while (!matchingWindow(before, after) && Date.now() < until) {
+    await new Promise<void>((done) => ownerWindow.setTimeout(done, 25));
+    after = windowState();
+  }
+  return JSON.stringify({ before, after, matched: matchingWindow(before, after) });
 }

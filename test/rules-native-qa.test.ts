@@ -3,6 +3,7 @@ import { generateCases } from '../tooling/rules/cases.mts';
 import { verifyCoverage } from '../tooling/rules/coverage.mts';
 import { retiringOwner } from '../tooling/rules/retire.mts';
 import { outsideControl } from '../tooling/rules/scope-control.mts';
+import { matchingWindow } from '../tooling/rules/window.mts';
 import { expectDefined } from './helpers';
 
 const scope = '__qa__/case';
@@ -74,4 +75,22 @@ it('waits for the retired native wave and its store writer before allowing disk 
   release();
   await pending;
   expect(done).toBe(true);
+});
+
+it('compares the dedicated original geometry and focus including offscreen normal bounds', () => {
+  const box = { x: 1709, y: 1075, width: 1710, height: 1072 };
+  const prior = {
+    bounds: box,
+    normal: box,
+    maximized: false,
+    focused: false,
+    visible: true,
+    theme: '',
+    viewport: [1710, 1072],
+  };
+  expect(matchingWindow(prior, structuredClone(prior))).toBe(true);
+  expect(matchingWindow(prior, { ...prior, bounds: { ...box, x: 0 } })).toBe(false);
+  expect(matchingWindow(prior, { ...prior, normal: { ...box, height: 1073 } })).toBe(false);
+  expect(matchingWindow(prior, { ...prior, focused: true })).toBe(false);
+  expect(matchingWindow(prior, { ...prior, maximized: true })).toBe(false);
 });

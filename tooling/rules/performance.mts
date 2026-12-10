@@ -1,5 +1,5 @@
 export { bind } from './host.mts';
-export { identity, quit, restoreWindow } from './window.mts';
+export { identity, prepareForeground, quit, restoreWindow, verifyWindow } from './window.mts';
 import { runRulesPerformance } from '../performance/rules/native';
 import { application, diagnostic, fs, type Config } from './host.mts';
 import { guard, identify, install, json, restore } from './matrix.mts';

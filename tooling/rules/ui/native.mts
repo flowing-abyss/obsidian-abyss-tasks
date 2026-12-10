@@ -64,7 +64,7 @@ import {
 export { bind } from '../host.mts';
 
 export { afterReloadOwner, beforeReloadOwner } from '../retire.mts';
-export { identity, quit, restoreWindow } from '../window.mts';
+export { identity, prepareForeground, quit, restoreWindow, verifyWindow } from '../window.mts';
 export { identify, install, restore };
 const modal = () => {
   const el = [...ownerDocument.querySelectorAll('.modal')].find(shown);

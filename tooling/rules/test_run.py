@@ -4,9 +4,11 @@ import json
 from pathlib import Path
 import shutil
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+import managed_window
 from processes import stop_exclusive
 from run import (
     NAMESPACE,
@@ -69,6 +71,12 @@ class TransactionTest(unittest.TestCase):
             "vault": str(t.vault),
         }
         t.restore_window = Mock()
+        t.measurement_requested = False
+        t.phase_result = None
+        t.unacknowledged = None
+        t.stopped = False
+        t.args = SimpleNamespace(ui=False)
+
         t.temp = self.root / "temp"
         t.temp.mkdir()
         t.out = self.root / "out"
@@ -177,3 +185,136 @@ class TransactionTest(unittest.TestCase):
                 stop_exclusive(t.owner, t.profile, t.vault, quit_native)
             kill.assert_not_called()
             quit_native.assert_not_called()
+
+    def test_interrupted_phase_must_stop_exact_owner_even_if_runtime_appears_idle(self):
+        t, installed = self.make_transaction()
+        t.native = Mock(return_value="started")
+        with patch("run.time.sleep"), self.assertRaisesRegex(RuntimeError, "timed out"):
+            t.monitor("authorRecipes", "unfinished.json", timeout=0)
+        t.native.reset_mock()
+        # A normal restore would reply successfully while the independent renderer script can still create notes.
+        t.native.return_value = "restored"
+        t.stop_for_restoration = Mock(side_effect=RuntimeError("PID still active"))
+        t.capture_logs = Mock()
+        (installed / "main.js").write_bytes(b"live JS phase")
+        before = inventory(self.vault)
+        with self.assertRaises(RuntimeError):
+            t.restore(False)
+        t.stop_for_restoration.assert_called_once()
+        t.native.assert_not_called()
+        self.assertEqual(inventory(self.vault), before)
+
+    def test_acknowledged_cancel_can_restore_live_after_its_terminal_marker(self):
+        t, _ = self.make_transaction()
+        result = t.out / "finished.json"
+        t.native = Mock(return_value="started")
+        with patch(
+            "run.time.sleep",
+            side_effect=lambda _: result.write_text('{"passed":false}'),
+        ), self.assertRaisesRegex(RuntimeError, "timed out"):
+            t.monitor("phase", result.name, timeout=0)
+        self.assertIsNone(t.phase_result)
+        t.native.reset_mock()
+        t.stop_for_restoration = Mock()
+        t.capture_logs = Mock()
+        t.restore(False)
+        t.stop_for_restoration.assert_not_called()
+        t.native.assert_called_once_with("restore")
+
+    def test_unacknowledged_phase_restores_offline_then_reopens_original(self):
+        t, installed = self.make_transaction()
+        t.phase_result = t.out / "unfinished.json"
+        (installed / "main.js").write_bytes(b"candidate")
+        steps = []
+
+        def stop():
+            steps.append("exit")
+            t.closed = True
+
+        def reopen():
+            self.assertEqual(
+                (installed / "main.js").read_bytes(), b"original installed build"
+            )
+            steps.append("reopen")
+            t.closed = False
+
+        t.stop_for_restoration = Mock(side_effect=stop)
+        t.reopen = Mock(side_effect=reopen)
+        t.capture_logs = Mock()
+        t.native = Mock(side_effect=lambda op: steps.append(op))
+        with patch("run.profile_owners", return_value=set()):
+            t.restore(False)
+        self.assertEqual(steps, ["exit", "reopen", "restore"])
+
+    def test_records_original_native_and_managed_state_before_measuring(self):
+        t, _ = self.make_transaction()
+        before = {
+            "maximized": False,
+            "focused": False,
+            "bounds": {"x": 1709, "y": 1075, "width": 1710, "height": 1072},
+        }
+        owner = t.owner
+        native = {**t.host, "process": owner, "window": before}
+        manager = {
+            "workspace": "previous workspace",
+            "dedicated": {"window-id": 41},
+            "focused": {"window-id": 42},
+        }
+        steps = []
+
+        def identify(op):
+            self.assertEqual(op, "identify")
+            steps.append("identify")
+            (t.temp / "host.json").write_text(json.dumps(native))
+            return "identified"
+
+        def prepare(stage):
+            steps.append(stage)
+            self.assertEqual(
+                json.loads((t.out / "window-original.json").read_bytes()),
+                {"native": before, "manager": manager},
+            )
+            raise RuntimeError("stopped the fixture after the measurement precondition")
+
+        t.native = Mock(side_effect=identify)
+        t.measurement_window = Mock(side_effect=prepare)
+        t.restore = Mock()
+        with patch("run.managed_window.capture", return_value=manager), patch(
+            "run.signal.signal"
+        ), self.assertRaisesRegex(RuntimeError, "measurement precondition"):
+            t.run()
+        self.assertEqual(steps, ["identify", "initial"])
+
+    def test_managed_placement_compares_reopened_identity_and_prior_background_focus(
+        self,
+    ):
+        original = {
+            "window-id": 52,
+            "app-pid": 101,
+            "workspace": "0",
+            "window-layout": "h_accordion",
+        }
+        reopened = {**original, "window-id": 62, "app-pid": 202}
+        other = {**original, "window-id": 71, "app-pid": 303}
+
+        def state(ours, focused):
+            return {"dedicated": ours, "focused": focused, "workspace": "0"}
+
+        self.assertEqual(
+            managed_window.comparable(state(original, original)),
+            managed_window.comparable(state(reopened, reopened)),
+        )
+        self.assertNotEqual(
+            managed_window.comparable(state(original, other)),
+            managed_window.comparable(state(reopened, reopened)),
+        )
+        self.assertNotEqual(
+            managed_window.comparable(state(original, other)),
+            managed_window.comparable(state({**reopened, "workspace": "9"}, other)),
+        )
+        with patch(
+            "managed_window.windows", return_value=[{**other, "app-pid": 808}]
+        ), patch("managed_window.aero") as aero:
+            with self.assertRaisesRegex(RuntimeError, "originally focused window"):
+                managed_window.restore_focus(202, state(original, other))
+            aero.assert_not_called()

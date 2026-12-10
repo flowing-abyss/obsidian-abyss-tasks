@@ -12,6 +12,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import managed_window
 from processes import profile_owners, stop_exclusive, wait_for_exit
 
 HERE = Path(__file__).resolve().parent
@@ -130,7 +131,7 @@ writes restoration.json and keeps the backup location in recovery-path.txt.""",
     parser.add_argument(
         "--maximize-window",
         action="store_true",
-        help="Acquire and retain the dedicated foreground maximized window for repeatable measurements",
+        help="Temporarily use the dedicated foreground maximized window and restore its original placement",
     )
     parser.add_argument("--filter", help="Optional core-matrix case ID regex")
     mode = parser.add_mutually_exclusive_group()
@@ -226,7 +227,6 @@ class Transaction:
             namespace=NAMESPACE,
             scope=self.scope,
             filter=args.filter,
-            maximizeWindow=args.maximize_window,
             bundle=digest(args.bundle),
             css=digest(args.css) if args.css else None,
         )
@@ -272,6 +272,10 @@ class Transaction:
         self.closed = False
         self.owner = None
         self.exe = None
+        self.measurement_requested = False
+        self.manager = None
+        self.phase_result = None
+        self.unacknowledged = None
         self.install_attempted = False
         self.host = None
 
@@ -299,15 +303,26 @@ class Transaction:
         self.stopped = True
         (self.temp / "cancel").touch()
 
+    def change(self, name, operation):
+        self.unacknowledged = name
+        result = operation()
+        self.unacknowledged = None
+        return result
+
     def monitor(self, operation, result_name, timeout=1200):
+        if self.stopped:
+            raise RuntimeError("Native transaction cancelled before " + operation)
+        result = self.out / result_name
+        self.phase_result = result
         print(operation, self.native(operation), flush=True)
         deadline, last = time.monotonic() + timeout, None
-        result = self.out / result_name
         while not result.exists():
             if self.stopped or time.monotonic() > deadline:
                 self.cancel()
                 for _ in range(75):
                     if result.exists():
+                        json.loads(result.read_bytes())
+                        self.phase_result = None
                         break
                     time.sleep(0.2)
                 raise RuntimeError("Cancelled or timed out in " + operation)
@@ -321,6 +336,7 @@ class Transaction:
                 last = current
             time.sleep(0.3)
         payload = json.loads(result.read_bytes())
+        self.phase_result = None
         if (
             payload.get("error")
             or payload.get("runnerError")
@@ -382,46 +398,42 @@ class Transaction:
                 ):
                     self.closed = False
                     self.owner = actual
-                    self.restore_window()
                     return actual
             except (RuntimeError, ValueError, subprocess.SubprocessError):
                 pass
             time.sleep(0.5)
         raise RuntimeError("Isolated dev host did not reopen")
 
-    def focus_managed_window(self):
-        # AeroSpace can leave a visible Electron window on the offscreen edge of a workspace.
-        # Focus only the matching process's single managed window. Native bounds remain authoritative.
-        if shutil.which("aerospace"):
-            result = subprocess.run(
-                [
-                    "aerospace",
-                    "list-windows",
-                    "--all",
-                    "--format",
-                    "%{window-id} %{app-pid}",
-                ],
-                text=True,
-                capture_output=True,
-                check=True,
+    def measurement_window(self, stage):
+        if not self.args.maximize_window:
+            return
+        self.measurement_requested = True
+        managed_window.foreground(self.owner["pid"], self.manager)
+        state = json.loads(self.native("prepareForeground"))
+        save(self.out / ("window-measurement-" + stage + ".json"), state)
+        if not state["maximized"] or not state["focused"]:
+            raise RuntimeError(
+                "Dedicated measurement window did not maximize and focus"
             )
-            windows = [
-                row.split()[0]
-                for row in result.stdout.splitlines()
-                if len(row.split()) == 2 and row.split()[1] == str(self.owner["pid"])
-            ]
-            if len(windows) == 1:
-                subprocess.run(
-                    ["aerospace", "focus", "--window-id", windows[0]], check=True
-                )
 
     def restore_window(self):
-        if self.host["window"]["focused"]:
-            self.focus_managed_window()
-        proof = json.loads(self.native("restoreWindow"))
+        pid = self.owner["pid"]
+        managed_window.place(pid, self.manager)
+        self.native("restoreWindow")
+        managed_window.restore_focus(pid, self.manager)
+        proof = json.loads(self.native("verifyWindow"))
+        current = managed_window.capture(pid)
+        proof["manager"] = {
+            "before": self.manager,
+            "after": current,
+            "matched": managed_window.comparable(self.manager)
+            == managed_window.comparable(current),
+        }
         save(self.out / "window-restoration.json", proof)
-        if not proof["matched"]:
-            raise RuntimeError("Dedicated window maximize/focus state did not return")
+        if not proof["matched"] or not proof["manager"]["matched"]:
+            raise RuntimeError(
+                "Dedicated native or managed window did not return to its original placement"
+            )
 
     def stop_for_restoration(self):
         registered(self.profile, self.vault)
@@ -431,6 +443,11 @@ class Transaction:
             self.owner, self.profile, self.vault, lambda: self.native("quit")
         )
         self.closed = True
+        self.assert_offline()
+        save(
+            self.out / "offline-restoration-owner.json",
+            {"owner": self.owner, "exited": True},
+        )
 
     def assert_offline(self):
         if not self.closed or not self.owner:
@@ -462,7 +479,7 @@ class Transaction:
             try:
                 self.monitor(operation, result)
             except RuntimeError as error:
-                if self.stopped:
+                if self.stopped or self.phase_result or self.unacknowledged:
                     raise
                 errors.append(str(error))
                 print("Independent check failed", operation, error, flush=True)
@@ -471,7 +488,11 @@ class Transaction:
         independent("interactionChecks", "interaction-phase.json")
         self.monitor("beforeReload", "before-reload-phase.json")
         self.native("beforeReloadOwner")
-        print("Reload", cli("plugin:reload", "id=" + PLUGIN), flush=True)
+        print(
+            "Reload",
+            self.change("plugin:reload", lambda: cli("plugin:reload", "id=" + PLUGIN)),
+            flush=True,
+        )
         self.native("afterReloadOwner")
         independent("afterReload", "after-reload-phase.json")
         save(
@@ -486,6 +507,7 @@ class Transaction:
         if not self.exe.is_file():
             raise RuntimeError("Missing dedicated host executable for reopen")
         registered(self.profile, self.vault)
+        self.unacknowledged = "quit for offline edit"
         returned = json.loads(self.native("quit"))
         if returned["pid"] != old["pid"]:
             raise RuntimeError("Obsidian process identity changed before quit")
@@ -493,6 +515,7 @@ class Transaction:
             raise RuntimeError("Dedicated Obsidian process did not exit")
         self.closed = True
         self.assert_offline()
+        self.unacknowledged = None
         auto = (
             self.vault / self.host["configDir"] / "plugins" / PLUGIN / "automation.json"
         )
@@ -518,6 +541,7 @@ class Transaction:
             },
         )
         new = self.reopen()
+        self.measurement_window("reopen")
         if old["pid"] == new["pid"]:
             raise RuntimeError("Expected a new isolated Obsidian process")
         save(self.out / "reopen.json", {"previous": old, "reopened": new})
@@ -570,19 +594,20 @@ class Transaction:
                 errors.append(label + ": " + str(error))
                 return False
 
-        if self.closed:
-            attempt("reopen isolated host", self.reopen)
-        if not passed:
+        unsafe = self.unacknowledged is not None or self.phase_result is not None
+        if not passed and not self.closed and not unsafe:
             attempt("failure diagnostic capture", lambda: self.capture_logs("failure"))
         restored = not self.install_attempted
         if self.install_attempted:
-            restored = attempt(
-                "restore original plugin and layout",
-                lambda: print("Restoration", self.native("restore"), flush=True),
-            )
+            if not self.closed and not unsafe:
+                restored = attempt(
+                    "restore original plugin and layout",
+                    lambda: print("Restoration", self.native("restore"), flush=True),
+                )
             if not restored:
                 stopped = attempt(
-                    "confirm isolated process exit", self.stop_for_restoration
+                    "confirm isolated process exit",
+                    self.assert_offline if self.closed else self.stop_for_restoration,
                 )
                 if stopped and attempt(
                     "restore owned disk files offline", self.restore_snapshot_files
@@ -591,8 +616,6 @@ class Transaction:
                         restored = attempt(
                             "reattach restored layout", lambda: self.native("restore")
                         )
-            if not self.closed:
-                attempt("restore dedicated window", self.restore_window)
         if not self.closed and not self.host["debugger"]:
             attempt(
                 "restore debugger state",
@@ -614,6 +637,8 @@ class Transaction:
 
         if restored:
             attempt("restore layout bytes", restore_layout_bytes)
+        if not self.closed and (self.install_attempted or self.measurement_requested):
+            attempt("restore dedicated window", self.restore_window)
         returned = inventory(self.vault)
         changed = sorted(
             k
@@ -647,24 +672,31 @@ class Transaction:
             )
 
     def run(self):
-        if self.args.maximize_window:
-            self.owner = json.loads(self.native("identity"))
-            self.focus_managed_window()
         print("Host", self.native("identify"), flush=True)
         self.host = json.loads((self.temp / "host.json").read_bytes())
         self.owner = self.host["process"]
         self.exe = Path(self.owner["executable"]).resolve()
+        self.manager = managed_window.capture(self.owner["pid"])
+        save(
+            self.out / "window-original.json",
+            {"native": self.host["window"], "manager": self.manager},
+        )
         for relative in self.owned_paths():
             contained(self.vault, relative)
         signal.signal(signal.SIGINT, self.cancel)
         signal.signal(signal.SIGTERM, self.cancel)
         passed = False
         try:
+            self.measurement_window("initial")
             if not self.host["debugger"]:
                 print(cli("dev:debug", "on"), flush=True)
             self.capture_logs("before")
             self.install_attempted = True
-            print("Candidate", self.native("install"), flush=True)
+            print(
+                "Candidate",
+                self.change("install", lambda: self.native("install")),
+                flush=True,
+            )
             if self.args.ui:
                 self.ui()
             elif self.args.performance:
