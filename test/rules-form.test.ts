@@ -89,6 +89,15 @@ it('edits a nested related scope and reorders actions without replacing their ID
 });
 it('moves nested siblings and their whole group in separate steps', () => {
   const view = editor(5);
+  for (const [id, label] of [
+    ['todo', 'Status type'],
+    ['active', 'Any'],
+    ['priority', 'Set priority'],
+  ] as const) {
+    const group = node(view.host, id);
+    const ref = expectDefined(group.getAttribute('aria-labelledby'));
+    expect(view.host.querySelector(`[id="${ref}"]`)?.textContent).toContain(label);
+  }
   moveDown(node(view.host, 'todo'));
   moveDown(node(view.host, 'active'));
   expect(view.read().when.children).toMatchObject([

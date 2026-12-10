@@ -119,13 +119,13 @@ it('cancels stale work on vault edits and disposal, and shows unavailable covera
   await vi.runAllTimersAsync();
   finish[0]?.(result(99));
   await vi.runAllTimersAsync();
-  expect(h.host.querySelector('summary')?.textContent).toContain('2 matching');
+  expect(h.host.querySelector('summary')?.textContent).toContain('2 initial matches');
   expect(h.host.textContent).not.toContain('99');
   h.runtime.previewVault.mockRejectedValueOnce(Error('Index is still loading.'));
   h.changed();
   await vi.runAllTimersAsync();
   expect(h.host.textContent).toContain('Index is still loading.');
-  expect(h.host.textContent).not.toContain('0 matching');
+  expect(h.host.textContent).not.toContain('0 initial matches');
   h.changed();
   await vi.runAllTimersAsync();
   h.view.clear();

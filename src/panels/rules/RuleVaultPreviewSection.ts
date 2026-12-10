@@ -131,7 +131,8 @@ export class RuleVaultPreviewSection {
             result = preview;
             const matches = preview.matches.length.toLocaleString('en');
             const changes = preview.changes.length.toLocaleString('en');
-            status.setText(`${matches} matching · ${changes} would change`);
+            const noun = preview.matches.length === 1 ? 'match' : 'matches';
+            status.setText(`${matches} initial ${noun} · ${changes} would change`);
             display();
           })
           .catch((cause: unknown) => {

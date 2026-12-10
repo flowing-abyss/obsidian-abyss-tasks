@@ -16,6 +16,11 @@ const fixture = {
   'target.md': '- [ ] Launch ⛔ qa7pmt\n',
   'day.md': '- [ ] Review 📅 2030-12-31\n',
   'timer.md': '- [x] Finished #work\n- [ ] Available #work\n',
+  'order.md': '- [ ] Order #qa-order 📅 2030-08-01\n',
+  'stages.md': '- [ ] Prepare draft\n',
+  'upstream.md': '- [ ] Plan 📅 2030-08-01\n  - [ ] Child 🆔 qach01 📅 2030-08-01\n',
+  'dependent.md': '- [ ] Review #qa-follow ⛔ qach01 🆔 qade01 📅 2030-08-02\n',
+  'final.md': '- [ ] Deliver #qa-follow ⛔ qade01 📅 2030-08-03\n',
   'sentinel.md': '- [ ] Prepare launch 📅 2030-12-31\n',
 };
 type Note = keyof typeof fixture;
@@ -127,6 +132,111 @@ class NativeCases {
       'cascade diverged: ' + JSON.stringify({ after, counts }),
     );
     return { before, after, counts };
+  }
+  async order() {
+    const make = (id: string, day: string) =>
+      scopedRule(
+        id,
+        this.path('order.md'),
+        { id: 'tag', kind: 'predicate', field: 'tags', op: 'has', value: '#qa-order' },
+        {
+          id: 'date',
+          kind: 'setDate',
+          field: 'due',
+          mode: 'set',
+          source: { source: 'fixed', day },
+        },
+      );
+    const first = make('qa-align', '2030-08-01'),
+      last = make('qa-stretch', '2030-08-06');
+    await this.enable(first);
+    await this.enable(last);
+    await this.ready('order.md', fixture['order.md'].replace('08-01', '08-06'));
+    await this.plugin.rulesStore.moveRule(last.id, first.id, 'before');
+    await this.ready('order.md', fixture['order.md']);
+    await this.idle();
+    const ids = readRuleFile(await this.automation())
+      .rules.map((r) => r.definition.id)
+      .filter((id) => id === first.id || id === last.id);
+    ensure(ids.join() === [last.id, first.id].join(), 'order was not serialized');
+    return {
+      ids,
+      counts: await this.counts(first.id, last.id),
+      after: await this.state('order.md'),
+    };
+  }
+  async statusStages() {
+    const make = (id: string, from: string, to: string) =>
+      scopedRule(
+        id,
+        this.path('stages.md'),
+        { id: 'when', kind: 'predicate', field: 'status', op: 'equals', value: from },
+        { id: 'to', kind: 'setStatus', target: 'self', value: to },
+      );
+    const review = make('qa-stage-review', '?', 'r');
+    const queue = make('qa-stage-queue', ' ', '?');
+    await this.enable(review);
+    await this.enable(queue);
+    await this.ready('stages.md', '- [r] Prepare draft\n');
+    await this.idle();
+    const counts = await this.counts(review.id, queue.id);
+    const replay = await this.plugin.rulesRuntime.runAll();
+    ensure(replay.changed === 0, 'settled status stages wrote twice');
+    return { counts, replay: replay.changed, after: await this.state('stages.md') };
+  }
+  async linkedDates() {
+    const inherited = scopedRule(
+      'qa-parent-due',
+      this.path('upstream.md'),
+      { id: 'child', kind: 'predicate', field: 'kind', op: 'equals', value: 'subtask' },
+      {
+        id: 'date',
+        kind: 'setDate',
+        field: 'due',
+        mode: 'set',
+        source: { source: 'parent', field: 'due' },
+      },
+    );
+    const followers: RuleDefinition = {
+      id: 'qa-blocker-due',
+      name: 'Follow the blocker',
+      when: {
+        id: 'root',
+        kind: 'group',
+        match: 'all',
+        children: [{ id: 'tag', kind: 'predicate', field: 'tags', op: 'has', value: 'qa-follow' }],
+      },
+      then: [
+        {
+          id: 'date',
+          kind: 'setDate',
+          field: 'due',
+          mode: 'set',
+          source: { source: 'latestBlockerDue', offset: 1 },
+        },
+      ],
+    };
+    await this.enable(followers);
+    await this.enable(inherited);
+    const before = await this.counts(inherited.id, followers.id);
+    ensure(
+      before.every((n) => n === 0),
+      'already aligned tasks were modified',
+    );
+    const parent = requireValue(
+      application.vault.getFileByPath(this.path('upstream.md')),
+      'missing date source',
+    );
+    await application.vault.process(parent, (text) => text.replace('2030-08-01', '2030-08-11'));
+    await Promise.all([
+      this.ready('upstream.md', fixture['upstream.md'].replaceAll('2030-08-01', '2030-08-11')),
+      this.ready('dependent.md', fixture['dependent.md'].replace('08-02', '08-12')),
+      this.ready('final.md', fixture['final.md'].replace('08-03', '08-13')),
+    ]);
+    await this.idle();
+    const counts = await this.counts(inherited.id, followers.id);
+    ensure(counts[0] === 1 && counts[1] === 2, 'linked targets were not counted once each');
+    return { counts, dates: ['2030-08-11', '2030-08-12', '2030-08-13'] };
   }
   async stale() {
     const rule = scopedRule(
@@ -280,6 +390,9 @@ export async function runNativeLifecycle(cfg: Config) {
     await Promise.all(noteNames.map((n) => h.ready(n, fixture[n])));
     const sentinel = await h.state('sentinel.md');
     const cascade = await h.cascade(),
+      order = await h.order(),
+      statusStages = await h.statusStages(),
+      linkedDates = await h.linkedDates(),
       stale = await h.stale(),
       rollover = await h.rollover(),
       timer = await h.timer(),
@@ -288,7 +401,7 @@ export async function runNativeLifecycle(cfg: Config) {
       JSON.stringify(sentinel) === JSON.stringify(await h.state('sentinel.md')),
       'sentinel changed',
     );
-    return { cascade, stale, rollover, timer, replay, sentinel };
+    return { cascade, order, statusStages, linkedDates, stale, rollover, timer, replay, sentinel };
   } finally {
     for (const row of plugin.rulesStore.state.rules)
       if (h.added.has(row.definition.id))

@@ -400,7 +400,7 @@ async function checkVaultEvidence(cfg: Config, scope: string) {
   const markdown = tasks.map((title) => '- [ ] ' + title + ' #matrix-subject').join('\n') + '\n';
   const note = await application.vault.create(file, markdown);
   const initialTime = fs.statSync(local, { bigint: true }).mtimeNs;
-  const expected = '44 matching · 43 would change';
+  const expected = '44 initial matches · 43 would change';
   try {
     const dryRun = await waitFor(() => {
       const details = panel().querySelector<HTMLDetailsElement>('.abyss-rule-dry-run');
@@ -472,7 +472,7 @@ async function checkVaultEvidence(cfg: Config, scope: string) {
     () =>
       panel()
         .querySelector('.abyss-rule-dry-run summary')
-        ?.textContent?.includes('1 matching · 0 would change'),
+        ?.textContent?.includes('1 initial match · 0 would change'),
     'evidence refreshed after deletion',
   );
 }

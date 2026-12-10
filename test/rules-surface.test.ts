@@ -198,6 +198,8 @@ it('shows execution order across groups and moves only the chosen rule in both l
     expect(document.activeElement).toBe(row(id));
   };
   try {
+    const labelled = row('middle').getAttribute('aria-labelledby');
+    expect(labelled).toBe(row('middle').querySelector('.abyss-rule-title')?.id);
     expect(visible()).toEqual(ids);
     move('last', 'ArrowUp');
     expect(visible()).toEqual(['first', 'last', 'middle']);

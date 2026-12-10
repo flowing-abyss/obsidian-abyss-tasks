@@ -1,6 +1,7 @@
 import type { RuleOrderSide } from '../../rules/ruleOrder';
 import { isRealmNode } from '../../ui/domRealm';
 import { scrollAtDragEdge } from '../../ui/dragScroll';
+import { labelWithElement } from '../../ui/guardedDomWrites';
 import { TouchDragActivation } from '../../ui/touchDragActivation';
 
 type Move = (id: string, anchor: string, side: RuleOrderSide) => void;
@@ -97,6 +98,10 @@ export class RuleReorder {
     for (const [i, row] of rows.entries()) {
       this.#siblings.set(row, siblings);
       row.addClass('abyss-long-press');
+      const label = row.querySelector<HTMLElement>(
+        '.abyss-rule-title,.abyss-rule-line,.abyss-rule-match-mode[aria-pressed=true]',
+      );
+      if (label !== null) labelWithElement(row, label);
       row.setAttrs({
         tabindex: '0',
         role: 'group',

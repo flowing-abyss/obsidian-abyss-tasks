@@ -105,7 +105,9 @@ Test selecting it from a larger proposal and confirm that the other fields remai
 ### Evaluate a task rule
 
 The [rule language](src/rules/ruleSchema.ts) defines the conditions, related-task groups and
-ordered actions that an author can combine. [Projection](src/rules/ruleFacts.ts) reads each
+ordered actions that an author can combine. An exact status uses the checkbox symbol. Status type
+matches all configured statuses of that type. Tag predicates and actions use the Markdown tag
+normalizer, so an input such as `work` is saved as `#work`. [Projection](src/rules/ruleFacts.ts) reads each
 occurrence's own Markdown fields and resolves outgoing note links through a caller-supplied
 resolver. Separate host maps retain the source-bound task and comment references.
 The [evaluator](src/rules/ruleEvaluation.ts) accepts these facts, a civil date and the
@@ -119,29 +121,40 @@ destinations from their source files before checking for cycles.
 
 [RuleTaskWriter](src/rules/RuleTaskWriter.ts) resolves the exact occurrence and compares its current field with the evaluator's before value. Text, tag and planning edits use a one-shot prepared Markdown edit. The repository checks the rule and its related observations inside the file transform. Status uses the strict status command, including its dependency, recurrence and timer behavior. Conditional timer starts and stops share the manual tracking queue. Each matched occurrence can start its own timer. A stop closes only that occurrence's entries. Before archiving, the writer awaits a durable pending marker. It retains that marker if the copy or removal is uncertain. Source removal checks the rule again and requires the destination copy to remain current. [Markdown and queue tests](test/rules-markdown.test.ts)
 
-[RulesRuntime](src/rules/RulesRuntime.ts) waits for the index to finish its initial scan. With enabled
-rules it projects accepted tasks, their relatives and dependency IDs. An accepted edit queues the
-affected component. Startup catch-up and Run all stream batches to a dedicated worker. Small edits
-use the same evaluator locally for simple conditions. A local day change rechecks rules that use
-today. The runtime checks source health and rule eligibility again when committing each write.
-Setting a status and evaluating blockers require a complete vault read. When
-an unread source becomes available, Rules reconsiders those operations across the vault.
-Conflicting desired values stay untouched. Run all waits for pending rule saves and joins any
-automatic sweep in progress. Both share the same occurrence witnesses, so each confirmed
-rule/target pair counts once across overlapping passes. A confirmed status change counts even if
-its timer cleanup fails. Task data and worker results live in memory.
+[RulesRuntime](src/rules/RulesRuntime.ts) waits for the initial task scan and reads enabled rules in
+their `automation.json` array order. The [planner](src/rules/ruleReconciliation.ts) evaluates each
+rule against the preceding rule’s projected results. It folds overlapping field assignments and
+individual tag changes before issuing native commands. A later rule can read an intermediate value.
+If a later rule enables an earlier one, the planner follows that field through subsequent passes
+before it selects the surviving native change. Rules that re-arm one another or keep changing a field
+produce an issue. A move invalidates plans made under the previous active order.
 
-The [vault preview](src/rules/ruleVaultPreview.ts) projects a separate snapshot of the accepted
-tasks. The worker evaluates the draft alongside enabled rules and returns the initial matches
-and the targets its actions would change. The editor can subscribe with all rules disabled.
-An incomplete index or a change to the evidence invalidates the preview.
-Opening a result checks the indexed occurrence and the current note bytes before revealing its
-source line. If the note moved or changed, the editor offers to refresh the preview.
+An accepted edit queues its hierarchy and both sides of its dependency links. Updating a parent’s
+due date can therefore change a child’s due date and the dates of tasks blocked by that child.
+Startup catch-up and Run all send batches to a dedicated worker. Small edits with simple conditions
+use the same planner locally. A day change rechecks rules that use today. Status and blocker rules
+wait for a complete vault read and run again when an unread source becomes available.
+
+The runtime checks eligibility and source evidence inside each write. A later action that relies on
+an earlier native result requires confirmation from the writer. A confirmed, source-preserving
+change can carry the rest of the plan forward. An external edit or a collateral change to the
+observed facts requires a fresh plan. Run all waits for pending rule saves and joins an active
+automatic sweep. Their shared occurrence witnesses count each confirmed rule/target pair once.
+A status change counts even if its timer cleanup fails. [Runtime tests](test/rules-runtime.test.ts)
+
+The [vault preview](src/rules/ruleVaultPreview.ts) takes its own snapshot and evaluates the draft
+at its saved position among enabled rules. A new draft runs last. The result lists matches at the
+draft’s first turn and the targets its actions would change across the cascade. The editor can subscribe with every rule
+disabled. Changes to the evidence or rule order invalidate a preview in progress. Opening a result
+checks the indexed occurrence and current note bytes before revealing its source line.
 
 [RulesStore](src/rules/RuleStore.ts) serializes writes to `automation.json` and verifies the previous
-contents. It removes groups without members on load and after rule edits. Creating a group and
-assigning its first rule share one save. A manually edited enabled rule pauses while its conditions or actions change. Closing a
-valid draft resumes it. A pending archive records the source, destination, operation token, and the length and
+contents. Moving a rule changes its position in that array. The list and card layouts show this
+same order, including when a group filter is active. Moving an action or condition reorders
+siblings within its block. The store removes groups without members on load and after rule edits.
+Creating a group and assigning its first rule share one save. A manually edited enabled rule pauses
+while its conditions or actions change. Closing a valid draft resumes it. A pending archive
+records the source, destination, operation token, and the length and
 SHA-256 digest of the accepted task block. Until the user inspects the copy and resumes the rule,
 automatic archives hold the source file and matching blocks at other paths. Other sources can
 proceed when the original block is identifiable. An older marker without a digest, or a block
@@ -153,12 +166,17 @@ The right pane builds one synthetic task family from the draft and previews it w
 original sample and shows changed text on either side. [Rules chat](src/ai/rules/RuleChatSession.ts) uses the connection and model
 selected for Command Mode. One in-memory thread per vault holds the transcript and unsent message
 across rule changes and panel switches. Each editor owns its attachment and its pending turn.
-Removing the attachment clears the model's previous context. New session clears the thread.
-The assistant can answer directly and look up the vault's status symbols and supported actions.
+Before each turn the editor reads its attached rule and revision. A hand edit invalidates earlier
+model dialogue about that revision and leaves the visible transcript intact. Removing the
+attachment clears the model's previous context. New session clears the thread.
+The assistant can answer questions and look up the vault's status symbols and supported actions.
 A requested edit runs local validation and a stability preview before it commits to the checked
 revision. An explicit creation starts a separate disabled rule even when an editor is attached.
 The assistant can check several requested rules together and save them in one store write.
-[Editor tests](test/rules-surface.test.ts) · [Assistant tests](test/rules-chat.test.ts)
+The shipped [Russian message catalog](src/ai/commandMessages.ru.json) uses the same lazy
+UTF-8 decoder as the embedded workers. Command Mode reads it for Russian text or when it resolves
+a translated entry from earlier chat history.
+[Editor tests](test/rules-surface.test.ts) · [Assistant tests](test/rules-chat.test.ts) · [Intent evaluation](COMMAND_EVALUATION.md#evaluate-rules-chat)
 
 ### Create a task or change completion behavior
 

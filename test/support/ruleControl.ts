@@ -4,7 +4,9 @@ export function ruleControl<T extends HTMLElement = HTMLElement>(
   host: ParentNode,
   name: string,
 ): T {
-  const controls = host.querySelectorAll<T>('button,input,textarea,[role],select');
+  const controls = host.querySelectorAll<T>(
+    'button,input,textarea,[role]:not([aria-keyshortcuts]),select',
+  );
   return expectDefined(
     [...controls].find((el) => {
       const id = el.getAttribute('aria-labelledby')?.split(' ')[0];
