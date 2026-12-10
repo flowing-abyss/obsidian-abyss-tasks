@@ -806,6 +806,38 @@ it.each(['resolved', 'rejected'] as const)(
   },
 );
 
+it.each(['Task preview', 'the rule'] as const)(
+  'retries a failed sample when reopening %s without changing its conditions',
+  async (reopen) => {
+    const h = await harness();
+    const preview = vi
+      .spyOn(h.services, 'preview')
+      .mockRejectedValueOnce(Error('Preview timed out'));
+    try {
+      h.get(h.rule.name).click();
+      const sample = expectDefined(h.right.querySelector('.abyss-rule-preview > [aria-live]'));
+      await vi.waitFor(() => {
+        expect(sample.textContent).toContain('Preview timed out');
+      });
+      h.runtime.notify();
+      expect(preview).toHaveBeenCalledTimes(1);
+      if (reopen === 'Task preview') {
+        h.get('Chat', h.right).click();
+        h.get('Task preview', h.right).click();
+      } else {
+        h.get('Back to rules').click();
+        h.get(h.rule.name).click();
+      }
+      await vi.waitFor(() => {
+        expect(sample.textContent).toContain('The sample needs no changes.');
+      });
+      expect(preview).toHaveBeenCalledTimes(2);
+    } finally {
+      h.surface.dispose();
+    }
+  },
+);
+
 it('reconstructs the open rule when returning via the native rail and keeps task details out of its inspector', async () => {
   const { services, surface, store, rule, chatState, attach, send } = await harness();
   const other = expectDefined(ruleExamples[1]);

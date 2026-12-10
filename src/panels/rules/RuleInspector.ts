@@ -211,6 +211,8 @@ export class RuleInspector {
     this.previewHost_abyssPrivate.hidden = tab !== 0;
     this.chatHost_abyssPrivate.hidden = tab !== 1;
     if (tab === 1) this.updateChat_abyssPrivate();
+    else if (this.rule_abyssPrivate !== undefined && this.previewSignature === undefined)
+      this.preview_abyssPrivate();
   }
   private updateChat_abyssPrivate(): void {
     const { messages, busy, stopped, ruleId, draft, available, error } =
@@ -273,9 +275,8 @@ export class RuleInspector {
     writeOptionalAttribute(this.context_abyssPrivate, 'aria-label', attached ? label : undefined);
   }
   setRule(rule: RuleDefinition | undefined, editing: boolean, valid?: boolean): void {
-    const old = this.rule_abyssPrivate;
     const id = rule?.id;
-    const changed = old?.id !== id;
+    const changed = this.rule_abyssPrivate?.id !== id;
     const scopeChanged = changed || editing !== this.editing_abyssPrivate;
     this.updateRuleIcon(rule?.groupId);
     this.rule_abyssPrivate = rule;
@@ -287,7 +288,7 @@ export class RuleInspector {
       );
     }
     this.updateChat_abyssPrivate();
-    if (old !== rule) this.preview_abyssPrivate(valid, changed);
+    this.preview_abyssPrivate(valid, changed);
   }
   private updateRuleIcon(groupId: string | undefined): void {
     const group = this.services_abyssPrivate.store.state.groups.find((g) => g.id === groupId);
@@ -332,10 +333,11 @@ export class RuleInspector {
         renderRuleComparison(this.comparison_abyssPrivate, rule, result);
       })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted)
-          this.comparison_abyssPrivate.setText(
-            cause instanceof Error ? cause.message : 'Could not preview rule.',
-          );
+        if (controller.signal.aborted) return;
+        this.previewSignature = undefined;
+        this.comparison_abyssPrivate.setText(
+          cause instanceof Error ? cause.message : 'Could not preview rule.',
+        );
       })
       .finally(() => {
         if (controller.signal.aborted) return;
