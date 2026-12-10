@@ -365,7 +365,8 @@ describe('task card tracking menu item', () => {
   });
 
   it('pauses the running task', async () => {
-    const harness = await center(RUNNING_SESSION);
+    const siblingEntry = '  - 2026-09-18T10:00:00+03:00 →\n';
+    const harness = await center(RUNNING_SESSION + siblingEntry);
 
     const item = expectDefined(trackingItem(openCardMenu(cardFor(harness.el, 'Alpha'))));
     expect(item.title__).toBe('Pause tracking');
@@ -375,7 +376,7 @@ describe('task card tracking menu item', () => {
     await flushMicrotasks();
 
     expect(await harness.read()).toBe(
-      `- [ ] Alpha\n  - 2026-09-18T12:30:32+03:00 → ${NOW_ATOM}\n- [ ] Beta\n`,
+      `- [ ] Alpha\n  - 2026-09-18T12:30:32+03:00 → ${NOW_ATOM}\n- [ ] Beta\n${siblingEntry}`,
     );
     expect(harness.reported).toEqual([]);
   });
@@ -416,14 +417,12 @@ describe('task card tracking menu item', () => {
     expect(items.some((item) => item.section__ === 'tracking')).toBe(false);
   });
 
-  it('still offers to pause a finished task whose sub-task is running', async () => {
+  it('leaves a finished parent alone when only its child is running', async () => {
     const harness = await center(
       ['- [x] Alpha', '  - [ ] Child', '    - 2026-09-18T12:30:32+03:00 →', ''].join('\n'),
     );
 
-    expect(expectDefined(trackingItem(openCardMenu(cardFor(harness.el, 'Alpha')))).title__).toBe(
-      'Pause tracking',
-    );
+    expect(trackingItem(openCardMenu(cardFor(harness.el, 'Alpha')))).toBeUndefined();
   });
 
   it('stays out of the bulk selection menu', async () => {

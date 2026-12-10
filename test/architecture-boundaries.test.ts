@@ -541,11 +541,12 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
     'src/ui/timeTracking/formatTracked.ts',
     'src/ui/timeTracking/RailTrackingWidget.ts',
   ],
-  subtreeRunning: [
-    'src/panels/CenterPanel.ts',
+  ownTimerRunning: [
+    'src/ui/taskContextMenu.ts',
     'src/panels/right/InspectorPlanningSurfaces.ts',
-    'src/panels/center/TaskMenus.ts',
+    'src/ui/timeTracking/TimeBadge.ts',
   ],
+  subtreeRunning: ['src/views/timegrid/renderTaskMeta.ts'],
   subtreeTotal: ['src/ui/timeTracking/TimeBadge.ts', 'src/panels/center/TaskCardRenderer.ts'],
   taskReconciliationKey: ['src/ui/taskPresentationIdentity.ts'],
   timeEntryRef: ['src/ui/timeTracking/TimeEntriesPopover.ts'],

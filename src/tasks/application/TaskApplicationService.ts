@@ -1243,9 +1243,11 @@ export class TaskApplicationService
     reading: ClockReading | { readonly localDate: ClockReading['localDate'] },
   ): Promise<TaskCommandResult> {
     if (!('atom' in reading)) return invalidTaskTarget('time-entry');
-    return command.type === 'start-tracking'
-      ? await this.tracking_abyssPrivate.start(command.parent, reading)
-      : await this.tracking_abyssPrivate.stopAll(reading);
+    if (command.type === 'start-tracking')
+      return await this.tracking_abyssPrivate.start(command.parent, reading);
+    return command.parent === undefined
+      ? await this.tracking_abyssPrivate.stopAll(reading)
+      : await this.tracking_abyssPrivate.stop(command.parent, reading);
   }
 
   /** Writes one internal tracking edit through the resolution, retry and outcome path of a command. */

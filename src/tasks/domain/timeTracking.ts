@@ -151,6 +151,11 @@ export function subtreeTotal(node: NodeWithEntries): TrackedTotal {
   return total;
 }
 
+/** Whether the node itself owns a timer that can be paused from its controls. */
+export function ownTimerRunning(node: Pick<NodeWithEntries, 'timeEntries'>): boolean {
+  return node.timeEntries.some((entry) => entry.state === 'running');
+}
+
 /**
  * Whether a timer is open anywhere in the subtree. This answers the same question as a non-empty
  * `subtreeTotal().openStartsMs`, but it stops at the first open entry and sums nothing, so a
@@ -254,7 +259,7 @@ interface MutableDayRow {
 /**
  * What open timers have added since a grouping was read. A grouping already counts every timer up
  * to the instant it was taken, so a tick only adds what each of them earned after that. Reading
- * every open start rather than one keeps a day whose skip policy left two timers running exact.
+ * every open start keeps simultaneous timers on the day they contribute to.
  */
 export function openTimersExtraMs(
   openStartsMs: readonly number[],
@@ -453,13 +458,14 @@ function placeEntry(placement: Placement, entry: TrackedEntry): void {
   if (!outside) spreadOverDays(placement, entry, { startMs, endMs });
 }
 
-/**
- * The running row first, then the rest by last activity descending. Starting a timer pauses the one
- * before it, so both rows report activity at the same instant; the one that is running is what the
- * reader just asked for, so it takes the top rather than the order the file happened to be read in.
- */
+/** Keep running tasks together with the most recently started first. */
 function newestRowFirst(left: MutableDayRow, right: MutableDayRow): number {
   if (left.running !== right.running) return left.running ? -1 : 1;
+  if (left.running) {
+    const newest = (starts: readonly number[]): number =>
+      starts.reduce((latest, value) => Math.max(latest, value), -Infinity);
+    return newest(right.openStartsMs) - newest(left.openStartsMs);
+  }
   return right.lastActivityMs - left.lastActivityMs;
 }
 

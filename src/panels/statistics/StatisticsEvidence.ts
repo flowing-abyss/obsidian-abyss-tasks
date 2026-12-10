@@ -20,7 +20,7 @@ import {
   type TaskSelectionNode,
 } from '../../ui/taskSelection';
 import { statisticsButton } from './StatisticsControls';
-import { statisticsNumber } from './statisticsFormat';
+import { statisticsMinutes } from './statisticsFormat';
 export interface StatisticsEvidenceHost {
   beginEvidence?(): void;
   renderNode(
@@ -219,7 +219,7 @@ export class StatisticsEvidence {
       });
     if (row.contributionMinutes !== undefined)
       group.createDiv({
-        text: `Selected contribution · ${statisticsNumber(row.contributionMinutes)} recorded minutes`,
+        text: `Selected contribution · ${statisticsMinutes(row.contributionMinutes)} recorded minutes`,
         cls: 'abyss-statistics-context',
       });
   }
@@ -243,7 +243,7 @@ function entryContext(row: StatisticsEvidenceRow, asOfMs: number): string {
   const endMs = row.entryTiming?.endMs;
   if (startMs === undefined) return `Unusable recording · ${row.entry?.originalMarkdown ?? ''}`;
   if (endMs === undefined)
-    return `Running session · ${evidenceInstant(startMs)} → Through ${evidenceInstant(asOfMs)}`;
+    return `Running session · ${evidenceInstant(startMs)} → Through ${evidenceInstant(asOfMs)} · ${formatTrackedDuration(asOfMs - startMs)}`;
   if (endMs > asOfMs)
     return `Session · ${evidenceInstant(startMs)} → Through ${evidenceInstant(asOfMs)} · Recorded end ${evidenceInstant(endMs)}`;
   return `Full session · ${evidenceInstant(startMs)} → ${evidenceInstant(endMs)} · ${formatTrackedDuration(endMs - startMs)}`;

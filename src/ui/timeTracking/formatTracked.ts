@@ -106,20 +106,25 @@ export function formatSessionClockRange(
   return `${opening} → ${clockLabel(entry.endMs, offsetAt)}`;
 }
 
-/** The question a long-running timer earns, or nothing while it is still plausibly real. */
+export function formatTrackingStart(startMs: number, context: TrackedTimeContext): string {
+  const { offsetAt } = context;
+  const clock = clockLabel(startMs, offsetAt);
+  const startDay = localDayStartMs(startMs, offsetAt);
+  const today = localDayStartMs(context.nowMs, offsetAt);
+  if (startDay === today) return clock;
+  if (startDay === shiftLocalDayStartMs(today, -1, offsetAt)) return `yesterday at ${clock}`;
+  const year = new Date(wallMs(startDay, offsetAt)).getUTCFullYear();
+  const thisYear = new Date(wallMs(today, offsetAt)).getUTCFullYear();
+  const day = calendarLabel(startDay, offsetAt, false);
+  const date = year === thisYear ? day : `${day} ${year}`;
+  return `${date} at ${clock}`;
+}
+
 export function staleTrackingQuestion(
   startMs: number,
   context: TrackedTimeContext,
 ): string | undefined {
-  if (context.nowMs - startMs < STALE_TRACKING_MS) return undefined;
-  const { offsetAt } = context;
-  const clock = clockLabel(startMs, offsetAt);
-  const startDayMs = localDayStartMs(startMs, offsetAt);
-  const todayStartMs = localDayStartMs(context.nowMs, offsetAt);
-  if (startDayMs === todayStartMs) return `Still tracking since ${clock}?`;
-  const day =
-    startDayMs === shiftLocalDayStartMs(todayStartMs, -1, offsetAt)
-      ? 'yesterday'
-      : calendarLabel(startDayMs, offsetAt, false);
-  return `Still tracking since ${day} at ${clock}?`;
+  return context.nowMs - startMs < STALE_TRACKING_MS
+    ? undefined
+    : `Still tracking since ${formatTrackingStart(startMs, context)}?`;
 }

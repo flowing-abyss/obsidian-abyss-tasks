@@ -90,6 +90,7 @@ interface TaskCommandDiagnostic {
     | 'empty-note-cleanup'
     | 'cross-file-edge-write'
     | 'close-others'
+    | 'stop-tracking'
     | 'completion-follow-up'
     | `reversal-${DependencyReversalPhase}`
     | `hierarchy-${TaskHierarchyPhase}`;

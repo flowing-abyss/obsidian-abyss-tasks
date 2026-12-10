@@ -1,6 +1,7 @@
 import { setIcon } from 'obsidian';
 import {
   localDayStartMs,
+  ownTimerRunning,
   subtreeTotal,
   taskNodeAddress,
   totalMs,
@@ -79,6 +80,7 @@ interface BadgeModel {
   readonly total: TrackedTotal;
   readonly runningSinceMs: number | undefined;
   readonly finished: boolean;
+  readonly ownRunning: boolean;
 }
 
 /** One mounted badge: its elements, the total it paints from, and the popover it owns. */
@@ -130,12 +132,13 @@ function readModel(
     dayStartMs,
     total,
     runningSinceMs,
+    ownRunning: ownTimerRunning(node.snapshot),
     finished: status === 'done' || status === 'cancelled',
   };
 }
 
 function paintToggle(session: BadgeSession, view: BadgeElements, model: BadgeModel): void {
-  const running = model.runningSinceMs !== undefined;
+  const running = model.ownRunning;
   const wanted = running ? 'pause' : 'play';
   if (session.icon !== wanted) {
     setIcon(view.toggle, wanted);
@@ -186,9 +189,9 @@ function toggleTracking(session: BadgeSession): void {
   const node = session.options.node();
   if (node === undefined) return;
   const { actions } = session.options;
-  const running = readModel(session, node, session.options.context()).runningSinceMs !== undefined;
+  const running = readModel(session, node, session.options.context()).ownRunning;
   runAsyncAction(
-    running ? actions.pause() : actions.start(node.ref),
+    running ? actions.pause(node.ref) : actions.start(node.ref),
     'Could not change time tracking',
   );
 }

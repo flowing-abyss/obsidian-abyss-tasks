@@ -55,6 +55,24 @@ export async function recordedSpans(
   }
   return result;
 }
+/** Entry durations add up per task. The union advances only across time covered by a timer. */
+export async function trackedMinutes(
+  spans: readonly RecordedSpan[],
+  budget: WorkBudget,
+): Promise<{ task: number; elapsed: number }> {
+  const ordered = await sorted(spans, (left, right) => left.start - right.start, budget);
+  let taskMs = 0;
+  let elapsedMs = 0;
+  let coveredUntil = -Infinity;
+  for (const { start, end } of ordered) {
+    taskMs += end - start;
+    elapsedMs += Math.max(0, end - Math.max(start, coveredUntil));
+    coveredUntil = Math.max(coveredUntil, end);
+    await budget.step();
+  }
+  return { task: taskMs / 60_000, elapsed: elapsedMs / 60_000 };
+}
+
 export async function endpoints(
   spans: readonly RecordedSpan[],
   b: WorkBudget,

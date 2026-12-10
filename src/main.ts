@@ -924,21 +924,19 @@ export default class TaskCalendarPlugin extends Plugin {
     });
     this.addCommand({
       id: 'toggle-time-tracking',
-      name: 'Pause or resume time tracking',
+      name: 'Pause or resume the most recently tracked task',
       callback: async () => {
         await this.toggleTimeTracking();
       },
     });
   }
 
-  /**
-   * One key for the whole timer. Something running is paused, and an idle vault picks up the task
-   * that was tracked most recently, as long as it is still a task somebody can work on.
-   */
+  /** The palette command and the rail toggle act on the same most recent task. */
   private async toggleTimeTracking(): Promise<void> {
     const actions = createTrackingActions(this.tasks, presentTaskCommandResult);
-    if (this.queries.activeEntries().length > 0) {
-      await actions.pause();
+    const running = resumeTarget(this.queries.activeEntries());
+    if (running !== undefined) {
+      await actions.pause(running.target);
       return;
     }
     // The same window the rail widget groups, so the key and the widget always name one task.

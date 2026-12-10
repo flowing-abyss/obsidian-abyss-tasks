@@ -178,18 +178,15 @@ function bucketDay(
   else entries.push(tracked);
 }
 
-/** The days one file's closed entries cross, gathered before any of them reaches a shared bucket. */
-function bucketClosedSpan(span: ClosedSpan, byDay: Map<number, TrackedEntry[]>): void {
+/** Short spans are cheap to index by day. Long spans stay as single ranges. */
+function bucketClosedSpan(span: ClosedSpan, byDay: Map<number, TrackedEntry[]>): boolean {
   const firstKey = Math.floor(span.startMs / MS_PER_DAY);
-  // The range is half-open, so an entry ending exactly at midnight stops on the previous day.
-  const spannedKey = Math.floor((span.endMs - 1) / MS_PER_DAY);
-  const lastKey = Math.min(Math.max(firstKey, spannedKey), firstKey + MAX_DAY_KEYS - 1);
+  const lastKey = Math.max(firstKey, Math.floor((span.endMs - 1) / MS_PER_DAY));
+  if (lastKey - firstKey >= MAX_DAY_KEYS) return false;
   for (let dayKey = firstKey; dayKey <= lastKey; dayKey += 1) {
     bucketDay(byDay, dayKey, span.tracked);
   }
-  // A capped span still keeps the day it ends on, so a mistyped year is found by the reader looking
-  // at either end of it rather than only by the one looking at where it began.
-  if (spannedKey > lastKey) bucketDay(byDay, spannedKey, span.tracked);
+  return true;
 }
 
 /**
@@ -204,6 +201,7 @@ function bucketClosedSpan(span: ClosedSpan, byDay: Map<number, TrackedEntry[]>):
 export class TimeEntryIndex {
   private readonly byFile = new Map<string, FileEntries>();
   private readonly byUtcDay = new Map<number, DayBucket>();
+  private readonly longClosedByFile = new Map<string, readonly ClosedSpan[]>();
   private readonly runningByFile = new Map<string, readonly TrackedEntry[]>();
   /** Rebuilt only when a file changes, so a ticking consumer can skip a render by reference. */
   private activeResult: readonly TrackedEntry[] | undefined;
@@ -214,7 +212,11 @@ export class TimeEntryIndex {
     const collection = collectFile(filePath, roots);
     if (collection.closed.length === 0 && collection.running.length === 0) return;
     const byDay = new Map<number, TrackedEntry[]>();
-    for (const span of collection.closed) bucketClosedSpan(span, byDay);
+    const longSpans: ClosedSpan[] = [];
+    for (const span of collection.closed) {
+      if (!bucketClosedSpan(span, byDay)) longSpans.push(span);
+    }
+    if (longSpans.length > 0) this.longClosedByFile.set(filePath, longSpans);
     this.installDays(filePath, byDay);
     if (collection.running.length > 0) {
       this.runningByFile.set(filePath, Object.freeze(collection.running));
@@ -230,6 +232,7 @@ export class TimeEntryIndex {
     const previous = this.byFile.get(filePath);
     this.byFile.delete(filePath);
     this.runningByFile.delete(filePath);
+    this.longClosedByFile.delete(filePath);
     if (previous === undefined) return;
     for (const dayKey of previous.dayKeys) this.dropFileFromDay(filePath, dayKey);
   }
@@ -239,6 +242,7 @@ export class TimeEntryIndex {
     this.byFile.clear();
     this.byUtcDay.clear();
     this.runningByFile.clear();
+    this.longClosedByFile.clear();
   }
 
   /** The same array until a file changes, so a ticker can compare by reference before rendering. */
@@ -255,6 +259,11 @@ export class TimeEntryIndex {
     if (toMs <= fromMs) return EMPTY_ENTRIES;
     const found = new Set<TrackedEntry>();
     this.collectClosedInRange(found, fromMs, toMs);
+    for (const spans of this.longClosedByFile.values()) {
+      for (const { tracked } of spans) {
+        if (overlapsRange(tracked.entry, fromMs, toMs)) found.add(tracked);
+      }
+    }
     this.collectRunningStartedBefore(found, toMs);
     return orderedResult([...found]);
   }

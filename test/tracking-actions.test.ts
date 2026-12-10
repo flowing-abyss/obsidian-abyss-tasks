@@ -86,14 +86,14 @@ describe('createTrackingActions', () => {
     expect(report).not.toHaveBeenCalled();
   });
 
-  it('pauses the one active timer', async () => {
+  it('pauses only the addressed task', async () => {
     const { actions, commands } = harness(
       resolving({ type: 'ok', outcome: { type: 'stopped' }, changed: true }),
     );
 
-    await actions.pause();
+    await actions.pause(parent);
 
-    expect(commands).toEqual([{ type: 'stop-tracking' }]);
+    expect(commands).toEqual([{ type: 'stop-tracking', parent }]);
   });
 
   it('returns the recovery a removed entry leaves behind', async () => {
@@ -184,7 +184,7 @@ describe('createTrackingActions', () => {
       }),
     );
 
-    await actions.pause();
+    await actions.pause(parent);
 
     expect(Notice).toHaveBeenCalledWith(SHORT_ENTRY_NOTICE);
     expect(report).not.toHaveBeenCalled();
@@ -203,7 +203,7 @@ describe('createTrackingActions', () => {
       resolving({ type: 'ok', outcome: { type: 'stopped' }, changed: true }),
     );
 
-    await actions.pause();
+    await actions.pause(parent);
 
     expect(Notice).not.toHaveBeenCalled();
   });

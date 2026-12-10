@@ -142,7 +142,7 @@ export type TaskCommand =
       readonly placement: 'before' | 'after';
     }
   | { readonly type: 'start-tracking'; readonly parent: TaskNodeRef }
-  | { readonly type: 'stop-tracking' }
+  | { readonly type: 'stop-tracking'; readonly parent?: TaskNodeRef }
   | { readonly type: 'add-comment'; readonly parent: TaskNodeRef; readonly text: string }
   | {
       readonly type: 'update-comment';

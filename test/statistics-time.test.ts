@@ -34,6 +34,56 @@ it('conserves midnight clipping and separates start-cohort sessions', async () =
     required(pattern.evidence(required(mark.selectionId), 0, 50).rows[0]).contributionMinutes,
   ).toBe(20);
 });
+it('separates task minutes from elapsed minutes across midnight, idle gaps and overlapping running sessions', async () => {
+  const running = (start: string) => ({
+    state: 'running' as const,
+    startMs: Date.parse(start),
+    relativeLine: 1,
+    originalMarkdown: `${start} →`,
+  });
+  const v = await views(
+    [
+      task('Overnight', { timeEntries: [closed('2026-09-30T23:15Z', '2026-10-01T00:30Z')] }),
+      task('Nested', { timeEntries: [closed('2026-10-01T00:05Z', '2026-10-01T00:15Z')] }),
+      task('Late', { timeEntries: [running('2026-10-01T00:45Z')] }),
+      task('Concurrent', { timeEntries: [running('2026-10-01T01:00Z')] }),
+    ],
+    { period: 'today', nowMs: Date.parse('2026-10-01T01:30Z') },
+  );
+  for (const name of ['allocation', 'sessions', 'timeline', 'patterns'] as const) {
+    const view = await v.get(name);
+    expect(value(view, 'recorded-minutes')).toBe(115);
+    expect(value(view, 'elapsed-minutes')).toBe(75);
+    expect(
+      view
+        .evidence('recorded-time', 0, 50)
+        .rows.map((entry) => entry.contributionMinutes)
+        .sort((a, b) => (a ?? 0) - (b ?? 0)),
+    ).toEqual([10, 30, 30, 45]);
+  }
+});
+it('counts still-running sessions carried in from a prior period and clips them at observation', async () => {
+  const v = await views(
+    [
+      task('Long-running', {
+        timeEntries: [
+          {
+            state: 'running',
+            startMs: Date.parse('2025-01-01T04:30Z'),
+            relativeLine: 1,
+            originalMarkdown: 'ongoing',
+          },
+        ],
+      }),
+    ],
+    { period: 'today', nowMs: Date.parse('2026-10-01T00:45Z') },
+  );
+  const view = await v.get('sessions');
+  expect(value(view, 'recorded-minutes')).toBe(45);
+  expect(value(view, 'elapsed-minutes')).toBe(45);
+  expect(value(view, 'running-carried-in')).toBe(1);
+  expect(value(view, 'session-count')).toBe(0);
+});
 it('keeps century and >400-day intervals clipped in their middle', async () => {
   const v = await views([task('century', { timeEntries: [closed('1900-01-01', '2000-01-01')] })], {
     period: 'today',
@@ -953,7 +1003,7 @@ it('ranks all 17 Allocation groups without paging, including zero totals and col
   });
   expect(
     required(focused.sections[0]).metrics.find((metric) => metric.id === 'recorded-minutes'),
-  ).toMatchObject({ value: 392, label: 'Recorded time in this period' });
+  ).toMatchObject({ value: 392, label: 'Task time in period' });
   expect(
     required(focused.sections.find((section) => section.id === 'concentration')).reading,
   ).toContain('All tasks and subtasks in scope');

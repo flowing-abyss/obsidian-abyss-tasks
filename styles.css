@@ -10456,6 +10456,13 @@ span + span.abyss-time-row-node {
   font-variant-numeric: tabular-nums;
 }
 
+.abyss-tracked-group-heading {
+  padding: var(--size-4-1) var(--size-2-3);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+}
+
 .abyss-tracked-day-rows {
   display: flex;
   flex-direction: column;
@@ -10526,6 +10533,19 @@ span + span.abyss-time-row-node {
   font: inherit;
   text-align: start;
   cursor: pointer;
+}
+
+.abyss-tracked-row .abyss-tracked-row-open.has-tracking-start {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  align-content: center;
+  row-gap: 0;
+}
+
+.abyss-tracked-row-start {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
 }
 
 /* The task is the row, so the parent name beside it gives up its width first. */

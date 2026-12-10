@@ -15,6 +15,7 @@ import {
   formatDayHeading,
   formatTrackedDuration,
   formatTrackedGain,
+  formatTrackingStart,
   type TrackedTimeContext,
 } from './formatTracked';
 import type { TrackingActions } from './trackingActions';
@@ -70,6 +71,7 @@ interface PopoverSession {
   readonly expanded: Set<number>;
   /** Day starts that have already been given their default, so today opens exactly once. */
   readonly defaulted: Set<number>;
+  runningKeys: ReadonlySet<string>;
   live: LiveTotals[];
   closed: boolean;
 }
@@ -156,7 +158,7 @@ function renderRowControl(
   row: TrackedDayRow,
   running: boolean,
 ): void {
-  if (finished(row)) {
+  if (finished(row) && !running) {
     // Nothing can be resumed on a task somebody already closed, so the row says so and offers no
     // control at all rather than a button that would be refused.
     const done = rowEl.createSpan({
@@ -177,7 +179,7 @@ function renderRowControl(
     event.stopPropagation();
     const { actions } = session.options;
     runAsyncAction(
-      running ? actions.pause() : actions.start(row.entryOfRecord.target),
+      running ? actions.pause(row.entryOfRecord.target) : actions.start(row.entryOfRecord.target),
       'Could not change time tracking',
     );
   });
@@ -203,10 +205,10 @@ function renderRow(
 ): void {
   const { running } = row;
   const rowEl = section.rows.createDiv({ cls: 'abyss-tracked-row' });
-  rowEl.dataset[ROW_KEY] = row.key;
+  rowEl.dataset[ROW_KEY] = JSON.stringify([section.day.dayStartMs, row.key]);
   rowEl.toggleClass('is-tracking', running);
   rowEl.toggleClass('is-finished', finished(row));
-  renderRowControl(session, rowEl, row, running);
+  renderRowControl(session, rowEl, row, session.runningKeys.has(row.key));
   const open = rowEl.createEl('button', {
     cls: 'abyss-tracked-row-open',
     attr: { type: 'button', 'data-control': 'open' },
@@ -215,6 +217,14 @@ function renderRow(
   const { parentTitle } = row.entryOfRecord;
   if (parentTitle !== undefined) {
     open.createSpan({ cls: 'abyss-tracked-row-parent', text: parentTitle });
+  }
+  const oldest = row.openStartsMs.reduce((earliest, start) => Math.min(earliest, start), Infinity);
+  if (oldest < pass.todayStartMs) {
+    open.addClass('has-tracking-start');
+    open.createSpan({
+      cls: 'abyss-tracked-row-start',
+      text: `Since ${formatTrackingStart(oldest, pass.context)}`,
+    });
   }
   open.addEventListener('click', (event) => {
     event.stopPropagation();
@@ -265,7 +275,20 @@ function renderDay(session: PopoverSession, day: TrackedDay, pass: RenderPass): 
     session.shell.reposition();
   });
   const section: DaySection = { day, rows, total };
-  for (const row of day.rows) renderRow(session, section, row, pass);
+  let runningSection: DaySection | undefined;
+  for (const row of day.rows) {
+    if (row.running && runningSection === undefined) {
+      const group = rows.createDiv({ attr: { role: 'group', 'aria-label': 'Running now' } });
+      group.createDiv({ cls: 'abyss-tracked-group-heading', text: 'Running now' });
+      runningSection = { day, rows: group, total };
+    }
+    renderRow(
+      session,
+      row.running && runningSection !== undefined ? runningSection : section,
+      row,
+      pass,
+    );
+  }
 }
 
 function renderPass(session: PopoverSession): RenderPass {
@@ -286,6 +309,7 @@ function update(session: PopoverSession): void {
   session.live = [];
   const pass = renderPass(session);
   const days = session.options.days();
+  session.runningKeys = new Set(days[0]?.rows.filter((row) => row.running).map((row) => row.key));
   if (days.length === 0) {
     element.createDiv({ cls: 'abyss-tracked-empty', text: EMPTY_TEXT });
   }
@@ -300,8 +324,9 @@ function tick(session: PopoverSession): void {
   const pass = renderPass(session);
   for (const live of session.live) {
     writeText(live.clock, rowLabel(live.row, pass));
-    writeText(live.dayTotal, dayLabel(live.day, pass));
   }
+  const first = session.live[0];
+  if (first !== undefined) writeText(first.dayTotal, dayLabel(first.day, pass));
 }
 
 /**
@@ -334,6 +359,7 @@ export function showTrackedTasksPopover(
     }),
     expanded: new Set<number>(),
     defaulted: new Set<number>(),
+    runningKeys: new Set<string>(),
     live: [],
     closed: false,
   };

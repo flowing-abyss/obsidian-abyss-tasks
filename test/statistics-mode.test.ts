@@ -1216,6 +1216,23 @@ it('keeps charts visible for pointer evidence, preserves scroll on Clear, and re
   expect(content.scrollTop).toBe(128);
   expect(document.activeElement).toBe(outside);
 });
+it('retains the minute difference between long overlapping recordings in the visible totals', async () => {
+  const h = await harness();
+  h.replace(
+    source([
+      task('Long', { timeEntries: [closed('2026-10-02T00:00Z', '2026-10-04T00:00Z')] }),
+      task('Overlap', { timeEntries: [closed('2026-10-03T23:59Z', '2026-10-04T00:00Z')] }),
+    ]),
+  );
+  h.mode.navigation.selectView('allocation');
+  h.mode.render(h.host);
+  await h.wait();
+  const metrics = [...h.host.querySelectorAll('.abyss-statistics-metric')].map(
+    (cell) => cell.textContent,
+  );
+  expect(metrics).toContain('2,881 minTask time in period');
+  expect(metrics).toContain('2,880 minElapsed tracked time');
+});
 it('keeps the primary plot ahead of summary stacks before and after evidence opens', async () => {
   const h = await harness();
   h.mode.render(h.host);

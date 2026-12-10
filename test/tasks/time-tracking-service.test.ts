@@ -2,9 +2,7 @@ import type { App } from 'obsidian';
 import { TFile } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../src/settings/defaults';
-import type { TaskCommandResult } from '../../src/tasks';
 import type { TaskDiagnosticSink } from '../../src/tasks/application/TaskDependencyService';
-import type { TaskEditCommand } from '../../src/tasks/application/TaskRepository';
 import {
   MINIMUM_TRACKED_MS,
   TimeTrackingService,
@@ -23,6 +21,8 @@ import {
   taskQueryApi,
   useRealMoment,
 } from '../helpers';
+
+import { publicApiHarness } from '../support/publicApiHarness';
 
 useRealMoment();
 
@@ -121,7 +121,9 @@ function active(stack: Stack): readonly TrackedEntry[] {
 }
 
 function activeTitles(stack: Stack): readonly string[] {
-  return active(stack).map((entry) => entry.title);
+  return active(stack)
+    .map((entry) => entry.title)
+    .sort((a, b) => a.localeCompare(b));
 }
 
 /** Rejects the vault write for one path so an orchestration step fails without touching others. */
@@ -173,11 +175,9 @@ describe('time tracking orchestration', () => {
     }
   });
 
-  it('closes a timer in another file before opening the new one', async () => {
-    const stack = await stackFor({
-      'a.md': `- [ ] Alpha\n  - ${HOUR_AGO_ATOM} →\n`,
-      'b.md': '- [ ] Bravo\n',
-    });
+  it('starts on another file without closing an existing timer', async () => {
+    const source = `- [ ] Alpha\n  - ${HOUR_AGO_ATOM} →\n`;
+    const stack = await stackFor({ 'a.md': source, 'b.md': '- [ ] Bravo\n' });
     try {
       const result = await stack.tasks.execute({
         type: 'start-tracking',
@@ -185,20 +185,17 @@ describe('time tracking orchestration', () => {
       });
 
       expect(result).toMatchObject({ type: 'ok', changed: true });
-      expect(await read(stack.app, 'a.md')).toBe(
-        `- [ ] Alpha\n  - ${HOUR_AGO_ATOM} → ${NOW_ATOM}\n`,
-      );
+      expect(await read(stack.app, 'a.md')).toBe(source);
       expect(await read(stack.app, 'b.md')).toBe(`- [ ] Bravo\n\t- ${NOW_ATOM} →\n`);
-      expect(activeTitles(stack)).toEqual(['Bravo']);
+      expect(activeTitles(stack)).toEqual(['Alpha', 'Bravo']);
     } finally {
       stack.index.destroy();
     }
   });
 
-  it('rebases the second write when both nodes share one root block', async () => {
-    const stack = await stackFor({
-      'a.md': `- [ ] Bravo\n  - [ ] Alpha\n    - ${HOUR_AGO_ATOM} →\n`,
-    });
+  it('starts the parent independently of a running child', async () => {
+    const source = `- [ ] Bravo\n  - [ ] Alpha\n    - ${HOUR_AGO_ATOM} →\n`;
+    const stack = await stackFor({ 'a.md': source });
     try {
       const result = await stack.tasks.execute({
         type: 'start-tracking',
@@ -206,10 +203,8 @@ describe('time tracking orchestration', () => {
       });
 
       expect(result).toMatchObject({ type: 'ok', changed: true });
-      expect(await read(stack.app, 'a.md')).toBe(
-        `- [ ] Bravo\n  - [ ] Alpha\n    - ${HOUR_AGO_ATOM} → ${NOW_ATOM}\n  - ${NOW_ATOM} →\n`,
-      );
-      expect(activeTitles(stack)).toEqual(['Bravo']);
+      expect(await read(stack.app, 'a.md')).toBe(`${source}  - ${NOW_ATOM} →\n`);
+      expect(activeTitles(stack)).toEqual(['Alpha', 'Bravo']);
     } finally {
       stack.index.destroy();
     }
@@ -232,28 +227,73 @@ describe('time tracking orchestration', () => {
     }
   });
 
-  it('reports a discarded session when the target is already tracking', async () => {
+  it('repeated starts leave every active task and its open lines alone', async () => {
     const target = `- [ ] Target\n  - ${HOUR_AGO_ATOM} →\n`;
-    const stack = await stackFor({
-      'a.md': target,
-      'b.md': `- [ ] Other\n  - ${atomAt(-SHORT_SESSION_MS)} →\n`,
-    });
+    const other = `- [ ] Other\n  - ${atomAt(-SHORT_SESSION_MS)} →\n`;
+    const stack = await stackFor({ 'a.md': target, 'b.md': other });
     try {
       const result = await stack.tasks.execute({
         type: 'start-tracking',
         parent: taskNode(rootIn(stack, 'a.md')),
       });
-
-      expect(result).toMatchObject({
-        type: 'ok',
-        changed: true,
-        outcome: { type: 'task', discardedShortEntry: true },
-      });
+      expect(result).toMatchObject({ type: 'ok', changed: false });
       expect(await read(stack.app, 'a.md')).toBe(target);
-      expect(await read(stack.app, 'b.md')).toBe('- [ ] Other\n');
-      expect(activeTitles(stack)).toEqual(['Target']);
+      expect(await read(stack.app, 'b.md')).toBe(other);
     } finally {
       stack.index.destroy();
+    }
+  });
+
+  it('pauses only the selected node, including multiple open lines, and keeps its relatives running', async () => {
+    const ownLines = `    - ${EARLIER_ATOM} →\n    - ${HOUR_AGO_ATOM} →\n`;
+    const source = `- [ ] Parent\n  - ${HOUR_AGO_ATOM} →\n  - [ ] Selected\n${ownLines}    - [ ] Grandchild\n      - ${EARLIER_ATOM} →\n  - [ ] Sibling\n    - ${EARLIER_ATOM} →\n`;
+    const stack = await stackFor({ 'a.md': source });
+    try {
+      const pause = async () =>
+        await stack.tasks.execute({
+          type: 'stop-tracking',
+          parent: subtaskNode(childOf(rootIn(stack, 'a.md'))),
+        });
+      expect(await pause()).toMatchObject({ type: 'ok', changed: true });
+      expect(await read(stack.app, 'a.md')).toBe(
+        source.replace(ownLines, ownLines.replaceAll('→', `→ ${NOW_ATOM}`)),
+      );
+      expect(activeTitles(stack)).toEqual(['Grandchild', 'Parent', 'Sibling']);
+      expect(await pause()).toMatchObject({ type: 'ok', changed: false });
+    } finally {
+      stack.index.destroy();
+    }
+  });
+
+  it('conditional rule writes can start and stop while a different task keeps running', async () => {
+    const other = `- [ ] Other\n  - ${HOUR_AGO_ATOM} →\n`;
+    const stack = await publicApiHarness({ 'a.md': '- [ ] Target\n', 'b.md': other });
+    stack.clock(NOW_MS);
+    try {
+      const set = async (running: boolean) =>
+        await stack.service.setOwnedTracking(
+          taskNode(
+            expectDefined(stack.index.list().find((root) => root.source.filePath === 'a.md')),
+          ),
+          running,
+          () => true,
+        );
+      expect(await set(true)).toMatchObject({ type: 'ok', changed: true });
+      expect(await set(true)).toMatchObject({ type: 'ok', changed: false });
+      expect(
+        stack.service.queries
+          .activeEntries()
+          .map((entry) => entry.title)
+          .sort((a, b) => a.localeCompare(b)),
+      ).toEqual(['Other', 'Target']);
+      stack.clock(NOW_MS + LONG_SESSION_MS);
+      expect(await set(false)).toMatchObject({ type: 'ok', changed: true });
+      expect(await stack.read('a.md')).toBe(
+        '- [ ] Target\n\t- 2026-09-18T11:05:32+00:00 → 2026-09-18T11:06:33+00:00\n',
+      );
+      expect(await stack.read('b.md')).toBe(other);
+    } finally {
+      stack.dispose();
     }
   });
 
@@ -316,41 +356,6 @@ describe('time tracking orchestration', () => {
     }
   });
 
-  it('skips a foreign entry it cannot close and still starts', async () => {
-    const diagnostics = vi.fn();
-    const foreign = `- [ ] Foreign\n  - ${FUTURE_ATOM} →\n`;
-    const stack = await stackFor(
-      {
-        'a.md': foreign,
-        'b.md': `- [ ] Other\n  - ${HOUR_AGO_ATOM} →\n`,
-        'c.md': '- [ ] Alpha\n',
-      },
-      { diagnostics },
-    );
-    try {
-      const result = await stack.tasks.execute({
-        type: 'start-tracking',
-        parent: taskNode(rootIn(stack, 'c.md')),
-      });
-
-      expect(result).toMatchObject({ type: 'ok', changed: true });
-      expect(await read(stack.app, 'a.md')).toBe(foreign);
-      expect(await read(stack.app, 'b.md')).toBe(
-        `- [ ] Other\n  - ${HOUR_AGO_ATOM} → ${NOW_ATOM}\n`,
-      );
-      expect(await read(stack.app, 'c.md')).toBe(`- [ ] Alpha\n\t- ${NOW_ATOM} →\n`);
-      expect([...activeTitles(stack)].sort((left, right) => left.localeCompare(right))).toEqual([
-        'Alpha',
-        'Foreign',
-      ]);
-      expect(diagnostics.mock.calls).toEqual([
-        [{ operation: 'close-time-entry', phase: 'close-others', cause: 'conflict' }],
-      ]);
-    } finally {
-      stack.index.destroy();
-    }
-  });
-
   it('skips a foreign entry it cannot close and still stops the rest', async () => {
     const diagnostics = vi.fn();
     const foreign = `- [ ] Foreign\n  - ${FUTURE_ATOM} →\n`;
@@ -375,27 +380,6 @@ describe('time tracking orchestration', () => {
     }
   });
 
-  it('aborts the start when closing another timer cannot be written', async () => {
-    const stack = await stackFor({
-      'b.md': `- [ ] Other\n  - ${HOUR_AGO_ATOM} →\n`,
-      'c.md': '- [ ] Alpha\n',
-    });
-    failWritesTo(stack.app, 'b.md');
-    try {
-      const result = await stack.tasks.execute({
-        type: 'start-tracking',
-        parent: taskNode(rootIn(stack, 'c.md')),
-      });
-
-      expect(result).toMatchObject({ type: 'io-error', path: 'b.md', contentState: 'unknown' });
-      expect(await read(stack.app, 'c.md')).toBe('- [ ] Alpha\n');
-      expect(activeTitles(stack)).toEqual(['Other']);
-    } finally {
-      vi.restoreAllMocks();
-      stack.index.destroy();
-    }
-  });
-
   it('serializes tracking behind a dependency command on the shared queue', async () => {
     const stack = await stackFor({
       'a.md': '- [ ] Alpha\n',
@@ -411,14 +395,12 @@ describe('time tracking orchestration', () => {
       ]);
 
       expect(results.map((result) => result.type)).toEqual(['ok', 'ok']);
-      // The dependency batch commits before tracking reads, so closing Bravo's timer still matches
-      // the line the dependency edit rewrote, and no write of either operation interleaves.
-      expect(writes).toEqual(['b.md', 'b.md', 'a.md']);
+      expect(writes).toEqual(['b.md', 'a.md']);
       expect(await read(stack.app, 'b.md')).toBe(
-        `- [ ] Bravo 🆔 00000000\n  - ${HOUR_AGO_ATOM} → ${NOW_ATOM}\n- [ ] Charlie ⛔ 00000000\n`,
+        `- [ ] Bravo 🆔 00000000\n  - ${HOUR_AGO_ATOM} →\n- [ ] Charlie ⛔ 00000000\n`,
       );
       expect(await read(stack.app, 'a.md')).toBe(`- [ ] Alpha\n\t- ${NOW_ATOM} →\n`);
-      expect(activeTitles(stack)).toEqual(['Alpha']);
+      expect(activeTitles(stack)).toEqual(['Alpha', 'Bravo']);
     } finally {
       vi.restoreAllMocks();
       stack.index.destroy();
@@ -445,7 +427,30 @@ describe('time tracking orchestration', () => {
     }
   });
 
-  it('keeps one timer when two starts race', async () => {
+  it.each(['root', 'child'] as const)(
+    'concurrent starts never duplicate an open line on one %s',
+    async (owner) => {
+      const stack = await stackFor({ 'a.md': '- [ ] Root\n  - [ ] Child\n' });
+      try {
+        const root = rootIn(stack, 'a.md');
+        const parent = owner === 'root' ? taskNode(root) : subtaskNode(childOf(root));
+        const results = await Promise.all([
+          stack.tasks.execute({ type: 'start-tracking', parent }),
+          stack.tasks.execute({ type: 'start-tracking', parent }),
+        ]);
+        expect(results).toMatchObject([
+          { type: 'ok', changed: true },
+          { type: 'ok', changed: false },
+        ]);
+        expect(active(stack)).toHaveLength(1);
+        expect((await read(stack.app, 'a.md')).match(/→/gu)).toHaveLength(1);
+      } finally {
+        stack.index.destroy();
+      }
+    },
+  );
+
+  it('keeps both owners when two starts race', async () => {
     const stack = await stackFor({ 'a.md': '- [ ] Alpha\n', 'b.md': '- [ ] Bravo\n' });
     try {
       const results = await Promise.all([
@@ -460,13 +465,9 @@ describe('time tracking orchestration', () => {
       ]);
 
       expect(results.map((result) => result.type)).toEqual(['ok', 'ok']);
-      const running = active(stack);
-      expect(running).toHaveLength(1);
-      const tracked = expectDefined(running[0]);
-      const idle = tracked.filePath === 'a.md' ? 'b.md' : 'a.md';
-      expect(await read(stack.app, tracked.filePath)).toContain(`\t- ${NOW_ATOM} →\n`);
-      // The losing session lasted no time at all, so its line leaves no trace.
-      expect(await read(stack.app, idle)).not.toContain('→');
+      expect(activeTitles(stack)).toEqual(['Alpha', 'Bravo']);
+      expect(await read(stack.app, 'a.md')).toBe(`- [ ] Alpha\n\t- ${NOW_ATOM} →\n`);
+      expect(await read(stack.app, 'b.md')).toBe(`- [ ] Bravo\n\t- ${NOW_ATOM} →\n`);
     } finally {
       stack.index.destroy();
     }
@@ -552,7 +553,7 @@ describe('time tracking orchestration', () => {
     }
   });
 
-  it('stops after a failed start and reports the failure', async () => {
+  it('reports a failed start and preserves every other timer', async () => {
     const stack = await stackFor({
       'a.md': `- [ ] Alpha\n  - ${HOUR_AGO_ATOM} →\n`,
       'b.md': '- [ ] Bravo\n',
@@ -565,11 +566,9 @@ describe('time tracking orchestration', () => {
       });
 
       expect(result).toMatchObject({ type: 'io-error', path: 'b.md', contentState: 'unknown' });
-      expect(await read(stack.app, 'a.md')).toBe(
-        `- [ ] Alpha\n  - ${HOUR_AGO_ATOM} → ${NOW_ATOM}\n`,
-      );
+      expect(await read(stack.app, 'a.md')).toBe(`- [ ] Alpha\n  - ${HOUR_AGO_ATOM} →\n`);
       expect(await read(stack.app, 'b.md')).toBe('- [ ] Bravo\n');
-      expect(active(stack)).toEqual([]);
+      expect(activeTitles(stack)).toEqual(['Alpha']);
     } finally {
       vi.restoreAllMocks();
       stack.index.destroy();
@@ -774,10 +773,10 @@ describe('time tracking orchestration', () => {
 
       expect(result).toMatchObject({ type: 'ok', changed: true });
       expect(await read(stack.app, 'a.md')).toBe(
-        `- [ ] Alpha\n  - [ ] One\n    - ${HOUR_AGO_ATOM} → ${NOW_ATOM}\n  - [ ] Two\n  \t- ${NOW_ATOM} →\n`,
+        `- [ ] Alpha\n  - [ ] One\n    - ${HOUR_AGO_ATOM} →\n  - [ ] Two\n  \t- ${NOW_ATOM} →\n`,
       );
-      expect(activeTitles(stack)).toEqual(['Two']);
-      expect(childOf(rootIn(stack, 'a.md')).timeEntries).toMatchObject([{ state: 'closed' }]);
+      expect(activeTitles(stack)).toEqual(['One', 'Two']);
+      expect(childOf(rootIn(stack, 'a.md')).timeEntries).toMatchObject([{ state: 'running' }]);
     } finally {
       stack.index.destroy();
     }
@@ -792,17 +791,10 @@ const SHORT_OPEN = `  - ${atomAt(-SHORT_SESSION_MS)} →\n`;
 /** The mock metadata parser reads a root list that begins on line zero as its own child. */
 const LEAD = '\n';
 
-/**
- * A write to one root shifts the revision of every root below it in the same file, because a root
- * is anchored on its predecessor. These cover the target the tracking service has to find again
- * after its own close pass moved it, which is the ordinary case inside one project note.
- */
 describe.each([
-  { label: 'a kept session', open: KEPT_OPEN, left: KEPT_CLOSED, discarded: false },
-  { label: 'a discarded session', open: SHORT_OPEN, left: '', discarded: true },
-])('starting in a file its own close pass rewrote, with $label', ({ open, left, discarded }) => {
-  const outcome = discarded ? { type: 'task', discardedShortEntry: true } : { type: 'task' };
-
+  { label: 'under a minute', open: SHORT_OPEN },
+  { label: 'over a minute', open: KEPT_OPEN },
+])('starting a second timer in the same file with a session $label', ({ open }) => {
   it.each([false, true])(
     'starts the root below the running one with authority %s',
     async (authority) => {
@@ -816,11 +808,11 @@ describe.each([
           parent: taskNode(expectDefined(rootsIn(stack, 'a.md')[1], 'missing Below')),
         });
 
-        expect(result).toMatchObject({ type: 'ok', changed: true, outcome });
+        expect(result).toMatchObject({ type: 'ok', changed: true, outcome: { type: 'task' } });
         expect(await read(stack.app, 'a.md')).toBe(
-          `${LEAD}- [ ] Above\n${left}- [ ] Below\n\t- ${NOW_ATOM} →\n`,
+          `${LEAD}- [ ] Above\n${open}- [ ] Below\n\t- ${NOW_ATOM} →\n`,
         );
-        expect(activeTitles(stack)).toEqual(['Below']);
+        expect(activeTitles(stack)).toEqual(['Above', 'Below']);
       } finally {
         stack.index.destroy();
       }
@@ -840,11 +832,11 @@ describe.each([
           parent: taskNode(expectDefined(rootsIn(stack, 'a.md')[0], 'missing Above')),
         });
 
-        expect(result).toMatchObject({ type: 'ok', changed: true, outcome });
+        expect(result).toMatchObject({ type: 'ok', changed: true, outcome: { type: 'task' } });
         expect(await read(stack.app, 'a.md')).toBe(
-          `${LEAD}- [ ] Above\n\t- ${NOW_ATOM} →\n- [ ] Below\n${left}`,
+          `${LEAD}- [ ] Above\n\t- ${NOW_ATOM} →\n- [ ] Below\n${open}`,
         );
-        expect(activeTitles(stack)).toEqual(['Above']);
+        expect(activeTitles(stack)).toEqual(['Above', 'Below']);
       } finally {
         stack.index.destroy();
       }
@@ -865,11 +857,11 @@ describe.each([
           parent: subtaskNode(childOf(below)),
         });
 
-        expect(result).toMatchObject({ type: 'ok', changed: true, outcome });
+        expect(result).toMatchObject({ type: 'ok', changed: true, outcome: { type: 'task' } });
         expect(await read(stack.app, 'a.md')).toBe(
-          `${LEAD}- [ ] Above\n${left}- [ ] Below\n  - [ ] Child\n  \t- ${NOW_ATOM} →\n`,
+          `${LEAD}- [ ] Above\n${open}- [ ] Below\n  - [ ] Child\n  \t- ${NOW_ATOM} →\n`,
         );
-        expect(activeTitles(stack)).toEqual(['Child']);
+        expect(activeTitles(stack)).toEqual(['Above', 'Child']);
       } finally {
         stack.index.destroy();
       }
@@ -1138,65 +1130,6 @@ describe('time tracking service guards', () => {
 
     expect(result).toEqual({ type: 'conflict', current: root });
     expect(edit).not.toHaveBeenCalled();
-  });
-
-  it('reports a conflict when closing the other timers loses the node to start on', async () => {
-    const child = subtask({ title: 'Child', ref: { relativeLine: 1 } });
-    const root = task({
-      title: 'Alpha',
-      subtasks: [child],
-      timeEntries: trackedRoot(' ').timeEntries,
-    });
-    // The close committed a root the sub-task is no longer part of, so the start has nothing to
-    // write to and says so rather than writing under whatever now sits at that index.
-    const shrunk = task({ title: 'Alpha' });
-    const edit = vi
-      .fn()
-      .mockResolvedValue({ type: 'ok', changed: true, outcome: { type: 'task', task: shrunk } });
-    const service = trackingService({
-      edit,
-      queries: queryApiForTasks(() => [root]),
-      resolveRoot: () => ({ type: 'exact', task: root, basis: { observed: root } }),
-    });
-
-    const result = await service.start(
-      { type: 'subtask', ref: child.ref },
-      clockFrom(NOW_MS, OFFSET_MINUTES).read(),
-    );
-
-    expect(result).toEqual({ type: 'conflict', current: shrunk });
-    expect(edit).toHaveBeenCalledTimes(1);
-    expect(edit.mock.calls[0]?.[0]).toMatchObject({ type: 'close-time-entry' });
-  });
-
-  it('keeps a failed start as the answer even when a short session was discarded', async () => {
-    const other = trackedRoot(' ');
-    const target = task({
-      title: 'Bravo',
-      source: { filePath: 'b.md' },
-      ref: { filePath: 'b.md' },
-    });
-    const failure: TaskCommandResult = {
-      type: 'io-error',
-      cause: 'disk full',
-      path: 'b.md',
-      contentState: 'unknown',
-    };
-    const discarded: TaskCommandResult = {
-      type: 'ok',
-      changed: true,
-      outcome: { type: 'task', task: task({ title: 'Alpha' }), discardedShortEntry: true },
-    };
-    const edit: TimeTrackingDependencies['edit'] = async (command: TaskEditCommand) =>
-      await Promise.resolve(command.type === 'close-time-entry' ? discarded : failure);
-    const service = trackingService({ edit, queries: queryApiForTasks(() => [other, target]) });
-
-    const result = await service.start(
-      { type: 'task', ref: target.ref },
-      clockFrom(NOW_MS, OFFSET_MINUTES).read(),
-    );
-
-    expect(result).toEqual(failure);
   });
 
   it('closes nothing when the completed node is gone from the root it was read from', async () => {

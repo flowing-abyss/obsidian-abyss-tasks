@@ -83,6 +83,7 @@ interface WidgetModel {
   readonly days: readonly TrackedDay[];
   /** The node the widget speaks for: the running one, else the one tracked most recently. */
   readonly current: TrackedEntry | undefined;
+  readonly runningCount: number;
   readonly taskBaseMs: number;
   /** Every timer still open on the current node, so the number adds all of them. */
   readonly taskOpenStartsMs: readonly number[];
@@ -185,6 +186,7 @@ function readModel(
     entries,
     days,
     current,
+    runningCount: today?.rows.filter((row) => row.running).length ?? 0,
     taskBaseMs: currentRow?.trackedMs ?? 0,
     taskOpenStartsMs: currentRow?.openStartsMs ?? NO_OPEN_STARTS,
     openSinceMs: openTimerSinceMs(current, todayStartMs),
@@ -241,10 +243,11 @@ function paint(session: WidgetSession, context: TrackedTimeContext): void {
   const task = formatTrackedDuration(
     model.taskBaseMs + extraSince(model, model.taskOpenStartsMs, context.nowMs),
   );
-  writeText(view.task, railNumber(task));
-  // The button reads as a bare number, so the accessible name carries what it counts as well; the
-  // tooltip stays the short phrase a pointer wants.
-  writeText(view.taskName, `${TASK_TITLE}, ${task}`);
+  const multiple = model.runningCount > 1;
+  const title = multiple ? `Show ${model.runningCount} running tasks` : TASK_TITLE;
+  writeText(view.task, multiple ? `${model.runningCount} active` : railNumber(task));
+  writeTooltip(view.task, title);
+  writeText(view.taskName, multiple ? title : `${title}, ${task}`);
   writeClass(session.options.host, 'is-tracking', model.openSinceMs !== undefined);
   paintToggle(session, view, model, context);
 }
@@ -253,12 +256,13 @@ function toggleTracking(session: WidgetSession): void {
   const model = session.model;
   if (model === undefined) return;
   const { actions } = session.options;
+  const { current } = model;
+  if (current === undefined) return;
   if (model.openSinceMs !== undefined) {
-    runAsyncAction(actions.pause(), 'Could not change time tracking');
+    runAsyncAction(actions.pause(current.target), 'Could not change time tracking');
     return;
   }
-  const { current } = model;
-  if (current === undefined || !resumable(current)) return;
+  if (!resumable(current)) return;
   runAsyncAction(actions.start(current.target), 'Could not change time tracking');
 }
 
@@ -317,7 +321,6 @@ function createElements(session: WidgetSession): WidgetElements {
     toggleName: createControlName(toggle, host),
     taskName: createControlName(task, host),
   };
-  writeTooltip(task, TASK_TITLE);
   toggle.addEventListener('click', (event) => {
     event.stopPropagation();
     toggleTracking(session);

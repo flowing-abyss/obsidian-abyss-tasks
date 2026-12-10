@@ -3,7 +3,12 @@ import type { StatisticsChartModel } from './statisticsChartModel';
 import { bands, numeric } from './statisticsChartModel';
 import { inScope } from './statisticsDataset';
 import { percentile } from './statisticsFlow';
-import { contribution, ownerTransitions, recordedSpans } from './statisticsIntervals';
+import {
+  contribution,
+  ownerTransitions,
+  recordedSpans,
+  trackedMinutes,
+} from './statisticsIntervals';
 import { patternsSection } from './statisticsPatterns';
 import { timeline } from './statisticsTimeline';
 import { finish, metric } from './statisticsViews';
@@ -22,6 +27,7 @@ interface ClosedSession {
 interface SessionPopulation {
   entries: ClosedSession[];
   running: number;
+  carriedIn: number;
   broken: number;
   future: number;
 }
@@ -35,11 +41,12 @@ function classifySession(
     return;
   }
   const start = required(entry.startMs);
-  if (start < ctx.calendar.startMs || start >= ctx.calendar.civilEndMs) return;
   if (entry.state === 'running') {
-    population.running++;
+    if (start < ctx.calendar.startMs) population.carriedIn++;
+    else if (start <= ctx.request.nowMs && start < ctx.calendar.civilEndMs) population.running++;
     return;
   }
+  if (start < ctx.calendar.startMs || start >= ctx.calendar.civilEndMs) return;
   if (required(entry.endMs) > ctx.request.nowMs) {
     population.future++;
     return;
@@ -50,7 +57,13 @@ function classifySession(
   });
 }
 async function sessionPopulation(ctx: StatisticsContext): Promise<SessionPopulation> {
-  const population: SessionPopulation = { entries: [], running: 0, broken: 0, future: 0 };
+  const population: SessionPopulation = {
+    entries: [],
+    running: 0,
+    carriedIn: 0,
+    broken: 0,
+    future: 0,
+  };
   for (const entry of ctx.dataset.entries) {
     if (inScope(required(ctx.dataset.tasks[entry.owner]), ctx.request.scope))
       classifySession(ctx, population, entry);
@@ -160,6 +173,15 @@ async function sessions(ctx: StatisticsContext): Promise<StatisticsSection[]> {
           role: 'coverage',
           unit: 'entries',
         }),
+        metric(
+          'running-carried-in',
+          'Still running from before this period',
+          population.carriedIn,
+          {
+            role: 'coverage',
+            unit: 'entries',
+          },
+        ),
         metric('broken-excluded', 'Unusable time entries in scope (all dates)', population.broken, {
           role: 'coverage',
           unit: 'entries',
@@ -177,12 +199,6 @@ async function sessions(ctx: StatisticsContext): Promise<StatisticsSection[]> {
     await changesSection(ctx),
   ];
 }
-function recordedTimeLabel(view: StatisticsViewModel['view']): string {
-  if (view === 'allocation') return 'Recorded time in this period';
-  if (view === 'timeline') return 'Period recorded time';
-  if (view === 'sessions') return 'Recorded in period';
-  return 'Recorded time';
-}
 export async function timeView({
   dataset,
   request: r,
@@ -191,11 +207,7 @@ export async function timeView({
   budget: b,
 }: StatisticsContext): Promise<StatisticsViewModel> {
   const spans = await recordedSpans(dataset, r, c, b);
-  let total = 0;
-  for (const s of spans) {
-    total += (s.end - s.start) / 60000;
-    await b.step();
-  }
+  const minutes = await trackedMinutes(spans, b);
   e.entryQuery('recorded-time', (entry) => {
     if (!inScope(required(dataset.tasks[entry.owner]), r.scope)) return undefined;
     const amount = contribution(entry, c.startMs, c.endMs, r.nowMs);
@@ -233,14 +245,25 @@ export async function timeView({
     actions = result.actions;
     chartActions = result.chartActions;
   }
+  const first = required(sections[0]);
   sections[0] = {
-    ...required(sections[0]),
+    ...first,
+    reading:
+      minutes.task > minutes.elapsed
+        ? [
+            first.reading,
+            'Task time adds overlapping recordings. Elapsed tracked time counts each minute once.',
+          ]
+            .filter(Boolean)
+            .join(' ')
+        : first.reading,
     metrics: [
-      metric('recorded-minutes', recordedTimeLabel(r.view), total, {
+      metric('recorded-minutes', 'Task time in period', minutes.task, {
         selectionId: 'recorded-time',
         unit: 'minutes',
       }),
-      ...required(sections[0]).metrics,
+      metric('elapsed-minutes', 'Elapsed tracked time', minutes.elapsed, { unit: 'minutes' }),
+      ...first.metrics,
     ],
   };
   return finish({ dataset, request: r, calendar: c, evidence: e }, sections, actions, chartActions);

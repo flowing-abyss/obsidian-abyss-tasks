@@ -29,7 +29,7 @@ const HELP: Record<StatisticsViewId, readonly string[]> = {
     'Empty space means no time was recorded. Clock labels follow local time; durations use actual elapsed time, including clock changes.',
   ],
   sessions: [
-    'Full lengths of finished sessions that started in this period. Running sessions are excluded.',
+    'The distribution uses the full lengths of finished sessions that started in this period. Period totals also include the observed portions of running sessions.',
     'Task changes count different tasks recorded within five minutes of each other. Gaps over five minutes, overlaps and recordings outside your filters break the sequence. This does not measure interruptions.',
   ],
   patterns: [

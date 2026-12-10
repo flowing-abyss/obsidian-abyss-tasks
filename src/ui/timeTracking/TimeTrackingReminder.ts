@@ -20,12 +20,28 @@ const MINUTE_MS = 60_000;
 // Allow normal scheduling jitter, but skip reminders held through sleep or a long stall.
 const MAX_REMINDER_DELAY_MS = 5_000;
 
+interface ReminderSession {
+  readonly entry: TrackedEntry;
+  readonly start: number;
+  nextAt: number;
+}
+
+function reminderStart(entry: TrackedEntry, now: number): number | undefined {
+  const start = entry.entry.startMs;
+  if (entry.entry.state !== 'running' || entry.status === 'done' || entry.status === 'cancelled')
+    return undefined;
+  return start !== undefined && Number.isFinite(start) && start <= now ? start : undefined;
+}
+
+function nextBoundary(start: number, now: number, interval: number): number {
+  const intervalMs = interval * MINUTE_MS;
+  return start + (Math.floor((now - start) / intervalMs) + 1) * intervalMs;
+}
+
 /** One plugin-owned schedule, independent of the number of mounted tracking surfaces. */
 export class TimeTrackingReminder {
   private interval: TimeTrackingReminderInterval = 0;
-  private active: TrackedEntry | undefined;
-  private sessionKey: string | undefined;
-  private nextAt = 0;
+  private sessions = new Map<string, ReminderSession>();
   private timeout: number | undefined;
   private sound: ReminderSound | undefined;
   private audioFailed = false;
@@ -44,7 +60,7 @@ export class TimeTrackingReminder {
   setInterval(minutes: TimeTrackingReminderInterval): void {
     if (this.disposed || this.interval === minutes) return;
     this.interval = minutes;
-    this.sessionKey = undefined;
+    this.sessions.clear();
     if (minutes === 0) this.releaseSound();
     this.refresh();
   }
@@ -56,6 +72,7 @@ export class TimeTrackingReminder {
   destroy(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.sessions.clear();
     this.cancelTimeout();
     this.releaseSound();
     this.unsubscribe();
@@ -70,7 +87,7 @@ export class TimeTrackingReminder {
   };
 
   private readonly onVisibility = (): void => {
-    this.sessionKey = undefined;
+    this.sessions.clear();
     if (this.deps.win.document.visibilityState === 'hidden') this.releaseSound();
     this.refresh();
   };
@@ -79,62 +96,52 @@ export class TimeTrackingReminder {
     this.cancelTimeout();
     if (this.disposed || this.interval === 0) return;
     const now = this.deps.now();
-    this.active = this.deps.queries
-      .activeEntries()
-      .reduce<TrackedEntry | undefined>((latest, entry) => {
-        const start = entry.entry.startMs;
-        if (
-          entry.entry.state !== 'running' ||
-          start === undefined ||
-          !Number.isFinite(start) ||
-          start > now ||
-          entry.status === 'done' ||
-          entry.status === 'cancelled'
-        )
-          return latest;
-        return latest === undefined || start > (latest.entry.startMs ?? 0) ? entry : latest;
-      }, undefined);
-    if (this.active === undefined) {
-      this.sessionKey = undefined;
-      return;
+    const next = new Map<string, ReminderSession>();
+    for (const entry of this.deps.queries.activeEntries()) {
+      const start = reminderStart(entry, now);
+      if (start === undefined) continue;
+      // Imported notes can contain several open lines for one owner. It gets one reminder.
+      const owner = entry.address;
+      if ((next.get(owner)?.start ?? -Infinity) >= start) continue;
+      const previous = this.sessions.get(owner);
+      next.set(owner, {
+        entry,
+        start,
+        nextAt:
+          previous?.start === start ? previous.nextAt : nextBoundary(start, now, this.interval),
+      });
     }
-    const start = this.active.entry.startMs ?? now;
-    const key = JSON.stringify([this.active.address, start]);
-    const intervalMs = this.interval * MINUTE_MS;
-    if (key !== this.sessionKey) {
-      this.nextAt = start + (Math.floor((now - start) / intervalMs) + 1) * intervalMs;
-      this.sessionKey = key;
-    }
+    this.sessions = next;
     this.schedule();
   }
 
   private schedule(): void {
-    if (this.deps.win.document.visibilityState === 'hidden' || this.active === undefined) return;
+    if (this.deps.win.document.visibilityState === 'hidden' || this.sessions.size === 0) return;
+    let nextAt = Infinity;
+    for (const session of this.sessions.values()) nextAt = Math.min(nextAt, session.nextAt);
     this.timeout = this.deps.win.setTimeout(
       () => {
         this.deliver();
       },
-      Math.max(1, this.nextAt - this.deps.now()),
+      Math.max(1, nextAt - this.deps.now()),
     );
   }
 
   private deliver(): void {
     this.timeout = undefined;
-    if (this.disposed || this.interval === 0 || this.active === undefined) return;
-    if (this.deps.win.document.visibilityState === 'hidden') {
-      this.sessionKey = undefined;
+    if (this.disposed || this.interval === 0 || this.deps.win.document.visibilityState === 'hidden')
       return;
-    }
     const now = this.deps.now();
-    const start = this.active.entry.startMs ?? now;
-    if (now >= this.nextAt) {
-      if (now - this.nextAt <= MAX_REMINDER_DELAY_MS) {
-        this.deps.notify(this.active, Math.floor((now - start) / MINUTE_MS));
-        this.play();
+    let notified = false;
+    for (const session of this.sessions.values()) {
+      if (session.nextAt > now) continue;
+      if (now - session.nextAt <= MAX_REMINDER_DELAY_MS) {
+        this.deps.notify(session.entry, Math.floor((now - session.start) / MINUTE_MS));
+        notified = true;
       }
-      const intervalMs = this.interval * MINUTE_MS;
-      this.nextAt = start + (Math.floor((now - start) / intervalMs) + 1) * intervalMs;
+      session.nextAt = nextBoundary(session.start, now, this.interval);
     }
+    if (notified) this.play();
     this.schedule();
   }
 

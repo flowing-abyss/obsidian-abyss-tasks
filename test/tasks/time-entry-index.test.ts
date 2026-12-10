@@ -322,11 +322,11 @@ describe('time entry index', () => {
     expect(
       index.entriesOverlapping(startMs + 399 * MS_PER_DAY, startMs + 400 * MS_PER_DAY),
     ).toHaveLength(1);
-    // Between the cap and the day it ends on the entry is not bucketed, which is what keeps one
-    // absurd span cheap.
+    // A long entry still contributes in the middle without allocating hundreds of daily buckets.
     expect(
       index.entriesOverlapping(startMs + 400 * MS_PER_DAY, startMs + 401 * MS_PER_DAY),
-    ).toEqual([]);
+    ).toHaveLength(1);
+    expect(dayBuckets(index).size).toBeLessThanOrEqual(MAX_DAY_KEYS);
     expect(index.fileTotal('long.md').closedMs).toBe(500 * MS_PER_DAY);
   });
 
@@ -356,8 +356,7 @@ describe('time entry index', () => {
     const index = new TimeEntryIndex();
     const startMs = Date.parse('2026-01-01T00:00:00Z');
     index.updateFile('long.md', [longSpanRoot(startMs)]);
-    // The capped run of days plus the single day the span ends on.
-    expect(dayBuckets(index).size).toBe(MAX_DAY_KEYS + 1);
+    expect(dayBuckets(index).size).toBeLessThanOrEqual(MAX_DAY_KEYS);
 
     index.removeFile('long.md');
 

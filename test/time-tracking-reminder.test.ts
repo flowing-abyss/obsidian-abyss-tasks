@@ -135,16 +135,36 @@ describe('time tracking reminder', () => {
     expect(notify).toHaveBeenCalledExactlyOnceWith(entry(), 35);
   });
 
-  it('uses only the newest eligible running entry and excludes completed tasks', async () => {
-    const finished = { ...entry('Finished'), status: 'done' as const };
-    const { subject, notify } = make([
-      finished,
-      entry('Earlier', START - 60_000),
-      entry('Current'),
+  it('reminds each running task on its own interval and releases a stopped task', async () => {
+    const earlier = { ...entry('Earlier', START - 60_000), address: 'earlier' };
+    const current = entry('Current');
+    const finished = { ...entry('Finished'), address: 'finished', status: 'done' as const };
+    const { subject, change, notify, sound } = make([finished, earlier, current]);
+    subject.setInterval(5);
+    await vi.advanceTimersByTimeAsync(240_000);
+    expect(notify.mock.calls).toEqual([[earlier, 5]]);
+    change([current]);
+    await vi.advanceTimersByTimeAsync(360_000);
+    expect(notify.mock.calls).toEqual([
+      [earlier, 5],
+      [current, 5],
+      [current, 10],
     ]);
+    expect(sound.play).toHaveBeenCalledTimes(3);
+  });
+
+  it('plays one sound when several owners reach the same boundary', async () => {
+    const a = entry('A');
+    const b = { ...entry('B'), address: 'b' };
+    const { subject, notify, sound } = make([a, b]);
     subject.setInterval(5);
     await vi.advanceTimersByTimeAsync(300_000);
-    expect(notify).toHaveBeenCalledExactlyOnceWith(entry('Current'), 5);
+    expect(notify.mock.calls).toEqual([
+      [a, 5],
+      [b, 5],
+    ]);
+    expect(sound.play).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
   });
 
   it('skips a reminder delayed by sleep without a visibility event', async () => {

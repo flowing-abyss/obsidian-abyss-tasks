@@ -1,13 +1,17 @@
 import type { ClockReading } from '../domain/clock';
 import type { TaskCommandResult } from '../domain/commands';
 import { rebaseTaskNode, taskNodeChain, taskNodeRootRef } from '../domain/taskCommandTargets';
-import type { TaskResolution } from '../domain/taskReconciliation';
+import {
+  reconcileTaskNodeRef,
+  sameTaskTreeExceptTimeEntries,
+  type TaskResolution,
+} from '../domain/taskReconciliation';
 import {
   MINIMUM_TRACKED_MS,
   isTrackingComplete,
+  ownTimerRunning,
   timeEntryRef,
   type TimeEntrySnapshot,
-  type TrackedEntry,
 } from '../domain/timeTracking';
 import type {
   SubtaskSnapshot,
@@ -26,7 +30,7 @@ import type {
 import type { TaskDiagnosticSink } from './TaskDependencyService';
 import type { TaskEditCommand, TaskPreparedRootEdit } from './TaskRepository';
 import type { CompletionFollowUpDetails } from './TaskStatusMutationApi';
-import { withTaskWriteCheck, type TaskWriteCheck } from './TaskWriteCheck';
+import type { TaskWriteCheck } from './TaskWriteCheck';
 
 /** A session shorter than this leaves no trace, so a mistaken start costs the note nothing. */
 export { MINIMUM_TRACKED_MS } from '../domain/timeTracking';
@@ -98,7 +102,7 @@ interface LocatedNode {
 }
 
 /** Which pass is closing entries, which is what a set-aside entry is reported under. */
-type ClosePhase = 'close-others' | 'completion-follow-up';
+type ClosePhase = 'close-others' | 'stop-tracking' | 'completion-follow-up';
 
 interface CloseProgress {
   readonly root: TaskSnapshot;
@@ -129,28 +133,51 @@ function followUpDetails(closed: RootClose): CompletionFollowUpDetails {
   };
 }
 
-interface ClosePass {
-  readonly roots: ReadonlyMap<string, TaskSnapshot>;
-  readonly closed: number;
-  readonly discarded: boolean;
-  readonly failure?: TaskCommandResult;
+type TrackingTarget =
+  | { readonly root: TaskSnapshot; readonly path: NodePath; readonly located: LocatedNode }
+  | { readonly result: TaskCommandResult };
+
+type LocatedTrackingTarget = Extract<TrackingTarget, { readonly located: LocatedNode }>;
+
+function locateTrackingTarget(
+  root: TaskSnapshot,
+  parent: TaskNodeRef,
+): LocatedTrackingTarget | undefined {
+  const path = childIndexPath(root, parent);
+  if (path === undefined) return undefined;
+  const located = nodeAtIndexPath(root, path);
+  if (located === undefined || !sameTaskNodeRef(parent, located.target)) return undefined;
+  return { root, path, located };
 }
 
-function failedClosePass(
-  pass: Extract<RootClose, { readonly type: 'failed' }>,
-  roots: ReadonlyMap<string, TaskSnapshot>,
-  closed: number,
-  discarded: boolean,
-): ClosePass {
+function rebaseTrackingTarget(
+  resolution: Extract<TaskResolution, { type: 'rebased' }>,
+  parent: TaskNodeRef,
+): LocatedTrackingTarget | undefined {
+  const { previous, current } = resolution;
+  const original = locateTrackingTarget(previous, parent);
+  if (original === undefined) return undefined;
+  const proven = reconcileTaskNodeRef(previous, current, parent);
+  if (proven !== undefined) return locateTrackingTarget(current, proven);
+
+  // Closing or starting a timer changes the nested source blocks and shifts rows below it.
+  // An authoritative, tracking-only change retains the positions of all task nodes.
+  if (
+    resolution.evidence !== 'authority-transition' ||
+    !sameTaskTreeExceptTimeEntries(previous, current)
+  )
+    return undefined;
+  const located = nodeAtIndexPath(current, original.path);
+  return located === undefined ? undefined : { root: current, path: original.path, located };
+}
+
+function failedStop(pass: Extract<RootClose, { type: 'failed' }>): TaskCommandResult {
   if (pass.error !== undefined)
     throw pass.error instanceof Error ? pass.error : new Error('Time entry edit failed');
-  return { roots, closed, discarded, failure: pass.result };
+  return pass.result;
 }
 
-type StartTarget =
-  { readonly root: TaskSnapshot; readonly path: NodePath } | { readonly result: TaskCommandResult };
-
-function ambiguousStart(
+function ambiguousTrackingTarget(
   resolution: Extract<TaskResolution, { readonly type: 'ambiguous' }>,
   parent: TaskNodeRef,
 ): TaskCommandResult {
@@ -163,16 +190,11 @@ function ambiguousStart(
   };
 }
 
-/** The target was already tracking, so the result reports only what closing the others changed. */
-function alreadyTracking(current: TaskSnapshot, pass: ClosePass): TaskCommandResult {
+function stopped(closed: number, discarded: boolean): TaskCommandResult {
   return {
     type: 'ok',
-    changed: pass.closed > 0,
-    outcome: {
-      type: 'task',
-      task: current,
-      ...(pass.discarded ? { discardedShortEntry: true } : {}),
-    },
+    changed: closed > 0,
+    outcome: { type: 'stopped', ...(discarded ? { discardedShortEntry: true } : {}) },
   };
 }
 
@@ -227,12 +249,6 @@ function nodeAtIndexPath(root: TaskSnapshot, path: NodePath): LocatedNode | unde
   return { node, target };
 }
 
-/** Reports a session the previous close discarded, so presentation can explain the missing line. */
-function withDiscardedShortEntry(result: TaskCommandResult): TaskCommandResult {
-  if (result.type !== 'ok' || result.outcome.type !== 'task') return result;
-  return { ...result, outcome: { ...result.outcome, discardedShortEntry: true } };
-}
-
 /** Every still running entry of one root generation, in depth-first source order. */
 function runningEntries(root: TaskSnapshot): readonly RunningEntry[] {
   const found: RunningEntry[] = [];
@@ -252,11 +268,7 @@ function runningEntries(root: TaskSnapshot): readonly RunningEntry[] {
   return found;
 }
 
-/**
- * Enforces one active timer by writing entry lines in a fixed order on the shared mutation queue.
- * Every step re-reads its node from the root the previous write returned, so the index never has to
- * catch up between two writes of the same operation.
- */
+/** Serializes timer writes with other task mutations. Each entry belongs to its Markdown node. */
 export class TimeTrackingService {
   private readonly queries_abyssPrivate: TimeTrackingDependencies['queries'];
   private readonly resolveRoot_abyssPrivate: TimeTrackingDependencies['resolveRoot'];
@@ -275,12 +287,36 @@ export class TimeTrackingService {
   }
 
   start(parent: TaskNodeRef, reading: ClockReading): Promise<TaskCommandResult> {
-    return this.serialize_abyssPrivate(
-      async () => await this.startNow_abyssPrivate(parent, reading),
-    );
+    return this.serialize_abyssPrivate(async () => {
+      const resolved = this.trackingTarget_abyssPrivate(parent);
+      if ('result' in resolved) return resolved.result;
+      const { root, located } = resolved;
+      if (this.isCompleted_abyssPrivate(located.node)) return invalidTaskTarget('time-entry');
+      if (ownTimerRunning(located.node))
+        return { type: 'ok', changed: false, outcome: { type: 'task', task: root } };
+      return await this.edit_abyssPrivate({
+        type: 'add-time-entry',
+        parent: located.target,
+        stamp: reading.atom,
+      });
+    });
   }
 
-  /** A conditional start never closes a foreign entry. Close all entries of this node in one commit. */
+  stop(parent: TaskNodeRef, reading: ClockReading): Promise<TaskCommandResult> {
+    return this.serialize_abyssPrivate(async () => {
+      const resolved = this.trackingTarget_abyssPrivate(parent);
+      if ('result' in resolved) return resolved.result;
+      const pass = await this.closeInRoot_abyssPrivate(
+        resolved.root,
+        reading,
+        (path) => samePath(path, resolved.path),
+        { phase: 'stop-tracking', stopOnFailure: true },
+      );
+      return pass.type === 'failed' ? failedStop(pass) : stopped(pass.closed, pass.discarded);
+    });
+  }
+
+  /** Apply a rule to the exact matched node and check its source again at commit. */
   setOwned(
     parent: TaskNodeRef,
     running: boolean,
@@ -291,51 +327,24 @@ export class TimeTrackingService {
       const resolved = this.queries_abyssPrivate.resolve(taskNodeRootRef(parent));
       if (resolved.type !== 'exact' || !ports.current())
         return { type: 'not-found', target: parent };
-      const root = resolved.task;
-      const path = childIndexPath(root, parent);
-      if (path === undefined) return { type: 'conflict', current: root };
-      const located = nodeAtIndexPath(root, path);
-      if (located === undefined || !sameTaskNodeRef(parent, located.target))
-        return { type: 'conflict', current: root };
+      const owner = locateTrackingTarget(resolved.task, parent);
+      if (owner === undefined) return { type: 'conflict', current: resolved.task };
+      const { root, located, path } = owner;
       const entries = located.node.timeEntries.filter((e) => e.state === 'running');
       const alreadyRunning = entries.length > 0;
       if (running === alreadyRunning)
         return { type: 'ok', changed: false, outcome: { type: 'task', task: root } };
-      const idle = (): boolean => this.queries_abyssPrivate.activeEntries().length === 0;
-      if (running && (this.isCompleted_abyssPrivate(located.node) || !idle()))
+      if (running && this.isCompleted_abyssPrivate(located.node))
         return invalidTaskTarget('time-entry');
-      return await this.commitOwnedTracking_abyssPrivate(
-        { root, path, parent, entries, running, reading },
-        ports,
-        idle,
-      );
+      let plan = await ports.prepare(root);
+      if (plan === undefined) return invalidTaskTarget('target');
+      if (plan.type === 'ready') {
+        plan = running
+          ? plan.append({ type: 'add-time-entry', parent, stamp: reading.atom })
+          : closeOwnedEntries(plan, path, entries, reading);
+      }
+      return await ports.finish(plan, ports.current);
     });
-  }
-
-  private async commitOwnedTracking_abyssPrivate(
-    action: {
-      root: TaskSnapshot;
-      path: NodePath;
-      parent: TaskNodeRef;
-      entries: readonly TimeEntrySnapshot[];
-      running: boolean;
-      reading: ClockReading;
-    },
-    ports: OwnedTrackingPorts,
-    idle: () => boolean,
-  ): Promise<TaskCommandResult> {
-    const { root, path, parent, entries, running, reading } = action;
-    let plan = await ports.prepare(root);
-    if (plan === undefined) return invalidTaskTarget('target');
-    if (plan.type === 'ready') {
-      plan = running
-        ? plan.append({ type: 'add-time-entry', parent, stamp: reading.atom })
-        : closeOwnedEntries(plan, path, entries, reading);
-    }
-    return await ports.finish(
-      plan,
-      withTaskWriteCheck(ports.current, () => !running || idle()),
-    );
   }
 
   stopAll(reading: ClockReading): Promise<TaskCommandResult> {
@@ -414,102 +423,47 @@ export class TimeTrackingService {
     );
   }
 
-  private async startNow_abyssPrivate(
-    parent: TaskNodeRef,
-    reading: ClockReading,
-  ): Promise<TaskCommandResult> {
-    const target = this.startTarget_abyssPrivate(parent);
-    if ('result' in target) return target.result;
-    const { root, path } = target;
-    // Read from the resolved generation, so a stale reference cannot hide the target's own timer.
-    const running = runningEntries(root).some((entry) => samePath(entry.path, path));
-    const key = rootKey(root.ref);
-    const pass = await this.closeOthers_abyssPrivate(
-      this.queries_abyssPrivate.activeEntries(),
-      reading,
-      { root: key, path },
-    );
-    if (pass.failure !== undefined) return pass.failure;
-
-    const current = pass.roots.get(key) ?? root;
-    if (running) return alreadyTracking(current, pass);
-    const located = nodeAtIndexPath(current, path);
-    if (located === undefined) return { type: 'conflict', current };
-    const result = await this.edit_abyssPrivate({
-      type: 'add-time-entry',
-      parent: located.target,
-      stamp: reading.atom,
-    });
-    return pass.discarded ? withDiscardedShortEntry(result) : result;
-  }
-
-  /**
-   * Resolves the node to start on the way every rooted command resolves its root, so a reference
-   * the index has already rebased still writes, and no other root of the file is cloned to find it.
-   */
-  private startTarget_abyssPrivate(parent: TaskNodeRef): StartTarget {
+  private trackingTarget_abyssPrivate(parent: TaskNodeRef): TrackingTarget {
     const resolution = this.resolveRoot_abyssPrivate(taskNodeRootRef(parent), parent);
-    if (resolution.type === 'ambiguous') return { result: ambiguousStart(resolution, parent) };
+    if (resolution.type === 'ambiguous')
+      return { result: ambiguousTrackingTarget(resolution, parent) };
     if (resolution.type !== 'exact' && resolution.type !== 'rebased') {
       return { result: { type: 'not-found', target: parent } };
     }
-    const root = resolution.type === 'exact' ? resolution.task : resolution.current;
-    const path = childIndexPath(root, parent);
-    const located = path === undefined ? undefined : nodeAtIndexPath(root, path);
-    if (path === undefined || located === undefined) {
-      return { result: { type: 'conflict', current: root } };
-    }
-    return this.isCompleted_abyssPrivate(located.node)
-      ? { result: invalidTaskTarget('time-entry') }
-      : { root, path };
+    if (resolution.type === 'exact')
+      return (
+        locateTrackingTarget(resolution.task, parent) ?? {
+          result: { type: 'conflict', current: resolution.task },
+        }
+      );
+    return (
+      rebaseTrackingTarget(resolution, parent) ?? {
+        result: { type: 'conflict', current: resolution.current },
+      }
+    );
   }
 
   private async stopNow_abyssPrivate(reading: ClockReading): Promise<TaskCommandResult> {
-    const pass = await this.closeOthers_abyssPrivate(
-      this.queries_abyssPrivate.activeEntries(),
-      reading,
-    );
-    if (pass.failure !== undefined) return pass.failure;
-    return {
-      type: 'ok',
-      changed: pass.closed > 0,
-      outcome: { type: 'stopped', ...(pass.discarded ? { discardedShortEntry: true } : {}) },
-    };
-  }
-
-  /** Closes every listed entry root by root, keeping only the node the caller exempts. */
-  private async closeOthers_abyssPrivate(
-    entries: readonly TrackedEntry[],
-    reading: ClockReading,
-    exempt?: { readonly root: string; readonly path: NodePath },
-  ): Promise<ClosePass> {
-    const observed = new Map<string, TrackedEntry>();
-    for (const entry of entries) {
-      const key = rootKey(entry.root);
-      if (!observed.has(key)) observed.set(key, entry);
-    }
-    const roots = new Map<string, TaskSnapshot>();
+    const seen = new Set<string>();
     let closed = 0;
     let discarded = false;
-    for (const [key, first] of observed) {
-      const root = this.rootSnapshot_abyssPrivate(first.root, first.target);
-      // A root the index can no longer address is reported like any other unwritable foreign entry.
+    for (const entry of this.queries_abyssPrivate.activeEntries()) {
+      const key = rootKey(entry.root);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const root = this.rootSnapshot_abyssPrivate(entry.root, entry.target);
       if (root === undefined) {
-        this.setAside_abyssPrivate({ type: 'not-found', target: first.target }, 'close-others');
+        this.setAside_abyssPrivate({ type: 'not-found', target: entry.target }, 'close-others');
         continue;
       }
-      const pass = await this.closeInRoot_abyssPrivate(
-        root,
-        reading,
-        (path) => exempt?.root !== key || !samePath(path, exempt.path),
-        { phase: 'close-others' },
-      );
-      roots.set(key, pass.root);
+      const pass = await this.closeInRoot_abyssPrivate(root, reading, () => true, {
+        phase: 'close-others',
+      });
+      if (pass.type === 'failed') return failedStop(pass);
       closed += pass.closed;
-      discarded = discarded || pass.discarded;
-      if (pass.type === 'failed') return failedClosePass(pass, roots, closed, discarded);
+      discarded ||= pass.discarded;
     }
-    return { roots, closed, discarded };
+    return stopped(closed, discarded);
   }
 
   /**

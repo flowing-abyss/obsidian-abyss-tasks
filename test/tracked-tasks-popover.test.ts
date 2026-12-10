@@ -309,11 +309,51 @@ describe('tracked tasks popover', () => {
 
     const rows = rowsOf(daySection(harness.layout, 'Today'));
     expect(rows.map(([name, , clock]) => [name, clock])).toEqual([
-      ['Write report', '+1h 1m 0s'],
       ['Review PR', '+31m 0s'],
+      ['Write report', '+1h 1m 0s'],
     ]);
     expect(Math.floor(rows.reduce((sum, row) => sum + labelSeconds(row[2]), 0) / 60)).toBe(
       labelSeconds(expectDefined(dayHeadings(harness.layout)[0])[1]) / 60,
+    );
+  });
+
+  it('lists long-running timers first and pauses the selected owner even from a past day', async () => {
+    const source =
+      '- [ ] Backfill\n  - 2026-08-01T10:00:00+03:00 →\n- [ ] Review\n  - 2026-09-18T12:05:32+03:00 →\n';
+    const harness = await widgetFor(source);
+    taskTotal(harness.host).click();
+    const group = query<HTMLElement>(
+      harness.layout,
+      '[role="group"][aria-label="Running now"]',
+      'Missing running tasks',
+    );
+    expect(
+      rowsOf(group)
+        .map(([title]) => title)
+        .sort((a, b) => a.localeCompare(b)),
+    ).toEqual(['Backfill', 'Review']);
+    expect(group.textContent).toContain('Since 1 Aug at 10:00');
+    const past = daySection(harness.layout, 'Yesterday');
+    query<HTMLButtonElement>(past, '.abyss-tracked-day-header', 'Missing day').click();
+    const pause = query<HTMLButtonElement>(
+      past,
+      'button[aria-label="Pause Backfill"]',
+      'Missing pause',
+    );
+    pause.focus();
+    pause.click();
+    await flushMicrotasks();
+    expect(await harness.read()).toBe(
+      source.replace('2026-08-01T10:00:00+03:00 →', `2026-08-01T10:00:00+03:00 → ${NOW_ATOM}`),
+    );
+    const remaining = query<HTMLElement>(
+      harness.layout,
+      '[role="group"][aria-label="Running now"]',
+      'Missing remaining task',
+    );
+    expect(rowsOf(remaining).map(([title]) => title)).toEqual(['Review']);
+    expect(daySection(harness.layout, 'Yesterday').contains(activeDocument.activeElement)).toBe(
+      true,
     );
   });
 
@@ -373,7 +413,7 @@ describe('tracked tasks popover', () => {
     expect(rowsOf(yesterday)).toEqual([['Yesterday pass', 'Older', '+6h 30m']]);
   });
 
-  it('moves the timer to the task whose play is pressed', async () => {
+  it('starts the picked task alongside an existing timer', async () => {
     const harness = await widgetFor(WORKING_WEEK);
     taskTotal(harness.host).click();
     const rows = [
@@ -396,7 +436,7 @@ describe('tracked tasks popover', () => {
     await flushMicrotasks();
 
     const markdown = await harness.read();
-    expect(markdown).toContain(`  - 2026-09-18T12:18:32+03:00 → ${NOW_ATOM}\n`);
+    expect(markdown).toContain('  - 2026-09-18T12:18:32+03:00 →\n');
     expect(markdown).toContain(`  - ${NOW_ATOM} →\n`);
     expect(toggle(harness.host).getAttribute('aria-label')).toBe('Pause Review PR');
     expect(harness.reported).toEqual([]);

@@ -1197,15 +1197,19 @@ describe('TaskCalendarPlugin toggle-time-tracking command', () => {
   it('is registered with its palette name', async () => {
     const harness = await trackingPlugin({});
     expect(harness.command?.id).toBe('toggle-time-tracking');
-    expect(harness.command?.name).toBe('Pause or resume time tracking');
+    expect(harness.command?.name).toBe('Pause or resume the most recently tracked task');
   });
 
-  it('pauses whatever is running', async () => {
-    const harness = await trackingPlugin({ active: [trackedEntry()] });
-
+  it('pauses the most recently started task when several are running', async () => {
+    const running = (startMs: number, line: number) =>
+      trackedEntry({
+        target: { type: 'task', ref: { ...REF, line } },
+        entry: { state: 'running', startMs, relativeLine: 1, originalMarkdown: '  - recorded →' },
+      });
+    const latest = running(2000, 3);
+    const harness = await trackingPlugin({ active: [running(1000, 0), latest, running(1500, 8)] });
     await harness.run();
-
-    expect(harness.execute).toHaveBeenCalledWith({ type: 'stop-tracking' });
+    expect(harness.execute).toHaveBeenCalledWith({ type: 'stop-tracking', parent: latest.target });
     expect(harness.notices).toEqual([]);
   });
 

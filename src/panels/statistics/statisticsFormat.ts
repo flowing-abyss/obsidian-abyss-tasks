@@ -70,6 +70,10 @@ export function statisticsNumber(value: number, unit = ''): string {
   if (absolute >= 1000) return `${(value / 1000).toFixed(1)}k${unit}`;
   return `${Number(value.toFixed(1))}${unit}`;
 }
+const longMinutes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+export function statisticsMinutes(value: number): string {
+  return value >= 1000 ? longMinutes.format(value) : statisticsNumber(value);
+}
 function axisDescription(axis: StatisticsAxis, value: number | string): string {
   const formatted = axisValue(axis, value);
   return axis.label === '' ? formatted : `${axis.label}: ${formatted}`;

@@ -81,6 +81,7 @@ export {
   groupTrackedDays,
   localDayStartMs,
   openTimersExtraMs,
+  ownTimerRunning,
   recentTrackingWindow,
   resumeTarget,
   shiftLocalDayStartMs,

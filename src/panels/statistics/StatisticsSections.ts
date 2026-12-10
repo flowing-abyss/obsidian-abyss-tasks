@@ -8,6 +8,7 @@ import { StatisticsCharts } from './StatisticsCharts';
 import { statisticsButton } from './StatisticsControls';
 import {
   statisticsIntensityPaint,
+  statisticsMinutes,
   statisticsNumber,
   statisticsSeriesOpacity,
   statisticsSeriesPaint,
@@ -158,7 +159,8 @@ export class StatisticsSections {
   private metrics_abyssPrivate(element: HTMLElement, model: StatisticsSection): void {
     const metrics = element.createDiv({ cls: 'abyss-statistics-metrics' });
     for (const metric of model.metrics.filter((value) => value.role !== 'coverage')) {
-      const value = metric.value === null ? 'Unavailable' : statisticsNumber(metric.value);
+      const format = metric.unit === 'minutes' ? statisticsMinutes : statisticsNumber;
+      const value = metric.value === null ? 'Unavailable' : format(metric.value);
       const item =
         metric.selectionId === undefined
           ? metrics.createDiv({ cls: 'abyss-statistics-metric' })

@@ -351,6 +351,20 @@ describe('inspector tracked time badge', () => {
     expect(harness.reported).toEqual([]);
   });
 
+  it('starts and pauses the inspected parent while its child keeps running', async () => {
+    const source = '- [ ] Current\n  - [ ] Child\n    - 2026-09-18T12:05:32+03:00 →\n';
+    const harness = await inspector(source);
+    expect(body(harness.el).textContent).toBe('2h');
+    expect(accessibleName(toggle(harness.el))).toBe('Start tracking');
+    toggle(harness.el).click();
+    await flushMicrotasks();
+    expect(await harness.read()).toBe(`${source}  - ${NOW_ATOM} →\n`);
+    harness.advance(2 * MINUTE);
+    toggle(harness.el).click();
+    await flushMicrotasks();
+    expect(await harness.read()).toBe(`${source}  - ${NOW_ATOM} → 2026-09-18T14:07:32+03:00\n`);
+  });
+
   it('can be started on a sub-task', async () => {
     const harness = await inspector('- [ ] Current\n  - [ ] Child\n', 'Child');
 
@@ -522,7 +536,7 @@ describe('inspector tracked time badge', () => {
 
   it('moves keyboard focus to the badge body when a pause disables the toggle', async () => {
     const harness = await inspector(
-      ['- [x] Current', '  - [ ] Child', '    - 2026-09-18T12:30:32+03:00 →', ''].join('\n'),
+      ['- [x] Current', '  - 2026-09-18T12:30:32+03:00 →', ''].join('\n'),
     );
     const control = toggle(harness.el);
     expect(control.disabled).toBe(false);

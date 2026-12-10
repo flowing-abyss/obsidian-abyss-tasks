@@ -309,7 +309,7 @@ describe('rail tracking widget', () => {
     }
   });
 
-  /** Two timers left running by the skip policy, one on the resume target and one elsewhere. */
+  /** Two owners tracked at the same time. */
   const TWO_RUNNING = [
     '- [ ] Write report',
     '  - 2026-09-18T13:05:32+03:00 \u2192',
@@ -318,24 +318,22 @@ describe('rail tracking widget', () => {
     '',
   ].join('\n');
 
-  it('speaks for the current task while the day keeps every open timer', async () => {
+  it('shows the active task count, and pauses just the task named by the rail toggle', async () => {
     const harness = await widgetFor(TWO_RUNNING);
     const { host } = harness;
-
-    // The resume target is the newest open timer, so the rail reads its half hour alone while the
-    // day the list heads up carries both.
-    expect(taskTotal(host).textContent).toBe('30m');
+    expect(taskTotal(host).textContent).toBe('2 active');
+    expect(accessibleName(taskTotal(host))).toContain('2 running tasks');
     taskTotal(host).click();
-    // The list has the room the rail has not, so its own numbers keep the ordinary space and say
-    // what the day added; the rail stays a plain amount.
     expect(dayHeadings(harness.layout)).toEqual([['Today', '+1h 30m']]);
-
     harness.advance(2 * MINUTE);
     harness.clock.tick();
-
-    // Two minutes on the task, four on the day, because both timers kept counting.
-    expect(taskTotal(host).textContent).toBe('32m');
     expect(dayHeadings(harness.layout)).toEqual([['Today', '+1h 34m']]);
+    expect(accessibleName(toggle(host))).toBe('Pause Review PR');
+    toggle(host).click();
+    await flushMicrotasks();
+    expect(await harness.read()).toContain('  - 2026-09-18T13:05:32+03:00 →\n');
+    expect(accessibleName(toggle(host))).toBe('Pause Write report');
+    expect(taskTotal(host).textContent).toBe(`1h${THIN}2m`);
   });
 
   it('opens and closes the tracked list from the number', async () => {

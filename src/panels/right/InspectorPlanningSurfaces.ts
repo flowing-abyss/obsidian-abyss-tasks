@@ -15,9 +15,9 @@ import {
   durationMinutes,
   localDate,
   localTime,
+  ownTimerRunning,
   recurrenceLabel,
   sameTaskNodeRef,
-  subtreeRunning,
   type DurationMinutes,
   type LocalDate,
   type PlanningTarget,
@@ -1791,8 +1791,7 @@ export class InspectorPlanningSurfaces {
 
   /**
    * Start or pause the timer on the node the menu belongs to, which is the task or the sub-task
-   * the inspector is showing. A finished node is refused unless something under it is still
-   * running, which is the one case that still needs a way to stop.
+   * the inspector is showing. A finished node can still pause an entry it already owns.
    *
    * There is no forecast guard here, unlike the card menus: the inspector selection is a node the
    * index holds, never a projected calendar occurrence, so every node reaching this menu has a
@@ -1801,17 +1800,17 @@ export class InspectorPlanningSurfaces {
   #addTrackingMenuItem(menu: HTMLElement, task: TaskLike): void {
     const tracking = this.#timeTracking;
     if (tracking === undefined) return;
-    const running = subtreeRunning(task);
+    const running = ownTimerRunning(task);
     if (!running && (task.status === 'done' || task.status === 'cancelled')) return;
+    const target = this.#host.trackingNode()?.ref ?? taskNodeRef(task);
     this.#createContextMenuItem(
       menu,
       'abyss-context-item',
       running ? 'Pause tracking' : 'Start tracking',
       () => {
         this.#removeAnchoredSurface(menu);
-        const target = this.#host.trackingNode()?.ref ?? taskNodeRef(task);
         runAsyncAction(
-          running ? tracking.actions.pause() : tracking.actions.start(target),
+          running ? tracking.actions.pause(target) : tracking.actions.start(target),
           'Could not change time tracking',
         );
       },

@@ -1602,7 +1602,10 @@ describe('tracking a selected sub-task', () => {
 
     expect(selectedTitles(harness)).toEqual(['Current', 'Child']);
     expect(badge(harness.el).classList.contains('is-tracking')).toBe(true);
-    expect(harness.tasks.queries.activeEntries().map((entry) => entry.title)).toEqual(['Child']);
+    expect(harness.tasks.queries.activeEntries().map((entry) => entry.title)).toEqual([
+      'Current',
+      'Child',
+    ]);
   });
 
   it('keeps the sub-task selected when its own badge pauses the timer', async () => {
@@ -1616,7 +1619,7 @@ describe('tracking a selected sub-task', () => {
 
     expect(selectedTitles(harness)).toEqual(['Current', 'Child']);
     expect(badge(harness.el).classList.contains('is-tracking')).toBe(false);
-    expect(harness.tasks.queries.activeEntries()).toEqual([]);
+    expect(harness.tasks.queries.activeEntries().map((entry) => entry.title)).toEqual(['Current']);
   });
 
   it('keeps the sub-task selected when a pause runs from outside the inspector', async () => {

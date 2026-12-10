@@ -7,8 +7,8 @@ import type { PropertyFilter } from '../settings/types';
 import type { StatusRegistry } from '../status/StatusRegistry';
 import {
   localDate,
+  ownTimerRunning,
   shiftLocalDate,
-  subtreeRunning,
   type LocalDate,
   type TaskNodeRef,
   type TaskPriority,
@@ -265,7 +265,7 @@ function addTrackingMenuItem(menu: Menu, options: TaskContextMenuOptions): void 
   const tracking = options.timeTracking;
   const target = options.target;
   if (tracking === undefined || target === undefined) return;
-  const running = subtreeRunning(task);
+  const running = ownTimerRunning(task);
   if (!running && (task.status === 'done' || task.status === 'cancelled')) return;
   menu.addItem((item) =>
     item
@@ -274,7 +274,7 @@ function addTrackingMenuItem(menu: Menu, options: TaskContextMenuOptions): void 
       .setSection('tracking')
       .onClick(() => {
         runAsyncAction(
-          running ? tracking.actions.pause() : tracking.actions.start(target),
+          running ? tracking.actions.pause(target) : tracking.actions.start(target),
           'Could not change time tracking',
         );
       }),

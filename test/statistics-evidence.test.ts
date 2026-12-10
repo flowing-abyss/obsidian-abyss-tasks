@@ -340,7 +340,7 @@ it('keeps full session timing separate from clipped contributions and running ar
           closed('2026-10-03T23:50Z', '2026-10-04T00:20Z'),
           {
             state: 'running',
-            startMs: Date.parse('2026-10-04T10:10Z'),
+            startMs: Date.parse('2026-10-03T08:30Z'),
             relativeLine: 2,
             originalMarkdown: 'running',
           },
@@ -389,12 +389,13 @@ it('keeps full session timing separate from clipped contributions and running ar
   );
   expect(running.textContent).toContain('Running session');
   expect(running.textContent).toContain('Through');
+  expect(running.textContent).toContain('26h');
   expect(running.textContent).toContain(
     new Date('2026-10-04T10:30Z').toLocaleString('en', { timeZoneName: 'short' }),
   );
   expect(running.textContent).not.toContain('Full session');
   expect(running.textContent).toContain(
-    new Date('2026-10-04T10:10Z').toLocaleString('en', { timeZoneName: 'short' }),
+    new Date('2026-10-03T08:30Z').toLocaleString('en', { timeZoneName: 'short' }),
   );
   expect(future.textContent).toContain('Through');
   expect(future.textContent).not.toContain('Full session');
@@ -403,7 +404,7 @@ it('keeps full session timing separate from clipped contributions and running ar
     new Date('2026-10-04T11:00Z').toLocaleString('en', { timeZoneName: 'short' }),
   );
   for (const [index, row] of rows.entries()) {
-    expect(row.textContent).toContain(`${index === 2 ? 90 : 20} recorded minutes`);
+    expect(row.textContent).toContain(`${[20, 630, 90][index]} recorded minutes`);
     row.querySelector('button')?.click();
   }
   expect(openSource.mock.calls).toEqual([

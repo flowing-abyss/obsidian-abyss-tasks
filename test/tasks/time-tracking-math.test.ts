@@ -412,8 +412,8 @@ describe('groupTrackedDays', () => {
     const today = expectDefined(days[0]);
     expect(today.openStartsMs).toEqual([first, second]);
     expect(today.rows.map((row) => [row.entryOfRecord.title, row.openStartsMs])).toEqual([
-      ['Write report', [first]],
       ['Review PR', [second]],
+      ['Write report', [first]],
     ]);
   });
 
