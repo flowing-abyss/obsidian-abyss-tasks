@@ -1,4 +1,4 @@
 declare module 'abyss-rules-worker' {
-  const source: string;
+  const source: () => string;
   export default source;
 }

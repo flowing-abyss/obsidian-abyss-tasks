@@ -49,6 +49,7 @@ describe('README', () => {
       '@tanstack/charts',
       'ai',
       'chrono-node',
+      'fflate',
       'jose',
       'minisearch',
       'rrule',

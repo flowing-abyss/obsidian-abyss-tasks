@@ -23,7 +23,7 @@ export default defineConfig({
           target: 'es2021',
           write: false,
         });
-        return `export default ${JSON.stringify(result.outputFiles[0]?.text)}`;
+        return `export default () => ${JSON.stringify(result.outputFiles[0]?.text)}`;
       },
     },
   ],

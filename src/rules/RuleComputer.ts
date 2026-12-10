@@ -23,7 +23,7 @@ export function createRuleComputer(owner: Window): RuleCompute {
     signal.throwIfAborted();
     if (!background) return runRuleWork(mode, input);
     const url = realm.URL.createObjectURL(
-      new realm.Blob([workerSource], { type: 'text/javascript' }),
+      new realm.Blob([workerSource()], { type: 'text/javascript' }),
     );
     let worker: Worker | undefined, timeout: number | undefined;
     const cancel = new AbortController();

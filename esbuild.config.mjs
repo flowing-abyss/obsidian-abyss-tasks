@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { builtinModules, createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateRawSync } from 'node:zlib';
 import process from 'process';
 
 // Build and release verification share this measured artifact budget.
@@ -38,6 +39,7 @@ const thirdPartyNotices = combineNotices([
   dependencyNotice('tslib', chartsRequire.resolve('tslib'), 'LICENSE.txt'),
   dependencyNotice('internmap', arrayRequire.resolve('internmap'), 'LICENSE'),
   dependencyNotice('minisearch', fileURLToPath(import.meta.resolve('minisearch')), 'LICENSE.txt'),
+  dependencyNotice('fflate', fileURLToPath(import.meta.resolve('fflate')), 'LICENSE'),
   dependencyNotice(
     'chrono-node',
     fileURLToPath(import.meta.resolve('chrono-node/ru')),
@@ -145,8 +147,15 @@ const taskSearchWorkerPlugin = {
         mangleProps: prod ? /_abyssPrivate$/ : undefined,
       });
       const source = `/* ${name} */` + worker.outputFiles[0].text;
+      const packed = prod
+        ? `${name}:deflate:${deflateRawSync(source, { level: 9 }).toString('base64')}`
+        : undefined;
       return {
-        contents: 'export default ' + JSON.stringify(source),
+        contents:
+          packed === undefined
+            ? `export default () => ${JSON.stringify(source)}`
+            : `import { embeddedWorkerSource } from './src/embeddedWorkerSource'; export default embeddedWorkerSource(${JSON.stringify(packed)});`,
+        resolveDir: process.cwd(),
         loader: 'js',
         watchFiles: Object.keys(worker.metafile.inputs).map((file) => path.resolve(file)),
       };

@@ -3,6 +3,7 @@ import * as obsidian from 'obsidian';
 import { Platform } from 'obsidian';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { embeddedWorkerSource } from '../src/embeddedWorkerSource';
 import type TaskCalendarPlugin from '../src/main';
 import { appWithFiles, expectDefined, useRealMoment } from './helpers';
 import { CHILD_PROCESS_TIMEOUT_MS, TYPESCRIPT_PROGRAM_TIMEOUT_MS } from './support/timeouts';
@@ -287,9 +288,9 @@ function embeddedSearchWorker(code: string): string {
       token.type === tokTypes.string &&
       'value' in token &&
       typeof token.value === 'string' &&
-      token.value.startsWith('/* abyss-task-search-worker */')
+      token.value.startsWith('abyss-task-search-worker:deflate:')
     ) {
-      return token.value;
+      return embeddedWorkerSource(token.value)();
     }
   }
   throw new Error('Production main.js is missing the embedded search worker');
@@ -349,6 +350,7 @@ describe('production JavaScript artifact', () => {
       'node_modules/.pnpm/tslib@2.9.1/node_modules/tslib/LICENSE.txt',
       'node_modules/.pnpm/internmap@2.0.3/node_modules/internmap/LICENSE',
       'node_modules/minisearch/LICENSE.txt',
+      'node_modules/fflate/LICENSE',
       'node_modules/chrono-node/LICENSE.txt',
       'node_modules/jose/LICENSE.md',
       'node_modules/rrule/LICENCE',
@@ -379,6 +381,7 @@ describe('production JavaScript artifact', () => {
       'tslib@2.9.1',
       'internmap@2.0.3',
       'minisearch@7.2.0',
+      'fflate@0.8.4',
       'chrono-node@2.10.3',
       'jose@6.2.19',
       'rrule@2.8.1',
