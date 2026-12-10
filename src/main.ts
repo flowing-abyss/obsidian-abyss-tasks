@@ -447,6 +447,7 @@ export default class TaskCalendarPlugin extends Plugin {
       store,
       ...this.taskIndex.ruleSources(),
       ready: () => reads.capture().lifecycle === 'ready',
+      complete: () => reads.coverage().type === 'ok',
       settled: (path) => reads.coverage({ path }).type === 'ok',
       resolve: (target, from) => this.app.metadataCache.getFirstLinkpathDest(target, from)?.path,
       statuses: () => this.ruleStatuses(),

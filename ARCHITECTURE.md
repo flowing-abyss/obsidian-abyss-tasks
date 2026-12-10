@@ -113,6 +113,8 @@ configured statuses. It returns matching evidence, skipped actions and proposed 
 with their original and requested values. Preview and reconciliation can apply those
 changes to a copy of the facts. Regex and nested relation conditions run in a cancellable worker.
 Within one projected state, repeated relation paths share the matched occurrence and its text evidence.
+When simulated text changes introduce note links, the planner asks the host to resolve those
+destinations from their source files before checking for cycles.
 [Language tests](test/rules-language.test.ts) · [Examples](test/rules-examples.test.ts)
 
 [RuleTaskWriter](src/rules/RuleTaskWriter.ts) resolves the exact occurrence and compares its current field with the evaluator's before value. Text, tag and planning edits use a one-shot prepared Markdown edit. The repository checks the rule and its related observations inside the file transform. Status uses the strict status command, including its dependency, recurrence and timer behavior. Conditional timer starts and stops share the manual tracking queue. A start checks for other timers again at commit. A stop closes only the matched occurrence's entries. Before archiving, the writer awaits a durable pending marker. It retains that marker if the copy or removal is uncertain. Source removal checks the rule again and requires the destination copy to remain current. [Markdown and queue tests](test/rules-markdown.test.ts)
@@ -120,15 +122,17 @@ Within one projected state, repeated relation paths share the matched occurrence
 [RulesRuntime](src/rules/RulesRuntime.ts) waits for the index to finish its initial scan. With enabled
 rules it projects accepted tasks, their relatives and dependency IDs. An accepted edit queues the
 affected component. Startup catch-up and Run all stream batches to a dedicated worker. Small edits
-use the same evaluator locally unless they require regex. A local day change rechecks rules that use
+use the same evaluator locally for simple conditions. A local day change rechecks rules that use
 today. The runtime checks source health and rule eligibility again when committing each write.
+Starting a timer, setting a status and evaluating blockers require a complete vault read. When
+an unread source becomes available, Rules reconsiders those operations across the vault.
 Conflicting desired values stay untouched. Each confirmed rule/target pair increments its counter
 once per reconciliation pass. Task data and worker results live in memory.
 
 [RulesStore](src/rules/RuleStore.ts) serializes writes to `automation.json` and verifies the previous
 contents. A manually edited enabled rule pauses while its conditions or actions change. Closing a
-valid draft resumes it. A pending archive records the source, destination and operation token so
-reloading after an uncertain copy cannot append the same task again.
+valid draft resumes it. A pending archive records the source, destination and operation token.
+Every archive rule holds that source file until the user inspects an uncertain copy and resumes it.
 
 The [Rules surface](src/panels/rules/RulesSurface.ts) owns the list, open editor and its edit lease.
 The right pane builds one synthetic task family from the draft and previews it with the same

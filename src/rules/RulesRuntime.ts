@@ -8,7 +8,7 @@ import type { RuleFact, RuleLinkResolver } from './ruleFacts';
 import type { StoredRule } from './ruleFile';
 import { planWithRecovery } from './rulePlanRecovery';
 import type { RulePlanInput } from './ruleReconciliation';
-import type { RuleIntent, RuleStatusCatalog } from './ruleSchema';
+import type { RuleCondition, RuleDefinition, RuleIntent, RuleStatusCatalog } from './ruleSchema';
 import { ruleUsesToday, validateRule } from './ruleValidation';
 
 interface RuntimePorts {
@@ -17,6 +17,7 @@ interface RuntimePorts {
   roots(path: string): readonly TaskSnapshot[];
   settled(path: string): boolean;
   ready(): boolean;
+  complete(): boolean;
   resolve: RuleLinkResolver;
   statuses(): RuleStatusCatalog;
   today(): string;
@@ -74,6 +75,26 @@ function activeEntries(ports: RuntimePorts): StoredRule[] {
       validateRule(r.definition, statuses).length === 0,
   );
 }
+function usesVaultCondition(node: RuleCondition): boolean {
+  if (node.kind === 'group') return node.children.some(usesVaultCondition);
+  if (node.kind === 'predicate') return node.field === 'blocking';
+  return (
+    node.relation === 'blockers' ||
+    node.relation === 'dependents' ||
+    (node.where !== undefined && usesVaultCondition(node.where))
+  );
+}
+function needsCompleteRead(rule: RuleDefinition): boolean {
+  return (
+    usesVaultCondition(rule.when) ||
+    rule.then.some(
+      (a) =>
+        a.kind === 'startTimer' ||
+        a.kind === 'setStatus' ||
+        (a.kind === 'setDate' && a.source.source === 'latestBlockerDue'),
+    )
+  );
+}
 function tally(wave: Wave, intent: RuleIntent, occurrence: string): void {
   const keys = wave.counts.get(intent.ruleId) ?? new Set<string>();
   keys.add(occurrence);
@@ -85,6 +106,8 @@ export class RulesRuntime {
   private readonly index: RuleFactIndex;
   private readonly dirty = new Map<string, boolean>();
   private readonly archiveTokens = new Set<string>();
+  private globalReads = new Set<string>();
+  private awaitingCoverage = false;
   private readonly retryPaths = new Set<string>();
   private readonly versions = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
@@ -136,6 +159,9 @@ export class RulesRuntime {
       this.epoch++;
       this.controller?.abort();
       this.active = activeEntries(this.ports);
+      this.globalReads = new Set(
+        this.active.filter((r) => needsCompleteRead(r.definition)).map((r) => r.definition.id),
+      );
       this.full = this.active.length > 0;
       if (!this.full) {
         this.index.clear();
@@ -213,6 +239,10 @@ export class RulesRuntime {
     );
   }
   private schedule(): void {
+    if (this.awaitingCoverage && !this.disposed && this.ports.complete()) {
+      this.full = true;
+      this.awaitingCoverage = false;
+    }
     if (
       this.work !== undefined ||
       !this.eligible() ||
@@ -338,7 +368,9 @@ export class RulesRuntime {
       return;
     }
     this.day = this.ports.today();
-    const rules = activeEntries(this.ports).map((r) => r.definition);
+    const rules = activeEntries(this.ports)
+      .map((r) => r.definition)
+      .filter((r) => this.canRead(r.id));
     if (rules.length === 0) return;
     const input: RulePlanInput = {
       facts,
@@ -350,6 +382,8 @@ export class RulesRuntime {
     };
     const plan = await planWithRecovery(input, {
       compute: this.ports.compute,
+      resolve: this.ports.resolve,
+      yield: (active) => this.ports.yield(active),
       full,
       signal,
       failed: wave.failed,
@@ -366,6 +400,12 @@ export class RulesRuntime {
   private requeue(facts: readonly RuleFact[]): void {
     // Force reevaluation even when a plan was displaced by an accepted change in another component.
     for (const f of facts) this.retrySubjects.add(f.id);
+  }
+  private canRead(ruleId: string): boolean {
+    if (!this.globalReads.has(ruleId) || this.ports.complete()) return true;
+    // A previously empty source may contain a new blocker ID or an open timer.
+    this.awaitingCoverage = true;
+    return false;
   }
   private readonly retrySubjects = new Set<string>();
   private group(
@@ -475,7 +515,9 @@ export class RulesRuntime {
     if (!canAttempt(wave, intent, occurrence)) return false;
     const journal = this.archiveJournal(entry, target);
     const guard = (): boolean =>
-      this.current(ctx, group, journal.destination) && target.filePath !== journal.destination;
+      this.canRead(intent.ruleId) &&
+      this.current(ctx, group, journal.destination) &&
+      target.filePath !== journal.destination;
     const comment =
       intent.field === 'comment' ? this.index.comment(target, intent.commentId) : undefined;
     const outcome = await this.ports.write(intent, ref, comment, guard, journal).finally(() => {

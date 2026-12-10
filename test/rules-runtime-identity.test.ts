@@ -45,6 +45,7 @@ async function fixture(
     write,
     settled: (p) => h.reads.coverage({ path: p }).type === 'ok',
     ready: () => true,
+    complete: () => h.reads.coverage().type === 'ok',
     resolve: () => undefined,
     statuses: () => exampleRuleStatuses,
     today: () => '2026-12-10',
@@ -166,8 +167,10 @@ it('holds a source with an interrupted copy across a cold start and an overlappi
   expect(f.store.state.rules.map((r) => r.runCount)).toEqual([0, 1]);
   expect((await f.runtime.runAll()).changed).toBe(0);
   await expect(f.store.removeRule(definition.id, 1)).rejects.toThrow(/archive/iu);
+  await f.h.external(path, '# Archive copy inspected\n');
   await f.runtime.resumeArchive(definition.id, 'interrupted', 1);
   await f.store.removeRule(definition.id, 1);
+  expect((await f.h.read(archive)).split(row)).toHaveLength(2);
 });
 
 it('rechecks collateral conditions on another root in the edited file', async () => {

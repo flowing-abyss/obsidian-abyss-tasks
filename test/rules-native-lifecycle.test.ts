@@ -29,6 +29,7 @@ it('exercises the native lifecycle protocol against checked Markdown commands an
     ...h.index.ruleSources(),
     store,
     ready: () => true,
+    complete: () => h.reads.coverage().type === 'ok',
     settled: (p) => h.reads.coverage({ path: p }).type === 'ok',
     today: () => '2026-12-10',
     statuses: () => exampleRuleStatuses,

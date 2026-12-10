@@ -7,7 +7,7 @@ import { ruleExamples } from '../src/rules/ruleExamples';
 import { exampleRuleStatuses, type RuleDefinition } from '../src/rules/ruleSchema';
 import { validateRule } from '../src/rules/ruleValidation';
 import { runRuleWork } from '../src/rules/ruleWork';
-import { expectDefined } from './helpers';
+import { deferred, expectDefined, flushMicrotasks } from './helpers';
 import { publicApiHarness } from './support/publicApiHarness';
 
 const cleanup: Array<() => void> = [];
@@ -45,6 +45,7 @@ async function fixture(files: Record<string, string>, initialReady = true) {
     roots: (path) => h.index.list({ filePath: path }),
     settled: (path) => h.reads.coverage({ path }).type === 'ok',
     ready: () => ready,
+    complete: () => h.reads.coverage().type === 'ok',
     resolve,
     statuses: () => exampleRuleStatuses,
     today: () => '2026-12-10',
@@ -213,6 +214,70 @@ it('discards a scheduled write when another file introduces a duplicate blocker 
   await f.runtime.idle();
   expect(oldOutcomes).toEqual(['stale']);
   expect(await f.h.read('Build.md')).toBe('- [ ] Implement ⛔ plan');
+});
+
+it('waits for complete timer and dependency evidence while independent tag rules keep running', async () => {
+  const f = await fixture(
+    {
+      'Work.md': '- [/] Work',
+      'Build.md': '- [ ] Build ⛔ plan',
+      'Plan.md': '- [ ] Design 🆔 plan 📅 2026-12-12',
+      'Read.md': '- [ ] прочитать книгу',
+      'Pending.md': '',
+    },
+    false,
+  );
+  for (const i of [0, 2, 13]) await f.enable(expectDefined(ruleExamples[i]));
+  const file = expectDefined(f.h.app.vault.getFileByPath('Pending.md'));
+  f.h.index.installCommittedContent(file.path, '');
+  const acquired = deferred<string>();
+  const read = vi.spyOn(f.h.app.vault, 'read').mockImplementationOnce(() => acquired.promise);
+  f.h.app.metadataCache.trigger('changed', file, 'awaiting verification', {});
+  expect(f.h.reads.coverage().type).toBe('error');
+  f.makeReady();
+  try {
+    await f.runtime.idle();
+    expect(await f.h.read('Work.md')).toBe('- [/] Work');
+    expect(await f.h.read('Build.md')).toBe('- [ ] Build ⛔ plan');
+    expect(await f.h.read('Read.md')).toContain('#category/reading');
+  } finally {
+    acquired.resolve('');
+    await flushMicrotasks();
+    read.mockRestore();
+  }
+  await f.runtime.idle();
+  expect(f.h.reads.coverage().type).toBe('ok');
+  expect(await f.h.read('Work.md')).toContain('→');
+  expect(await f.h.read('Build.md')).toContain('🛫 2026-12-13');
+});
+
+it('rechecks global dependency evidence inside the checked Markdown write', async () => {
+  const f = await fixture({
+    'Plan.md': '- [ ] Design 🆔 plan 📅 2026-12-12',
+    'Build.md': '- [ ] Build ⛔ plan',
+    'Pending.md': '',
+  });
+  const file = expectDefined(f.h.app.vault.getFileByPath('Pending.md'));
+  f.h.index.installCommittedContent(file.path, '');
+  const acquired = deferred<string>();
+  const process = f.h.app.vault.process.bind(f.h.app.vault);
+  const write = vi.spyOn(f.h.app.vault, 'process').mockImplementationOnce(async (target, edit) => {
+    vi.spyOn(f.h.app.vault, 'read').mockImplementationOnce(() => acquired.promise);
+    f.h.app.metadataCache.trigger('changed', file, 'awaiting verification', {});
+    return process(target, edit);
+  });
+  try {
+    await f.enable(expectDefined(ruleExamples[13]));
+    await f.runtime.idle();
+    expect(write).toHaveBeenCalled();
+    expect(await f.h.read('Build.md')).toBe('- [ ] Build ⛔ plan');
+  } finally {
+    acquired.resolve('');
+    await flushMicrotasks();
+    vi.restoreAllMocks();
+  }
+  await f.runtime.idle();
+  expect(await f.h.read('Build.md')).toContain('🛫 2026-12-13');
 });
 it('reconsiders disconnected candidates when a manual or synced edit releases the only timer', async () => {
   const f = await fixture({
