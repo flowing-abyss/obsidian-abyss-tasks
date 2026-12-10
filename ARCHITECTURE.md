@@ -111,7 +111,8 @@ resolver. Separate host maps retain the source-bound task and comment references
 The [evaluator](src/rules/ruleEvaluation.ts) accepts these facts, a civil date and the
 configured statuses. It returns matching evidence, skipped actions and proposed changes
 with their original and requested values. Preview and reconciliation can apply those
-changes to a copy of the facts. Arbitrary regex matching requires the worker path.
+changes to a copy of the facts. Regex and nested relation conditions run in a cancellable worker.
+Within one projected state, repeated relation paths share the matched occurrence and its text evidence.
 [Language tests](test/rules-language.test.ts) · [Examples](test/rules-examples.test.ts)
 
 [RuleTaskWriter](src/rules/RuleTaskWriter.ts) resolves the exact occurrence and compares its current field with the evaluator's before value. Text, tag and planning edits use a one-shot prepared Markdown edit. The repository checks the rule and its related observations inside the file transform. Status uses the strict status command, including its dependency, recurrence and timer behavior. Conditional timer starts and stops share the manual tracking queue. A start checks for other timers again at commit. A stop closes only the matched occurrence's entries. Before archiving, the writer awaits a durable pending marker. It retains that marker if the copy or removal is uncertain. Source removal checks the rule again and requires the destination copy to remain current. [Markdown and queue tests](test/rules-markdown.test.ts)

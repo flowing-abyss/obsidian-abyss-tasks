@@ -1,7 +1,7 @@
 import { sameTag } from '../markdown/tagSyntax';
 import { isTrackingComplete } from '../tasks/domain/timeTracking';
 import { ruleStatus, type RuleFact, type RuleWorld } from './ruleFacts';
-import { matchCondition, type Match } from './ruleMatching';
+import { matchCondition, type Match, type RelatedMatches } from './ruleMatching';
 import { related, resolveRuleDate } from './ruleRelations';
 import type {
   RuleAction,
@@ -249,7 +249,7 @@ export function evaluateRule(
   rule: RuleDefinition,
   world: RuleWorld,
   taskId: string,
-  preview = false,
+  options: boolean | { relatedMatches: RelatedMatches } = false,
 ): RuleEvaluation {
   const source = world.facts.get(taskId);
   if (source === undefined)
@@ -259,9 +259,14 @@ export function evaluateRule(
       evidence: [],
       skipped: [{ path: taskId, message: 'The task is unavailable.' }],
     };
-  const match = matchCondition(rule.when, source, world);
+  const match = matchCondition(
+    rule.when,
+    source,
+    world,
+    typeof options === 'object' ? options.relatedMatches : undefined,
+  );
   const ctx: Context = {
-    preview,
+    preview: options === true,
     world,
     rule,
     source,

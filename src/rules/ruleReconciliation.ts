@@ -1,5 +1,6 @@
 import { evaluateRule } from './ruleEvaluation';
 import { createRuleWorld, type RuleFact, type RuleWorld } from './ruleFacts';
+import type { RelatedMatches } from './ruleMatching';
 import type { RuleDefinition, RuleIntent, RuleStatusCatalog } from './ruleSchema';
 import { applyRuleIntents } from './ruleSimulation';
 
@@ -119,9 +120,10 @@ function* candidateIntents(
   rules: readonly RuleDefinition[],
   issues: Map<string, string>,
 ): Iterable<RuleIntent> {
+  const relatedMatches: RelatedMatches = new Map();
   for (const id of subjects) {
     for (const rule of rules) {
-      const result = evaluateRule(rule, world, id);
+      const result = evaluateRule(rule, world, id, { relatedMatches });
       const skipped = result.skipped[0];
       if (skipped !== undefined && !issues.has(rule.id)) issues.set(rule.id, skipped.message);
       yield* netChanges(result.intents);

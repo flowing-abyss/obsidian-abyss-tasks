@@ -319,8 +319,14 @@ export function rulePredicates(
   if (condition.kind === 'group') return condition.children.flatMap(rulePredicates);
   return condition.where !== undefined ? rulePredicates(condition.where) : [];
 }
+function requiresWorker(node: RuleCondition, inRelation: boolean): boolean {
+  if (node.kind === 'predicate') return node.op === 'regex';
+  if (node.kind === 'group')
+    return node.children.some((child) => requiresWorker(child, inRelation));
+  return inRelation || (node.where !== undefined && requiresWorker(node.where, true));
+}
 export function ruleRequiresWorker(rule: RuleDefinition): boolean {
-  return rulePredicates(rule.when).some((p) => p.op === 'regex');
+  return requiresWorker(rule.when, false);
 }
 export function ruleUsesToday(rule: RuleDefinition): boolean {
   return (

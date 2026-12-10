@@ -24,11 +24,17 @@ function collective(mode: 'all' | 'any' | 'none', values: readonly Match[]): Mat
   if (decisive) value = any;
   else if (values.some((v) => v.value === null)) value = null;
   if (value !== true) return empty(value);
-  return {
-    value,
-    evidence: values.flatMap((v) => v.evidence),
-    hits: values.flatMap((v) => v.hits),
-  };
+  return positiveMatch(values);
+}
+function positiveMatch(values: readonly Match[]): Match {
+  if (values.length === 1) return values[0] ?? empty(true);
+  const evidence = new Set<RuleEvidence>(),
+    hits = new Set<TextHit>();
+  for (const match of values) {
+    for (const item of match.evidence) evidence.add(item);
+    for (const hit of match.hits) hits.add(hit);
+  }
+  return { value: true, evidence: [...evidence], hits: [...hits] };
 }
 function matchText(p: TextTest, f: RuleFact): Match {
   const hits = textHits(p, f);
@@ -179,17 +185,42 @@ function predicate(p: RulePredicate, f: RuleFact, w: RuleWorld): Match {
   if (value !== true) return empty(value);
   return { value, evidence: [{ conditionId: p.id, targetId: f.id, field: p.field }], hits: [] };
 }
-export function matchCondition(node: RuleCondition, f: RuleFact, w: RuleWorld): Match {
+/** Evaluations in one immutable world share matches reached by multiple relation paths. */
+export type RelatedMatches = Map<RuleCondition, Map<RuleFact, Match>>;
+function relatedMatch(
+  node: RuleCondition,
+  f: RuleFact,
+  w: RuleWorld,
+  cache: RelatedMatches,
+): Match {
+  let matches = cache.get(node);
+  if (matches === undefined) {
+    matches = new Map();
+    cache.set(node, matches);
+  }
+  const previous = matches.get(f);
+  if (previous !== undefined) return previous;
+  const result = matchCondition(node, f, w, cache);
+  matches.set(f, result);
+  return result;
+}
+export function matchCondition(
+  node: RuleCondition,
+  f: RuleFact,
+  w: RuleWorld,
+  cache?: RelatedMatches,
+): Match {
   if (node.kind === 'predicate') return predicate(node, f, w);
   if (node.kind === 'group')
     return collective(
       node.match,
-      node.children.map((c) => matchCondition(c, f, w)),
+      node.children.map((c) => matchCondition(c, f, w, cache)),
     );
   const relations = related(w, f, node.relation);
-  const inner = node.where;
+  const inner = node.where,
+    shared = cache ?? new Map<RuleCondition, Map<RuleFact, Match>>();
   const results = relations.nodes.map((item) =>
-    inner !== undefined ? matchCondition(inner, item, w) : empty(true),
+    inner !== undefined ? relatedMatch(inner, item, w, shared) : empty(true),
   );
   if (relations.unknown) results.push(empty(null));
   return collective(node.quantifier, results);
