@@ -50,6 +50,7 @@ import type {
   TaskSourceCopyEvidence,
 } from '../../application/TaskSourceCopyApi';
 import type { TaskStrictWriteContext } from '../../application/TaskStatusMutationApi';
+import type { TaskWriteCheck } from '../../application/TaskWriteCheck';
 import type {
   ArchiveRecovery,
   MoveRecovery,
@@ -3282,7 +3283,7 @@ export class ObsidianTaskRepository implements TaskRepository {
   private preparedRootContent_abyssPrivate(
     prepared: {
       readonly basis: PreparedRootBasis;
-      readonly current?: (() => boolean) | undefined;
+      readonly current?: TaskWriteCheck | undefined;
       readonly candidate: string;
       readonly after: TaskSnapshot | null;
       readonly nodeMap: readonly TaskNodeLineMapping[] | undefined;
@@ -3322,6 +3323,14 @@ export class ObsidianTaskRepository implements TaskRepository {
     };
     transaction.result = result;
     if (!result.changed) return content;
+    prepared.current?.candidate?.(
+      () =>
+        this.state_abyssPrivate?.retainsCommittedSource?.(
+          basis.root.ref.filePath,
+          basis.file,
+          candidate,
+        ) === true,
+    );
     transaction.rollbackBasis = this.captureRollbackBasis_abyssPrivate(
       basis.root.ref.filePath,
       content,
@@ -3348,7 +3357,7 @@ export class ObsidianTaskRepository implements TaskRepository {
       readonly content: string;
       readonly after: TaskSnapshot | null;
       readonly nodeMap: readonly TaskNodeLineMapping[] | undefined;
-      readonly current?: (() => boolean) | undefined;
+      readonly current?: TaskWriteCheck | undefined;
     },
   ): Promise<TaskRepositoryResult> {
     const { content, after, nodeMap } = candidate;

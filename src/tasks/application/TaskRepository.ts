@@ -44,6 +44,7 @@ import type {
   TaskSourceCopyEvidence,
 } from './TaskSourceCopyApi';
 import type { TaskStrictStatusFailure, TaskStrictStatusGuard } from './TaskStatusMutationApi';
+import type { TaskWriteCheck } from './TaskWriteCheck';
 
 type AddSubtaskLifecycle =
   | { readonly today: LocalDate; readonly addCreatedDate: true }
@@ -316,7 +317,7 @@ export type TaskPreparedRootEdit =
           }
         | undefined;
       refresh(current: TaskSnapshot): Promise<TaskPreparedRootEdit | TaskEditRefreshUnavailable>;
-      commit(current?: () => boolean): Promise<TaskRepositoryResult>;
+      commit(current?: TaskWriteCheck): Promise<TaskRepositoryResult>;
     }
   | { readonly type: 'invalid'; readonly result: TaskRepositoryResult };
 

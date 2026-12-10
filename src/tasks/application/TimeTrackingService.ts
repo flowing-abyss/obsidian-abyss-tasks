@@ -25,6 +25,7 @@ import type {
 import type { TaskDiagnosticSink } from './TaskDependencyService';
 import type { TaskEditCommand, TaskPreparedRootEdit } from './TaskRepository';
 import type { CompletionFollowUpDetails } from './TaskStatusMutationApi';
+import { type TaskWriteCheck, withTaskWriteCheck } from './TaskWriteCheck';
 
 /** A session shorter than this leaves no trace, so a mistaken start costs the note nothing. */
 export { MINIMUM_TRACKED_MS } from '../domain/timeTracking';
@@ -56,9 +57,9 @@ export interface TimeTrackingDependencies {
 
 type NodePath = readonly number[];
 interface OwnedTrackingPorts {
-  current(): boolean;
+  readonly current: TaskWriteCheck;
   prepare(root: TaskSnapshot): Promise<TaskPreparedRootEdit | undefined>;
-  finish(plan: TaskPreparedRootEdit, current: () => boolean): Promise<TaskCommandResult>;
+  finish(plan: TaskPreparedRootEdit, current: TaskWriteCheck): Promise<TaskCommandResult>;
 }
 function closeOwnedEntries(
   initial: TaskPreparedRootEdit,
@@ -330,7 +331,10 @@ export class TimeTrackingService {
         ? plan.append({ type: 'add-time-entry', parent, stamp: reading.atom })
         : closeOwnedEntries(plan, path, entries, reading);
     }
-    return await ports.finish(plan, () => ports.current() && (!running || idle()));
+    return await ports.finish(
+      plan,
+      withTaskWriteCheck(ports.current, () => !running || idle()),
+    );
   }
 
   stopAll(reading: ClockReading): Promise<TaskCommandResult> {

@@ -28,6 +28,7 @@ interface LeaseSource {
   readonly content: string;
 }
 interface LeasePorts {
+  candidate?(current: TaskStrictWriteContext, content: string): void;
   readonly state: TaskIntegrationReadState;
   readonly source: (path: string) => LeaseSource | undefined;
   readonly permitted: (source: TaskSourceMetadata) => boolean;
@@ -180,6 +181,7 @@ export class TaskStatusReadLeaseOwner implements TaskStatusReadLease {
       expectCommit: (current, content, effects) => {
         const reason = this.check_abyssPrivate(root, target, current);
         if (reason !== undefined) throw new Error('Rejected strict candidate');
+        this.ports_abyssPrivate.candidate?.(current, content);
         this.pending_abyssPrivate = { current, content, effects };
         return this.confirmation_abyssPrivate(effects);
       },

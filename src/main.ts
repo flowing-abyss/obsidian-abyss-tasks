@@ -469,7 +469,7 @@ export default class TaskCalendarPlugin extends Plugin {
     reads.activateOccurrences();
     const sub = reads.subscribe((event) => {
       if (event.type === 'accepted') {
-        runtime.changed(event.change.paths);
+        runtime.accepted(event.change);
         for (const path of event.change.paths) runtime.linkChanged(path);
       } else if (event.type === 'health') {
         runtime.sourceHealth(event.change.filePath, event.change.phase);
@@ -479,7 +479,7 @@ export default class TaskCalendarPlugin extends Plugin {
     this.register(sub.unsubscribe);
     this.registerEvent(
       this.app.metadataCache.on('resolve', (file) => {
-        runtime.linkChanged(file.path);
+        runtime.linkResolved(file.path);
       }),
     );
     this.registerEvent(

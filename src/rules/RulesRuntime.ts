@@ -1,13 +1,15 @@
-import type { TaskSnapshot } from '../tasks';
+import type { TaskAcceptedOccurrenceChange, TaskSnapshot } from '../tasks';
 import type { RuleCompute } from './RuleComputer';
 import { RuleFactIndex } from './RuleFactIndex';
+import { RuleRunOccurrences } from './RuleRunOccurrences';
 import type { RulesStore } from './RuleStore';
 import type { RuleArchiveJournal, RuleTaskWriter, RuleWriteOutcome } from './RuleTaskWriter';
 import type { RuleFact, RuleLinkResolver } from './ruleFacts';
 import type { StoredRule } from './ruleFile';
+import { planWithRecovery } from './rulePlanRecovery';
 import type { RulePlanInput } from './ruleReconciliation';
 import type { RuleIntent, RuleStatusCatalog } from './ruleSchema';
-import { ruleRequiresWorker, ruleUsesToday, validateRule } from './ruleValidation';
+import { ruleUsesToday, validateRule } from './ruleValidation';
 
 interface RuntimePorts {
   store: RulesStore;
@@ -33,7 +35,9 @@ const emptyReport: RuleRunReport = { changed: 0, issues: [] };
 type Wave = {
   counts: Map<string, Set<string>>;
   issues: Map<string, string>;
+  failed: Map<string, string>;
   attempts: Map<string, number>;
+  occurrences: RuleRunOccurrences;
 };
 interface WriteContext {
   signal: AbortSignal;
@@ -45,10 +49,10 @@ interface WriteGroup {
   evidence: RuleFact[];
   expected: Map<string, number>;
 }
-function canAttempt(wave: Wave, intent: RuleIntent): boolean {
+function canAttempt(wave: Wave, intent: RuleIntent, occurrence: string): boolean {
   const key = JSON.stringify([
     intent.ruleId,
-    intent.targetId,
+    occurrence,
     intent.field,
     intent.before,
     intent.after,
@@ -68,9 +72,9 @@ function activeEntries(ports: RuntimePorts): StoredRule[] {
       validateRule(r.definition, statuses).length === 0,
   );
 }
-function tally(wave: Wave, intent: RuleIntent): void {
+function tally(wave: Wave, intent: RuleIntent, occurrence: string): void {
   const keys = wave.counts.get(intent.ruleId) ?? new Set<string>();
-  keys.add(intent.targetId);
+  keys.add(occurrence);
   wave.counts.set(intent.ruleId, keys);
 }
 
@@ -93,6 +97,7 @@ export class RulesRuntime {
   private clock = 0;
   private work: Promise<RuleRunReport> | undefined;
   private controller: AbortController | undefined;
+  private currentWave: Wave | undefined;
   private previous: RuleRunReport = emptyReport;
   constructor(private readonly ports: RuntimePorts) {
     this.index = new RuleFactIndex(ports.resolve);
@@ -154,6 +159,10 @@ export class RulesRuntime {
       this.schedule();
     }
   }
+  accepted(change: TaskAcceptedOccurrenceChange): void {
+    this.currentWave?.occurrences.accept(change);
+    this.changed(change.paths);
+  }
   changed(paths: readonly string[], links = false): void {
     if (this.disposed || this.active.length === 0 || !this.ports.ready()) return;
     for (const path of paths) {
@@ -168,6 +177,11 @@ export class RulesRuntime {
       this.retryPaths.add(path);
       this.changed([path]);
     } else this.versions.set(path, ++this.clock);
+  }
+  linkResolved(path: string): void {
+    const paths = this.index.linkedFrom(path);
+    if (this.index.hasLinks(path)) paths.push(path);
+    this.changed(paths, true);
   }
   linkChanged(path: string): void {
     this.changed(this.index.linkedFrom(path), true);
@@ -208,11 +222,11 @@ export class RulesRuntime {
     this.work = Promise.resolve()
       .then(() => this.drain(controller.signal))
       .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          this.ports.report(
-            error instanceof Error ? error.message : 'Could not reconcile task rules.',
-          );
-        return emptyReport;
+        if (controller.signal.aborted) return emptyReport;
+        const message = error instanceof Error ? error.message : 'Could not reconcile task rules.';
+        this.ports.report(message);
+        this.previous = { changed: 0, issues: [{ ruleId: '', message }] };
+        return this.previous;
       })
       .finally(() => {
         this.work = undefined;
@@ -248,7 +262,14 @@ export class RulesRuntime {
     return this.index.connected(ids);
   }
   private async drain(signal: AbortSignal): Promise<RuleRunReport> {
-    const wave: Wave = { counts: new Map(), issues: new Map(), attempts: new Map() };
+    const wave: Wave = {
+      counts: new Map(),
+      issues: new Map(),
+      attempts: new Map(),
+      occurrences: new RuleRunOccurrences(),
+      failed: new Map(),
+    };
+    this.currentWave = wave;
     try {
       await this.ports.yield(signal);
       if (!this.observed && !signal.aborted) {
@@ -260,10 +281,7 @@ export class RulesRuntime {
         if (this.dirty.size > 0) await this.ports.yield(signal);
       }
     } finally {
-      if (!this.disposed && wave.counts.size > 0)
-        await this.ports.store.recordFixes(
-          new Map([...wave.counts].map(([id, targets]) => [id, targets.size])),
-        );
+      await this.flushCounts();
     }
     const report = {
       changed: [...wave.counts.values()].reduce((s, t) => s + t.size, 0),
@@ -271,6 +289,21 @@ export class RulesRuntime {
     };
     this.previous = report;
     return report;
+  }
+  private flushCounts(): Promise<void> {
+    const wave = this.currentWave;
+    this.currentWave = undefined;
+    if (wave === undefined || wave.counts.size === 0) return Promise.resolve();
+    return this.ports.store.recordFixes(
+      new Map([...wave.counts].map(([id, targets]) => [id, targets.size])),
+    );
+  }
+  private timerBecameAvailable(previousRunning: number): boolean {
+    return (
+      previousRunning > 0 &&
+      this.index.runningCount === 0 &&
+      this.active.some((r) => r.definition.then.some((action) => action.kind === 'startTimer'))
+    );
   }
   private hasWork(signal: AbortSignal): boolean {
     return (
@@ -283,7 +316,12 @@ export class RulesRuntime {
     const full = this.full,
       stamp = this.clock;
     this.full = false;
+    const previousRunning = this.index.runningCount;
     const facts = await this.collect(full, signal);
+    if (!full && this.timerBecameAvailable(previousRunning)) {
+      this.full = true;
+      return;
+    }
     if (facts.length === 0) return;
     if (stamp !== this.clock) {
       this.requeue(facts);
@@ -300,17 +338,20 @@ export class RulesRuntime {
       today: this.day,
       runningCount: this.index.runningCount,
     };
-    const background = full || facts.length > 48 || rules.some(ruleRequiresWorker);
-    const result = await this.ports.compute('plan', input, background, signal);
+    const plan = await planWithRecovery(input, {
+      compute: this.ports.compute,
+      full,
+      signal,
+      failed: wave.failed,
+    });
     signal.throwIfAborted();
-    if (result.mode !== 'plan')
-      throw Error(result.mode === 'error' ? result.message : 'Unexpected rule evaluation.');
+    for (const [id, message] of wave.failed) wave.issues.set(id, message);
     if (stamp !== this.clock) {
       this.requeue(facts);
       return;
     }
-    for (const issue of result.plan.issues) wave.issues.set(issue.ruleId, issue.message);
-    await this.apply(result.plan.intents, facts, wave, signal);
+    for (const issue of plan.issues) wave.issues.set(issue.ruleId, issue.message);
+    await this.apply(plan.intents, facts, wave, signal);
   }
   private requeue(facts: readonly RuleFact[]): void {
     // Force reevaluation even when a plan was displaced by an accepted change in another component.
@@ -417,7 +458,9 @@ export class RulesRuntime {
     if (entry?.enabled !== true || entry.pendingArchive !== undefined || target === undefined)
       return false;
     const ref = this.index.ref(target);
-    if (ref === undefined || !this.current(ctx, group) || !canAttempt(wave, intent)) return false;
+    if (ref === undefined || !this.current(ctx, group)) return false;
+    const occurrence = wave.occurrences.token(ref);
+    if (!canAttempt(wave, intent, occurrence)) return false;
     const journal = this.archiveJournal(entry, target);
     const guard = (): boolean =>
       this.current(ctx, group, journal.destination) && target.filePath !== journal.destination;
@@ -426,26 +469,42 @@ export class RulesRuntime {
     const outcome = await this.ports.write(intent, ref, comment, guard, journal).finally(() => {
       journal.close();
     });
-    this.accept(outcome, intent, wave, { target, group, stamp: ctx.stamp });
+    const replan = this.accept(outcome, intent, wave, {
+      target,
+      group,
+      stamp: ctx.stamp,
+      occurrence,
+    });
+    if (replan) return true;
     return this.changedOutside(ctx.stamp, target.filePath, journal.destination);
   }
   private accept(
     outcome: RuleWriteOutcome,
     intent: RuleIntent,
     wave: Wave,
-    observation: { target: RuleFact; group: WriteGroup; stamp: number },
-  ): void {
+    observation: { target: RuleFact; group: WriteGroup; stamp: number; occurrence: string },
+  ): boolean {
     const { target, group, stamp } = observation;
     if (outcome.message !== undefined) wave.issues.set(intent.ruleId, outcome.message);
     if (outcome.state === 'changed') {
-      tally(wave, intent);
+      tally(wave, intent, observation.occurrence);
       if (intent.field === 'running' && !intent.after) this.full = true;
       this.requeue(this.index.replace(target.filePath, this.ports.roots(target.filePath)));
       group.expected.set(target.filePath, this.versions.get(target.filePath) ?? 0);
-    } else if (outcome.state === 'stale' && this.clock !== stamp) this.requeue(group.evidence);
+      // The next action needs both the native candidate and the same physical occurrence.
+      return (
+        outcome.retainsSource?.() !== true ||
+        !wave.occurrences.retains(this.index.ref(target), observation.occurrence)
+      );
+    }
+    if (outcome.state === 'stale' && this.clock !== stamp) this.requeue(group.evidence);
+    return false;
   }
   dispose(): void {
     this.disposed = true;
+    void this.flushCounts().catch((cause: unknown) => {
+      this.ports.report(cause instanceof Error ? cause.message : 'Could not save rule counters.');
+    });
     this.controller?.abort();
     this.unsubscribe();
     this.listeners.clear();

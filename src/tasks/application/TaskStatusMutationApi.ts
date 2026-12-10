@@ -2,6 +2,7 @@ import type { TaskCommandResult } from '../domain/commands';
 import type { TaskOccurrenceAddress } from '../domain/taskOccurrence';
 import type { TaskNodeRef, TaskSnapshot } from '../domain/types';
 import type { TaskReadObservation } from './TaskIntegrationReadApi';
+import type { TaskWriteCheck } from './TaskWriteCheck';
 
 export type TaskStrictStatusFailure =
   | 'revision-changed'
@@ -55,6 +56,7 @@ export interface TaskStatusReadBasisApi {
     root: TaskSnapshot,
     target: TaskNodeRef,
     observation: TaskReadObservation,
+    candidate?: TaskWriteCheck['candidate'],
   ):
     | { readonly type: 'ready'; readonly lease: TaskStatusReadLease }
     | { readonly type: 'rejected'; readonly reason: TaskStrictStatusFailure };
@@ -65,7 +67,7 @@ type TaskStatusIntent =
   | { readonly type: 'set-status'; readonly symbol: string }
   | { readonly type: 'toggle-completion' };
 export interface TaskStatusMutationRequest {
-  readonly current?: () => boolean;
+  readonly current?: TaskWriteCheck;
   readonly root: TaskSnapshot;
   readonly target: TaskNodeRef;
   readonly observation: TaskReadObservation;

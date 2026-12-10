@@ -30,6 +30,7 @@ async function fixture(files: Record<string, string>, initialReady = true) {
     },
     validateRule,
   );
+  const resolve = vi.fn<(target: string, from: string) => string | undefined>(() => undefined);
   const paths = vi.fn(() => Object.keys(files));
   const compute = vi.fn(
     async (
@@ -45,7 +46,7 @@ async function fixture(files: Record<string, string>, initialReady = true) {
     roots: (path) => h.index.list({ filePath: path }),
     settled: (path) => h.reads.coverage({ path }).type === 'ok',
     ready: () => ready,
-    resolve: () => undefined,
+    resolve,
     statuses: () => exampleRuleStatuses,
     today: () => '2026-12-10',
     yield: async () => {},
@@ -59,7 +60,7 @@ async function fixture(files: Record<string, string>, initialReady = true) {
     store.dispose();
   });
   const sub = h.reads.subscribe((e) => {
-    if (e.type === 'accepted') runtime.changed(e.change.paths);
+    if (e.type === 'accepted') runtime.accepted(e.change);
     else if (e.type === 'health') runtime.sourceHealth(e.change.filePath, e.change.phase);
   });
   cleanup.push(sub.unsubscribe);
@@ -71,6 +72,8 @@ async function fixture(files: Record<string, string>, initialReady = true) {
   };
   return {
     h,
+    resolve,
+    bytes: () => raw,
     store,
     runtime,
     paths,
@@ -210,4 +213,71 @@ it('discards a scheduled write when another file introduces a duplicate blocker 
   await f.runtime.idle();
   expect(oldOutcomes).toEqual(['stale']);
   expect(await f.h.read('Build.md')).toBe('- [ ] Implement ⛔ plan');
+});
+it('reconsiders disconnected candidates when a manual or synced edit releases the only timer', async () => {
+  const f = await fixture({
+    'Work.md': '- [/] Active project',
+    'Other.md': '- [ ] Other task\n\t- 2026-07-30T09:00:00+00:00 →',
+  });
+  await f.enable(expectDefined(ruleExamples[2]));
+  await f.runtime.idle();
+  expect(await f.h.read('Work.md')).not.toContain('→');
+  await f.h.external('Other.md', '- [ ] Other task');
+  await f.runtime.idle();
+  expect(await f.h.read('Work.md')).toContain('→');
+});
+it('continues independent repairs and identifies the rule when its regex worker times out', async () => {
+  const f = await fixture({ 'Tasks.md': '- [ ] прочитать книгу' }, false);
+  const expensive = expectDefined(ruleExamples[10]);
+  f.compute.mockImplementation(async (mode, input) => {
+    if (input.rules.some((r) => r.id === expensive.id))
+      throw Error('Rule evaluation took too long.');
+    return runRuleWork(mode, input);
+  });
+  await f.enable(expensive);
+  await f.enable(expectDefined(ruleExamples[0]));
+  f.makeReady();
+  const report = await f.runtime.idle();
+  expect(await f.h.read('Tasks.md')).toContain('#category/reading');
+  expect(report.issues).toContainEqual({
+    ruleId: expensive.id,
+    message: 'Rule evaluation took too long.',
+  });
+});
+it('reprojects outgoing links after Obsidian resolves the source note', async () => {
+  const f = await fixture({ 'Tasks.md': '- [ ] Review [[Paper]]' });
+  await f.enable(expectDefined(ruleExamples[7]));
+  await f.runtime.idle();
+  expect(await f.h.read('Tasks.md')).not.toContain('#category/research');
+  f.resolve.mockReturnValue('Research/Paper.md');
+  f.runtime.linkResolved('Tasks.md');
+  await f.runtime.idle();
+  expect(await f.h.read('Tasks.md')).toContain('#category/research');
+});
+it('persists confirmed targets before unload even while another checked write is pending', async () => {
+  const f = await fixture({
+    'One.md': '- [ ] прочитать первую',
+    'Two.md': '- [ ] прочитать вторую',
+  });
+  const write = createRuleTaskWriter(f.h.service);
+  let release!: () => void, entered!: () => void;
+  const waiting = new Promise<void>((r) => {
+    entered = r;
+  });
+  const barrier = new Promise<void>((r) => {
+    release = r;
+  });
+  f.writer.mockImplementationOnce(write).mockImplementationOnce(async (...args) => {
+    entered();
+    await barrier;
+    return write(...args);
+  });
+  await f.enable(expectDefined(ruleExamples[0]));
+  await waiting;
+  f.runtime.dispose();
+  f.store.dispose();
+  release();
+  await f.runtime.idle();
+  expect(f.bytes()).toContain('"runCount": 1');
+  expect(await f.h.read('Two.md')).not.toContain('#category/reading');
 });

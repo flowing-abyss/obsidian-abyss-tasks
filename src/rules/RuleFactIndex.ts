@@ -61,6 +61,9 @@ export class RuleFactIndex {
   comment(fact: RuleFact, id: string): CommentRef | undefined {
     return this.files.get(fact.filePath)?.commentRefs.get(id);
   }
+  hasLinks(path: string): boolean {
+    return (this.files.get(path)?.names.size ?? 0) > 0;
+  }
   linkedFrom(path: string): string[] {
     return [...(this.mentions.get(linkName(path)) ?? [])];
   }

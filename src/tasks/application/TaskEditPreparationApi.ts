@@ -6,6 +6,7 @@ import type {
   TaskSourceCopy,
   TaskSourceCopyEvidence,
 } from './TaskSourceCopyApi';
+import type { TaskWriteCheck } from './TaskWriteCheck';
 
 export type PreparedTaskEditCommand = Extract<
   TaskCommand,
@@ -71,7 +72,7 @@ export type TaskEditPreparation =
       partitionFields(selections: readonly TaskFieldSelection[]): TaskEditPartition | undefined;
       refresh(current: TaskSnapshot): Promise<TaskEditPreparation | TaskEditRefreshUnavailable>;
       /** One attempt, with the same detached receipt on subsequent calls, including failures. */
-      commit(current?: () => boolean): Promise<TaskCommandResult>;
+      commit(current?: TaskWriteCheck): Promise<TaskCommandResult>;
     }
   | { readonly type: 'invalid'; readonly result: TaskCommandResult };
 

@@ -26,6 +26,7 @@ export interface RuleArchiveJournal {
 export interface RuleWriteOutcome {
   readonly state: 'changed' | 'unchanged' | 'stale' | 'skipped' | 'partial' | 'failed';
   readonly message?: string;
+  readonly retainsSource?: () => boolean;
 }
 type WriterArguments = [
   intent: RuleIntent,
@@ -195,12 +196,26 @@ async function writeReviewed(
 export function createRuleTaskWriter(service: TaskCheckedMutationApi): RuleTaskWriter {
   return async (...args) => {
     try {
-      const [, target, , current] = args;
+      const [intent, target, comment, current, journal] = args;
       if (!current()) return { state: 'stale' };
       const resolution = service.queries.resolve(taskNodeRootRef(target));
-      return resolution.type === 'exact'
-        ? await writeReviewed(service, resolution.task, args)
-        : { state: 'stale' };
+      if (resolution.type !== 'exact') return { state: 'stale' };
+      let retainsSource: (() => boolean) | undefined;
+      const guard = Object.assign(() => current(), {
+        candidate: (check: () => boolean) => {
+          retainsSource = check;
+        },
+      });
+      const result = await writeReviewed(service, resolution.task, [
+        intent,
+        target,
+        comment,
+        guard,
+        journal,
+      ]);
+      return result.state === 'changed' && retainsSource !== undefined
+        ? { ...result, retainsSource }
+        : result;
     } catch {
       return { state: 'failed', message: 'The rule action could not be confirmed.' };
     }

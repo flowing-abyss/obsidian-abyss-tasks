@@ -1453,10 +1453,15 @@ export class TaskIndex
   statusReadBasis(): TaskStatusReadBasisApi {
     return {
       capture: () => this.integrationReadState_abyssPrivate.capture(),
-      lease: (root, target, observation) =>
+      lease: (root, target, observation, candidate) =>
         TaskStatusReadLeaseOwner.create(
           {
             state: this.integrationReadState_abyssPrivate,
+            candidate: (current, content) => {
+              candidate?.(() =>
+                this.retainsCommittedSource(current.filePath, current.fileIdentity, content),
+              );
+            },
             source: (path) => this.acceptedStatisticsSources_abyssPrivate.get(path),
             permitted: (metadata) => this.excludeSource_abyssPrivate?.(metadata) !== true,
             current: (root) =>

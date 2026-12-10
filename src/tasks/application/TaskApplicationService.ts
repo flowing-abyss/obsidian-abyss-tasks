@@ -145,6 +145,7 @@ import type {
   TaskStatusReadLease,
   TaskStrictStatusFailure,
 } from './TaskStatusMutationApi';
+import { withTaskWriteCheck, type TaskWriteCheck } from './TaskWriteCheck';
 import { TimeTrackingService } from './TimeTrackingService';
 
 function runningEntryCount(node: TaskSnapshot | SubtaskSnapshot): number {
@@ -928,7 +929,7 @@ export class TaskApplicationService
     root: TaskSnapshot,
     target: TaskNodeRef,
     symbol: string,
-    current: () => boolean,
+    current: TaskWriteCheck,
   ): Promise<TaskStatusMutationOutcome> {
     const observation = this.statusReadBasis_abyssPrivate?.capture?.();
     if (observation === undefined) return { type: 'rejected', reason: 'unsupported-precondition' };
@@ -950,7 +951,12 @@ export class TaskApplicationService
     )
       return { type: 'rejected', reason: 'unsupported-precondition' };
     return await this.dependencies_abyssPrivate.serializeMutation(async () => {
-      const admission = basis.lease(request.root, request.target, request.observation);
+      const admission = basis.lease(
+        request.root,
+        request.target,
+        request.observation,
+        request.current?.candidate,
+      );
       if (admission.type === 'rejected') return admission;
       try {
         return await this.executeStrictStatus_abyssPrivate(request, admission.lease);
@@ -1218,7 +1224,7 @@ export class TaskApplicationService
   async setOwnedTracking(
     target: TaskNodeRef,
     running: boolean,
-    current: () => boolean,
+    current: TaskWriteCheck,
   ): Promise<TaskCommandResult> {
     const reading = captureClock(this.clock_abyssPrivate);
     if (!('atom' in reading)) return invalidTaskTarget('time-entry');
@@ -2360,12 +2366,12 @@ export class TaskApplicationService
 
   private async commitRootPreparation_abyssPrivate(
     prepared: Extract<TaskPreparedRootEdit, { type: 'ready' }>,
-    current?: () => boolean,
+    current?: TaskWriteCheck,
     settingsCurrent: () => boolean = () => true,
   ): Promise<TaskCommandResult> {
     try {
       const result = await prepared.commit(
-        current === undefined ? undefined : () => current() && settingsCurrent(),
+        current === undefined ? undefined : withTaskWriteCheck(current, settingsCurrent),
       );
       if (result.type === 'committed') {
         if (result.outcome.type === 'task') this.remember_abyssPrivate(result.outcome.task);
