@@ -21,6 +21,7 @@ import {
 import { runNativeLifecycle } from './lifecycle.mts';
 import { retirePlugin } from './retire.mts';
 import { outsideControl } from './scope-control.mts';
+import { runTrackingOverlap } from './trackingOverlap.mts';
 import { processIdentity, windowState } from './window.mts';
 export { bind } from './host.mts';
 export { identity, prepareForeground, quit, restoreWindow, verifyWindow } from './window.mts';
@@ -473,7 +474,11 @@ function start(cfg: Config) {
   const cases = full.filter((c) => selected(c.id));
   const lifecycleSelected = selected('lifecycle');
   const coldSelected = selected('cold-archive') || selected('relocated-archive');
-  check(cases.length > 0 || lifecycleSelected || coldSelected, 'No matching native cases');
+  const trackingSelected = filter !== undefined && selected('tracking-overlap');
+  check(
+    cases.length > 0 || lifecycleSelected || coldSelected || trackingSelected,
+    'No matching native cases',
+  );
   json(path.join(cfg.out, 'coverage.json'), verifyCoverage(full));
   const summary: Summary = {
     started: /* @__PURE__ */ new Date().toISOString(),
@@ -506,6 +511,10 @@ function start(cfg: Config) {
       if (coldSelected) {
         progress('cold archive');
         await runColdArchive(cfg);
+      }
+      if (trackingSelected) {
+        progress('tracking-overlap');
+        json(path.join(cfg.out, 'tracking-overlap.json'), await runTrackingOverlap(cfg));
       }
     } catch (e) {
       summary.runnerError = diagnostic(e);
