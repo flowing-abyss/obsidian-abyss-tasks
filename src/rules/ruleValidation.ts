@@ -304,6 +304,8 @@ function metadata(input: Input, ctx: Validation): void {
     issue(ctx, 'name', 'Name this rule.');
   if (input['description'] !== undefined && !str(input['description']))
     issue(ctx, 'description', 'Shorten the description.');
+  if (input['icon'] !== undefined && typeof input['icon'] !== 'string')
+    issue(ctx, 'icon', 'Choose a rule icon.');
   if (input['groupId'] !== undefined && !validId(input['groupId']))
     issue(ctx, 'groupId', 'Choose a valid group.');
 }

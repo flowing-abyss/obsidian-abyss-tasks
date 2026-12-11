@@ -2,7 +2,8 @@ import { wrapLanguageModel } from 'ai';
 import { RuleChatSession } from '../../src/ai/rules/RuleChatSession';
 import { readRuleFile, type StoredRule } from '../../src/rules/ruleFile';
 import { previewRule } from '../../src/rules/rulePreview';
-import { RulesRuntime } from '../../src/rules/RulesRuntime';
+import type { RuleCondition } from '../../src/rules/ruleSchema';
+import { RulesRuntime, type RuleRunIssue } from '../../src/rules/RulesRuntime';
 import { RuleStorageConflict, RulesStore } from '../../src/rules/RuleStore';
 import { createRuleTaskWriter } from '../../src/rules/RuleTaskWriter';
 import { validateRule } from '../../src/rules/ruleValidation';
@@ -36,6 +37,35 @@ function storage(initial: string | null = null) {
 async function digest(text: string | null): Promise<string> {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text ?? ''));
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+function* conditions(node: RuleCondition): Generator<RuleCondition> {
+  yield node;
+  if (node.kind === 'group') {
+    for (const child of node.children) yield* conditions(child);
+  } else if (node.kind === 'related' && node.where !== undefined) yield* conditions(node.where);
+}
+function matchesIssues(
+  issues: readonly RuleRunIssue[],
+  entries: readonly StoredRule[],
+  expected: TaskEffects['expectedIssue'],
+): boolean {
+  if (expected === undefined) return issues.length === 0;
+  const [entry] = entries;
+  if (entries.length !== 1 || entry === undefined) return false;
+  const nodes = [...conditions(entry.definition.when)].filter(expected.condition);
+  const [node] = nodes;
+  return (
+    nodes.length === 1 &&
+    node !== undefined &&
+    equal(issues, [
+      {
+        ruleId: entry.definition.id,
+        nodeId: node.id,
+        revision: entry.revision,
+        message: expected.message,
+      },
+    ])
+  );
 }
 async function taskEffects(serialized: string | null, fixture: TaskEffects) {
   const subject = 'Examples.md',
@@ -83,16 +113,17 @@ async function taskEffects(serialized: string | null, fixture: TaskEffects) {
     ready = true;
     const first = await runtime.runAll();
     await runtime.idle();
-    const counts = persisted
-      .entries()
-      .map((entry) => entry.runCount)
-      .sort((a, b) => a - b);
+    const firstEntries = persisted.entries();
+    const counts = firstEntries.map((entry) => entry.runCount).sort((a, b) => a - b);
     const bytes = await h.read(subject),
       after = persisted.bytes();
     const replay = await runtime.runAll();
     await runtime.idle();
     const issues: string[] = [];
-    if (first.issues.length !== 0 || replay.issues.length !== 0) issues.push('execution-issue');
+    if (!matchesIssues(first.issues, firstEntries, fixture.expectedIssue))
+      issues.push('first-run-issues');
+    if (!matchesIssues(replay.issues, persisted.entries(), fixture.expectedIssue))
+      issues.push('replay-issues');
     if (bytes !== fixture.after) issues.push('task-markdown');
     if (!equal(counts, fixture.counts)) issues.push('confirmed-run-counts');
     const controlAfter = await h.read(control),
@@ -103,6 +134,7 @@ async function taskEffects(serialized: string | null, fixture: TaskEffects) {
     return {
       issues,
       counts,
+      runIssues: { first: first.issues, replay: replay.issues },
       replayChanges: replay.changed,
       noteSha256: await digest(bytes),
       expectedSha256: await digest(fixture.after),

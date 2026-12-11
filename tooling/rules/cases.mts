@@ -36,7 +36,7 @@ export type MatrixCase = {
   dynamic: { file: string; kind: 'start' | 'stop' | 'archive'; index?: number; input?: string }[];
   expectedCount: number;
   rationale?: string;
-  expectedIssue?: string;
+  expectedIssue?: { nodeId: string; message: string };
 };
 const predicate = (id: string, field: string, op: string, value?: unknown) =>
   ({ kind: 'predicate', id, field, op, ...(value !== undefined && { value }) }) as RuleCondition;
@@ -356,7 +356,10 @@ function dateCase(
   if (same && mode === 'fill') {
     c.expectedCount = 0;
     c.rationale = 'An empty destination cannot simultaneously supply its own date.';
-    c.expectedIssue = 'The date source is incomplete or outside the supported range.';
+    c.expectedIssue = {
+      nodeId: 'date',
+      message: `Add a ${target} date to the task or choose another date source.`,
+    };
   } else {
     if (same) sub(c, ' ' + oldToken, '');
     added(c, dateGlyph[target] + ' ' + expectedDay);

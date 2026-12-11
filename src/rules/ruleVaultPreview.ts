@@ -10,6 +10,7 @@ import type { RuleCompute } from './RuleComputer';
 import { projectRuleFacts, type RuleFact, type RuleLinkResolver } from './ruleFacts';
 import type { PendingRuleArchive } from './ruleFile';
 import { planWithRecovery } from './rulePlanRecovery';
+import type { RuleRunIssue } from './ruleRunIssues';
 import type { RuleDefinition, RuleStatusCatalog } from './ruleSchema';
 
 export type RuleVaultTask = Pick<RuleFact, 'id' | 'title' | 'line'> & TaskOccurrenceAddress;
@@ -17,6 +18,7 @@ export interface RuleVaultPreview {
   readonly matches: readonly RuleVaultTask[];
   readonly changes: readonly RuleVaultTask[];
   readonly issues: readonly string[];
+  readonly diagnostics?: readonly RuleRunIssue[];
 }
 
 interface VaultSources {
@@ -169,12 +171,21 @@ export async function inspectVaultRule(
     },
   );
   inspection.current();
-  for (const message of failed.values()) throw Error(message);
+  const draftFailure = failed.get(inspection.ruleId);
+  if (draftFailure !== undefined) throw Error(draftFailure);
+  for (const [id, message] of failed) {
+    const owner = inspection.rules.find((rule) => rule.id === id);
+    throw Error(`The dry run could not evaluate “${owner?.name ?? id}”. ${message}`);
+  }
   if (plan.inspection === undefined) throw Error('Could not complete the vault preview.');
   const byId = new Map(facts.map((fact) => [fact.id, fact]));
+  const diagnostics = plan.issues.filter(
+    (issue) => issue.ruleId === inspection.ruleId || issue.ruleId === '',
+  );
   return {
     matches: tasks(plan.inspection.matches, byId, rootsByTask),
     changes: tasks(plan.inspection.changes, byId, rootsByTask),
-    issues: [...new Set(plan.issues.map((issue) => issue.message))],
+    issues: [...new Set(diagnostics.map((issue) => issue.message))],
+    diagnostics,
   };
 }

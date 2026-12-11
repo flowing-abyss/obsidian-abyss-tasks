@@ -167,16 +167,55 @@ describe('Rules configuration', () => {
     const h = setup();
     await h.store.load();
     const entry = await h.store.addRule(rule());
-    const group = { id: 'work', name: 'Work', icon: 'book-open', custom: 'keep' };
+    const group = { id: 'work', name: 'Work', description: 'Reading', custom: 'keep' };
     await h.store.putGroup(group, { ruleId: entry.definition.id, revision: entry.revision });
     const opened = expectDefined(h.store.state.groups[0]);
-    await h.store.putGroup({ ...opened, icon: 'star' }, undefined, opened);
+    await h.store.putGroup({ ...opened, description: 'Weekly' }, undefined, opened);
     await h.store.putGroup({ ...opened, name: 'Focus' }, undefined, opened);
-    expect(h.store.state.groups).toEqual([{ ...group, name: 'Focus', icon: 'star' }]);
-    await expect(h.store.putGroup({ ...opened, icon: 'heart' }, undefined, opened)).rejects.toThrow(
-      /group.*changed/iu,
-    );
+    expect(h.store.state.groups).toEqual([{ ...group, name: 'Focus', description: 'Weekly' }]);
+    await expect(
+      h.store.putGroup({ ...opened, description: 'Daily' }, undefined, opened),
+    ).rejects.toThrow(/group.*changed/iu);
     expect(JSON.parse(h.bytes() ?? 'null')).toHaveProperty('groups', h.store.state.groups);
+  });
+
+  it('keeps a migrated icon across group moves and a cleared default across saves and reloads', async () => {
+    const base = {
+      definition: { ...rule(), groupId: 'old' },
+      enabled: true,
+      revision: 4,
+      runCount: 6,
+    };
+    const other = { ...base, definition: { ...rule(), id: 'other', groupId: 'work' } };
+    const h = setup(
+      JSON.stringify({
+        version: 1,
+        groups: [
+          { id: 'old', name: 'Reading', icon: 'book' },
+          { id: 'work', name: 'Work', icon: 'star' },
+        ],
+        rules: [base, other],
+      }),
+    );
+    await h.store.load();
+    const first = expectDefined(h.store.state.rules[0]);
+    const moved = await h.store.editRule({ ...first.definition, groupId: 'work' }, 4, Symbol());
+    expect(moved).toMatchObject({ enabled: true, runCount: 6, definition: { icon: 'book' } });
+    const clear = await h.store.editRule(
+      { ...moved.definition, icon: '' },
+      moved.revision,
+      Symbol(),
+    );
+    const fresh = await h.store.addRule({ ...rule(), id: 'new', groupId: 'work' });
+    const reopened = setup(h.bytes());
+    await reopened.store.load();
+    expect(reopened.store.state.rules).toEqual([
+      { ...clear, definition: { ...base.definition, groupId: 'work' } },
+      { ...other, definition: { ...other.definition, icon: 'star' } },
+      fresh,
+    ]);
+    expect(reopened.store.state.groups).toEqual([{ id: 'work', name: 'Work' }]);
+    expect(fresh.definition).not.toHaveProperty('icon');
   });
 
   it('retries an already assigned new group after a failed save without revising the rule again', async () => {

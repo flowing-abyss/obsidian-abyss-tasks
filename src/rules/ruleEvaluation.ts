@@ -35,6 +35,7 @@ interface Step {
   readonly id: string;
 }
 function skip(step: Step, reason: string): void {
+  if (step.ctx.skipped.some((s) => s.path === step.id && s.message === reason)) return;
   step.ctx.skipped.push({ path: step.id, message: reason });
 }
 function same(before: Change['before'], after: Change['after']): boolean {
@@ -58,11 +59,10 @@ function emit(step: Step, f: RuleFact, change: Change): void {
   if (intent.field === 'archive') ctx.archived = true;
 }
 function completionIssue(ctx: Context, target: RuleFact, status: RuleStatus): string | undefined {
-  if (
-    status.type === 'done' &&
-    (target.recurrence !== undefined || target.onCompletion === 'delete')
-  )
-    return `Automatic completion skipped for ${target.id} because it recurs or deletes on completion.`;
+  if (status.type === 'done' && target.recurrence !== undefined)
+    return 'The task is recurring. Complete it manually to create its next occurrence.';
+  if (status.type === 'done' && target.onCompletion === 'delete')
+    return 'The task deletes itself on completion. Complete it manually or change its on-completion setting.';
   if (isTrackingComplete(status.type) && blocksCompletion(ctx.world, target, ctx.updated))
     return 'An active dependency blocks completion.';
   return undefined;
@@ -187,11 +187,11 @@ function effect(
 function setDate(a: Extract<RuleAction, { kind: 'setDate' }>, f: RuleFact, step: Step): void {
   if (a.mode === 'fill' && f[a.field] !== undefined) return;
   const day = resolveRuleDate(a.source, step.ctx.world, f, step.ctx.updated);
-  if (day === undefined) {
-    skip(step, 'The date source is incomplete or outside the supported range.');
+  if ('message' in day) {
+    skip(step, day.message);
     return;
   }
-  emit(step, f, { field: a.field, before: f[a.field] ?? null, after: day });
+  emit(step, f, { field: a.field, before: f[a.field] ?? null, after: day.value });
 }
 function planning(
   a: Extract<RuleAction, { kind: 'setDate' | 'setTime' | 'setPriority' | 'setDuration' | 'clear' }>,
@@ -266,7 +266,12 @@ export function evaluateRule(
       matched: 'unknown',
       intents: [],
       evidence: [],
-      skipped: [{ path: taskId, message: 'The task is unavailable.' }],
+      skipped: [
+        {
+          path: '',
+          message: 'The task is unavailable. Check the source note or refresh the preview.',
+        },
+      ],
     };
   const match = matchCondition(
     rule.when,
@@ -295,6 +300,6 @@ export function evaluateRule(
     matched: match.value ?? 'unknown',
     evidence: match.evidence,
     intents: ctx.intents,
-    skipped: ctx.skipped,
+    skipped: match.unresolved ?? ctx.skipped,
   };
 }

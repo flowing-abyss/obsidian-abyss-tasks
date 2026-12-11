@@ -15,7 +15,7 @@ import {
 import { showMenuAtMouseEventWithFocus } from '../../ui/nativeMenuFocus';
 import { createToolbarButton, setToolbarAction } from '../../ui/toolbarButton';
 import { ViewModeSwitcher } from '../../ui/ViewModeSwitcher';
-import { nameRuleControl } from './ruleChoicePicker';
+import { nameRuleControl, writeRuleIcon } from './ruleChoicePicker';
 import { renderRuleComparison } from './ruleComparison';
 
 // Keep model-provided text inert. Only inline code and bold have presentation here.
@@ -28,6 +28,22 @@ function renderMessage(host: HTMLElement, message: RuleChatMessage): void {
     if (index % 2 === 0) host.appendText(part);
     else if (part.startsWith('`')) host.createEl('code', { text: part.slice(1, -1) });
     else host.createEl('strong', { text: part.slice(2, -2) });
+  }
+}
+
+function addPreviewNotes(host: HTMLElement): void {
+  const notes = host.createEl('ul', {
+    cls: 'abyss-rule-notes abyss-rule-clauses abyss-rule-hint',
+    attr: { 'aria-label': 'How rules run' },
+  });
+  for (const [icon, text] of [
+    ['power', 'Enabled rules check existing tasks at startup.'],
+    ['list-ordered', 'Task edits run matching rules in list order.'],
+    ['scan-search', 'One rule can change many tasks. Check the dry run first.'],
+  ] as const) {
+    const row = notes.createEl('li', { cls: 'abyss-rule-clause' });
+    writeIcon(row.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
+    row.createSpan({ text });
   }
 }
 
@@ -73,6 +89,7 @@ export class RuleInspector {
     this.comparison_abyssPrivate = this.previewHost_abyssPrivate.createDiv({
       attr: { 'aria-live': 'polite' },
     });
+    addPreviewNotes(this.previewHost_abyssPrivate);
     this.chatHost_abyssPrivate = this.root_abyssPrivate.createDiv({ cls: 'abyss-rule-chat' });
     const scroll = this.chatHost_abyssPrivate.createDiv({ cls: 'abyss-center-scroll' });
     this.hint = scroll.createDiv({ cls: 'abyss-center-empty' });
@@ -278,7 +295,7 @@ export class RuleInspector {
     const id = rule?.id;
     const changed = this.rule_abyssPrivate?.id !== id;
     const scopeChanged = changed || editing !== this.editing_abyssPrivate;
-    this.updateRuleIcon(rule?.groupId);
+    writeRuleIcon(this.ruleIcon, rule);
     this.rule_abyssPrivate = rule;
     this.editing_abyssPrivate = editing;
     if (scopeChanged) {
@@ -289,13 +306,12 @@ export class RuleInspector {
       );
     }
     this.updateChat_abyssPrivate();
-    this.preview_abyssPrivate(valid, changed);
+    this.preview_abyssPrivate(valid, changed ? 'rule' : undefined);
   }
-  private updateRuleIcon(groupId: string | undefined): void {
-    const group = this.services_abyssPrivate.store.state.groups.find((g) => g.id === groupId);
-    writeIcon(this.ruleIcon, group?.icon ?? 'workflow');
+  refreshPreview(valid: boolean): void {
+    this.preview_abyssPrivate(valid, 'statuses');
   }
-  private preview_abyssPrivate(knownValid?: boolean, changedRule = false): void {
+  private preview_abyssPrivate(knownValid?: boolean, change?: 'rule' | 'statuses'): void {
     const rule = this.rule_abyssPrivate;
     if (
       rule === undefined ||
@@ -305,8 +321,9 @@ export class RuleInspector {
       return;
     }
     const signature = JSON.stringify([rule.id, rule.when, rule.then]);
-    if (signature === this.previewSignature) return;
-    if (changedRule || this.previewSignature === undefined) this.comparison_abyssPrivate.empty();
+    if (change !== 'statuses' && signature === this.previewSignature) return;
+    if (change === 'rule' || this.previewSignature === undefined)
+      this.comparison_abyssPrivate.empty();
     this.previewSignature = signature;
     this.pending_abyssPrivate?.abort();
     this.computePreview(rule);

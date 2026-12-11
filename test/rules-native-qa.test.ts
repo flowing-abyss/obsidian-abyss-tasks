@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { generateCases } from '../tooling/rules/cases.mts';
 import { verifyCoverage } from '../tooling/rules/coverage.mts';
+import { matchesCaseIssues } from '../tooling/rules/matrix.mts';
 import { retiringOwner } from '../tooling/rules/retire.mts';
 import { outsideControl } from '../tooling/rules/scope-control.mts';
 import { matchingWindow } from '../tooling/rules/window.mts';
@@ -8,6 +9,30 @@ import { expectDefined } from './helpers';
 
 const scope = '__qa__/case';
 const cases = generateCases(scope, '2026-12-10');
+it.each(['start', 'scheduled', 'due'])(
+  'requires the missing %s date warning on its action and current revision for same-date fill',
+  (target) => {
+    const c = expectDefined(cases.find((c) => c.id === `date-${target}-fill-task-${target}`));
+    const issue = {
+      ruleId: c.id,
+      nodeId: 'date',
+      revision: 7,
+      message: `Add a ${target} date to the task or choose another date source.`,
+    };
+    expect(matchesCaseIssues(c, 7, [issue])).toBe(true);
+    expect(matchesCaseIssues(c, 8, [issue])).toBe(false);
+    expect(matchesCaseIssues(c, 7, [{ ...issue, nodeId: 'matrix-when' }])).toBe(false);
+    expect(matchesCaseIssues(c, 7, [{ ...issue, ruleId: 'another-rule' }])).toBe(false);
+    expect(matchesCaseIssues(c, 7, [{ ...issue, message: 'A different date is missing.' }])).toBe(
+      false,
+    );
+    expect(matchesCaseIssues(c, 7, [])).toBe(false);
+    expect(matchesCaseIssues(c, 7, [issue, issue])).toBe(false);
+    const set = expectDefined(cases.find((c) => c.id === `date-${target}-set-task-${target}`));
+    expect(matchesCaseIssues(set, 7, [])).toBe(true);
+    expect(matchesCaseIssues(set, 7, [{ ...issue, ruleId: set.id }])).toBe(false);
+  },
+);
 it('audits all advertised combinations and the fourteen original recipes from the exercised AST', () => {
   const audit = verifyCoverage(cases);
   expect(audit.verified).toBe(235);

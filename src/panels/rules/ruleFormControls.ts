@@ -110,7 +110,7 @@ export function icon(
   host: HTMLElement,
   label: string,
   spec: { icon: string; click: () => void; disabled?: boolean; cls?: string },
-): void {
+): HTMLButtonElement {
   const button = host.createEl('button', {
     cls: spec.cls ?? 'clickable-icon',
     attr: { type: 'button', 'aria-label': label },
@@ -118,6 +118,7 @@ export function icon(
   setIcon(button, spec.icon);
   button.disabled = spec.disabled === true;
   button.addEventListener('click', spec.click);
+  return button;
 }
 export function addButton(
   host: HTMLElement,

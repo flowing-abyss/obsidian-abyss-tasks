@@ -18,6 +18,7 @@ export class RuleIssueButton {
   private message: HTMLElement | undefined;
   private retry: HTMLButtonElement | undefined;
   private action: IssueAction | undefined;
+  private invalid = false;
 
   constructor(
     host: HTMLElement,
@@ -47,26 +48,33 @@ export class RuleIssueButton {
     };
   }
 
-  update(messages: readonly string[], action?: IssueAction): void {
+  update(messages: readonly string[], action?: IssueAction, invalid = messages.length > 0): void {
     this.action = action;
     const text = messages.join(' ');
     writeText(this.description, text);
-    const valid = text === '';
-    if (valid !== this.trigger.hidden) {
-      this.trigger.hidden = valid;
-      for (const control of this.controls) this.mark(control, !valid);
+    const hidden = text === '';
+    if (hidden !== this.trigger.hidden || this.invalid !== invalid) {
+      this.trigger.hidden = hidden;
+      this.invalid = invalid;
+      for (const control of this.controls) this.mark(control, !hidden);
     }
-    if (valid) this.popup?.close(false);
+    if (hidden) this.popup?.close(false);
     else this.updatePopup();
   }
 
-  private mark(control: HTMLElement, invalid: boolean): void {
+  private mark(control: HTMLElement, describe: boolean): void {
     const ids = (control.getAttribute('aria-describedby') ?? '')
       .split(/\s+/u)
       .filter((id) => id !== '' && id !== this.description.id);
-    if (invalid) ids.push(this.description.id);
+    if (describe) ids.push(this.description.id);
     writeOptionalAttribute(control, 'aria-describedby', ids.length > 0 ? ids.join(' ') : undefined);
-    writeOptionalAttribute(control, 'aria-invalid', invalid ? 'true' : undefined);
+    writeOptionalAttribute(control, 'aria-invalid', this.invalid ? 'true' : undefined);
+  }
+
+  reveal(): void {
+    if (this.trigger.hidden === true) return;
+    this.trigger.focus();
+    if (this.popup === undefined) this.open();
   }
 
   private open(): void {
@@ -75,7 +83,7 @@ export class RuleIssueButton {
     const id = `${this.description.id}-popup`;
     this.popup = openAnchoredPopover({
       owner,
-      boundary: owner,
+      boundary: this.trigger.closest<HTMLElement>('.abyss-rule-surface') ?? owner,
       ownership: this.ownership,
       anchor: this.trigger,
       preferred: 'below-end',

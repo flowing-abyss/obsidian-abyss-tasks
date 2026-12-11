@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { RuleVaultPreviewSection } from '../src/panels/rules/RuleVaultPreviewSection';
 import { emptyRule } from '../src/rules/ruleDraft';
 import type { RuleDefinition } from '../src/rules/ruleSchema';
-import type { RuleVaultPreview } from '../src/rules/RulesRuntime';
+import type { RuleRunIssue, RuleVaultPreview } from '../src/rules/RulesRuntime';
 
 const draft = emptyRule('draft');
 function result(total: number): RuleVaultPreview {
@@ -44,7 +44,8 @@ function harness(evaluate: (r: RuleDefinition, signal: AbortSignal) => Promise<R
       return unsubscribe;
     },
   };
-  const view = new RuleVaultPreviewSection(runtime, openSource);
+  const ruleIssues = vi.fn<(issues: readonly RuleRunIssue[]) => void>();
+  const view = new RuleVaultPreviewSection(runtime, openSource, ruleIssues);
   const expanded = (open: boolean) => {
     const details = host.querySelector('details');
     if (details === null) throw Error('Missing dry run');
@@ -54,6 +55,7 @@ function harness(evaluate: (r: RuleDefinition, signal: AbortSignal) => Promise<R
   return {
     host,
     view,
+    ruleIssues,
     openSource,
     runtime,
     changed: () => {
@@ -65,6 +67,30 @@ function harness(evaluate: (r: RuleDefinition, signal: AbortSignal) => Promise<R
 }
 
 afterEach(() => vi.useRealTimers());
+
+it('publishes the draft’s clause warning while collapsed and clears it when evidence changes', async () => {
+  const issue = { ruleId: draft.id, nodeId: 'assign', message: 'Add a due date to the task.' };
+  const global = { ruleId: '', message: 'Could not evaluate every task.' };
+  const preview = {
+    ...result(0),
+    issues: [issue.message, global.message],
+    diagnostics: [issue, global],
+  };
+  const h = harness(async () => preview);
+  h.view.render(h.host, draft);
+  await vi.runAllTimersAsync();
+  expect(h.host.querySelector('details')?.open).toBe(false);
+  expect(h.ruleIssues).toHaveBeenLastCalledWith([issue]);
+  h.expanded(true);
+  expect(h.host.textContent).toContain(global.message);
+  expect(h.host.textContent).not.toContain(issue.message);
+  h.changed();
+  expect(h.ruleIssues).toHaveBeenLastCalledWith([]);
+  await vi.runAllTimersAsync();
+  expect(h.ruleIssues).toHaveBeenLastCalledWith([issue]);
+  h.view.clear();
+  expect(h.ruleIssues).toHaveBeenLastCalledWith([]);
+});
 
 it('shows actual match and change counts before mounting evidence, then pages and opens the source', async () => {
   const h = harness(async () => result(2000));

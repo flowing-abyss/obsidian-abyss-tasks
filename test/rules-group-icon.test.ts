@@ -1,67 +1,147 @@
 import { addIcon } from 'obsidian';
 import { expect, it, vi } from 'vitest';
+import manifest from '../manifest.json';
+import TaskCalendarPlugin from '../src/main';
 import { RuleGroupModal } from '../src/panels/rules/RuleGroupModal';
-import { RulesStore } from '../src/rules/RuleStore';
 import { ruleExamples } from '../src/rules/ruleExamples';
-import { readRuleFile, type RuleFolder } from '../src/rules/ruleFile';
-import { createAppWithFiles, expectDefined } from './helpers';
+import { readRuleFile } from '../src/rules/ruleFile';
+import { isRuleDefinition } from '../src/rules/ruleValidation';
+import { PANEL_VIEW_TYPE } from '../src/views/PanelView';
+import { createAppWithFiles, expectDefined, useRealMoment } from './helpers';
 import { ruleControl } from './support/ruleControl';
 
-it('chooses, reopens and clears a group icon without changing the rule or other group fields', async () => {
-  const app = await createAppWithFiles({});
-  addIcon('lucide-book-open', '<path />');
-  let bytes: string | null = null;
-  const open = async () => {
-    const store = new RulesStore(
-      {
-        read: async () => bytes,
-        write: async (_, content) => {
-          bytes = content;
-        },
-      },
-      () => [],
-    );
-    await store.load();
-    return store;
+useRealMoment();
+
+it('adopts the old group icon only for rules without an explicit icon and retains stored metadata', () => {
+  const group = { id: 'release', name: 'Release', description: 'Release tasks', extension: 7 };
+  const plainGroup = { id: 'plain', name: 'Plain', extension: 8 };
+  const entry = {
+    definition: { ...expectDefined(ruleExamples[0]), groupId: group.id, vendor: 'keep' },
+    enabled: true,
+    revision: 12,
+    runCount: 6,
+    future: { counter: 8 },
   };
-  const store = await open();
-  const rule = await store.addRule(expectDefined(ruleExamples[0]));
-  const group = { id: 'group', name: 'Books', description: 'Reading', extension: 17 };
-  const commit = (value: RuleFolder) =>
-    store.putGroup(value, { ruleId: rule.definition.id, revision: rule.revision });
-  const create = new RuleGroupModal(app, group, false, commit);
-  create.onOpen();
-  const query = ruleControl<HTMLInputElement>(create.contentEl, 'Group icon');
-  query.value = 'book-open';
-  query.dispatchEvent(new Event('input'));
-  ruleControl(create.contentEl, 'Select icon book-open').click();
-  ruleControl(create.contentEl, 'Create group').click();
-  await vi.waitFor(() => {
-    expect(store.state.groups).toEqual([{ ...group, icon: 'book-open' }]);
+  const explicit = { ...entry, definition: { ...entry.definition, id: 'own', icon: 'star' } };
+  const cleared = { ...entry, definition: { ...entry.definition, id: 'clear' } };
+  const ungrouped = {
+    ...entry,
+    definition: { ...entry.definition, id: 'missing', groupId: 'old' },
+  };
+  const plain = {
+    ...entry,
+    definition: { ...entry.definition, id: 'plain-rule', groupId: plainGroup.id },
+  };
+  const file = readRuleFile(
+    JSON.stringify({
+      version: 1,
+      vendor: 9,
+      groups: [
+        { ...group, icon: 'book-open' },
+        { ...plainGroup, icon: '' },
+      ],
+      rules: [
+        entry,
+        explicit,
+        { ...cleared, definition: { ...cleared.definition, icon: '' } },
+        ungrouped,
+        plain,
+      ],
+    }),
+  );
+  expect(file).toEqual({
+    version: 1,
+    vendor: 9,
+    groups: [group, plainGroup],
+    rules: [
+      { ...entry, definition: { ...entry.definition, icon: 'book-open' } },
+      explicit,
+      cleared,
+      ungrouped,
+      plain,
+    ],
   });
-  await store.whenSettled();
-  const reopened = await open();
-  const saved = expectDefined(reopened.state.groups[0]);
-  const edit = new RuleGroupModal(app, saved, true, (value) => reopened.putGroup(value));
-  edit.onOpen();
-  expect(ruleControl(edit.contentEl, 'Select icon book-open').ariaPressed).toBe('true');
-  ruleControl(edit.contentEl, 'Clear icon').click();
-  ruleControl(edit.contentEl, 'Update group').click();
-  await vi.waitFor(() => {
-    expect(reopened.state.groups).toEqual([group]);
-  });
-  await reopened.whenSettled();
-  const cleared = await open();
-  expect(cleared.state.groups).toEqual([group]);
-  expect(cleared.state.rules[0]).toEqual({
-    ...rule,
-    definition: { ...rule.definition, groupId: group.id },
-    revision: rule.revision + 1,
-  });
+  expect(readRuleFile(JSON.stringify(file))).toEqual(file);
 });
 
-it('reads an explicitly empty group icon as the default without dropping group extensions', () => {
-  const group = { id: 'release', name: 'Release', extension: 7 };
-  const raw = JSON.stringify({ version: 1, groups: [{ ...group, icon: '' }], rules: [] });
-  expect(readRuleFile(raw).groups).toEqual([group]);
+it('rejects a malformed rule icon without discarding the rest of the rule file', () => {
+  const entry = {
+    definition: { ...expectDefined(ruleExamples[0]), icon: 15 },
+    enabled: false,
+    revision: 1,
+    runCount: 0,
+  };
+  expect(() => readRuleFile(JSON.stringify({ version: 1, groups: [], rules: [entry] }))).toThrow(
+    /rules\.JSON/u,
+  );
+  expect(isRuleDefinition(entry.definition)).toBe(false);
 });
+
+it('applies the last icon choice to the latest rule and ignores a choice after deletion', async () => {
+  const app = await createAppWithFiles({});
+  await app.vault.adapter.mkdir(`${app.vault.configDir}/plugins/${manifest.id}`);
+  const plugin = new TaskCalendarPlugin(app, manifest);
+  await plugin.onload();
+  const leaf = app.workspace.getLeaf('tab');
+  try {
+    const store = expectDefined(plugin.rulesStore);
+    await vi.waitFor(() => {
+      expect(store.state.ready).toBe(true);
+    });
+    const rule = { ...expectDefined(ruleExamples[0]), icon: 'star' };
+    const saved = await store.addRule(rule);
+    await leaf.setViewState({ type: PANEL_VIEW_TYPE });
+    const view = leaf.view.containerEl;
+    addIcon('lucide-star', '<path />');
+    ruleControl(view, 'Rules').click();
+    ruleControl(view, rule.name).click();
+    ruleControl(view, 'Change rule icon').click();
+    const choose = ruleControl(view, 'Select icon star');
+    const amended = await store.applyCheckedRule(
+      {
+        ...rule,
+        name: 'Updated by chat',
+        icon: 'book',
+        then: [...rule.then, { id: 'later', kind: 'addTag', value: '#later' }],
+      },
+      saved.revision,
+    );
+    choose.click();
+    const latest = expectDefined(store.state.rules[0]);
+    expect(latest.definition).toEqual({ ...amended.definition, icon: 'star' });
+    expect(latest.revision).toBe(amended.revision + 1);
+    expect(ruleControl(view, 'Rule notices').hidden).toBe(true);
+
+    ruleControl(view, 'Change rule icon').click();
+    const clear = ruleControl(view, 'Clear icon');
+    await store.removeRule(rule.id, latest.revision);
+    const edit = vi.spyOn(store, 'editRule');
+    clear.click();
+    expect(edit).not.toHaveBeenCalled();
+    expect(store.state.rules).toEqual([]);
+    expect(ruleControl(view, 'Rule notices').hidden).toBe(true);
+  } finally {
+    await leaf.setViewState({ type: 'empty' });
+    leaf.detach();
+    plugin.onunload();
+  }
+});
+
+it.each([false, true])(
+  'edits group name and description without offering a group icon (existing=%s)',
+  async (existing) => {
+    const app = await createAppWithFiles({});
+    const group = { id: 'release', name: 'Release', description: 'Weekly', extension: 7 };
+    const modal = new RuleGroupModal(app, group, existing, async () => {});
+    modal.onOpen();
+    try {
+      expect(ruleControl<HTMLInputElement>(modal.contentEl, 'Group name').value).toBe('Release');
+      expect(ruleControl<HTMLTextAreaElement>(modal.contentEl, 'Group description').value).toBe(
+        'Weekly',
+      );
+      expect(modal.contentEl.querySelector('.abyss-status-icon-field')).toBeNull();
+    } finally {
+      modal.onClose();
+    }
+  },
+);

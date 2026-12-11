@@ -1,6 +1,8 @@
+import type { RuleDefinition } from '../../rules/ruleSchema';
 import type { TaskPriority } from '../../tasks';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
-import { createControlName } from '../../ui/guardedDomWrites';
+import { createControlName, writeIcon } from '../../ui/guardedDomWrites';
+import { renderIconPicker } from '../../ui/iconPicker';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { renderPriorityFlag } from '../../ui/priorityFlag';
 import { createViewOptionButton } from '../../ui/ViewOptionsPopover';
@@ -48,6 +50,9 @@ export function displayChoice(button: HTMLButtonElement, value: string, label: s
   button.value = value;
   button.querySelector('.abyss-rule-choice-value')?.setText(label);
 }
+export function writeRuleIcon(host: HTMLElement, rule: RuleDefinition | undefined): void {
+  writeIcon(host, rule?.icon ?? 'workflow');
+}
 function decorateChoice(caption: HTMLElement | null, choice: Choice | undefined): void {
   if (caption === null || choice?.priority === undefined) return;
   const flag = renderPriorityFlag(caption, choice.priority);
@@ -63,6 +68,18 @@ export class RulePickerPage {
   constructor(private readonly popup: AnchoredPopover) {}
   close(): void {
     this.popup.close(true);
+  }
+  chooseIcon(current: string, change: (icon: string) => void): () => void {
+    const host = this.popup.element;
+    host.addClass('abyss-rule-icon-picker');
+    createControlName(host, host).setText('Rule icon');
+    const dispose = renderIconPicker(host, 'Search icons', current, (icon) => {
+      this.close();
+      change(icon);
+    });
+    this.popup.reposition();
+    host.querySelector('input')?.focus({ preventScroll: true });
+    return dispose;
   }
   show<V extends string>(spec: PickerPage<V>): void {
     const host = this.popup.element;
@@ -143,11 +160,12 @@ export class RulePickerPage {
 /** All rule choices share one owner-bound popover and its dismissal/focus behavior. */
 export class RuleChoicePicker {
   private active: AnchoredPopover | undefined;
+  private disposePage: void | (() => void) = undefined;
   constructor(private readonly ownership?: InteractionOwnershipPort) {}
   close(): void {
     this.active?.close(false);
   }
-  bind(button: HTMLButtonElement, show: (page: RulePickerPage) => void): void {
+  bind(button: HTMLButtonElement, show: (page: RulePickerPage) => void | (() => void)): void {
     button.setAttrs({ 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
     button.onclick = () => {
       if (button.getAttribute('aria-expanded') === 'true') {
@@ -158,20 +176,22 @@ export class RuleChoicePicker {
       const owner = button.closest<HTMLElement>('.abyss-panel-view') ?? button.ownerDocument.body;
       this.active = openAnchoredPopover({
         owner,
-        boundary: owner,
+        boundary: button.closest<HTMLElement>('.abyss-rule-surface') ?? owner,
         ownership: this.ownership,
         anchor: button,
         preferred: 'below-start',
         cls: 'abyss-rule-picker',
         attr: { role: 'dialog' },
         onClose: (focus) => {
+          this.disposePage?.();
+          this.disposePage = undefined;
           this.active = undefined;
           button.setAttribute('aria-expanded', 'false');
           if (focus && button.isConnected) button.focus({ preventScroll: true });
         },
       });
       button.setAttribute('aria-expanded', 'true');
-      show(new RulePickerPage(this.active));
+      this.disposePage = show(new RulePickerPage(this.active));
     };
     button.onkeydown = (e) => {
       if (e.key !== 'ArrowDown') return;

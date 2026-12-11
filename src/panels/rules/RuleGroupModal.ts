@@ -1,11 +1,8 @@
 import { Modal, Setting, type App } from 'obsidian';
 import type { RuleFolder } from '../../rules/ruleFile';
 import { labelWithElement } from '../../ui/guardedDomWrites';
-import { renderIconPicker } from '../../ui/iconPicker';
 
 export class RuleGroupModal extends Modal {
-  private disposePicker: (() => void) | undefined;
-
   constructor(
     app: App,
     private readonly group: RuleFolder,
@@ -17,8 +14,7 @@ export class RuleGroupModal extends Modal {
   override onOpen(): void {
     this.setTitle(this.existing ? 'Edit group' : 'New group');
     let name = this.group.name,
-      description = this.group.description ?? '',
-      icon = this.group.icon ?? '';
+      description = this.group.description ?? '';
     const groupName = new Setting(this.contentEl).setName('Group name');
     groupName.addText((input) => {
       labelWithElement(input.inputEl, groupName.nameEl);
@@ -33,9 +29,6 @@ export class RuleGroupModal extends Modal {
         description = v;
       });
     });
-    this.disposePicker = renderIconPicker(this.contentEl, 'Group icon', icon, (value) => {
-      icon = value;
-    });
     const error = this.contentEl.createDiv({ attr: { role: 'alert' } });
     const label = this.existing ? 'Update group' : 'Create group';
     new Setting(this.contentEl).addButton((button) => {
@@ -45,7 +38,7 @@ export class RuleGroupModal extends Modal {
         .onClick(async () => {
           button.setDisabled(true);
           try {
-            await this.commit({ ...this.group, name, description, icon });
+            await this.commit({ ...this.group, name, description });
             this.close();
           } catch (cause) {
             error.setText(cause instanceof Error ? cause.message : 'Could not save group.');
@@ -55,8 +48,6 @@ export class RuleGroupModal extends Modal {
     });
   }
   override onClose(): void {
-    this.disposePicker?.();
-    this.disposePicker = undefined;
     this.contentEl.empty();
   }
 }

@@ -250,6 +250,7 @@ const pureFiles = [
   'src/settings/viewStatePaths.ts',
   'src/settings/tagViewState.ts',
   'src/markdown/tagSyntax.ts',
+  'src/rules/ruleRunIssues.ts',
   'src/rules/ruleRunNotice.ts',
 ];
 async function check(file: string, source: string) {

@@ -41,6 +41,93 @@ const input = (
 });
 
 describe('reconciling enabled rules', () => {
+  it('keeps distinct source problems on one action and drops the one a later rule repairs', () => {
+    const copy = rule('copy', [
+      {
+        kind: 'setDate',
+        id: 'day',
+        field: 'scheduled',
+        mode: 'set',
+        source: { source: 'parent', field: 'due' },
+      },
+    ]);
+    const parent = { ...task, id: 'parent', title: 'Folder' };
+    const facts = [
+      task,
+      { ...task, id: 'second' },
+      parent,
+      { ...task, id: 'child', parentId: parent.id },
+    ];
+    const initial = reconcileRules(input([copy], facts));
+    expect(initial.issues.map((issue) => issue.message)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/no parent/iu),
+        expect.stringMatching(/due date to the parent/iu),
+      ]),
+    );
+    const fix = rule('date-parent', [
+      {
+        kind: 'setDate',
+        id: 'due',
+        field: 'due',
+        mode: 'set',
+        source: { source: 'fixed', day: '2026-12-10' },
+      },
+    ]);
+    const repair = {
+      ...fix,
+      when: {
+        ...fix.when,
+        children: [
+          {
+            kind: 'predicate',
+            id: 'folder',
+            field: 'title',
+            op: 'equals',
+            value: 'Folder',
+          } as const,
+        ],
+      },
+    };
+    const final = reconcileRules(input([copy, repair], facts));
+    expect(final.issues).toEqual([
+      { ruleId: 'copy', nodeId: 'day', message: expect.stringMatching(/no parent/iu) as unknown },
+    ]);
+  });
+
+  it('attributes an undecidable date comparison to its predicate only when the rule depends on it', () => {
+    const compare = {
+      id: 'compare',
+      kind: 'predicate',
+      field: 'due',
+      op: 'after',
+      value: { source: 'fixed', day: '0000-01-01', offset: -1 },
+    } as const;
+    const base = rule('compare-dates', [{ id: 'tag', kind: 'addTag', value: '#matched' }]);
+    const comparisons = {
+      ...base,
+      when: { ...base.when, children: [{ ...base.when, id: 'nested', children: [compare] }] },
+    };
+    const first = { ...task, due: '2026-12-10' };
+    const second = { ...first, id: 'b' };
+    expect(reconcileRules(input([comparisons], [first, second]))).toEqual({
+      intents: [],
+      issues: [
+        {
+          ruleId: 'compare-dates',
+          nodeId: 'compare',
+          message: expect.stringMatching(/offset.{1,120}0000.{1,40}9999/iu) as unknown,
+        },
+      ],
+    });
+    const alsoMatches = {
+      ...base.when,
+      match: 'any',
+      children: [compare, ...base.when.children],
+    } as const;
+    expect(reconcileRules(input([{ ...base, when: alsoMatches }], [first])).issues).toEqual([]);
+    expect(reconcileRules(input([comparisons], [task])).issues).toEqual([]);
+  });
   it('uses the last matching assignment even when it already holds and leaves independent changes available', () => {
     const high = rule('high', [{ kind: 'setPriority', id: 'p', value: 'A' }]);
     const low = rule('none', [{ kind: 'setPriority', id: 'p', value: 'D' }]);
@@ -190,7 +277,9 @@ describe('reconciling enabled rules', () => {
     ]);
     expect(reconcileRules(input([shift], [{ ...task, due: '2026-12-10' }]))).toEqual({
       intents: [],
-      issues: [{ ruleId: shift.id, message: 'The rule did not reach a stable value.' }],
+      issues: [
+        { ruleId: shift.id, nodeId: 'later', message: 'The rule did not reach a stable value.' },
+      ],
     });
   });
   it('lets a one-shot condition settle before judging a repeated projected value a cycle', () => {

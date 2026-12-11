@@ -1,11 +1,11 @@
 import { shiftLocalDate } from '../tasks/domain/localDateMath';
 import { localDate } from '../tasks/domain/valueObjects';
 import { ruleStatus, type RuleFact, type RuleWorld } from './ruleFacts';
-import type { RuleDateSource, RuleRelation } from './ruleSchema';
+import type { RuleDateField, RuleDateSource, RuleRelation } from './ruleSchema';
 
 interface Relations {
   nodes: RuleFact[];
-  unknown: boolean;
+  issue?: string;
 }
 type ChangedFacts = ReadonlyMap<string, RuleFact>;
 export function related(
@@ -21,7 +21,7 @@ export function related(
 function sourceRelations(world: RuleWorld, f: RuleFact, relation: RuleRelation): Relations {
   switch (relation) {
     case 'children':
-      return { nodes: [...(world.children.get(f.id) ?? [])], unknown: false };
+      return { nodes: [...(world.children.get(f.id) ?? [])] };
     case 'parent':
       return parent(world, f);
     case 'ancestors':
@@ -35,32 +35,42 @@ function sourceRelations(world: RuleWorld, f: RuleFact, relation: RuleRelation):
 }
 function dependents(world: RuleWorld, f: RuleFact): Relations {
   const id = f.dependencyId;
-  if (id === undefined) return { nodes: [], unknown: false };
+  if (id === undefined) return { nodes: [] };
   const consumers = world.consumers.get(id) ?? [];
   if (consumers.length > 0 && world.dependencies.get(id)?.length !== 1)
-    return { nodes: [], unknown: true };
-  return { nodes: [...consumers], unknown: false };
+    return {
+      nodes: [],
+      issue:
+        'Multiple tasks have this blocker ID. Give each blocker a unique ID and update its dependents.',
+    };
+  return { nodes: [...consumers] };
 }
 function parent(world: RuleWorld, f: RuleFact): Relations {
-  if (f.parentId === undefined) return { nodes: [], unknown: false };
+  if (f.parentId === undefined) return { nodes: [] };
   const node = world.facts.get(f.parentId);
-  return { nodes: node !== undefined ? [node] : [], unknown: node === undefined };
+  return node === undefined
+    ? {
+        nodes: [],
+        issue: 'The parent task is unavailable. Check the task nesting in the source note.',
+      }
+    : { nodes: [node] };
 }
 function hierarchy(
   world: RuleWorld,
   f: RuleFact,
   relation: 'ancestors' | 'descendants',
 ): Relations {
-  const result: Relations = { nodes: [], unknown: false },
+  const result: Relations = { nodes: [] },
     seen = new Set([f.id]),
     queue = [f];
   for (const node of queue) {
     const next =
       relation === 'ancestors' ? parent(world, node) : sourceRelations(world, node, 'children');
-    if (next.unknown) result.unknown = true;
+    if (next.issue !== undefined) result.issue ??= next.issue;
     for (const item of next.nodes) {
       if (seen.has(item.id)) {
-        result.unknown = true;
+        result.issue ??=
+          'The task hierarchy contains a cycle. Check the task nesting in the source note.';
         continue;
       }
       seen.add(item.id);
@@ -71,12 +81,16 @@ function hierarchy(
   return result;
 }
 function blockers(world: RuleWorld, f: RuleFact): Relations {
-  const result: Relations = { nodes: [], unknown: false };
+  const result: Relations = { nodes: [] };
   for (const id of new Set(f.dependsOn)) {
     const matches = world.dependencies.get(id) ?? [];
     const first = matches[0];
     if (first !== undefined && matches.length === 1) result.nodes.push(first);
-    else result.unknown = true;
+    else
+      result.issue ??=
+        matches.length === 0
+          ? 'A blocker ID matches no task. Correct the dependency or give its blocker the missing ID.'
+          : 'A blocker ID matches multiple tasks. Give each blocker a unique ID and update its dependents.';
   }
   return result;
 }
@@ -94,51 +108,118 @@ export function blocksCompletion(world: RuleWorld, f: RuleFact, updated: Changed
         ?.some((other) => active(world, updated.get(other.id) ?? other) !== false) === true,
   );
 }
-export function blockage(world: RuleWorld, f: RuleFact): 'blocked' | 'clear' | 'unresolved' {
+type Resolution<T> = { readonly value: T } | { readonly message: string };
+export function blockage(world: RuleWorld, f: RuleFact): Resolution<'blocked' | 'clear'> {
   const edges = blockers(world, f),
     self = active(world, f);
-  if (self === false) return 'clear';
+  if (self === false) return { value: 'clear' };
   const states = edges.nodes.map((n) => active(world, n));
-  if (self === true && states.includes(true)) return 'blocked';
-  if (edges.unknown || states.includes(null) || (self === null && states.includes(true)))
-    return 'unresolved';
-  return 'clear';
+  if (self === true && states.includes(true)) return { value: 'blocked' };
+  if (edges.issue !== undefined) return { message: edges.issue };
+  if (states.includes(null) || (self === null && states.includes(true)))
+    return {
+      message:
+        'Choose configured statuses for the task and its blockers so the rule can check which are active.',
+    };
+  return { value: 'clear' };
 }
-function latestBlocker(world: RuleWorld, f: RuleFact, updated?: ChangedFacts): string | undefined {
-  const edges = related(world, f, 'blockers', updated);
-  if (edges.unknown || active(world, f) !== true) return undefined;
+const blockedDateAdvice = 'In When, set Dependency state to Blocked or choose another date source.';
+function latestActiveDue(world: RuleWorld, nodes: readonly RuleFact[]): Resolution<string> {
   let latest: string | undefined;
-  for (const node of edges.nodes) {
+  for (const node of nodes) {
     const state = active(world, node);
     if (state === false) continue;
-    if (state === null || node.due === undefined) return undefined;
+    if (state === null)
+      return {
+        message: 'A blocker has an unknown status. Choose a configured status for that blocker.',
+      };
+    if (node.due === undefined)
+      return {
+        message:
+          'An active blocker has no due date. Add a due date to each active blocker or choose another date source.',
+      };
     if (latest === undefined || node.due > latest) latest = node.due;
   }
-  return latest;
+  return latest === undefined
+    ? {
+        message: `The task has no active blockers. ${blockedDateAdvice}`,
+      }
+    : { value: latest };
+}
+function latestBlocker(world: RuleWorld, f: RuleFact, updated?: ChangedFacts): Resolution<string> {
+  const edges = related(world, f, 'blockers', updated);
+  if (edges.issue !== undefined) return { message: edges.issue };
+  const state = active(world, f);
+  if (state === null)
+    return {
+      message:
+        'The task has an unknown status. Choose a configured active status or another date source.',
+    };
+  if (!state)
+    return {
+      message: `This source requires an active task. ${blockedDateAdvice}`,
+    };
+  return latestActiveDue(world, edges.nodes);
+}
+const dateLabels: Partial<Record<RuleDateField, string>> = {
+  created: 'creation',
+  cancelled: 'cancellation',
+};
+function taskDate(
+  task: RuleFact,
+  field: RuleDateField,
+  owner: 'task' | 'parent',
+): Resolution<string> {
+  const value = task[field];
+  return value === undefined
+    ? {
+        message: `Add a ${dateLabels[field] ?? field} date to the ${owner} or choose another date source.`,
+      }
+    : { value };
+}
+function baseDate(
+  source: RuleDateSource,
+  world: RuleWorld,
+  f: RuleFact,
+  updated?: ChangedFacts,
+): Resolution<string> {
+  switch (source.source) {
+    case 'today':
+      return { value: world.today };
+    case 'fixed':
+      return { value: source.day };
+    case 'task':
+      return taskDate(f, source.field, 'task');
+    case 'parent': {
+      const family = related(world, f, 'parent', updated);
+      const node = family.nodes[0];
+      return node === undefined
+        ? {
+            message:
+              family.issue ??
+              'The task has no parent. Limit the rule to subtasks or choose another date source.',
+          }
+        : taskDate(node, source.field, 'parent');
+    }
+    case 'latestBlockerDue':
+      return latestBlocker(world, f, updated);
+  }
 }
 export function resolveRuleDate(
   source: RuleDateSource,
   world: RuleWorld,
   f: RuleFact,
   updated?: ChangedFacts,
-): string | undefined {
-  let base: string | undefined;
-  switch (source.source) {
-    case 'today':
-      base = world.today;
-      break;
-    case 'fixed':
-      base = source.day;
-      break;
-    case 'task':
-      base = f[source.field];
-      break;
-    case 'parent':
-      base = related(world, f, 'parent', updated).nodes[0]?.[source.field];
-      break;
-    case 'latestBlockerDue':
-      base = latestBlocker(world, f, updated);
-      break;
-  }
-  return base === undefined ? undefined : shiftLocalDate(localDate(base), source.offset ?? 0);
+): Resolution<string> {
+  const base = baseDate(source, world, f, updated);
+  if ('message' in base) return base;
+  const day = localDate(base.value);
+  if (source.offset === undefined || source.offset === 0) return base;
+  const value = shiftLocalDate(day, source.offset);
+  return value === undefined
+    ? {
+        message:
+          'Adjust the day offset or source date to keep the result between 0000-01-01 and 9999-12-31.',
+      }
+    : { value };
 }

@@ -3,7 +3,14 @@ import { createRuleWorld, type RuleFact, type RuleWorld } from './ruleFacts';
 import type { RuleLinkResolver } from './ruleLinks';
 import { matchCondition, type RelatedMatches } from './ruleMatching';
 import { fieldChanges, netActions, selectChanges, type FieldChange } from './rulePlanChanges';
-import type { RuleDefinition, RuleEvaluation, RuleIntent, RuleStatusCatalog } from './ruleSchema';
+import { RuleRunIssues, type RuleRunIssue } from './ruleRunIssues';
+import type {
+  RuleDefinition,
+  RuleEvaluation,
+  RuleIntent,
+  RuleIssue,
+  RuleStatusCatalog,
+} from './ruleSchema';
 import { applyRuleIntents } from './ruleSimulation';
 import { rulePredicates } from './ruleValidation';
 
@@ -31,7 +38,7 @@ export interface RulePlan {
   readonly intents: readonly RuleIntent[];
   /** Positions whose projected condition or action reads an earlier native result. */
   readonly afterAcceptance?: readonly number[];
-  readonly issues: ReadonlyArray<{ ruleId: string; message: string }>;
+  readonly issues: readonly RuleRunIssue[];
 }
 
 /** Native candidates for independent tag memberships can share the same reviewed before value. */
@@ -93,11 +100,33 @@ function inspectMatch(
   if (result.matched === true) inspect.ids.push(id);
   else if (result.matched === 'unknown') inspect.unknown++;
 }
+interface SkippedClauses {
+  condition: boolean;
+  issues: readonly RuleIssue[];
+}
+interface SubjectSkips {
+  byTask: Map<string, SkippedClauses>;
+  last?: SkippedClauses;
+}
 interface PassOptions {
   context: PlanContext;
   held: ReadonlySet<string>;
-  skipped: Map<string, { ruleId: string; message: string }>;
+  skipped?: Map<string, SubjectSkips>;
   inspect?: InspectedMatches;
+}
+function skippedClauses(result: RuleEvaluation, last?: SkippedClauses): SkippedClauses {
+  const issues = result.skipped;
+  const condition = result.matched === 'unknown';
+  if (
+    last?.condition === condition &&
+    last.issues.length === issues.length &&
+    issues.every((issue, index) => {
+      const previous = last.issues[index];
+      return previous?.path === issue.path && previous.message === issue.message;
+    })
+  )
+    return last;
+  return { condition, issues };
 }
 function noteSkips(
   skipped: PassOptions['skipped'],
@@ -105,11 +134,20 @@ function noteSkips(
   id: string,
   result: RuleEvaluation,
 ): void {
-  if (result.matched !== true) return;
-  const issue = result.skipped[0];
-  if (issue !== undefined)
-    skipped.set(JSON.stringify([ruleId, id]), { ruleId, message: issue.message });
-  else if (skipped.size > 0) skipped.delete(JSON.stringify([ruleId, id]));
+  if (skipped === undefined) return;
+  let subjects = skipped.get(ruleId);
+  if (result.skipped.length > 0) {
+    if (subjects === undefined) {
+      subjects = { byTask: new Map() };
+      skipped.set(ruleId, subjects);
+    }
+    // A broad rule often skips the same clauses for thousands of consecutive tasks.
+    subjects.last = skippedClauses(result, subjects.last);
+    subjects.byTask.set(id, subjects.last);
+  } else if (result.matched === true || subjects?.byTask.get(id)?.condition === true) {
+    // Keep an action that really was skipped if a one-shot match consumed its own condition.
+    subjects?.byTask.delete(id);
+  }
 }
 function candidates(rule: RuleDefinition, world: RuleWorld, options: PassOptions): RuleIntent[] {
   const relatedMatches: RelatedMatches = new Map(),
@@ -217,17 +255,18 @@ interface Observation {
 }
 interface Forecast {
   held: Set<string>;
-  issues: Map<string, string>;
+  issues: RuleRunIssues;
   values: Map<string, Observation>;
 }
 function hold(forecast: Forecast, key: string, intent: RuleIntent, divergent = false): void {
   forecast.held.add(key);
-  forecast.issues.set(
-    intent.ruleId,
-    divergent
+  forecast.issues.add({
+    ruleId: intent.ruleId,
+    nodeId: intent.actionId,
+    message: divergent
       ? 'The rule did not reach a stable value.'
       : `Rules require conflicting values for ${intent.field}.`,
-  );
+  });
 }
 function recordRound(round: Round, values: Forecast['values'], number: number): number {
   let changed = 0;
@@ -362,12 +401,7 @@ function nativeStage(native: NativePass, stage: Stage, options: PassOptions): vo
   const eligible =
     world === stage.before
       ? undefined
-      : new Map(
-          candidates(stage.rule, world, { ...options, skipped: new Map() }).map((i) => [
-            intentId(i),
-            i,
-          ]),
-        );
+      : new Map(candidates(stage.rule, world, options).map((i) => [intentId(i), i]));
   const transient: RuleIntent[] = [];
   for (const projected of stage.intents) {
     const candidate = eligible === undefined ? projected : eligible.get(intentId(projected));
@@ -472,16 +506,19 @@ function inspectedRound(
   inspect.unknown = 0;
   return orderedRound(initial, { ...options, inspect });
 }
-function foldIssues(issues: Map<string, string>, skipped: PassOptions['skipped']): void {
-  for (const { ruleId, message } of skipped.values())
-    if (!issues.has(ruleId)) issues.set(ruleId, message);
+function foldIssues(issues: RuleRunIssues, skipped: Map<string, SubjectSkips>): void {
+  for (const [ruleId, subjects] of skipped) {
+    for (const entry of new Set(subjects.byTask.values()))
+      for (const { path, message } of entry.issues)
+        issues.add({ ruleId, ...(path !== '' && { nodeId: path }), message });
+  }
 }
 /** Release guarded candidates only after the ordered projection reaches a stable result. */
 function nextPlan(initial: RuleWorld, context: PlanContext, inspect?: InspectedMatches): RulePlan {
   const held = new Set<string>(),
-    issues = new Map<string, string>();
+    issues = new RuleRunIssues();
   for (let attempt = 0; attempt <= maxRuleRounds; attempt++) {
-    const options: PassOptions = { context, held, skipped: new Map() };
+    const options = { context, held, skipped: new Map<string, SubjectSkips>() };
     const first = inspectedRound(initial, options, inspect);
     const forecast: Forecast = { held, issues, values: new Map() };
     const previous = held.size;
@@ -492,15 +529,15 @@ function nextPlan(initial: RuleWorld, context: PlanContext, inspect?: InspectedM
       continue;
     }
     foldIssues(issues, options.skipped);
-    const candidates = guardedCandidates(first, options, forecast);
+    const candidates = guardedCandidates(first, { context, held }, forecast);
     return (
       neededLinks(context) ?? {
         ...candidates,
-        issues: [...issues].map(([ruleId, message]) => ({ ruleId, message })),
+        issues: [...issues.values()],
       }
     );
   }
-  return { intents: [], issues: [...issues].map(([ruleId, message]) => ({ ruleId, message })) };
+  return { intents: [], issues: [...issues.values()] };
 }
 
 function repeatedPreview(intent: RuleIntent, attempts: Map<string, number>): boolean {
@@ -522,27 +559,33 @@ function inspectPlans(
   let world = initial,
     plan = first;
   const changes = new Set<string>(),
-    issues = new Map<string, string>();
+    issues = new RuleRunIssues();
   const observe = (intent: RuleIntent): void => {
     if (intent.ruleId === inspect.ruleId) changes.add(intent.targetId);
   };
   const attempts = new Map<string, number>();
   for (;;) {
     if (plan.neededLinks !== undefined) return plan;
-    for (const issue of plan.issues) issues.set(issue.ruleId, issue.message);
+    for (const issue of plan.issues) issues.add(issue);
     if (plan.intents.length === 0) break;
     if (plan.intents.some((intent) => repeatedPreview(intent, attempts))) {
-      issues.set(inspect.ruleId, 'The vault preview did not reach a stable value.');
+      issues.add({
+        ruleId: inspect.ruleId,
+        message: 'The vault preview did not reach a stable value.',
+      });
       break;
     }
     world = simulate(world, plan.intents, context.links?.resolve, observe);
     plan = nextPlan(world, context);
   }
   if (inspect.unknown > 0)
-    issues.set('', `Could not evaluate every task (${inspect.unknown} unresolved).`);
+    issues.add({
+      ruleId: '',
+      message: `Could not evaluate every task (${inspect.unknown} unresolved).`,
+    });
   return {
     intents: [],
-    issues: [...issues].map(([ruleId, message]) => ({ ruleId, message })),
+    issues: [...issues.values()],
     inspection: { matches: inspect.ids, changes: [...changes] },
   };
 }

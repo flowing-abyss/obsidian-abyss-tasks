@@ -59,7 +59,7 @@ function editedFolder(
   if (opened === undefined) return { ...current, ...submitted };
   if (current === undefined) throw Error('This group was removed. Reopen the Rules library.');
   const next = { ...current };
-  for (const key of ['name', 'description', 'icon'] as const) {
+  for (const key of ['name', 'description'] as const) {
     const value = submitted[key] ?? '';
     const original = opened[key] ?? '';
     if (value === original) continue;
@@ -443,8 +443,7 @@ export class RulesStore {
     this.requireReady_abyssPrivate();
     if (group.id.length === 0 || group.name.trim().length === 0) throw Error('Enter a group name.');
     const current = this.file_abyssPrivate.groups.find((item) => item.id === group.id);
-    const next = { ...editedFolder(group, current, opened) };
-    if (next.icon === '') delete next.icon;
+    const next = editedFolder(group, current, opened);
     if (this.alreadyAssigned(assign, current, next)) {
       await this.save();
       return;

@@ -3818,7 +3818,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   background: var(--background-modifier-hover);
 }
 
-.abyss-suggest-path {
+.abyss-suggest-path,
+.abyss-rule-hint {
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }
@@ -8505,7 +8506,8 @@ body.is-mobile
   }
 }
 
-.abyss-view-state-option-row {
+.abyss-view-state-option-row,
+.abyss-rule-clause {
   display: flex;
   align-items: center;
 }
@@ -9300,7 +9302,8 @@ button.abyss-project-dashboard-property-label {
   color: var(--text-muted);
 }
 
-.abyss-settings-card-chevron svg {
+.abyss-settings-card-chevron svg,
+.abyss-status-icon-result-icon svg {
   width: 16px;
   height: 16px;
 }
@@ -9333,7 +9336,8 @@ button.abyss-project-dashboard-property-label {
   font-family: var(--font-monospace, var(--font-monospace-theme));
 }
 
-.abyss-status-header-preview {
+.abyss-status-header-preview,
+.abyss-status-icon-result-icon {
   display: inline-flex;
   align-items: center;
 }
@@ -9355,6 +9359,7 @@ button.abyss-project-dashboard-property-label {
 .abyss-status-icon-results {
   display: flex;
   flex-wrap: wrap;
+  color: var(--text-muted);
   gap: var(--size-2-3);
   max-height: 220px;
   overflow-y: auto;
@@ -9389,23 +9394,6 @@ button.abyss-project-dashboard-property-label {
 .abyss-status-icon-field button.abyss-status-icon-result.is-selected {
   background: var(--interactive-accent);
   color: var(--text-on-accent);
-}
-
-.abyss-status-icon-field
-  button.abyss-status-icon-result.is-selected
-  .abyss-status-icon-result-icon {
-  color: var(--text-on-accent);
-}
-
-.abyss-status-icon-result-icon {
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-muted);
-}
-
-.abyss-status-icon-result-icon svg {
-  width: 16px;
-  height: 16px;
 }
 
 .abyss-status-icon-empty {
@@ -12195,6 +12183,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
 
 .abyss-rule-surface,
 .abyss-rule-inspector,
+.abyss-rule-preview,
 .abyss-rule-chat {
   display: flex;
   flex: 1;
@@ -12287,11 +12276,6 @@ button.abyss-calendar-date[aria-pressed='true'] {
   height: var(--abyss-toolbar-control-size);
 }
 
-.abyss-rule-clause {
-  display: flex;
-  align-items: center;
-}
-
 .abyss-rule-clause > button {
   height: var(--input-height);
 }
@@ -12367,7 +12351,7 @@ textarea.abyss-rule-description {
 }
 
 .abyss-rule-row,
-button.abyss-rule-open {
+.abyss-rule-heading-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -12383,9 +12367,15 @@ button.abyss-rule-open {
   background: var(--background-modifier-hover);
 }
 
-button.abyss-rule-open {
+.abyss-rule-heading-row {
   grid-template-columns: auto minmax(0, 1fr);
-  row-gap: var(--size-2-1);
+  align-items: first baseline;
+  min-width: 0;
+}
+
+button.abyss-rule-open {
+  display: grid;
+  gap: var(--size-2-1);
   height: auto;
   text-align: start;
   padding: 0;
@@ -12394,15 +12384,8 @@ button.abyss-rule-open {
   box-shadow: none;
 }
 
-.abyss-rule-open span,
-.abyss-rule-cards .abyss-rule-row {
-  min-width: 0;
+.abyss-rule-open span {
   overflow-wrap: anywhere;
-}
-
-.abyss-rule-hint {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
 }
 
 .abyss-rule-row .abyss-rule-line {
@@ -12433,14 +12416,24 @@ button.abyss-rule-open {
 }
 
 .abyss-rule-caption {
-  grid-column: 2;
   font-weight: normal;
 }
 
+.abyss-rule-notes,
 .abyss-rule-cards .abyss-rule-line {
   margin-block-start: auto;
   padding-block-start: var(--size-4-2);
   border-block-start: 1px solid var(--background-modifier-border);
+}
+
+.abyss-rule-notes {
+  margin-block-end: 0;
+  padding-inline-start: 0;
+}
+
+.abyss-rule-notes li {
+  align-items: start;
+  gap: var(--size-4-2);
 }
 
 .abyss-rule-cards [data-rule-count] {
@@ -12457,8 +12450,16 @@ button.abyss-rule-open {
   width: max-content;
   min-width: 0;
   max-width: var(--abyss-pop-width, 100%);
+}
+
+.abyss-rule-picker,
+.abyss-rule-issue-popover {
   max-height: var(--abyss-pop-height, 20rem);
   overflow: auto;
+}
+
+.abyss-rule-icon-picker {
+  width: 20rem;
 }
 
 .abyss-rule-replacement-field {

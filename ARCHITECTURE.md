@@ -165,9 +165,11 @@ disable the plugin and rename the current `rules.JSON` to `automation.json`.
 Moving a rule changes its position in that array. The list and card layouts show this
 same order, including when a group filter is active. Moving an action or condition reorders
 siblings within its block. The store removes groups without members on load and after rule edits.
-Creating a group and assigning its first rule share one save. The optional group icon is inherited
-by every rule in the group. A manually edited enabled rule pauses
-while its conditions or actions change. Closing a valid draft resumes it. A pending archive
+Creating a group and assigning its first rule share one save. Each rule owns its optional Lucide
+icon and defaults to `workflow`. On read, a legacy group icon moves onto each member that has no
+icon of its own. The next store write persists those choices and removes the old group field.
+A manually edited enabled rule pauses while its conditions or actions change. Closing a valid
+draft resumes it. A pending archive
 records the source, destination, operation token, and the length and
 SHA-256 digest of the accepted task block. Until the user inspects the copy and resumes the rule,
 automatic archives hold the source file and matching blocks at other paths. Other sources can
@@ -176,7 +178,13 @@ that can no longer be found, holds all automatic archives until inspection.
 
 The [Rules surface](src/panels/rules/RulesSurface.ts) owns the list, open editor and its edit lease.
 Android Back dismisses a rule picker or validation message only when it is the active panel’s top
-interaction. Closing it returns focus to the control that opened it.
+interaction. Closing it returns focus to the control that opened it. A warning on a library row
+opens that rule at the affected clause. The planner and writer attach clause IDs to execution
+issues, and the runtime tracks the rule revision that produced them. The editor combines these
+with draft validation at the corresponding controls. Only invalid draft inputs receive
+`aria-invalid`. The dry run routes draft diagnostics to the same controls even while its task list
+is collapsed. Changing the task status catalog refreshes validation and previews in an open editor,
+including disabled rules. Vault and storage issues use the header.
 The right pane builds one synthetic task family from the draft and previews it with the same
 [evaluator](src/rules/rulePreview.ts) used for vault tasks. It highlights matching conditions in the
 original sample and shows changed text on either side. [Rules chat](src/ai/rules/RuleChatSession.ts) uses the connection and model

@@ -1,4 +1,4 @@
-import { Platform, WorkspaceLeaf, type App } from 'obsidian';
+import { addIcon, Platform, WorkspaceLeaf, type App } from 'obsidian';
 import { expect, it, vi } from 'vitest';
 import { AppState } from '../src/app/AppState';
 import { RailPanel } from '../src/panels/RailPanel';
@@ -24,6 +24,7 @@ import {
   useRealMoment,
 } from './helpers';
 import { pickRuleValue, ruleControl } from './support/ruleControl';
+import { recordVirtualSurfaceResources } from './support/virtualSurfaceResources';
 
 useRealMoment();
 it('places Rules immediately before Analysis and names its phone header', () => {
@@ -77,18 +78,26 @@ async function harness(write = vi.fn(async () => {}), saved: string | null = nul
       onChatChange();
     }),
     configure = vi.fn();
-  let statusChanged = (): void => {};
+  let statusChanged: (event?: 'semantics') => void = () => {};
   const runtime = {
     status: {
       running: false,
-      report: { changed: 0, issues: [] as Array<{ ruleId: string; message: string }> },
+      report: {
+        changed: 0,
+        issues: [] as Array<{
+          ruleId: string;
+          message: string;
+          nodeId?: string;
+          revision?: number;
+        }>,
+      },
     },
-    subscribe: (listener: () => void) => {
+    subscribe: (listener: (event?: 'semantics') => void) => {
       statusChanged = listener;
       return () => {};
     },
-    notify: () => {
-      statusChanged();
+    notify: (event?: 'semantics') => {
+      statusChanged(event);
     },
     previewVault: vi.fn(async () => ({ matches: [], changes: [], issues: [] })),
     subscribeVault: vi.fn(() => () => {}),
@@ -683,7 +692,7 @@ it('keeps panel shortcuts inside open rule popovers and restores the trigger on 
     view.contentEl.focus();
     expect(key(view.contentEl, 'r', 'KeyR').defaultPrevented).toBe(true);
     by('New').click();
-    for (const label of ['Group issue', 'Rule group', 'Add condition']) {
+    for (const label of ['Group issue', 'Rule group', 'Change rule icon', 'Add condition']) {
       const trigger = by(label);
       trigger.click();
       const popup = expectDefined(
@@ -702,6 +711,74 @@ it('keeps panel shortcuts inside open rule popovers and restores the trigger on 
     expect(view.contentEl.querySelector('.abyss-rule-surface')).toBeNull();
     expect(key(view.contentEl, 'r', 'KeyR').defaultPrevented).toBe(true);
     expect(by('Rule name')).toBeDefined();
+  } finally {
+    await close();
+  }
+});
+
+it.each(['Group issue', 'Change rule icon'])(
+  'keeps the %s popover above the mobile navigation on window resize without ResizeObserver',
+  async (label) => {
+    const { by, close } = await presentRulesPanel();
+    try {
+      by('Rules').click();
+      by('New').click();
+      const trigger = by(label);
+      const panel = expectDefined(trigger.closest<HTMLElement>('.abyss-panel-view'));
+      const visible = expectDefined(trigger.closest<HTMLElement>('.abyss-rule-surface'));
+      vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 768));
+      vi.spyOn(visible, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 680));
+      vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 630, 32, 32));
+      vi.stubGlobal('ResizeObserver', undefined);
+      trigger.click();
+      const popup = expectDefined(
+        panel.querySelector<HTMLElement>('.abyss-popover[role="dialog"]'),
+      );
+      vi.spyOn(popup, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 160, 80));
+      window.dispatchEvent(new Event('resize'));
+      expect(popup.parentElement).toBe(panel);
+      expect(popup.dataset['side']).toBe('above');
+    } finally {
+      await close();
+    }
+  },
+);
+
+it('resizes the open icon picker when the phone keyboard shrinks only the rules surface', async () => {
+  const { by, close } = await presentRulesPanel();
+  try {
+    by('Rules').click();
+    by('New').click();
+    const trigger = by('Change rule icon');
+    const visible = expectDefined(trigger.closest<HTMLElement>('.abyss-rule-surface'));
+    let bottom = 686;
+    const bounds = vi
+      .spyOn(visible, 'getBoundingClientRect')
+      .mockImplementation(() => new DOMRect(0, 0, 343, bottom));
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 189, 32, 32));
+    const resources = recordVirtualSurfaceResources();
+    trigger.click();
+    const picker = expectDefined(document.querySelector<HTMLElement>('.abyss-rule-icon-picker'));
+    const height = () => picker.style.getPropertyValue('--abyss-pop-height');
+    expect(height()).toBe('453px');
+
+    const [observer] = resources.observers;
+    const resize = () => {
+      if (observer !== undefined) resources.callbacks[0]?.([], observer);
+    };
+    bottom = 475;
+    resize();
+    expect(height()).toBe('242px');
+    expect(resources.observed.has(visible)).toBe(true);
+
+    trigger.click();
+    expect(resources.observed.has(visible)).toBe(false);
+    expect(resources.observers.size).toBe(0);
+    bounds.mockClear();
+    bottom = 686;
+    resize();
+    expect(bounds).not.toHaveBeenCalled();
+    expect(height()).toBe('242px');
   } finally {
     await close();
   }
@@ -735,7 +812,7 @@ it('dismisses only the active leaf’s top Rules popup on Android Back and lets 
     expect(handled()).toBe(true);
     expect(document.activeElement).toBe(issue);
     expect(handled()).toBe(false);
-    for (const label of ['Rule group', 'Add condition']) {
+    for (const label of ['Rule group', 'Change rule icon', 'Add condition']) {
       const control = by(label);
       control.click();
       expect(handled()).toBe(true);
@@ -948,7 +1025,8 @@ it('keeps current rule diagnostics in an anchored explanation without displacing
         ?.firstElementChild?.matches('.abyss-center-header'),
     ).toBe(true);
     expect(document.querySelector('.abyss-rule-issue-popover')).toBeNull();
-    get('Rule notices').click();
+    expect(get('Rule notices').hidden).toBe(true);
+    get('Rule issue').click();
     expect(document.querySelector('.abyss-rule-issue-popover')?.textContent).toContain(
       'Conflicting due dates.',
     );
@@ -957,38 +1035,394 @@ it('keeps current rule diagnostics in an anchored explanation without displacing
     center.remove();
   }
 });
-it('inherits the selected group icon in both library layouts and the attached chat rule', async () => {
-  const { store, rule, center, right, get, surface } = await harness();
+it('updates warnings, status choices and previews when the configured statuses change', async () => {
+  const { get, runtime, services, store, surface, center } = await harness();
+  document.body.append(center);
+  const rule = expectDefined(ruleExamples[2]);
+  const statuses = vi.spyOn(services, 'statuses');
+  const preview = vi.spyOn(services, 'preview');
   try {
-    const original = () =>
-      center.querySelector('.abyss-rule-open [data-icon]')?.getAttribute('data-icon');
-    expect(original()).toBe('workflow');
+    await store.addRule(rule);
+    const indicator = () =>
+      center.querySelector(`article[data-rule-id="${rule.id}"] .abyss-rule-issue-button`);
+    expect(indicator()).toBeNull();
+    statuses.mockReturnValue(exampleRuleStatuses.filter((s) => s.symbol !== '/'));
+    runtime.notify('semantics');
+    expect(indicator()).not.toBeNull();
+    get(rule.name).click();
+    expect(get('Condition value').getAttribute('aria-invalid')).toBe('true');
+    const renamed = exampleRuleStatuses.map((s) =>
+      s.symbol === '/' ? { ...s, name: 'Under way' } : s,
+    );
+    statuses.mockReturnValue(renamed);
+    runtime.notify('semantics');
+    const value = get('Condition value');
+    expect(value.hasAttribute('aria-invalid')).toBe(false);
+    expect(value.textContent).toContain('Under way');
+    expect(preview).toHaveBeenCalledTimes(1);
+    value.focus();
+    statuses.mockReturnValue(
+      renamed.map((s) => (s.symbol === '/' ? { ...s, name: 'Working' } : s)),
+    );
+    runtime.notify('semantics');
+    expect(get('Condition value').textContent).toContain('Working');
+    expect(document.activeElement).toBe(get('Condition value'));
+    expect(preview).toHaveBeenCalledTimes(2);
+    runtime.notify('semantics');
+    expect(preview).toHaveBeenCalledTimes(2);
+    get('Back to rules').click();
+    expect(indicator()).toBeNull();
+  } finally {
+    statuses.mockRestore();
+    preview.mockRestore();
+    surface.dispose();
+    center.remove();
+  }
+});
+
+it('shows a disabled draft’s dry run warning on the exact action while the task list stays collapsed', async () => {
+  const { get, services, store, surface, center, rule } = await harness();
+  document.body.append(center);
+  const action = expectDefined(rule.then[0]);
+  const other = expectDefined(ruleExamples[1]);
+  const message = 'Add a due date to each active blocker.';
+  const preview = vi.spyOn(services.runtime, 'previewVault').mockResolvedValue({
+    matches: [],
+    changes: [],
+    issues: [message],
+    diagnostics: [{ ruleId: rule.id, nodeId: action.id, message }],
+  });
+  try {
+    await store.addRule(other);
+    get(rule.name).click();
+    const row = () =>
+      expectDefined(center.querySelector<HTMLElement>(`[data-rule-node="${action.id}"]`));
+    await vi.waitFor(() => {
+      expect(row().querySelector('.abyss-rule-issue-button')).not.toBeNull();
+    });
+    expect(center.querySelector<HTMLDetailsElement>('.abyss-rule-dry-run')?.open).toBe(false);
+    get('Action issue', row()).click();
+    expect(document.querySelector('.abyss-rule-issue-popover')?.textContent).toBe(message);
+    expect(get('Action', row()).hasAttribute('aria-invalid')).toBe(false);
+    expect(get('Rule notices').hidden).toBe(true);
+    get('Back to rules').click();
+    preview.mockResolvedValue({ matches: [], changes: [], issues: [] });
+    get(other.name).click();
+    expect(
+      center.querySelector('.abyss-rule-body .abyss-rule-issue-button:not([hidden])'),
+    ).toBeNull();
+    expect(document.querySelector('.abyss-rule-issue-popover')).toBeNull();
+  } finally {
+    surface.dispose();
+    center.remove();
+  }
+});
+
+it('locates a runtime warning in its rule and action without marking valid inputs as invalid', async () => {
+  const { rule, runtime, get, center, surface, store } = await harness();
+  document.body.append(center);
+  const target = {
+    ...rule,
+    id: 'target',
+    name: 'Plan from blockers',
+    then: [
+      { id: 'tag', kind: 'addTag', value: '#plan' },
+      {
+        id: 'start',
+        kind: 'setDate',
+        field: 'start',
+        source: { source: 'latestBlockerDue' },
+        mode: 'set',
+      },
+    ],
+  } as const;
+  const message = 'Add a due date to the blocking task.';
+  try {
+    const saved = await store.addRule(target);
+    runtime.status.report.issues.push({
+      ruleId: target.id,
+      nodeId: 'start',
+      revision: saved.revision,
+      message,
+    });
+    runtime.notify();
+    expect(get('Rule notices').hidden).toBe(true);
+    expect(
+      center.querySelector('[data-rule-id="target"] .abyss-rule-issue-button:not([hidden])'),
+    ).toBeTruthy();
+    expect(
+      center
+        .querySelector('.abyss-rule-row .abyss-rule-issue-button:not([hidden])')
+        ?.closest('article')?.dataset['ruleId'],
+    ).toBe(target.id);
+    get('Cards').click();
+    expect(center.querySelectorAll('article .abyss-rule-issue-button:not([hidden])')).toHaveLength(
+      1,
+    );
+    const indicator = expectDefined(
+      center.querySelector<HTMLButtonElement>(
+        '[data-rule-id="target"] .abyss-rule-issue-button:not([hidden])',
+      ),
+    );
+    indicator.click();
+    const row = expectDefined(center.querySelector<HTMLElement>('[data-rule-node="start"]'));
+    const action = get('Action', row);
+    expect(row.querySelector('[aria-expanded="true"]')?.getAttribute('aria-controls')).toBe(
+      document.activeElement?.id,
+    );
+    expect(document.querySelector('.abyss-rule-issue-popover')?.textContent).toBe(message);
+    expect(action.hasAttribute('aria-invalid')).toBe(false);
+    expect(action.getAttribute('aria-describedby')).toBeTruthy();
+    expect(
+      center.querySelector('[data-rule-node="tag"] .abyss-rule-issue-button:not([hidden])'),
+    ).toBeNull();
+    expect(get('Rule notices').hidden).toBe(true);
+
+    const latest = expectDefined(store.state.rules.find((e) => e.definition.id === target.id));
+    await store.editRule({ ...target, then: [target.then[1], target.then[0]] }, latest.revision);
+    expect(
+      center.querySelector('.abyss-rule-body .abyss-rule-issue-button:not([hidden])'),
+    ).toBeNull();
+    expect(document.querySelector('.abyss-rule-issue-popover')).toBeNull();
+
+    get('Back to rules').click();
+    expect(center.querySelector('article .abyss-rule-issue-button:not([hidden])')).toBeNull();
+    runtime.status.report.issues.splice(0, 1, {
+      ruleId: '',
+      message: 'A vault file is unavailable.',
+    });
+    runtime.notify();
+    expect(get('Rule notices').hidden).toBe(false);
+    get(rule.name).click();
+    expect(
+      center.querySelector('.abyss-rule-body .abyss-rule-issue-button:not([hidden])'),
+    ).toBeNull();
+  } finally {
+    surface.dispose();
+    center.remove();
+  }
+});
+
+it('pins concurrent runtime warnings to a nested When condition and its own Then action', async () => {
+  const { get, center, surface, store, rule, runtime } = await harness();
+  document.body.append(center);
+  try {
+    const entry = await store.addRule({
+      ...rule,
+      id: 'release',
+      name: 'Release window',
+      when: {
+        ...rule.when,
+        children: [
+          {
+            id: 'family',
+            kind: 'related',
+            relation: 'children',
+            quantifier: 'any',
+            where: {
+              id: 'block-check',
+              kind: 'predicate',
+              field: 'blocking',
+              op: 'equals',
+              value: 'blocked',
+            },
+          },
+        ],
+      },
+    });
+    const first = expectDefined(entry.definition.then[0]);
+    const reason = { ruleId: 'release', revision: entry.revision };
+    runtime.status.report.issues.push(
+      { ...reason, nodeId: 'block-check', message: 'Give each blocker a unique ID.' },
+      { ...reason, nodeId: first.id, message: 'Review the affected task.' },
+      { ruleId: rule.id, message: 'A different rule stopped.' },
+    );
+    runtime.notify();
+    get('Release window').click();
+    const nodes = [
+      ...center.querySelectorAll('.abyss-rule-body .abyss-rule-issue-button:not([hidden])'),
+    ];
+    expect(
+      nodes.map((n) => n.closest<HTMLElement>('[data-rule-node]')?.dataset['ruleNode']),
+    ).toEqual(['block-check', first.id]);
+    get(
+      'Condition issue',
+      expectDefined(center.querySelector<HTMLElement>('[data-rule-node="block-check"]')),
+    ).click();
+    expect(document.querySelector('.abyss-rule-issue-popover')?.textContent).toBe(
+      'Give each blocker a unique ID.',
+    );
+    runtime.status.report.issues.splice(0, 1);
+    runtime.notify();
+    expect(document.querySelector('.abyss-rule-issue-popover')).toBeNull();
+    expect(
+      center.querySelectorAll('.abyss-rule-body .abyss-rule-issue-button:not([hidden])'),
+    ).toHaveLength(1);
+  } finally {
+    surface.dispose();
+    center.remove();
+  }
+});
+
+it('links an unfinished saved rule to its first invalid clause', async () => {
+  const { get, center, surface } = await harness();
+  document.body.append(center);
+  try {
+    get('New').click();
+    get('Back to rules').click();
+    expect(get('Rule notices').hidden).toBe(true);
+    expectDefined(
+      center.querySelector<HTMLButtonElement>(
+        '[data-rule-id="fresh"] .abyss-rule-issue-button:not([hidden])',
+      ),
+    ).click();
+    expect(center.querySelector('.abyss-rule-body [aria-expanded="true"]')).toBeTruthy();
+    expect(document.querySelector('.abyss-rule-issue-popover')?.textContent).toMatch(
+      /condition|action/iu,
+    );
+  } finally {
+    surface.dispose();
+    center.remove();
+  }
+});
+
+it('opens a group-only warning beside the group chooser from the library', async () => {
+  const { get, center, surface, store, rule } = await harness();
+  document.body.append(center);
+  try {
+    await store.addRule({ ...rule, id: 'group-issue', groupId: ' ' });
+    expectDefined(
+      center.querySelector<HTMLButtonElement>(
+        '[data-rule-id="group-issue"] .abyss-rule-issue-button:not([hidden])',
+      ),
+    ).click();
+    expect(get('Rule group issue').getAttribute('aria-expanded')).toBe('true');
+    expect(get('Rule notices').hidden).toBe(true);
+    expect(document.querySelector('.abyss-rule-issue-popover')?.textContent).toBe(
+      'Choose a valid group.',
+    );
+  } finally {
+    surface.dispose();
+    center.remove();
+  }
+});
+
+it('keeps three concise automation notes below preview content and outside chat and live updates', async () => {
+  const { get, right, rule, surface } = await harness();
+  const notes = () =>
+    expectDefined(
+      right.querySelector<HTMLElement>('.abyss-rule-preview [aria-label="How rules run"]'),
+    );
+  try {
+    const footer = notes();
+    const lines = [...footer.querySelectorAll('li')];
+    expect(lines).toHaveLength(3);
+    expect(lines.every((line) => line.querySelector('[aria-hidden="true"]') !== null)).toBe(true);
+    expect(footer.textContent).toMatch(/startup/iu);
+    expect(footer.textContent).toMatch(/order/iu);
+    expect(footer.textContent).toMatch(/dry run/iu);
+    expect(footer.textContent).not.toMatch(/[:—–-]/u);
+    expect(footer.closest('[aria-live]')).toBeNull();
+    get(rule.name).click();
+    await vi.waitFor(() => {
+      expect(right.querySelector('[aria-live]')?.getAttribute('aria-busy')).toBe('false');
+    });
+    expect(notes()).toBe(footer);
+    expect(footer.parentElement?.lastElementChild).toBe(footer);
+    get('Chat', right).click();
+    expect(footer.closest('[hidden]')).toBeTruthy();
+    expect(right.querySelector('.abyss-rule-chat [aria-label="How rules run"]')).toBeNull();
+    get('Task preview', right).click();
+    get('Back to rules').click();
+    expect(notes()).toBe(footer);
+  } finally {
+    surface.dispose();
+  }
+});
+
+it('changes just the named rule icon from a filtered list, card and editor, including the chat attachment', async () => {
+  const { store, rule, center, right, get, surface } = await harness();
+  document.body.append(center);
+  addIcon('lucide-book-open', '<path />');
+  addIcon('lucide-star', '<path />');
+  const rowIcon = () => get(`Change icon for ${rule.name}`);
+  const picker = () =>
+    expectDefined(document.querySelector<HTMLElement>('.abyss-rule-picker[role="dialog"]'));
+  try {
+    expect(rowIcon().dataset['icon']).toBe('workflow');
     await store.putGroup(
-      { id: 'release', name: 'Release', icon: 'book-open' },
+      { id: 'release', name: 'Release' },
       { ruleId: rule.id, revision: expectDefined(store.state.rules[0]).revision },
     );
-    expect(original()).toBe('book-open');
+    const sibling = expectDefined(ruleExamples[1]);
+    await store.addRule({ ...sibling, groupId: 'release' });
+    await store.setEnabled(rule.id, expectDefined(store.state.rules[0]).revision, true);
     expect(center.querySelector('.abyss-rule-heading h3')?.previousElementSibling).toBeNull();
-    get('Group filter').click();
-    const option = expectDefined(
-      center.ownerDocument.querySelector('button[value="release"] .abyss-view-state-option-label'),
-    );
-    expect(option.textContent).toBe('Release');
-    expect(option.querySelector('.abyss-rule-choice-icon')).toBeNull();
-    get('Group filter').click();
+    pickRuleValue(center, 'Group filter', 'release');
+    rowIcon().click();
+    const search = ruleControl<HTMLInputElement>(picker(), 'Search icons');
+    expect(document.activeElement).toBe(search);
+    search.value = 'book-open';
+    search.dispatchEvent(new Event('input'));
+    ruleControl(picker(), 'Select icon book-open').click();
+    expect(surface.state.editing).toBe(false);
+    expect(rowIcon().dataset['icon']).toBe('book-open');
+    expect(store.state.rules[0]?.enabled).toBe(true);
+    expect(document.activeElement).toBe(rowIcon());
+    expect(get(`Change icon for ${sibling.name}`).dataset['icon']).toBe('workflow');
     get('Cards').click();
-    expect(original()).toBe('book-open');
+    expect(rowIcon().dataset['icon']).toBe('book-open');
+    rowIcon().click();
+    expect(ruleControl(picker(), 'Select icon book-open').ariaPressed).toBe('true');
+    ruleControl(picker(), 'Select icon star').click();
+    expect(rowIcon().dataset['icon']).toBe('star');
     expect(center.querySelector('.abyss-rule-heading h3')?.previousElementSibling).toBeNull();
     get(rule.name).click();
+    const trigger = get('Change rule icon');
+    expect(get('Rule name').previousElementSibling).toBe(trigger);
+    expect(trigger.dataset['icon']).toBe('star');
     expect(get('Rule group').querySelector('.abyss-rule-choice-icon')).toBeNull();
     get('Chat', right).click();
-    expect(right.querySelector('.abyss-filter-chip [data-icon]')?.getAttribute('data-icon')).toBe(
-      'book-open',
+    const chipIcon = () =>
+      right.querySelector<HTMLElement>('.abyss-filter-chip [data-icon]')?.dataset['icon'];
+    expect(chipIcon()).toBe('star');
+    trigger.click();
+    ruleControl(picker(), 'Clear icon').click();
+    expect(chipIcon()).toBe('workflow');
+    expect(get('Enable rule').getAttribute('aria-checked')).toBe('true');
+    expect(document.activeElement).toBe(trigger);
+    expect(store.state.rules[0]?.definition).not.toHaveProperty('icon');
+    get('Back to rules').click();
+    expect(rowIcon().dataset['icon']).toBe('workflow');
+  } finally {
+    surface.dispose();
+    center.remove();
+  }
+});
+
+it('preserves the other editor’s paused draft and lease when its icon changes in the library', async () => {
+  const { store, rule, get, surface } = await harness();
+  addIcon('lucide-star', '<path />');
+  try {
+    const owner = Symbol('other editor');
+    const enabled = await store.setEnabled(
+      rule.id,
+      expectDefined(store.state.rules[0]).revision,
+      true,
     );
-    await store.putGroup({ id: 'release', name: 'Release', icon: 'calendar' });
-    expect(right.querySelector('.abyss-filter-chip [data-icon]')?.getAttribute('data-icon')).toBe(
-      'calendar',
+    await store.editRule(
+      { ...rule, then: [{ id: 'rank', kind: 'setPriority', value: 'A' }] },
+      enabled.revision,
+      owner,
     );
+    get(`Change icon for ${rule.name}`).click();
+    ruleControl(document, 'Select icon star').click();
+    expect(store.state.rules[0]).toMatchObject({
+      enabled: false,
+      definition: { icon: 'star', then: [{ id: 'rank' }] },
+    });
+    await store.finishEditing(rule.id, owner);
+    expect(store.state.rules[0]?.enabled).toBe(true);
   } finally {
     surface.dispose();
   }

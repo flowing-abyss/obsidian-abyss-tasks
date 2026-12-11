@@ -1,4 +1,8 @@
-import { exampleRuleStatuses, type RuleDefinition } from '../../src/rules/ruleSchema';
+import {
+  exampleRuleStatuses,
+  type RuleCondition,
+  type RuleDefinition,
+} from '../../src/rules/ruleSchema';
 
 export const statuses = [
   ...exampleRuleStatuses,
@@ -10,6 +14,7 @@ export interface TaskEffects {
   before: string;
   after: string;
   counts: number[];
+  expectedIssue?: { message: string; condition: (node: RuleCondition) => boolean };
 }
 export interface IntentTurn {
   prompt: string;
@@ -109,6 +114,15 @@ export const intentCases: RuleIntentCase[] = [
           before: blocked,
           after: blocked.replace('📅 2026-02-01', '📅 2026-03-11'),
           counts: [1],
+          expectedIssue: {
+            message:
+              'A blocker ID matches no task. Correct the dependency or give its blocker the missing ID.',
+            condition: (node) =>
+              (node.kind === 'predicate' &&
+                node.field === 'blocking' &&
+                node.value !== 'unresolved') ||
+              (node.kind === 'related' && node.relation === 'blockers'),
+          },
         },
       },
     ],

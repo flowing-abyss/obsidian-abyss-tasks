@@ -1,14 +1,24 @@
-import type { RulesRuntime, RuleVaultPreview, RuleVaultTask } from '../../rules/RulesRuntime';
+import type {
+  RuleRunIssue,
+  RulesRuntime,
+  RuleVaultPreview,
+  RuleVaultTask,
+} from '../../rules/RulesRuntime';
 import type { RuleDefinition } from '../../rules/ruleSchema';
 
 type Source = Pick<RulesRuntime, 'previewVault' | 'subscribeVault'>;
 type OpenSource = (task: RuleVaultTask, signal: AbortSignal) => Promise<boolean>;
+interface Navigation {
+  open: OpenSource;
+  signal: AbortSignal;
+  refresh: () => void;
+}
 
 function evidence(
   host: HTMLElement,
   label: string,
   tasks: readonly RuleVaultTask[],
-  navigation: { open: OpenSource; signal: AbortSignal; refresh: () => void },
+  navigation: Navigation,
 ): void {
   if (tasks.length === 0) return;
   host.createEl('h4', { text: label });
@@ -61,6 +71,27 @@ function evidence(
   more();
 }
 
+function showResults(
+  host: HTMLElement,
+  result: RuleVaultPreview,
+  navigation: Navigation,
+  hasEditorFeedback: boolean,
+): void {
+  const messages =
+    hasEditorFeedback && result.diagnostics !== undefined
+      ? result.diagnostics.filter((issue) => issue.ruleId === '').map((issue) => issue.message)
+      : result.issues;
+  for (const text of messages) host.createDiv({ text, cls: 'abyss-statistics-context' });
+  const changed = new Set(result.changes.map((task) => task.id));
+  evidence(host, 'Would change', result.changes, navigation);
+  evidence(
+    host,
+    changed.size === 0 ? 'Matching tasks' : 'Other matching tasks',
+    result.matches.filter((task) => !changed.has(task.id)),
+    navigation,
+  );
+}
+
 export class RuleVaultPreviewSection {
   private host: HTMLElement | undefined;
   private signature = '';
@@ -69,6 +100,7 @@ export class RuleVaultPreviewSection {
   constructor(
     private readonly source: Source,
     private readonly openSource: OpenSource,
+    private readonly ruleIssues?: (issues: readonly RuleRunIssue[]) => void,
   ) {}
 
   render(host: HTMLElement, rule: RuleDefinition): void {
@@ -93,6 +125,10 @@ export class RuleVaultPreviewSection {
     let timer: number | undefined;
     let result: RuleVaultPreview | undefined;
     let error = '';
+    const discard = (): void => {
+      if (result !== undefined) this.ruleIssues?.([]);
+      result = undefined;
+    };
     const display = (): void => {
       rows.empty();
       if (!details.open) return;
@@ -102,16 +138,7 @@ export class RuleVaultPreviewSection {
       }
       if (result === undefined || active === undefined) return;
       const navigation = { open: this.openSource, signal: active.signal, refresh };
-      for (const issue of result.issues)
-        rows.createDiv({ text: issue, cls: 'abyss-statistics-context' });
-      const changed = new Set(result.changes.map((task) => task.id));
-      evidence(rows, 'Would change', result.changes, navigation);
-      evidence(
-        rows,
-        changed.size === 0 ? 'Matching tasks' : 'Other matching tasks',
-        result.matches.filter((task) => !changed.has(task.id)),
-        navigation,
-      );
+      showResults(rows, result, navigation, this.ruleIssues !== undefined);
     };
     details.ontoggle = display;
     const refresh = (): void => {
@@ -119,7 +146,7 @@ export class RuleVaultPreviewSection {
       owner.clearTimeout(timer);
       const controller = new AbortController();
       active = controller;
-      result = undefined;
+      discard();
       error = '';
       rows.empty();
       status.setText('Checking tasks…');
@@ -129,6 +156,9 @@ export class RuleVaultPreviewSection {
           .then((preview) => {
             if (controller.signal.aborted) return;
             result = preview;
+            this.ruleIssues?.(
+              preview.diagnostics?.filter((issue) => issue.ruleId === rule.id) ?? [],
+            );
             const matches = preview.matches.length.toLocaleString('en');
             const changes = preview.changes.length.toLocaleString('en');
             const noun = preview.matches.length === 1 ? 'match' : 'matches';
@@ -148,6 +178,7 @@ export class RuleVaultPreviewSection {
       unsubscribe();
       owner.clearTimeout(timer);
       active?.abort();
+      discard();
     };
     refresh();
   }

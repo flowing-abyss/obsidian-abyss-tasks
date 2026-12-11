@@ -93,6 +93,36 @@ it('previews timer starts only on statuses the tracking command can start', () =
     { field: 'running', after: true },
   ]);
 });
+it('gives one actionable completion warning for recurring descendants without exposing occurrence IDs', () => {
+  const rule = definition(
+    { id: 'check', kind: 'predicate', field: 'title', op: 'equals', value: 'Task' },
+    { id: 'close', kind: 'setStatus', target: 'descendants', value: 'x' },
+  );
+  const world = createRuleWorld(
+    [
+      fact('root'),
+      fact('child-one', { parentId: 'root', recurrence: 'every day' }),
+      fact('child-two', { parentId: 'root', recurrence: 'every week' }),
+    ],
+    '2026-03-01',
+  );
+  const { skipped } = evaluateRule(rule, world, 'root');
+  expect(skipped).toEqual([
+    { path: 'close', message: expect.stringMatching(/recurring.*complete.*manually/iu) as unknown },
+  ]);
+  expect(skipped[0]?.message).not.toContain('child-');
+});
+it('keeps an unavailable example task outside authored clause diagnostics', () => {
+  const rule = definition({
+    id: 'match',
+    kind: 'predicate',
+    field: 'title',
+    op: 'equals',
+    value: 'Task',
+  });
+  const world = createRuleWorld([], '2026-03-01');
+  expect(evaluateRule(rule, world, 'match').skipped.map((s) => s.path)).toEqual(['']);
+});
 it('rejects malformed, oversized and cyclic definitions and retired configured symbols', () => {
   const rule = expectDefined(ruleExamples[3]);
   for (const malformed of [
@@ -636,7 +666,10 @@ it('keeps new, unused status symbols available and treats retired task symbols a
     statuses,
   );
   expect(evaluateRule(rule, w, 'node').intents).toMatchObject([{ after: 'v' }]);
-  expect(evaluateRule(rule, w, 'obsolete').matched).toBe('unknown');
+  expect(evaluateRule(rule, w, 'obsolete')).toMatchObject({
+    matched: 'unknown',
+    skipped: [{ path: 'test', message: expect.stringMatching(/configured status/iu) as unknown }],
+  });
   const preview = reconcileRules({
     facts: [fact('obsolete', { status: '?' })],
     subjects: ['obsolete'],
@@ -648,6 +681,22 @@ it('keeps new, unused status symbols available and treats retired task symbols a
   expect(preview.issues).toContainEqual({
     ruleId: '',
     message: 'Could not evaluate every task (1 unresolved).',
+  });
+});
+it.each<RuleCondition>([
+  { id: 'check', kind: 'related', relation: 'blockers', quantifier: 'none' },
+  { id: 'check', kind: 'predicate', field: 'blocking', op: 'equals', value: 'blocked' },
+])('identifies the condition that depends on a missing blocker ($kind)', (condition) => {
+  const rule = definition(condition);
+  const world = createRuleWorld([fact('t', { dependsOn: ['missing'] })], '2026-03-01');
+  expect(evaluateRule(rule, world, 't')).toMatchObject({
+    matched: 'unknown',
+    skipped: [
+      {
+        path: 'check',
+        message: expect.stringMatching(/blocker ID.*no task.*correct/iu) as unknown,
+      },
+    ],
   });
 });
 it('skips active blocker date changes with an unknown edge, missing due, inactive dependent, or no active prerequisites', () => {
@@ -668,6 +717,72 @@ it('skips active blocker date changes with an unknown edge, missing due, inactiv
     ],
   ])
     expect(evaluateRule(rule, createRuleWorld(rows, '2024-01-01'), 't').intents).toEqual([]);
+});
+it.each<{
+  source: Extract<RuleAction, { kind: 'setDate' }>['source'];
+  rows: RuleFact[];
+  advice: RegExp;
+}>([
+  {
+    source: { source: 'task', field: 'due' },
+    rows: [fact('t')],
+    advice: /add a due date to the task/iu,
+  },
+  {
+    source: { source: 'parent', field: 'due' },
+    rows: [fact('t')],
+    advice: /no parent.*subtasks/iu,
+  },
+  {
+    source: { source: 'parent', field: 'start' },
+    rows: [fact('t', { parentId: 'p' }), fact('p')],
+    advice: /add a start date to the parent/iu,
+  },
+  {
+    source: { source: 'latestBlockerDue' },
+    rows: [fact('t', { dependsOn: ['b'] }), fact('b', { dependencyId: 'b' })],
+    advice: /add a due date to each active blocker/iu,
+  },
+  {
+    source: { source: 'latestBlockerDue' },
+    rows: [fact('t', { dependsOn: ['missing'] })],
+    advice: /blocker ID.*no task.*correct/iu,
+  },
+  {
+    source: { source: 'latestBlockerDue' },
+    rows: [
+      fact('t', { dependsOn: ['b'] }),
+      fact('b1', { dependencyId: 'b' }),
+      fact('b2', { dependencyId: 'b' }),
+    ],
+    advice: /blocker ID.*multiple tasks.*unique/iu,
+  },
+  {
+    source: { source: 'latestBlockerDue' },
+    rows: [fact('t'), fact('b')],
+    advice: /no active blocker.*Dependency state.*Blocked/iu,
+  },
+  {
+    source: { source: 'latestBlockerDue' },
+    rows: [fact('t', { status: 'x', dependsOn: ['b'] }), fact('b', { dependencyId: 'b' })],
+    advice: /active task.*Dependency state.*Blocked/iu,
+  },
+  {
+    source: { source: 'fixed', day: '9999-12-31', offset: 1 },
+    rows: [fact('t')],
+    advice: /offset.{1,120}0000.{1,40}9999/iu,
+  },
+])('explains which date source needs attention ($advice)', ({ source, rows, advice }) => {
+  const rule = definition(
+    { id: 'check', kind: 'predicate', field: 'title', op: 'equals', value: 'Task' },
+    { id: 'date', kind: 'setDate', field: 'scheduled', mode: 'set', source },
+  );
+  expect(validateRule(rule)).toEqual([]);
+  expect(evaluateRule(rule, createRuleWorld(rows, '2026-03-01'), 't')).toMatchObject({
+    matched: true,
+    intents: [],
+    skipped: [{ path: 'date', message: expect.stringMatching(advice) as unknown }],
+  });
 });
 it('recognizes escaped Unicode surrogate pairs as one regex atom', () => {
   const rule = definition(

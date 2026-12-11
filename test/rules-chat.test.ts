@@ -99,10 +99,10 @@ it('dry-runs a provider draft before creating it disabled and keeps chat out of 
   expect(h.bytes()).not.toContain('Please create');
   h.chat.dispose();
 });
-it('appends an action to the attached revision without replacing earlier conditions or steps', async () => {
+it('appends an action to the attached revision and preserves its conditions, steps and icon', async () => {
   const h = await harness(),
     base = expectDefined(ruleExamples[0]);
-  await h.store.addRule(base);
+  await h.store.addRule({ ...base, icon: 'book-open' });
   h.chat.attach(base.id);
   h.scripts.push(
     () =>
@@ -114,6 +114,7 @@ it('appends an action to the attached revision without replacing earlier conditi
   await h.chat.send('Add the highest priority as well.');
   expect(h.store.state.rules[0]?.definition.when).toEqual(base.when);
   expect(h.store.state.rules[0]?.definition.then).toHaveLength(2);
+  expect(h.store.state.rules[0]?.definition.icon).toBe('book-open');
   h.chat.dispose();
 });
 it('detaching during a provider request drops context and prevents a late apply', async () => {

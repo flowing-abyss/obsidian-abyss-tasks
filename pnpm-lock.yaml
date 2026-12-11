@@ -186,7 +186,7 @@ overrides:
 
 patchedDependencies:
   '@ai-sdk/provider-utils@5.0.88': ff3547e77d8b52380248a0398f5db190bb5cddbfc8505e63ed1fb6bca82ce77c
-  '@openrouter/ai-sdk-provider@3.1.0': 4b3a4e8657a1fbf863acb0f7fca2e484d0726290803ecfb5e3fea99904264027
+  '@openrouter/ai-sdk-provider@3.1.0': e9b8e2faf27201d7ae26bb3be1db744be17834133da00c303a640d2ad3328dbf
 
 importers:
 
@@ -206,7 +206,7 @@ importers:
         version: 4.0.130(zod@4.6.7)
       '@openrouter/ai-sdk-provider':
         specifier: 3.1.0
-        version: 3.1.0(patch_hash=4b3a4e8657a1fbf863acb0f7fca2e484d0726290803ecfb5e3fea99904264027)(ai@7.1.1(zod@4.6.7))(zod@4.6.7)
+        version: 3.1.0(patch_hash=e9b8e2faf27201d7ae26bb3be1db744be17834133da00c303a640d2ad3328dbf)(ai@7.1.1(zod@4.6.7))(zod@4.6.7)
       '@tanstack/charts':
         specifier: 1.5.0
         version: 1.5.0
@@ -4329,7 +4329,7 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.3
 
-  '@openrouter/ai-sdk-provider@3.1.0(patch_hash=4b3a4e8657a1fbf863acb0f7fca2e484d0726290803ecfb5e3fea99904264027)(ai@7.1.1(zod@4.6.7))(zod@4.6.7)':
+  '@openrouter/ai-sdk-provider@3.1.0(patch_hash=e9b8e2faf27201d7ae26bb3be1db744be17834133da00c303a640d2ad3328dbf)(ai@7.1.1(zod@4.6.7))(zod@4.6.7)':
     dependencies:
       ai: 7.1.1(zod@4.6.7)
       zod: 4.6.7

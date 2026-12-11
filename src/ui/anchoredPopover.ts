@@ -176,6 +176,9 @@ function listen(state: PopoverState): () => void {
     event.stopPropagation();
     dismiss(state, true);
   };
+  const Observer = ownerWindow?.ResizeObserver;
+  const observer = typeof Observer === 'function' ? new Observer(reposition) : undefined;
+  observer?.observe(state.options.boundary);
   ownerDocument.addEventListener('pointerdown', outside, true);
   ownerDocument.addEventListener('focusin', outside, true);
   ownerDocument.addEventListener('keydown', keydown, true);
@@ -184,6 +187,7 @@ function listen(state: PopoverState): () => void {
   ownerWindow?.visualViewport?.addEventListener('resize', reposition);
   ownerWindow?.visualViewport?.addEventListener('scroll', reposition);
   return () => {
+    observer?.disconnect();
     ownerDocument.removeEventListener('pointerdown', outside, true);
     ownerDocument.removeEventListener('focusin', outside, true);
     ownerDocument.removeEventListener('keydown', keydown, true);

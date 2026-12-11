@@ -351,6 +351,10 @@ describe('production JavaScript artifact', () => {
     expect(JSON.parse(packed)).toEqual(catalog.messages);
     expect(code).not.toContain('Сохраните API-ключ выбранного провайдера.');
   });
+  it('ships one legacy schema converter for the AI SDK and OpenRouter', () => {
+    expect(code.split('Let zodToJsonSchema decide on which parser to use')).toHaveLength(2);
+    expect(code).toContain('Zod 3 conversion uses the AI SDK peer.');
+  });
   it('ships the exact installed license texts for the approved runtime inventory', () => {
     for (const file of [
       'node_modules/@tanstack/charts/LICENSE',

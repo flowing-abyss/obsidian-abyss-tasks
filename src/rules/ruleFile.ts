@@ -5,7 +5,6 @@ export interface RuleFolder {
   readonly id: string;
   readonly name: string;
   readonly description?: string;
-  readonly icon?: string;
 }
 
 export const RULES_FILENAME = 'rules.JSON';
@@ -42,7 +41,7 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-const definitionKeys = new Set(['id', 'name', 'description', 'groupId', 'when', 'then']);
+const definitionKeys = new Set(['id', 'name', 'description', 'icon', 'groupId', 'when', 'then']);
 const expressionKeys = new Set([
   'id',
   'kind',
@@ -128,10 +127,26 @@ function named(value: unknown): value is Record<string, unknown> {
   );
 }
 
-function ruleFolder(value: unknown): value is RuleFolder {
-  if (!named(value) || !optionalText(value['icon'])) return false;
-  if (value['icon'] === '') delete value['icon'];
-  return true;
+function ruleFolder(value: unknown): value is RuleFolder & { icon?: string } {
+  return named(value) && optionalText(value['icon']);
+}
+
+// Mutates only a freshly decoded definition. An explicit empty icon selects the default.
+function decodeRuleIcon(definition: { icon?: string }, inherited?: string): void {
+  if (definition.icon === '') delete definition.icon;
+  else if (definition.icon === undefined && inherited !== undefined && inherited !== '')
+    definition.icon = inherited;
+}
+
+function adoptGroupIcons(groups: Array<RuleFolder & { icon?: string }>, rules: StoredRule[]): void {
+  const legacyIcons = new Map<string, string>();
+  for (const group of groups) {
+    if (group.icon === undefined) continue;
+    legacyIcons.set(group.id, group.icon);
+    delete group.icon;
+  }
+  for (const { definition } of rules)
+    decodeRuleIcon(definition, legacyIcons.get(definition.groupId ?? ''));
 }
 
 function pendingArchive(value: unknown): value is PendingRuleArchive {
@@ -269,7 +284,12 @@ function knownAction(item: unknown): boolean {
 }
 
 function knownDefinition(definition: unknown): definition is RuleDefinition {
-  if (!named(definition) || !optionalText(definition['groupId'])) return false;
+  if (
+    !named(definition) ||
+    !optionalText(definition['groupId']) ||
+    !optionalText(definition['icon'])
+  )
+    return false;
   return (
     object(definition['when']) &&
     definition['when']['kind'] === 'group' &&
@@ -285,6 +305,7 @@ export function copyRuleDraft(input: RuleDefinition): RuleDefinition {
   const draft: unknown = JSON.parse(JSON.stringify(input));
   if (!knownDefinition(draft))
     throw Error('This draft exceeds a rule limit or contains an unsupported field value.');
+  decodeRuleIcon(draft);
   return draft;
 }
 
@@ -324,5 +345,6 @@ export function readRuleFile(bytes: string | null, filename = RULES_FILENAME): R
   ) {
     throw Error(`Could not read rules or groups in ${filename}.`);
   }
+  adoptGroupIcons(groups, rules);
   return { ...value, version: 1, rules, groups };
 }

@@ -69,7 +69,7 @@ interface CaseLog {
   initial: MatrixCase['files'];
   expectedCount: number;
   rationale: string | undefined;
-  expectedIssue: string | undefined;
+  expectedIssue: MatrixCase['expectedIssue'];
   allowedTokenAdditions: MatrixCase['markers'];
   expectedAfterRemovingAddedTokens: MatrixCase['expected'];
   dynamicChecks: MatrixCase['dynamic'];
@@ -292,6 +292,22 @@ async function removeCaseFolder(scope: string, c: MatrixCase) {
   );
   await application.vault.delete(folder, true);
 }
+export function matchesCaseIssues(
+  c: MatrixCase,
+  revision: number,
+  issues: RuleRunReport['issues'],
+): boolean {
+  if (c.expectedIssue === undefined) return issues.length === 0;
+  const [issue] = issues;
+  return (
+    issues.length === 1 &&
+    issue !== undefined &&
+    issue.ruleId === c.id &&
+    issue.revision === revision &&
+    issue.nodeId === c.expectedIssue.nodeId &&
+    issue.message === c.expectedIssue.message
+  );
+}
 async function perform(c: MatrixCase, cfg: Config, plugin: NativePlugin): Promise<Result> {
   const store = plugin.rulesStore,
     runtime = plugin.rulesRuntime,
@@ -389,8 +405,11 @@ async function perform(c: MatrixCase, cfg: Config, plugin: NativePlugin): Promis
       log.replay.writes.length
     )
       log.errors.push('Replay did not converge without writes');
-    const expectedIssues = c.expectedIssue ? [{ ruleId: c.id, message: c.expectedIssue }] : [];
-    if (JSON.stringify(replay.issues) !== JSON.stringify(expectedIssues))
+    const current = requireValue(
+      store.state.rules.find((e) => e.definition.id === c.id),
+      'Missing active rule ' + c.id,
+    );
+    if (!matchesCaseIssues(c, current.revision, replay.issues))
       log.errors.push('Unexpected replay issues: ' + JSON.stringify(replay.issues));
     if (log.errors.length) log.canonical = nodes(plugin, cfg, c);
   } catch (e) {

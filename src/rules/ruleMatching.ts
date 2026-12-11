@@ -2,27 +2,47 @@ import { prefixedTag, sameTag, tagHasPrefix } from '../markdown/tagSyntax';
 import { shiftLocalDate } from '../tasks/domain/localDateMath';
 import { ruleStatus, type RuleFact, type RuleWorld } from './ruleFacts';
 import { blockage, related, resolveRuleDate } from './ruleRelations';
-import type { RuleCondition, RuleEvidence, RulePredicate } from './ruleSchema';
+import type {
+  RuleCondition,
+  RuleDateField,
+  RuleEvidence,
+  RuleIssue,
+  RulePredicate,
+} from './ruleSchema';
 import { textHits, type TextHit, type TextTest } from './ruleText';
 
 export interface Match {
   readonly value: boolean | null;
   readonly evidence: readonly RuleEvidence[];
   readonly hits: readonly TextHit[];
+  readonly unresolved?: readonly RuleIssue[];
 }
 function empty(value: boolean | null): Match {
   return { value, evidence: [], hits: [] };
 }
-function negate(value: boolean | null): boolean | null {
-  return value === null ? value : !value;
+function unresolved(path: string, message: string): Match {
+  return { ...empty(null), unresolved: [{ path, message }] };
+}
+function undecided(matches: readonly Match[]): Match {
+  const issues: RuleIssue[] = [];
+  for (const match of matches) {
+    if (match.unresolved === undefined) continue;
+    for (const issue of match.unresolved)
+      if (!issues.some((i) => i.path === issue.path && i.message === issue.message))
+        issues.push(issue);
+  }
+  return { ...empty(null), unresolved: issues };
 }
 function collective(mode: 'all' | 'any' | 'none', values: readonly Match[]): Match {
-  if (mode === 'none') return empty(negate(collective('any', values).value));
+  if (mode === 'none') {
+    const any = collective('any', values);
+    return any.value === null ? any : empty(!any.value);
+  }
   const any = mode === 'any',
     decisive = values.some((v) => v.value === any);
-  let value: boolean | null = !any && values.length > 0;
+  let value = !any && values.length > 0;
   if (decisive) value = any;
-  else if (values.some((v) => v.value === null)) value = null;
+  else if (values.some((v) => v.value === null)) return undecided(values);
   if (value !== true) return empty(value);
   return positiveMatch(values);
 }
@@ -69,28 +89,22 @@ function withinNext(current: string, w: RuleWorld, offset: number): boolean {
   const last = shiftLocalDate(w.today, offset);
   return current >= w.today && (last === undefined || current <= last);
 }
-function compareDate(
-  p: Extract<
-    RulePredicate,
-    { field: 'start' | 'due' | 'scheduled' | 'created' | 'completion' | 'cancelled' }
-  >,
-  f: RuleFact,
-  w: RuleWorld,
-): boolean | null {
+type DayPredicate = Extract<RulePredicate, { field: RuleDateField }>;
+function compareDate(p: DayPredicate, f: RuleFact, w: RuleWorld): Match {
   const current = f[p.field];
-  if (p.op === 'empty') return current === undefined;
-  if (p.op === 'present') return Boolean(current);
-  if (current === undefined) return false;
-  if (p.op === 'withinNext') return withinNext(current, w, p.value);
+  if (p.op === 'empty') return tested(p, f, current === undefined);
+  if (p.op === 'present') return tested(p, f, Boolean(current));
+  if (current === undefined) return empty(false);
+  if (p.op === 'withinNext') return tested(p, f, withinNext(current, w, p.value));
   const comparison = resolveRuleDate(p.value, w, f);
-  if (comparison === undefined) return null;
+  if ('message' in comparison) return unresolved(p.id, comparison.message);
   switch (p.op) {
     case 'before':
-      return current < comparison;
+      return tested(p, f, current < comparison.value);
     case 'on':
-      return current === comparison;
+      return tested(p, f, current === comparison.value);
     case 'after':
-      return current > comparison;
+      return tested(p, f, current > comparison.value);
   }
 }
 function equal<T>(
@@ -107,15 +121,15 @@ function tagTest(p: Extract<RulePredicate, { field: 'tags' }>, f: RuleFact): boo
 }
 type EnumPredicate = Extract<
   RulePredicate,
-  { field: 'status' | 'category' | 'priority' | 'onCompletion' | 'kind' | 'blocking' | 'running' }
+  { field: 'status' | 'category' | 'priority' | 'onCompletion' | 'kind' | 'running' }
 >;
-function compareBlockage(
-  w: RuleWorld,
-  f: RuleFact,
-  p: Extract<EnumPredicate, { field: 'blocking' }>,
-): boolean | null {
+type BlockingPredicate = Extract<RulePredicate, { field: 'blocking' }>;
+function compareBlockage(w: RuleWorld, f: RuleFact, p: BlockingPredicate): Match {
   const state = blockage(w, f);
-  return state === 'unresolved' && p.value !== 'unresolved' ? null : equal(state, p);
+  if ('value' in state) return tested(p, f, equal(state.value, p));
+  return p.value === 'unresolved'
+    ? tested(p, f, equal('unresolved', p))
+    : unresolved(p.id, state.message);
 }
 function nodeKind(f: RuleFact): 'root' | 'subtask' {
   return f.parentId === undefined ? 'root' : 'subtask';
@@ -132,8 +146,6 @@ function enumTest(p: EnumPredicate, f: RuleFact, w: RuleWorld): boolean | null {
     case 'onCompletion':
     case 'running':
       return equal<string | boolean>(f[p.field], p);
-    case 'blocking':
-      return compareBlockage(w, f, p);
   }
 }
 function isText(p: RulePredicate): p is TextTest {
@@ -145,13 +157,8 @@ function isText(p: RulePredicate): p is TextTest {
     p.field === 'filePath'
   );
 }
-type Remaining = Exclude<RulePredicate, TextTest | EnumPredicate>;
-function isDayPredicate(
-  p: Remaining,
-): p is Extract<
-  Remaining,
-  { field: 'start' | 'due' | 'scheduled' | 'created' | 'completion' | 'cancelled' }
-> {
+type Remaining = Exclude<RulePredicate, TextTest | EnumPredicate | BlockingPredicate>;
+function isDayPredicate(p: Remaining): p is DayPredicate {
   return ['start', 'due', 'scheduled', 'created', 'completion', 'cancelled'].includes(p.field);
 }
 function underFolder(f: RuleFact, value: string): boolean | null {
@@ -159,8 +166,7 @@ function underFolder(f: RuleFact, value: string): boolean | null {
   const folder = `${value.replace(/\/$/u, '')}/`;
   return f.linkedNotes.some((path) => path.startsWith(folder));
 }
-function scalar(p: Remaining, f: RuleFact, w: RuleWorld): boolean | null {
-  if (isDayPredicate(p)) return compareDate(p, f, w);
+function scalar(p: Exclude<Remaining, DayPredicate>, f: RuleFact, w: RuleWorld): boolean | null {
   switch (p.field) {
     case 'tags':
       return tagTest(p, f);
@@ -176,15 +182,20 @@ function scalar(p: Remaining, f: RuleFact, w: RuleWorld): boolean | null {
   }
 }
 function isEnum(p: Exclude<RulePredicate, TextTest>): p is EnumPredicate {
-  return ['status', 'category', 'priority', 'onCompletion', 'kind', 'blocking', 'running'].includes(
-    p.field,
-  );
+  return ['status', 'category', 'priority', 'onCompletion', 'kind', 'running'].includes(p.field);
+}
+function tested(p: RulePredicate, f: RuleFact, value: boolean | null): Match {
+  if (value === null && (p.field === 'status' || p.field === 'category'))
+    return unresolved(p.id, 'The task has an unknown status. Choose a configured status for it.');
+  if (value !== true) return empty(value);
+  return { value, evidence: [{ conditionId: p.id, targetId: f.id, field: p.field }], hits: [] };
 }
 function predicate(p: RulePredicate, f: RuleFact, w: RuleWorld): Match {
   if (isText(p)) return matchText(p, f);
-  const value = isEnum(p) ? enumTest(p, f, w) : scalar(p, f, w);
-  if (value !== true) return empty(value);
-  return { value, evidence: [{ conditionId: p.id, targetId: f.id, field: p.field }], hits: [] };
+  if (isEnum(p)) return tested(p, f, enumTest(p, f, w));
+  if (p.field === 'blocking') return compareBlockage(w, f, p);
+  if (isDayPredicate(p)) return compareDate(p, f, w);
+  return tested(p, f, scalar(p, f, w));
 }
 /** Evaluations in one immutable world share matches reached by multiple relation paths. */
 export type RelatedMatches = Map<RuleCondition, Map<RuleFact, Match>>;
@@ -223,6 +234,6 @@ export function matchCondition(
   const results = relations.nodes.map((item) =>
     inner !== undefined ? relatedMatch(inner, item, w, shared) : empty(true),
   );
-  if (relations.unknown) results.push(empty(null));
+  if (relations.issue !== undefined) results.push(unresolved(node.id, relations.issue));
   return collective(node.quantifier, results);
 }

@@ -1,8 +1,13 @@
 diff --git a/dist/index.js b/dist/index.js
-index 00ced03ce48e0a77fff23e5969cf3b92c4e107f7..690147b21f4e447c17879fd61624cefa23410e11 100644
+index 00ced03ce48e0a77fff23e5969cf3b92c4e107f7..c155e67c077c9a24e7a46c59f95ce99d6de94042 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1988,6 +1988,10 @@ function stringifyRegExpWithFlags(regex, refs) {
+@@ -1,3 +1,4 @@
++import { zodSchema as sharedZodSchema } from "ai";
+ var __defProp = Object.defineProperty;
+ var __defProps = Object.defineProperties;
+ var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
+@@ -1988,6 +1989,10 @@ function stringifyRegExpWithFlags(regex, refs) {
    if (!refs.applyRegexFlags || !regex.flags) {
      return regex.source;
    }
@@ -13,7 +18,7 @@ index 00ced03ce48e0a77fff23e5969cf3b92c4e107f7..690147b21f4e447c17879fd61624cefa
    const flags = {
      i: regex.flags.includes("i"),
      // Case-insensitive
-@@ -2027,17 +2031,6 @@ function stringifyRegExpWithFlags(regex, refs) {
+@@ -2027,17 +2032,6 @@ function stringifyRegExpWithFlags(regex, refs) {
          continue;
        }
      }
@@ -31,11 +36,25 @@ index 00ced03ce48e0a77fff23e5969cf3b92c4e107f7..690147b21f4e447c17879fd61624cefa
      if (flags.s && source[i] === ".") {
        pattern += inCharGroup ? `${source[i]}\r
  ` : `[${source[i]}\r
+@@ -2718,7 +2712,7 @@ function zodSchema(zodSchema2, options) {
+   if (isZod4Schema(zodSchema2)) {
+     return zod4Schema(zodSchema2, options);
+   } else {
+-    return zod3Schema(zodSchema2, options);
++    return sharedZodSchema(zodSchema2, options);
+   }
+ }
+ async function validateTypes({
 diff --git a/dist/internal/index.js b/dist/internal/index.js
-index 5598f8d295ea0d3759d1b3ce31c4e651fa01b08e..2050205fdfa00d0ecf63dca64764ecd6175fdce7 100644
+index 5598f8d295ea0d3759d1b3ce31c4e651fa01b08e..01b7e9d8dae02fe544b157d01b6f44d5813f70a0 100644
 --- a/dist/internal/index.js
 +++ b/dist/internal/index.js
-@@ -1956,6 +1956,10 @@ function stringifyRegExpWithFlags(regex, refs) {
+@@ -1,3 +1,4 @@
++import { zodSchema as sharedZodSchema } from "ai";
+ var __defProp = Object.defineProperty;
+ var __defProps = Object.defineProperties;
+ var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
+@@ -1956,6 +1957,10 @@ function stringifyRegExpWithFlags(regex, refs) {
    if (!refs.applyRegexFlags || !regex.flags) {
      return regex.source;
    }
@@ -46,7 +65,7 @@ index 5598f8d295ea0d3759d1b3ce31c4e651fa01b08e..2050205fdfa00d0ecf63dca64764ecd6
    const flags = {
      i: regex.flags.includes("i"),
      // Case-insensitive
-@@ -1995,17 +1999,6 @@ function stringifyRegExpWithFlags(regex, refs) {
+@@ -1995,17 +2000,6 @@ function stringifyRegExpWithFlags(regex, refs) {
          continue;
        }
      }
@@ -64,3 +83,12 @@ index 5598f8d295ea0d3759d1b3ce31c4e651fa01b08e..2050205fdfa00d0ecf63dca64764ecd6
      if (flags.s && source[i] === ".") {
        pattern += inCharGroup ? `${source[i]}\r
  ` : `[${source[i]}\r
+@@ -2686,7 +2680,7 @@ function zodSchema(zodSchema2, options) {
+   if (isZod4Schema(zodSchema2)) {
+     return zod4Schema(zodSchema2, options);
+   } else {
+-    return zod3Schema(zodSchema2, options);
++    return sharedZodSchema(zodSchema2, options);
+   }
+ }
+ async function validateTypes({

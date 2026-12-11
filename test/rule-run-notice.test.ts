@@ -96,7 +96,7 @@ it('keeps a large partially completed run in a single bounded notice', () => {
   expect(notice?.textContent).toContain('204 subtasks updated');
   expect(notice?.textContent).toContain('For Check');
   expect(notice?.textContent).toContain('3 more rules');
-  expect(notice?.textContent).toContain('Review rule notices');
+  expect(notice?.textContent).toContain('Open Rules to review');
   expect(notice?.textContent).toContain('Could not save rule counters.');
 });
 

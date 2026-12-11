@@ -263,7 +263,7 @@ function dependencyNotice(name, entry, licenseFile) {
     : '';
   const modification =
     name === '@openrouter/ai-sdk-provider'
-      ? '\nModified by Abyss Tasks: legacy multiline regex flag expansion explicitly rejects unsupported lookbehind; see the pinned pnpm patch.'
+      ? '\nModified by Abyss Tasks: Zod 3 conversion uses the AI SDK peer. Legacy multiline regex flag expansion explicitly rejects unsupported lookbehind. See the pinned pnpm patch.'
       : '';
   return {
     attribution: `Package: ${name}@${pkg.version}\nLicense: ${pkg.license}${zodImportNotice}${modification}`,

@@ -11,6 +11,7 @@ import {
   type RuleRelated,
   type RuleStatusCatalog,
 } from '../../rules/ruleSchema';
+import type { RuleRunIssue } from '../../rules/RulesRuntime';
 import { rulePredicates, validateRule } from '../../rules/ruleValidation';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { ViewModeSwitcher } from '../../ui/ViewModeSwitcher';
@@ -376,7 +377,7 @@ class RuleForm {
   }
 }
 export interface RuleFormView {
-  refresh(issues: readonly RuleIssue[]): void;
+  refresh(issues: readonly RuleIssue[], notices?: readonly RuleRunIssue[]): void;
   dispose(): void;
 }
 export function renderRuleForm(
@@ -393,8 +394,8 @@ export function renderRuleForm(
     ...host.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-rule-text-match]'),
   ];
   const view: RuleFormView = {
-    refresh(issues) {
-      form.feedback.update(issues);
+    refresh(issues, notices = []) {
+      form.feedback.update(issues, notices);
       if (fields.length === 0) return;
       const values = new Map(
         textConditions(options.read().when).map(({ predicate: p }) => [p.id, p.value]),

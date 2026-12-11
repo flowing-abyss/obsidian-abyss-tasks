@@ -28,7 +28,7 @@ export function createRuleRunMessage(doc: Document, notice: RuleRunNotice): Docu
   if (notice.issue !== undefined)
     root
       .createDiv()
-      .createEl('small', { text: `${brief(notice.issue, 120)} Review rule notices for details.` });
+      .createEl('small', { text: `${brief(notice.issue, 120)} Open Rules to review the warning.` });
   return fragment;
 }
 
