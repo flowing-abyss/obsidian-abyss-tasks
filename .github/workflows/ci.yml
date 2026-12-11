@@ -36,6 +36,8 @@ jobs:
       - name: Verify changed content
         id: verification
         env:
+          # Type-aware ESLint checks the plugin, native tooling, and tests in one process.
+          NODE_OPTIONS: --max-old-space-size=6144
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm run ci
       - name: Obsidian community preflight
