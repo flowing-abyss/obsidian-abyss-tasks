@@ -282,7 +282,8 @@ export class RuleInspector {
     this.rule_abyssPrivate = rule;
     this.editing_abyssPrivate = editing;
     if (scopeChanged) {
-      if (id !== this.detached_abyssPrivate) this.detached_abyssPrivate = undefined;
+      if (id !== undefined && id !== this.detached_abyssPrivate)
+        this.detached_abyssPrivate = undefined;
       this.chat_abyssPrivate.attach(
         editing && this.detached_abyssPrivate === undefined ? id : undefined,
       );

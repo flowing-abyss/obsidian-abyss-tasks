@@ -25,8 +25,11 @@ export class RuleIssueButton {
     private readonly ownership: InteractionOwnershipPort | undefined,
     private readonly controls: readonly HTMLElement[] = [],
   ) {
+    const buttonClass = host.hasClass('abyss-center-controls')
+      ? 'abyss-view-state-btn'
+      : 'clickable-icon';
     this.trigger = host.createEl('button', {
-      cls: 'abyss-rule-issue-button clickable-icon',
+      cls: `abyss-rule-issue-button ${buttonClass}`,
       attr: { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
     });
     this.trigger.hidden = true;

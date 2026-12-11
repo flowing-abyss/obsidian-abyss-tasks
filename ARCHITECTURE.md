@@ -143,6 +143,12 @@ notification can continue the same rule once the writer confirms its accepted co
 evidence require a fresh plan. If an external edit interrupts a rule after its first write,
 the runtime reports any remaining actions it could not confirm. Run all waits for pending rule saves
 and joins an active automatic sweep. Their shared occurrence witnesses count each confirmed rule/target pair once.
+When the sweep finishes, confirmed Markdown writes produce one Obsidian notice. It names one task
+and its confirmed results, counts the other affected tasks, and shows a storage or rule error when
+one occurred. A cascade within one parent uses the parent’s title and identifies the task whose
+results are shown.
+The runtime captures titles from indexed tasks before writing, including tasks removed by an archive.
+The notice works with the Rules panel closed.
 [Runtime tests](test/rules-runtime.test.ts) · [Occurrence identity tests](test/rules-runtime-identity.test.ts)
 
 The [vault preview](src/rules/ruleVaultPreview.ts) takes its own snapshot and evaluates the draft

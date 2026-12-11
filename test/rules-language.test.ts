@@ -13,6 +13,7 @@ import { reconcileRules } from '../src/rules/ruleReconciliation';
 import { TaskMarkdownCodec } from '../src/tasks/infrastructure/markdown/TaskMarkdownCodec';
 import { projectTaskSnapshot } from '../src/tasks/infrastructure/markdown/TaskSnapshotProjector';
 import { canonicalStatusCatalog, expectDefined } from './helpers';
+import { authoredRule } from './support/authoredRule';
 import { definition, fact } from './support/ruleFixtures';
 
 it('projects identical source siblings and their own comments into distinct occurrences', () => {
@@ -279,8 +280,10 @@ it.each(allOperators)(
     expect(validateRule(input, exampleRuleStatuses)).toEqual([]);
     if (!isRuleDefinition(input)) throw new Error('Rejected coverage fixture');
     const w = createRuleWorld(fieldWorldFacts(field, scenario), '2026-03-01');
-    expect(evaluateRule(input, w, 'yes').matched).toBe(true);
-    expect(evaluateRule(input, w, 'no').matched).toBe(false);
+    for (const candidate of [input, authoredRule(input, 'when')]) {
+      expect(evaluateRule(candidate, w, 'yes').matched).toBe(true);
+      expect(evaluateRule(candidate, w, 'no').matched).toBe(false);
+    }
     expect(
       validateRule({
         ...input,
@@ -298,6 +301,110 @@ it.each(ruleExamples.map((rule, i) => [i + 1, rule] as const))(
     expect(validateRule(rule, exampleRuleStatuses)).toEqual([]);
   },
 );
+const enumCases: Record<string, ReadonlyArray<readonly [string | boolean, Partial<RuleFact>]>> = {
+  status: exampleRuleStatuses.map(({ symbol }) => [symbol, { status: symbol }]),
+  category: ruleCatalog.categories.map((type) => [
+    type,
+    { status: expectDefined(exampleRuleStatuses.find((s) => s.type === type)).symbol },
+  ]),
+  priority: ruleCatalog.priorities.map((priority) => [priority, { priority }]),
+  onCompletion: ruleCatalog.onCompletion.map((onCompletion) => [onCompletion, { onCompletion }]),
+  kind: ruleCatalog.kinds.map((kind) => [kind, kind === 'subtask' ? { parentId: 'parent' } : {}]),
+  blocking: ruleCatalog.blocking.map((state) => [
+    state,
+    { dependsOn: state === 'clear' ? [] : [state === 'blocked' ? 'active' : 'missing'] },
+  ]),
+  running: [true, false].map((running) => [running, { running }]),
+};
+it.each(Object.entries(enumCases))('compares every %s menu value on its task', (field, cases) => {
+  for (const [value, patch] of cases) {
+    const world = createRuleWorld(
+      [fact('task', patch), fact('parent'), fact('blocker', { dependencyId: 'active' })],
+      '2026-03-01',
+    );
+    for (const op of ['equals', 'notEquals'] as const) {
+      const predicate = { id: 'value', kind: 'predicate', field, op, value } as RuleCondition;
+      const rule = authoredRule(definition(predicate), 'when');
+      expect(evaluateRule(rule, world, 'task').matched).toBe(op === 'equals');
+    }
+  }
+});
+it.each(ruleCatalog.dates)(
+  'compares %s against today with an offset through its date menu',
+  (field) => {
+    const days = { before: '2026-03-01', on: '2026-03-02', after: '2026-03-03' } as const;
+    for (const op of ['before', 'on', 'after'] as const) {
+      const rule = authoredRule(
+        definition({
+          id: 'date',
+          kind: 'predicate',
+          field,
+          op,
+          value: { source: 'today', offset: 1 },
+        }),
+        'when',
+      );
+      const world = createRuleWorld(
+        [fact('match', { [field]: days[op] }), fact('empty')],
+        '2026-03-01',
+      );
+      expect(evaluateRule(rule, world, 'match').matched).toBe(true);
+      expect(evaluateRule(rule, world, 'empty').matched).toBe(false);
+    }
+  },
+);
+it.each(ruleCatalog.actions.setStatus.targets)(
+  'applies every configured or default status to %s',
+  (target) => {
+    const options = exampleRuleStatuses.flatMap(({ symbol, type, defaultForType }) =>
+      defaultForType === true
+        ? [
+            { value: symbol, symbol },
+            { value: { defaultFor: type }, symbol },
+          ]
+        : [{ value: symbol, symbol }],
+    );
+    for (const { value, symbol } of options) {
+      const status = symbol === ' ' ? '/' : ' ';
+      const world = createRuleWorld(
+        [
+          fact('parent', { status }),
+          fact('child', { parentId: 'parent', status }),
+          fact('grandchild', { parentId: 'child', status }),
+          fact('other', { status }),
+        ],
+        '2026-03-01',
+      );
+      const rule = authoredRule(
+        definition(
+          { id: 'condition', kind: 'predicate', field: 'title', op: 'present' },
+          { id: 'action', kind: 'setStatus', target, value },
+        ),
+        'then',
+      );
+      const targets = target === 'self' ? ['parent'] : ['child', 'grandchild'];
+      expect(evaluateRule(rule, world, 'parent').intents).toMatchObject(
+        targets.map((targetId) => ({ targetId, field: 'status', after: symbol })),
+      );
+    }
+  },
+);
+it.each(ruleCatalog.priorities)('applies priority %s from the flag menu', (value) => {
+  const rule = authoredRule(
+    definition(
+      { id: 'condition', kind: 'predicate', field: 'title', op: 'present' },
+      { id: 'action', kind: 'setPriority', value },
+    ),
+    'then',
+  );
+  const world = createRuleWorld(
+    [fact('task', { priority: value === 'D' ? 'A' : 'D' })],
+    '2026-03-01',
+  );
+  expect(evaluateRule(rule, world, 'task').intents).toMatchObject([
+    { field: 'priority', after: value },
+  ]);
+});
 type ActionKind = keyof typeof ruleCatalog.actions;
 const actionCases: Record<
   ActionKind,
@@ -352,13 +459,13 @@ const actionCases: Record<
     action: { id: 'a', kind: 'setText', field: field as 'title' | 'description', value: 'fixed' },
     expected: 'fixed',
   }),
-  replace: () => ({
+  replace: (field) => ({
     action: { id: 'a', kind: 'replace', conditionId: 'condition', value: 'fixed' },
-    expected: 'before fixed after',
+    expected: `${field} fixed after`,
     patch: {
-      title: 'before fixme after',
-      description: 'before fixme after',
-      comments: [{ id: 'c', text: 'before fixme after' }],
+      title: 'title fixme after',
+      description: 'description fixme after',
+      comments: [{ id: 'c', text: 'comment fixme after' }],
     },
   }),
   startTimer: () => ({ action: { id: 'a', kind: 'startTimer' }, expected: true }),
@@ -396,10 +503,12 @@ it.each(allActions)(
       ],
       '2026-03-01',
     );
-    expect(evaluateRule(rule, world, 'node').intents).toMatchObject([
-      { targetId: 'node', field, after: expected },
-    ]);
-    expect(evaluateRule(rule, world, 'untouched').intents).toEqual([]);
+    for (const candidate of [rule, authoredRule(rule, 'then')]) {
+      expect(evaluateRule(candidate, world, 'node').intents).toMatchObject([
+        { targetId: 'node', field, after: expected },
+      ]);
+      expect(evaluateRule(candidate, world, 'untouched').intents).toEqual([]);
+    }
   },
 );
 const dateSources = ruleCatalog.dateSources.flatMap<RuleDateSource>((source) =>
@@ -410,29 +519,64 @@ const dateSources = ruleCatalog.dateSources.flatMap<RuleDateSource>((source) =>
 const dateClasses = ruleCatalog.actions.setDate.fields.flatMap((field) =>
   ruleCatalog.writeModes.flatMap((mode) => dateSources.map((source) => ({ field, mode, source }))),
 );
+const sourceDays = {
+  today: '2024-03-31',
+  latestBlockerDue: '2024-04-30',
+  task: {
+    start: '2024-05-01',
+    scheduled: '2024-05-03',
+    due: '2024-05-05',
+    created: '2024-05-07',
+    completion: '2024-05-09',
+    cancelled: '2024-05-11',
+  },
+  parent: {
+    start: '2024-06-01',
+    scheduled: '2024-06-03',
+    due: '2024-06-05',
+    created: '2024-06-07',
+    completion: '2024-06-09',
+    cancelled: '2024-06-11',
+  },
+};
+function nextDayFor(source: RuleDateSource): string {
+  let date: string;
+  if (source.source === 'fixed') date = source.day;
+  else if (source.source === 'task' || source.source === 'parent')
+    date = sourceDays[source.source][source.field];
+  else date = sourceDays[source.source];
+  const expected = new Date(`${date}T00:00:00Z`);
+  expected.setUTCDate(expected.getUTCDate() + 1);
+  return expected.toISOString().slice(0, 10);
+}
 it.each(dateClasses)(
   'sets or fills $field from $source.source with civil offset in $mode mode',
   ({ field, mode, source }) => {
-    const planning = Object.fromEntries(ruleCatalog.dates.map((date) => [date, '2024-02-28']));
-    const node = fact('t', { parentId: 'p', dependsOn: ['one'], ...planning });
+    const node = fact('t', { parentId: 'p', dependsOn: ['one', 'two'], ...sourceDays.task });
     const rule = definition(
       { kind: 'predicate', id: 's', field: 'status', op: 'equals', value: ' ' },
       { kind: 'setDate', id: 'date', field, mode, source: { ...source, offset: 1 } },
     );
     expect(validateRule(rule)).toEqual([]);
-    const family = [fact('p', planning), fact('b', { dependencyId: 'one', due: '2024-02-28' })];
-    const world = createRuleWorld([node, ...family], '2024-02-28');
-    const result = evaluateRule(rule, world, 't').intents;
-    expect(result).toMatchObject(mode === 'fill' ? [] : [{ field, after: '2024-02-29' }]);
+    const family = [
+      fact('p', sourceDays.parent),
+      fact('b', { dependencyId: 'one', due: sourceDays.latestBlockerDue }),
+      fact('c', { dependencyId: 'two', due: '2024-04-01' }),
+    ];
+    const world = createRuleWorld([node, ...family], sourceDays.today);
     const clear = { ...node };
     delete clear[field];
-    const filled = evaluateRule(
-      rule,
-      createRuleWorld([clear, ...family], '2024-02-28'),
-      't',
-    ).intents;
+    const empty = createRuleWorld([clear, ...family], sourceDays.today);
     const missing = source.source === 'task' && source.field === field;
-    expect(filled).toMatchObject(missing ? [] : [{ field, after: '2024-02-29' }]);
+    const after = nextDayFor(source);
+    for (const candidate of [rule, authoredRule(rule, 'then')]) {
+      const result = evaluateRule(candidate, world, 't').intents;
+      expect(result).toMatchObject(
+        mode === 'fill' || node[field] === after ? [] : [{ field, after }],
+      );
+      const filled = evaluateRule(candidate, empty, 't').intents;
+      expect(filled).toMatchObject(missing ? [] : [{ field, after }]);
+    }
   },
 );
 const family = [
@@ -472,7 +616,9 @@ it.each(
   });
   const expected =
     quantifier === 'all' ? !['ancestors', 'descendants'].includes(relation) : quantifier === 'any';
-  expect(evaluateRule(rule, createRuleWorld(family, '2024-02-01'), 'node').matched).toBe(expected);
+  const world = createRuleWorld(family, '2024-02-01');
+  for (const candidate of [rule, authoredRule(rule, 'when')])
+    expect(evaluateRule(candidate, world, 'node').matched).toBe(expected);
 });
 it('keeps new, unused status symbols available and treats retired task symbols as unknown', () => {
   const statuses = [

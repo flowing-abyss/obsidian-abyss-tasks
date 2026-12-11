@@ -1,4 +1,3 @@
-import { setIcon } from 'obsidian';
 import type { TaskPriority } from '../../tasks';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
 import { createControlName } from '../../ui/guardedDomWrites';
@@ -10,7 +9,6 @@ export interface Choice<V extends string = string> {
   value: V;
   label: string;
   section?: string;
-  icon?: string;
   priority?: TaskPriority;
 }
 interface ChoiceSpec<V extends string> {
@@ -51,19 +49,10 @@ export function displayChoice(button: HTMLButtonElement, value: string, label: s
   button.querySelector('.abyss-rule-choice-value')?.setText(label);
 }
 function decorateChoice(caption: HTMLElement | null, choice: Choice | undefined): void {
-  if (caption === null || choice === undefined) return;
-  if (choice.priority !== undefined) {
-    const flag = renderPriorityFlag(caption, choice.priority);
-    flag.addClass('abyss-rule-choice-icon');
-    caption.prepend(flag);
-  } else if (choice.icon !== undefined) {
-    const mark = caption.createSpan({
-      cls: 'abyss-rule-choice-icon',
-      attr: { 'aria-hidden': 'true' },
-    });
-    setIcon(mark, choice.icon);
-    caption.prepend(mark);
-  }
+  if (caption === null || choice?.priority === undefined) return;
+  const flag = renderPriorityFlag(caption, choice.priority);
+  flag.addClass('abyss-rule-choice-icon');
+  caption.prepend(flag);
 }
 function selectChoice(button: HTMLButtonElement, value: string, items: readonly Choice[]): void {
   const selected = items.find((item) => item.value === value);

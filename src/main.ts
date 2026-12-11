@@ -150,6 +150,7 @@ import {
 } from './tasks/infrastructure/TaskIndex';
 import { TaskRefAuthority } from './tasks/infrastructure/TaskRefAuthority';
 import type { CommandSurfaceMemory } from './ui/commandMode/CommandModeSurface';
+import { createRuleRunMessage } from './ui/ruleRunNotice';
 import { presentTaskCommandResult } from './ui/taskCommandResult';
 import { ReminderAudio } from './ui/timeTracking/ReminderAudio';
 import { TimeTrackingReminder } from './ui/timeTracking/TimeTrackingReminder';
@@ -443,9 +444,9 @@ export default class TaskCalendarPlugin extends Plugin {
       (rule) => validateRule(rule, this.ruleStatuses()),
     );
     const reads = this.taskIndex.integrationReads();
-    const report = (message: string): void => {
+    const report = (message: string, delivery: 'notice' | 'log' = 'notice'): void => {
       console.error('[abyss-tasks] Rules', message);
-      new Notice(message);
+      if (delivery === 'notice') new Notice(message);
     };
     this.rulesStore = store;
     this.ruleComputer = createRuleComputer(window);
@@ -461,6 +462,9 @@ export default class TaskCalendarPlugin extends Plugin {
       yield: (signal) => scheduler.yield(signal),
       compute: this.ruleComputer,
       write: createRuleTaskWriter(tasks),
+      applied: (notice) => {
+        new Notice(createRuleRunMessage(activeDocument, notice), 8000);
+      },
       id: () => crypto.randomUUID(),
       report,
       observe: () => {

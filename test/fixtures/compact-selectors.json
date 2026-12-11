@@ -24,8 +24,8 @@
     "to": ":is(.abyss-tg-block-head, .abyss-tg-body, .abyss-mg-block-dot, .abyss-mg-span-segment, .abyss-mg-plain) .abyss-status-marker"
   },
   {
-    "from": ".abyss-layout--tasks > .abyss-center-shell > .abyss-center > .abyss-center-header,\n.abyss-layout--search > .abyss-center-shell > .abyss-center > .abyss-center-header",
-    "to": ":is(.abyss-layout--tasks, .abyss-layout--search) > .abyss-center-shell > .abyss-center > .abyss-center-header"
+    "from": ".abyss-layout--tasks > .abyss-center-shell > .abyss-center > .abyss-center-header,\n.abyss-layout--search > .abyss-center-shell > .abyss-center > .abyss-center-header,\n.abyss-center-shell > .abyss-center > .abyss-rule-surface > .abyss-center-header,\n.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar",
+    "to": ":is(.abyss-layout--tasks, .abyss-layout--search) > .abyss-center-shell > .abyss-center > .abyss-center-header,\n.abyss-center-shell > .abyss-center > .abyss-rule-surface > .abyss-center-header,\n.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar"
   },
   {
     "from": ".abyss-status-popover-row .abyss-status-marker[data-status-type='in-progress'],\n.menu-item-icon .abyss-status-marker[data-status-type='in-progress']",

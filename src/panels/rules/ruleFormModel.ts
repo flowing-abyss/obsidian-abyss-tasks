@@ -91,6 +91,7 @@ export function operatorValue(
   op: string,
   statuses: RuleStatusCatalog,
 ): RulePredicate {
+  if (node.op === op) return node;
   const base = { id: node.id, kind: 'predicate', field: node.field, op };
   if (op === 'present' || op === 'empty') return base as RulePredicate;
   return { ...base, value: defaultValue(node, op, statuses) } as RulePredicate;

@@ -109,10 +109,10 @@ export function input(
 export function icon(
   host: HTMLElement,
   label: string,
-  spec: { icon: string; click: () => void; disabled?: boolean },
+  spec: { icon: string; click: () => void; disabled?: boolean; cls?: string },
 ): void {
   const button = host.createEl('button', {
-    cls: 'clickable-icon',
+    cls: spec.cls ?? 'clickable-icon',
     attr: { type: 'button', 'aria-label': label },
   });
   setIcon(button, spec.icon);
@@ -156,12 +156,14 @@ export function dateSource(
     value: source.source,
     options: choices(sources),
     change: (kind) => {
+      if (kind === source.source) return;
       if (kind === 'fixed') {
         edit({ source: kind, day: '', offset: source.offset ?? 0 }, true);
         return;
       }
       if (kind === 'parent' || kind === 'task') {
-        edit({ source: kind, field: 'due', offset: source.offset ?? 0 }, true);
+        const field = source.source === 'parent' || source.source === 'task' ? source.field : 'due';
+        edit({ source: kind, field, offset: source.offset ?? 0 }, true);
         return;
       }
       edit({ source: kind, offset: source.offset ?? 0 }, true);

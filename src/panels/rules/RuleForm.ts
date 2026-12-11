@@ -297,9 +297,11 @@ class RuleForm {
         text: String(index + 1),
         attr: { 'aria-hidden': 'true' },
       });
-    const edit = (value: RuleAction, structure = false): void => {
+    const edit = (update: (current: RuleAction) => RuleAction, structure = false): void => {
       this.actionsChanged_abyssPrivate(
-        this.options_abyssPrivate.read().then.map((old) => (old.id === a.id ? value : old)),
+        this.options_abyssPrivate
+          .read()
+          .then.map((old) => (old.id === a.id && old.kind === a.kind ? update(old) : old)),
         structure,
       );
     };
@@ -307,7 +309,7 @@ class RuleForm {
       options: choices(kinds),
       value: a.kind,
       change: (kind) => {
-        if (kind !== a.kind) edit(this.newAction(a.id, kind), true);
+        if (kind !== a.kind) edit(() => this.newAction(a.id, kind), true);
       },
     });
     if (a.kind === 'replace')
@@ -316,7 +318,9 @@ class RuleForm {
       actionValue(row, a, {
         picker: this.picker_abyssPrivate,
         statuses: () => this.options_abyssPrivate.statuses(),
-        change: edit,
+        change: (patch, structure) => {
+          edit((current) => Object.assign({}, current, patch), structure);
+        },
       });
     this.feedback.register(`then[${String(index)}]`, line, 'Action issue', [
       ...row.querySelectorAll<HTMLElement>('[data-rule-control]'),

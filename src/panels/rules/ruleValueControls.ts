@@ -72,10 +72,13 @@ export function predicateValue(
   });
   if (isTextMatch(p)) field.dataset['ruleTextMatch'] = p.id;
 }
+type ActionPatch<A extends RuleAction = RuleAction> = A extends RuleAction
+  ? Pick<A, 'kind'> & Partial<Omit<A, 'id' | 'kind'>>
+  : never;
 interface ActionOptions {
   picker: RuleChoicePicker;
   statuses(): RuleStatusCatalog;
-  change: (a: RuleAction, redraw?: boolean) => void;
+  change: (patch: ActionPatch, redraw?: boolean) => void;
 }
 function statusAction(
   row: HTMLElement,
@@ -86,7 +89,7 @@ function statusAction(
     options: choices(['self', 'descendants'] as const),
     value: a.target,
     change: (target) => {
-      o.change({ ...a, target }, true);
+      o.change({ kind: a.kind, target }, true);
     },
   });
   const value =
@@ -107,7 +110,7 @@ function statusAction(
       const category = ruleCatalog.categories.find((c) => `category:${c}` === v);
       o.change(
         {
-          ...a,
+          kind: a.kind,
           value: category === undefined ? v.slice('symbol:'.length) : { defaultFor: category },
         },
         true,
@@ -124,21 +127,21 @@ function dateAction(
     options: choices(ruleCatalog.actions.setDate.fields),
     value: a.field,
     change: (field) => {
-      o.change({ ...a, field }, true);
+      o.change({ kind: a.kind, field }, true);
     },
   });
   o.picker.select(row, 'Date mode', {
     options: choices(ruleCatalog.writeModes),
     value: a.mode,
     change: (mode) => {
-      o.change({ ...a, mode }, true);
+      o.change({ kind: a.kind, mode }, true);
     },
   });
   dateSource(row, a.source, {
     picker: o.picker,
     reference: false,
     change: (source, structure) => {
-      o.change({ ...a, source }, structure);
+      o.change({ kind: a.kind, source }, structure);
     },
   });
 }
@@ -152,7 +155,7 @@ function basicAction(row: HTMLElement, a: Plain, o: ActionOptions): void {
       type: 'number',
       value: String(a.value),
       change: (v) => {
-        o.change({ ...a, value: Number(v) });
+        o.change({ kind: a.kind, value: Number(v) });
       },
     });
     return;
@@ -162,7 +165,7 @@ function basicAction(row: HTMLElement, a: Plain, o: ActionOptions): void {
       type: 'time',
       value: a.value,
       change: (value) => {
-        o.change({ ...a, value });
+        o.change({ kind: a.kind, value });
       },
     });
     return;
@@ -172,7 +175,7 @@ function basicAction(row: HTMLElement, a: Plain, o: ActionOptions): void {
       tag: true,
       value: a.value,
       change: (value) => {
-        o.change({ ...a, value });
+        o.change({ kind: a.kind, value });
       },
     });
 }
@@ -194,7 +197,7 @@ export function actionValue(
       options: choices(ruleCatalog.actions.clear.fields),
       value: a.field,
       change: (field) => {
-        o.change({ ...a, field }, true);
+        o.change({ kind: a.kind, field }, true);
       },
     });
     return;
@@ -204,13 +207,13 @@ export function actionValue(
       options: choices(ruleCatalog.actions.setText.fields),
       value: a.field,
       change: (field) => {
-        o.change({ ...a, field }, true);
+        o.change({ kind: a.kind, field }, true);
       },
     });
     input(row, 'New text', {
       value: a.value,
       change: (value) => {
-        o.change({ ...a, value });
+        o.change({ kind: a.kind, value });
       },
     });
     return;
@@ -220,7 +223,7 @@ export function actionValue(
       options: priorities,
       value: a.value,
       change: (value) => {
-        o.change({ ...a, value }, true);
+        o.change({ kind: a.kind, value }, true);
       },
     });
     return;

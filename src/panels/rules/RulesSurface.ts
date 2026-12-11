@@ -36,8 +36,8 @@ interface Options {
   header(header: HTMLElement, controls: HTMLElement): void;
   configure(): void;
 }
-function groupChoice({ id, name, icon }: RuleFolder): Choice {
-  return { value: id, label: name, ...(icon !== undefined && { icon }) };
+function groupChoice({ id, name }: RuleFolder): Choice {
+  return { value: id, label: name };
 }
 function button(
   host: HTMLElement,
@@ -319,6 +319,7 @@ export class RulesSurface {
     if (this.editing_abyssPrivate)
       icon(header, 'Back to rules', {
         icon: 'arrow-left',
+        cls: 'abyss-view-state-btn',
         click: () => {
           this.back();
         },
@@ -387,23 +388,15 @@ export class RulesSurface {
         text: state.ready ? 'No rules yet.' : 'Loading rules…',
       });
     body.scrollTop = scrollTop;
-    this.inspector_abyssPrivate.setRule(this.find_abyssPrivate()?.definition, false);
+    this.inspector_abyssPrivate.setRule(undefined, false);
     this.runtimeStatus_abyssPrivate();
   }
   private runAllButton(controls: HTMLElement): void {
     icon(controls, 'Run all rules', {
       icon: 'play',
+      cls: 'abyss-view-state-btn',
       click: () => {
-        this.run_abyssPrivate(
-          this.options_abyssPrivate.services.runtime.runAll().then((r) => {
-            const count = `${r.changed} confirmed ${r.changed === 1 ? 'run' : 'runs'}.`;
-            new Notice(
-              r.issues.length === 0
-                ? count
-                : `${count} ${r.issues.map((issue) => issue.message).join(' ')}`,
-            );
-          }),
-        );
+        this.run_abyssPrivate(this.options_abyssPrivate.services.runtime.runAll());
       },
     });
   }
@@ -425,8 +418,6 @@ export class RulesSurface {
   private groupRows(body: HTMLElement, group: RuleFolder, rules: readonly StoredRule[]): void {
     const section = body.createEl('section');
     const head = section.createDiv({ cls: 'abyss-rule-heading' });
-    if (group.icon !== undefined)
-      writeIcon(head.createSpan({ attr: { 'aria-hidden': 'true' } }), group.icon);
     head.createEl('h3', {
       text: group.name,
       ...(group.description !== undefined &&

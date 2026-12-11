@@ -11,6 +11,7 @@ import { localLinkTargets, resolveLocalLinks } from './ruleLinks';
 import { fieldChanges, selectChanges } from './rulePlanChanges';
 import { planWithRecovery } from './rulePlanRecovery';
 import type { RulePlan, RulePlanInput } from './ruleReconciliation';
+import { RuleRunChanges, type RuleNoticeContext, type RuleRunNotice } from './ruleRunNotice';
 import type { RuleCondition, RuleDefinition, RuleIntent, RuleStatusCatalog } from './ruleSchema';
 import { factAfterIntent } from './ruleSimulation';
 import { rulePredicates, ruleUsesToday, validateRule } from './ruleValidation';
@@ -31,7 +32,8 @@ interface RuntimePorts {
   compute: RuleCompute;
   write: RuleTaskWriter;
   id(): string;
-  report(message: string): void;
+  report(message: string, delivery?: 'notice' | 'log'): void;
+  applied?(notice: RuleRunNotice): void;
   observe?(): void;
 }
 export interface RuleRunReport {
@@ -40,6 +42,7 @@ export interface RuleRunReport {
 }
 const emptyReport: RuleRunReport = { changed: 0, issues: [] };
 type Wave = {
+  notice: RuleRunChanges;
   counts: Map<string, Set<string>>;
   recorded: Map<string, number>;
   writeCounts: (increments: ReadonlyMap<string, number>) => Promise<void>;
@@ -131,6 +134,7 @@ function reviewedIntent(
     : intent;
 }
 interface WriteObservation extends WriteContext {
+  notice: RuleNoticeContext | undefined;
   target: RuleFact;
   ref: TaskNodeRef;
   group: WriteGroup;
@@ -164,10 +168,12 @@ function needsCompleteRead(rule: RuleDefinition): boolean {
     )
   );
 }
-function tally(wave: Wave, intent: RuleIntent, occurrence: string): void {
+function tally(wave: Wave, intent: RuleIntent, observation: WriteObservation): void {
+  const { occurrence, notice } = observation;
   const keys = wave.counts.get(intent.ruleId) ?? new Set<string>();
   keys.add(occurrence);
   wave.counts.set(intent.ruleId, keys);
+  if (notice !== undefined) wave.notice.record(occurrence, intent, notice);
 }
 function reportInterrupted(wave: Wave): void {
   for (const { ruleId, pending } of wave.interrupted)
@@ -483,11 +489,14 @@ export class RulesRuntime {
   }
   private recordFailure(wave: Wave, error: unknown): void {
     const message = error instanceof Error ? error.message : 'Could not reconcile task rules.';
-    this.ports.report(message);
+    const combined =
+      wave.counts.size > 0 && this.ports.applied !== undefined && !this.disposed_abyssPrivate;
+    this.ports.report(message, combined ? 'log' : 'notice');
     wave.issues.set('', message);
   }
   private async drain(writeCounts: Wave['writeCounts']): Promise<RuleRunReport> {
     const wave: Wave = {
+      notice: new RuleRunChanges(() => this.ports.statuses()),
       counts: new Map(),
       recorded: new Map(),
       writeCounts,
@@ -530,7 +539,16 @@ export class RulesRuntime {
     };
     this.previous_abyssPrivate = report;
     this.notify();
+    this.presentChanges_abyssPrivate(wave, report);
     return report;
+  }
+  private presentChanges_abyssPrivate(wave: Wave, report: RuleRunReport): void {
+    if (this.disposed_abyssPrivate || this.ports.applied === undefined) return;
+    const notice = wave.notice.notice(
+      wave.counts,
+      wave.issues.get('') ?? report.issues[0]?.message,
+    );
+    if (notice !== undefined) this.ports.applied(notice);
   }
   private flushCounts_abyssPrivate(): Promise<void> {
     const wave = this.currentWave_abyssPrivate;
@@ -844,6 +862,10 @@ export class RulesRuntime {
     const journal = this.archiveJournal_abyssPrivate(entry, target, witness);
     return await this.checkedWrite_abyssPrivate(intent, journal, wave, {
       ...ctx,
+      notice: this.noticeContext_abyssPrivate(wave, intent, target, {
+        name: entry.definition.name,
+        occurrence,
+      }),
       ref,
       target,
       group,
@@ -928,7 +950,7 @@ export class RulesRuntime {
     if (outcome.message !== undefined) wave.issues.set(intent.ruleId, outcome.message);
     if (outcome.state === 'changed') {
       group.applied = true;
-      tally(wave, intent, observation.occurrence);
+      tally(wave, intent, observation);
       if (this.reading_abyssPrivate.has(target.filePath))
         await this.waitForReads_abyssPrivate([target.filePath], signal);
       if (signal.aborted) return true;
@@ -945,6 +967,45 @@ export class RulesRuntime {
     )
       this.requeue_abyssPrivate(group.evidence);
     return false;
+  }
+  private noticeContext_abyssPrivate(
+    wave: Wave,
+    intent: RuleIntent,
+    target: RuleFact,
+    focus: { name: string; occurrence: string },
+  ): RuleNoticeContext | undefined {
+    if (this.ports.applied === undefined || !wave.notice.needsContext(focus.occurrence)) return;
+    const info = { title: target.title, rule: focus.name };
+    if (!wave.notice.tracksGroup) return info;
+    const parent =
+      target.parentId === undefined ? undefined : this.index_abyssPrivate.get(target.parentId);
+    const group = this.noticeGroup_abyssPrivate(target, parent, intent);
+    const token =
+      group.id === target.id ? focus.occurrence : this.noticeGroupToken_abyssPrivate(wave, group);
+    return {
+      ...info,
+      ...(parent !== undefined && { parent: parent.title }),
+      ...(token !== undefined && {
+        group: {
+          occurrence: token,
+          title: group.id === target.id && intent.field === 'title' ? intent.after : group.title,
+        },
+      }),
+    };
+  }
+  private noticeGroupToken_abyssPrivate(wave: Wave, group: RuleFact): string | undefined {
+    const ref = this.index_abyssPrivate.ref(group);
+    return ref === undefined ? undefined : wave.occurrences.token(ref);
+  }
+  private noticeGroup_abyssPrivate(
+    target: RuleFact,
+    parent: RuleFact | undefined,
+    intent: RuleIntent,
+  ): RuleFact {
+    let ancestor = target.id === intent.sourceId ? undefined : parent;
+    while (ancestor?.parentId !== undefined && ancestor.id !== intent.sourceId)
+      ancestor = this.index_abyssPrivate.get(ancestor.parentId);
+    return ancestor?.id === intent.sourceId ? ancestor : (parent ?? target);
   }
   private linksChanged_abyssPrivate(observation: WriteObservation): boolean {
     return (

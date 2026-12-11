@@ -40,7 +40,10 @@ describe('compact stylesheet selectors', () => {
       replacement.replaceWith(...arm.nodes.map((node) => node.clone()));
       return compact(clone.toString());
     });
-    expect(expanded).toEqual(before.nodes.map((node) => compact(node.toString())));
+    const unchanged = after.nodes.slice(1).map((node) => compact(node.toString()));
+    expect([...expanded, ...unchanged]).toEqual(
+      before.nodes.map((node) => compact(node.toString())),
+    );
     for (const selector of before.nodes) {
       expect(selectorSpecificity(factored)).toEqual(selectorSpecificity(selector));
     }

@@ -5938,6 +5938,7 @@ body.abyss-modal-open .popover.hover-popover {
 .abyss-view-state-btn {
   position: relative;
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   inline-size: var(--abyss-toolbar-control-size);
@@ -9480,7 +9481,9 @@ button.abyss-project-dashboard-property-label {
 :is(.abyss-layout--tasks, .abyss-layout--search)
   > .abyss-center-shell
   > .abyss-center
-  > .abyss-center-header {
+  > .abyss-center-header,
+.abyss-center-shell > .abyss-center > .abyss-rule-surface > .abyss-center-header,
+.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar {
   padding-top: calc(
     var(--abyss-toolbar-top-padding, var(--size-4-3)) + min(var(--abyss-shell-top-inset), 5px)
   );
@@ -9488,12 +9491,6 @@ button.abyss-project-dashboard-property-label {
 
 .abyss-layout--calendar > .abyss-center-shell > .abyss-center > .abyss-cal-nav {
   padding-top: calc(var(--size-4-2) + min(var(--abyss-shell-top-inset), 5px));
-}
-
-.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar {
-  padding-top: calc(
-    var(--abyss-toolbar-top-padding, var(--size-4-3)) + min(var(--abyss-shell-top-inset), 5px)
-  );
 }
 
 .abyss-layout > .abyss-right > .abyss-right-header:first-child {
@@ -12231,6 +12228,10 @@ button.abyss-calendar-date[aria-pressed='true'] {
   padding-inline: var(--size-4-4);
 }
 
+.abyss-rule-body > section + section {
+  margin-block-start: var(--size-4-4);
+}
+
 .abyss-rule-heading h3,
 .abyss-rule-lane h3 {
   font-size: var(--font-ui-small);
@@ -12283,6 +12284,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
 
 .abyss-center-controls .abyss-rule-choice {
   max-width: 30ch;
+  height: var(--abyss-toolbar-control-size);
 }
 
 .abyss-rule-clause {
@@ -12290,15 +12292,14 @@ button.abyss-calendar-date[aria-pressed='true'] {
   align-items: center;
 }
 
-.abyss-rule-surface .abyss-center-controls,
-.abyss-rule-clause > button,
-.abyss-rule-enable {
+.abyss-rule-clause > button {
   height: var(--input-height);
 }
 
 .abyss-rule-enable {
   display: flex;
   align-items: center;
+  height: var(--abyss-toolbar-control-size);
   padding-inline: var(--size-4-1);
   cursor: pointer;
 }
@@ -12478,11 +12479,6 @@ button.abyss-rule-issue-button {
 .abyss-rule-choice-icon {
   margin-inline-end: var(--size-4-1);
   vertical-align: middle;
-}
-
-:where(.abyss-rule-choice-icon) svg {
-  width: 1em;
-  height: 1em;
 }
 
 .abyss-rule-picker .abyss-rule-choice {

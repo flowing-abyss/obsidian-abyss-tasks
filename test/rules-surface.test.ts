@@ -174,6 +174,18 @@ it('keeps New in the fixed capture footer across layouts and restores focus afte
   surface.dispose();
   center.remove();
 });
+it('uses the shared panel toolbar buttons in the library and editor', async () => {
+  const { surface, rule, get } = await harness();
+  try {
+    expect(get('Run all rules').hasClass('abyss-view-state-btn')).toBe(true);
+    expect(get('Rule notices').hasClass('abyss-view-state-btn')).toBe(true);
+    get(rule.name).click();
+    expect(get('Back to rules').hasClass('abyss-view-state-btn')).toBe(true);
+    expect(get('Rule group issue').hasClass('abyss-view-state-btn')).toBe(true);
+  } finally {
+    surface.dispose();
+  }
+});
 it.each([
   { phone: true, first: 'Back to rules' },
   { phone: false, first: 'Rule name' },
@@ -786,6 +798,11 @@ it.each(['resolved', 'rejected'] as const)(
       expect(rendered.every((node) => sample.contains(node))).toBe(true);
       const previousSignal = expectDefined(preview.mock.lastCall)[1];
       h.get('Back to rules').click();
+      expect(previousSignal.aborted).toBe(true);
+      expect(sample.textContent).toBe('Open a rule to preview its changes.');
+      expect(sample.getAttribute('aria-busy')).toBe('false');
+      h.get('Cards').click();
+      expect(sample.textContent).toBe('Open a rule to preview its changes.');
       preview.mockImplementationOnce(() => latest.promise);
       h.get(other.name).click();
       expect(previousSignal.aborted).toBe(true);
@@ -951,9 +968,19 @@ it('inherits the selected group icon in both library layouts and the attached ch
       { ruleId: rule.id, revision: expectDefined(store.state.rules[0]).revision },
     );
     expect(original()).toBe('book-open');
+    expect(center.querySelector('.abyss-rule-heading h3')?.previousElementSibling).toBeNull();
+    get('Group filter').click();
+    const option = expectDefined(
+      center.ownerDocument.querySelector('button[value="release"] .abyss-view-state-option-label'),
+    );
+    expect(option.textContent).toBe('Release');
+    expect(option.querySelector('.abyss-rule-choice-icon')).toBeNull();
+    get('Group filter').click();
     get('Cards').click();
     expect(original()).toBe('book-open');
+    expect(center.querySelector('.abyss-rule-heading h3')?.previousElementSibling).toBeNull();
     get(rule.name).click();
+    expect(get('Rule group').querySelector('.abyss-rule-choice-icon')).toBeNull();
     get('Chat', right).click();
     expect(right.querySelector('.abyss-filter-chip [data-icon]')?.getAttribute('data-icon')).toBe(
       'book-open',
@@ -967,8 +994,10 @@ it('inherits the selected group icon in both library layouts and the attached ch
   }
 });
 
-it('cancels a detached chat turn when leaving its editor', async () => {
+it('keeps an explicitly detached rule out of chat after visiting the library', async () => {
   const h = await harness();
+  const other = expectDefined(ruleExamples[1]);
+  await h.store.addRule(other);
   h.get(h.rule.name).click();
   h.get('Chat', h.right).click();
   h.get('Remove rule from context', h.right).click();
@@ -977,6 +1006,13 @@ it('cancels a detached chat turn when leaving its editor', async () => {
   h.get('Back to rules').click();
   expect(h.attach).toHaveBeenCalledWith(undefined);
   expect(h.reset).not.toHaveBeenCalled();
+  h.get(h.rule.name).click();
+  expect(h.chatState.ruleId).toBeUndefined();
+  expect(h.surface.state.detachedRuleId).toBe(h.rule.id);
+  h.get('Back to rules').click();
+  h.get(other.name).click();
+  expect(h.chatState.ruleId).toBe(other.id);
+  expect(h.surface.state.detachedRuleId).toBeUndefined();
   h.surface.dispose();
 });
 

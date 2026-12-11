@@ -4,6 +4,7 @@ import type { RuleTaskWriter } from '../src/rules/RuleTaskWriter';
 import { createRuleTaskWriter } from '../src/rules/RuleTaskWriter';
 import { RulesRuntime } from '../src/rules/RulesRuntime';
 import { ruleExamples } from '../src/rules/ruleExamples';
+import type { RuleRunNotice } from '../src/rules/ruleRunNotice';
 import { exampleRuleStatuses, type RuleDefinition } from '../src/rules/ruleSchema';
 import { validateRule } from '../src/rules/ruleValidation';
 import { runRuleWork } from '../src/rules/ruleWork';
@@ -18,9 +19,10 @@ async function fixture(
   files: Record<string, string>,
   initialReady = true,
   initialRules: string | null = null,
+  options?: Parameters<typeof publicApiHarness>[1],
 ) {
   let ready = initialReady;
-  const h = await publicApiHarness(files);
+  const h = await publicApiHarness(files, options);
   cleanup.push(() => {
     h.dispose();
   });
@@ -43,6 +45,8 @@ async function fixture(
     ) => runRuleWork(mode, input),
   );
   const writer = vi.fn<RuleTaskWriter>(createRuleTaskWriter(h.service));
+  const applied = vi.fn<(notice: RuleRunNotice) => void>();
+  const reportFailure = vi.fn<(message: string, delivery?: 'notice' | 'log') => void>();
   const runtime = new RulesRuntime({
     store,
     paths,
@@ -56,8 +60,9 @@ async function fixture(
     yield: async () => {},
     compute,
     write: writer,
+    applied,
     id: () => crypto.randomUUID(),
-    report: () => {},
+    report: reportFailure,
   });
   cleanup.push(() => {
     runtime.dispose();
@@ -84,6 +89,9 @@ async function fixture(
     paths,
     compute,
     writer,
+    applied,
+    reportFailure,
+    storage: port,
     enable,
     makeReady() {
       ready = true;
@@ -111,7 +119,18 @@ it('repairs all descendants on accepted changes and counts only confirmed target
   await f.runtime.idle();
   expect(await f.h.read('Tasks.md')).toMatch(/\[x\] Check[\s\S]*\[x\] Proof/u);
   expect(f.store.state.rules[0]?.runCount).toBe(2);
+  expect(f.applied).toHaveBeenCalledExactlyOnceWith({
+    title: 'Release',
+    focus: 'Check',
+    tasks: 2,
+    subtasks: true,
+    otherRules: 0,
+    rules: [
+      { name: expectDefined(ruleExamples[4]).name, results: ['Status set to Done'], more: false },
+    ],
+  });
   expect((await f.runtime.runAll()).changed).toBe(0);
+  expect(f.applied).toHaveBeenCalledTimes(1);
   expect(f.store.state.rules[0]?.runCount).toBe(2);
 });
 it('waits for the enabled rule to be saved before reporting a manual run', async () => {
@@ -122,8 +141,192 @@ it('waits for the enabled rule to be saved before reporting a manual run', async
   const manual = f.runtime.runAll();
   await saving;
   expect((await manual).changed).toBe(1);
+  expect(f.applied).toHaveBeenCalledExactlyOnceWith({
+    title: 'прочитать книгу',
+    tasks: 1,
+    subtasks: false,
+    otherRules: 0,
+    rules: [{ name: rule.name, results: ['Added #category/reading'], more: false }],
+  });
   expect(f.store.state.rules[0]?.runCount).toBe(1);
   expect((await f.runtime.runAll()).changed).toBe(0);
+  expect(f.applied).toHaveBeenCalledTimes(1);
+});
+
+it('announces only confirmed parts of a rule and stays quiet when every write is refused', async () => {
+  const f = await fixture({ 'Tasks.md': '- [ ] Review #apply' });
+  const native = createRuleTaskWriter(f.h.service);
+  f.writer.mockImplementation(async (...args) =>
+    args[0].field === 'running'
+      ? { state: 'failed', message: 'Could not start the timer.' }
+      : await native(...args),
+  );
+  await f.enable({
+    id: 'review',
+    name: 'Review work',
+    when: {
+      id: 'when',
+      kind: 'group',
+      match: 'all',
+      children: [{ id: 'p', kind: 'predicate', field: 'tags', op: 'has', value: '#apply' }],
+    },
+    then: [
+      { id: 'raise', kind: 'setPriority', value: 'B' },
+      { id: 'track', kind: 'startTimer' },
+    ],
+  });
+  await f.runtime.idle();
+  expect(f.applied).toHaveBeenCalledExactlyOnceWith({
+    title: 'Review',
+    tasks: 1,
+    subtasks: false,
+    otherRules: 0,
+    issue: 'Could not start the timer.',
+    rules: [{ name: 'Review work', results: ['Priority set to High'], more: false }],
+  });
+  expect((await f.runtime.runAll()).changed).toBe(0);
+  expect(f.applied).toHaveBeenCalledTimes(1);
+});
+
+it('combines several confirmed rules and distinct tasks into one notice when manual and reactive sweeps overlap', async () => {
+  const f = await fixture({ 'Tasks.md': '- [ ] First #batch\n- [ ] Second #batch' }, false);
+  const actions: RuleDefinition['then'] = [
+    { id: 'priority', kind: 'setPriority', value: 'B' },
+    { id: 'start', kind: 'startTimer' },
+    { id: 'tag', kind: 'addTag', value: '#checked' },
+  ];
+  for (const action of actions) {
+    await f.enable({
+      id: action.id,
+      name: `Rule ${action.id}`,
+      when: {
+        id: 'when',
+        kind: 'group',
+        match: 'all',
+        children: [{ id: 'p', kind: 'predicate', field: 'tags', op: 'has', value: '#batch' }],
+      },
+      then: [action],
+    });
+  }
+  f.makeReady();
+  const report = await f.runtime.runAll();
+  expect(report.changed).toBe(6);
+  expect(f.applied).toHaveBeenCalledExactlyOnceWith({
+    title: 'First',
+    tasks: 2,
+    subtasks: false,
+    otherRules: 1,
+    rules: [
+      { name: 'Rule priority', results: ['Priority set to High'], more: false },
+      { name: 'Rule start', results: ['Started timer'], more: false },
+    ],
+  });
+  expect((await f.runtime.runAll()).changed).toBe(0);
+  expect(f.applied).toHaveBeenCalledTimes(1);
+});
+
+it('keeps another task’s timer out of the notice headed by a priority change', async () => {
+  const f = await fixture({ 'Tasks.md': '- [ ] A\n- [ ] B' }, false);
+  const cases = [
+    {
+      title: 'A',
+      name: 'Raise priority',
+      action: { id: 'priority', kind: 'setPriority', value: 'B' },
+    },
+    { title: 'B', name: 'Track time', action: { id: 'timer', kind: 'startTimer' } },
+  ] as const;
+  for (const { title, name, action } of cases)
+    await f.enable({
+      id: action.id,
+      name,
+      when: {
+        id: 'when',
+        kind: 'group',
+        match: 'all',
+        children: [{ id: 'p', kind: 'predicate', field: 'title', op: 'equals', value: title }],
+      },
+      then: [action],
+    });
+  f.makeReady();
+  await f.runtime.idle();
+  expect(f.h.index.activeEntries().map((entry) => entry.title)).toEqual(['B']);
+  expect(f.applied).toHaveBeenCalledExactlyOnceWith({
+    title: 'A',
+    tasks: 2,
+    subtasks: false,
+    otherRules: 1,
+    rules: [{ name: 'Raise priority', results: ['Priority set to High'], more: false }],
+  });
+});
+
+it('keeps a counter save failure in the single change notice and retries persistence without another notice', async () => {
+  const f = await fixture({ 'Books.md': '- [ ] прочитать книгу' }, false);
+  await f.enable(expectDefined(ruleExamples[0]));
+  vi.spyOn(f.storage, 'write').mockRejectedValueOnce(Error('Cannot save rule counters.'));
+  f.makeReady();
+  const report = await f.runtime.idle();
+  expect(await f.h.read('Books.md')).toContain('#category/reading');
+  expect(report.changed).toBe(1);
+  expect(f.applied).toHaveBeenCalledTimes(1);
+  expect(f.applied.mock.calls[0]?.[0]).toMatchObject({
+    title: 'прочитать книгу',
+    issue: 'Cannot save rule counters.',
+  });
+  expect(f.reportFailure).toHaveBeenCalledExactlyOnceWith('Cannot save rule counters.', 'log');
+  await f.store.retry();
+  await f.runtime.idle();
+  expect(f.store.state.error).toBeUndefined();
+  const durable = f.reopen();
+  await durable.load();
+  expect(durable.state.rules[0]?.runCount).toBe(1);
+  durable.dispose();
+  expect(f.applied).toHaveBeenCalledTimes(1);
+});
+
+it('names one changed child and its parent, and retains the title of an archived task', async () => {
+  const f = await fixture(
+    {
+      'Tasks.md': '- [ ] Release\n  - [ ] Check\n- [x] Note #archive\n',
+      'tasks/archive.md': '# Archive\n',
+    },
+    true,
+    null,
+    { provision: true },
+  );
+  const descendants = expectDefined(ruleExamples[4]);
+  await f.enable(descendants);
+  await f.runtime.idle();
+  expect(f.applied).not.toHaveBeenCalled();
+  await f.h.external(
+    'Tasks.md',
+    (await f.h.read('Tasks.md')).replace('[ ] Release', '[x] Release'),
+  );
+  await f.runtime.idle();
+  expect(f.applied.mock.calls[0]?.[0]).toMatchObject({
+    title: 'Check',
+    parent: 'Release',
+    tasks: 1,
+  });
+  const archive = expectDefined(
+    ruleExamples.find((r) => r.then.some((action) => action.kind === 'archive')),
+  );
+  await f.enable({
+    ...archive,
+    when: {
+      ...archive.when,
+      children: [
+        ...archive.when.children,
+        { kind: 'predicate', id: 'source', field: 'filePath', op: 'equals', value: 'Tasks.md' },
+      ],
+    },
+  });
+  await f.runtime.idle();
+  expect(await f.h.read('Tasks.md')).not.toContain('Note #archive');
+  expect(f.applied).toHaveBeenCalledTimes(2);
+  expect(f.applied.mock.calls[1]?.[0]).toMatchObject({
+    title: 'Note',
+    rules: [{ name: archive.name, results: ['Archived task'] }],
+  });
 });
 
 it('joins the confirmed part of an interrupted automatic run and the requested full sweep', async () => {
@@ -239,6 +442,7 @@ it('previews the disabled draft against every accepted occurrence and never call
   expect(family?.issues).toEqual([]);
   expect(f.compute.mock.calls.every((call) => call[2])).toBe(true);
   expect(f.writer).not.toHaveBeenCalled();
+  expect(f.applied).not.toHaveBeenCalled();
   expect(f.bytes()).toBe(bytes);
   expect(f.store.state.rules[0]).toMatchObject({ enabled: false, runCount: 0, definition: base });
 });

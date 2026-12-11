@@ -13,6 +13,12 @@ function readStyles(): string {
 }
 
 const css = readStyles();
+const centerHeaders = [
+  '.abyss-layout--tasks > .abyss-center-shell > .abyss-center > .abyss-center-header',
+  '.abyss-layout--search > .abyss-center-shell > .abyss-center > .abyss-center-header',
+  '.abyss-center-shell > .abyss-center > .abyss-rule-surface > .abyss-center-header',
+  '.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar',
+].join(', ');
 
 function withoutWhitespace(source: string): string {
   let compact = '';
@@ -94,11 +100,7 @@ describe('Panel shell top rhythm', () => {
   it.each([
     ['.abyss-layout > .abyss-rail', 'var(--size-4-2)', false],
     ['.abyss-layout > .abyss-left > .abyss-left-section:first-child', 'var(--size-4-3)', false],
-    [
-      '.abyss-layout--tasks > .abyss-center-shell > .abyss-center > .abyss-center-header, .abyss-layout--search > .abyss-center-shell > .abyss-center > .abyss-center-header',
-      'var(--abyss-toolbar-top-padding, var(--size-4-3))',
-      true,
-    ],
+    [centerHeaders, 'var(--abyss-toolbar-top-padding, var(--size-4-3))', true],
     [
       '.abyss-layout--calendar > .abyss-center-shell > .abyss-center > .abyss-cal-nav',
       'var(--size-4-2)',
@@ -132,9 +134,7 @@ describe('Panel shell top rhythm', () => {
         1 +
         5 +
         8,
-      supplementalTopPaddingPx(
-        '.abyss-layout--tasks > .abyss-center-shell > .abyss-center > .abyss-center-header, .abyss-layout--search > .abyss-center-shell > .abyss-center > .abyss-center-header',
-      ) + 14,
+      supplementalTopPaddingPx(centerHeaders) + 14,
     ];
 
     expect(centerlines).toEqual([26, 26, 26]);
@@ -149,9 +149,8 @@ describe('Panel shell top rhythm', () => {
       [
         '.abyss-layout > .abyss-rail',
         '.abyss-layout > .abyss-left > .abyss-left-section:first-child',
-        '.abyss-layout--tasks > .abyss-center-shell > .abyss-center > .abyss-center-header, .abyss-layout--search > .abyss-center-shell > .abyss-center > .abyss-center-header',
+        centerHeaders,
         '.abyss-layout--calendar > .abyss-center-shell > .abyss-center > .abyss-cal-nav',
-        '.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar',
         '.abyss-layout > .abyss-right > .abyss-right-header:first-child',
         '.abyss-layout > .abyss-right > .abyss-breadcrumb:first-child',
       ].map(normalizeCssSelector),

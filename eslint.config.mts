@@ -582,6 +582,7 @@ export default defineConfig(
       'src/settings/tagViewState.ts',
       'src/settings/tagFilters.ts',
       'src/markdown/tagSyntax.ts',
+      'src/rules/ruleRunNotice.ts',
       'src/ai/commandRecovery.ts',
       'src/ai/CommandEvidence.ts',
       'src/ai/commandHistoryMetadata.ts',

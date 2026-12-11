@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { renderRuleForm } from '../src/panels/rules/RuleForm';
+import { createRuleWorld, evaluateRule } from '../src/rules';
+import { emptyRule } from '../src/rules/ruleDraft';
 import { ruleExamples } from '../src/rules/ruleExamples';
 import {
   exampleRuleStatuses,
@@ -9,27 +10,12 @@ import {
 } from '../src/rules/ruleSchema';
 import { validateRule } from '../src/rules/ruleValidation';
 import { expectDefined } from './helpers';
+import { mountRuleForm } from './support/authoredRule';
 import { ruleControl, pickRuleValue as select } from './support/ruleControl';
+import { fact } from './support/ruleFixtures';
 
 function editor(n: number | RuleDefinition, statuses = () => exampleRuleStatuses) {
-  let rule = structuredClone(typeof n === 'number' ? expectDefined(ruleExamples[n]) : n);
-  const host = document.createElement('div');
-  let form: ReturnType<typeof renderRuleForm> | undefined;
-  function render(): void {
-    form?.dispose();
-    form = renderRuleForm(host, {
-      read: () => rule,
-      statuses,
-      id: () => crypto.randomUUID(),
-      change: (next, structure) => {
-        rule = next;
-        if (structure) render();
-        else form?.refresh(validateRule(rule, statuses()));
-      },
-    });
-  }
-  render();
-  return { host, read: () => rule, dispose: () => form?.dispose() };
+  return mountRuleForm(typeof n === 'number' ? expectDefined(ruleExamples[n]) : n, { statuses });
 }
 function node(host: HTMLElement, id: string): HTMLElement {
   return expectDefined(
@@ -379,6 +365,58 @@ function enter(host: HTMLElement, label: string, value: string): HTMLInputElemen
   return field;
 }
 
+it.each(['self', ...ruleCatalog.relations])(
+  'adds a field on the %s task from the source shortcut',
+  (scope) => {
+    const view = editor(emptyRule('rule'));
+    try {
+      ruleControl(view.host, 'Add condition').click();
+      const picker = expectDefined(document.querySelector<HTMLElement>('.abyss-rule-picker'));
+      select(picker, 'Task source', scope);
+      ruleControl(picker, 'Title').click();
+      enter(view.host, 'Condition value', 'release');
+      const field = { kind: 'predicate', field: 'title', op: 'contains', value: 'release' };
+      expect(view.read().when.children).toMatchObject([
+        scope === 'self'
+          ? field
+          : { kind: 'related', relation: scope, quantifier: 'any', where: field },
+      ]);
+    } finally {
+      view.dispose();
+    }
+  },
+);
+
+it('matches nested groups built with the All, Any and None buttons', () => {
+  const view = editor(emptyRule('rule'));
+  try {
+    ruleControl(view.host, 'Add group').click();
+    const id = expectDefined(view.read().when.children[0]).id;
+    for (const tag of ['#a', '#b']) {
+      select(node(view.host, id), 'Add condition', 'tags');
+      const current = view.read().when.children[0];
+      if (current?.kind !== 'group') throw Error('Expected the new group');
+      const last = expectDefined(current.children[current.children.length - 1]);
+      enter(node(view.host, last.id), 'Condition value', tag);
+    }
+    select(view.host, 'Add action', 'startTimer');
+    for (const mode of ruleCatalog.matches) {
+      const button = ruleControl(
+        node(view.host, id),
+        { all: 'All', any: 'Any', none: 'None' }[mode],
+      );
+      button.click();
+      for (const tags of [[], ['#a'], ['#b'], ['#a', '#b']]) {
+        const world = createRuleWorld([fact('task', { tags })], '2026-03-01');
+        const expected = { all: tags.length === 2, any: tags.length > 0, none: tags.length === 0 };
+        expect(evaluateRule(view.read(), world, 'task').matched).toBe(expected[mode]);
+      }
+    }
+  } finally {
+    view.dispose();
+  }
+});
+
 it('edits the exact related match in either row and preserves empty replacements and capture IDs', () => {
   const sample = expectDefined(ruleExamples[10]);
   const capture = {
@@ -704,6 +742,46 @@ it('retains the selected capture and replacement when the current action kind is
   try {
     select(view.host, 'Action', 'replace');
     expect(view.read()).toEqual(original);
+  } finally {
+    view.dispose();
+  }
+});
+
+it('retains the typed day window when its current comparison is selected again', () => {
+  const view = editor({
+    ...expectDefined(ruleExamples[0]),
+    when: {
+      id: 'when',
+      kind: 'group',
+      match: 'all',
+      children: [{ id: 'window', kind: 'predicate', field: 'due', op: 'withinNext', value: 2 }],
+    },
+  });
+  try {
+    enter(view.host, 'Condition value', '12');
+    select(view.host, 'Condition operator', 'withinNext');
+    expect(view.read().when.children[0]).toMatchObject({ value: 12 });
+  } finally {
+    view.dispose();
+  }
+});
+
+it('keeps the fixed day and offset on reselection and preserves the date field between task and parent', () => {
+  const view = editor(13);
+  try {
+    select(view.host, 'Date source', 'fixed');
+    enter(view.host, 'Fixed date', '2027-01-02');
+    enter(view.host, 'Day offset', '-3');
+    select(view.host, 'Date source', 'fixed');
+    expect(view.read().then[0]).toMatchObject({
+      source: { source: 'fixed', day: '2027-01-02', offset: -3 },
+    });
+    select(view.host, 'Date source', 'task');
+    select(view.host, 'Source date field', 'scheduled');
+    select(view.host, 'Date source', 'parent');
+    expect(view.read().then[0]).toMatchObject({
+      source: { source: 'parent', field: 'scheduled', offset: -3 },
+    });
   } finally {
     view.dispose();
   }
