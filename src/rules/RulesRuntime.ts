@@ -49,6 +49,9 @@ type Wave = {
   recorded: Map<string, number>;
   writeCounts: (increments: ReadonlyMap<string, number>) => Promise<void>;
   issues: RuleRunIssues;
+  writeIssues: Map<string, RuleRunIssue>;
+  planIssues: Map<string, RuleRunIssue[]>;
+  statusesChanged: boolean;
   revisions: RuleIssueRevisions;
   failed: Map<string, string>;
   interrupted: Array<{ issue: RuleRunIssue; pending: () => boolean }>;
@@ -81,10 +84,33 @@ function linksRetained(fact: RuleFact, resolve: RuleLinkResolver): boolean {
     JSON.stringify(fact.linkedNotes)
   );
 }
-function reportAction(wave: Wave, intent: RuleIntent, entry: StoredRule, message: string): void {
-  wave.issues.add(
-    wave.revisions.bind({ ruleId: intent.ruleId, nodeId: intent.actionId, message }, entry),
-  );
+function actionIssue(
+  wave: Wave,
+  intent: RuleIntent,
+  entry: StoredRule,
+  message: string,
+): RuleRunIssue {
+  return wave.revisions.bind({ ruleId: intent.ruleId, nodeId: intent.actionId, message }, entry);
+}
+function trackWriteIssue(
+  wave: Wave,
+  intent: RuleIntent,
+  { occurrence, entry }: WriteObservation,
+  outcome: RuleWriteOutcome,
+): void {
+  if (
+    outcome.message === undefined &&
+    (wave.writeIssues.size === 0 || confirmation(outcome) !== 'confirmed')
+  )
+    return;
+  const key = JSON.stringify([
+    intent.ruleId,
+    intent.actionId,
+    occurrence,
+    intent.field === 'comment' ? intent.commentId : undefined,
+  ]);
+  if (outcome.message === undefined) wave.writeIssues.delete(key);
+  else wave.writeIssues.set(key, actionIssue(wave, intent, entry, outcome.message));
 }
 function canAttempt(
   wave: Wave,
@@ -103,11 +129,13 @@ function canAttempt(
   const attempts = (wave.attempts.get(key) ?? 0) + 1;
   wave.attempts.set(key, attempts);
   if (attempts <= 3) return true;
-  reportAction(
-    wave,
-    intent,
-    entry,
-    'The source kept changing during reconciliation. Run the rule again after edits finish.',
+  wave.issues.add(
+    actionIssue(
+      wave,
+      intent,
+      entry,
+      'The source kept changing during reconciliation. Run the rule again after edits finish.',
+    ),
   );
   return false;
 }
@@ -198,6 +226,44 @@ function atRevision(wave: Wave, issue: RuleRunIssue, entries: readonly StoredRul
   const entry = entries.find((r) => r.definition.id === issue.ruleId);
   return wave.revisions.bind(issue, entry);
 }
+function discardOutdatedIssues(wave: Wave): void {
+  if (!wave.statusesChanged) return;
+  for (const issue of wave.issues.values()) {
+    if (issue.ruleId !== '') wave.issues.remove(issue);
+  }
+  wave.interrupted.length = 0;
+  wave.writeIssues.clear();
+  wave.planIssues.clear();
+  wave.statusesChanged = false;
+}
+function updatePlanIssues(
+  wave: Wave,
+  plan: RulePlan,
+  entries: readonly StoredRule[],
+  reviewed: readonly string[],
+): void {
+  if (wave.planIssues.size > 0) for (const id of reviewed) wave.planIssues.delete(id);
+  for (const { subjects, ...issue } of plan.issues) {
+    const bound = atRevision(wave, issue, entries);
+    if (subjects === undefined) {
+      wave.issues.add(bound);
+      continue;
+    }
+    for (const id of subjects) {
+      const current = wave.planIssues.get(id) ?? [];
+      current.push(bound);
+      wave.planIssues.set(id, current);
+    }
+  }
+}
+function finalizeIssues(wave: Wave, index: RuleFactIndex, rules: readonly StoredRule[]): void {
+  discardOutdatedIssues(wave);
+  for (const [id, issues] of wave.planIssues)
+    if (index.get(id) !== undefined) for (const issue of issues) wave.issues.add(issue);
+  for (const issue of wave.revisions.refresh([...wave.writeIssues.values()], rules))
+    wave.issues.add(issue);
+  reportInterrupted(wave);
+}
 function reportInterrupted(wave: Wave): void {
   if (wave.interrupted.length === 0) return;
   const reported = [...wave.issues.values()];
@@ -246,6 +312,7 @@ export class RulesRuntime {
   private controller_abyssPrivate: AbortController | undefined;
   private currentWave_abyssPrivate: Wave | undefined;
   private previous_abyssPrivate: RuleRunReport = emptyReport;
+  private storageIssue_abyssPrivate: RuleRunIssue | undefined;
   // The native lifecycle harness observes the injected clock and writer through this property.
   constructor(private readonly ports: RuntimePorts) {
     this.index_abyssPrivate = new RuleFactIndex(ports.resolve);
@@ -367,7 +434,12 @@ export class RulesRuntime {
   }
   private refreshReport_abyssPrivate(entries: readonly StoredRule[]): void {
     const previous = this.previous_abyssPrivate;
-    const issues = this.issueRevisions_abyssPrivate.refresh(previous.issues, entries);
+    let issues = this.issueRevisions_abyssPrivate.refresh(previous.issues, entries);
+    const storage = this.storageIssue_abyssPrivate;
+    if (storage !== undefined && this.ports.store.state.error !== storage.message) {
+      issues = issues.filter((issue) => issue !== storage);
+      this.storageIssue_abyssPrivate = undefined;
+    }
     if (issues === previous.issues) return;
     this.previous_abyssPrivate = { ...previous, issues };
     this.notify();
@@ -378,6 +450,9 @@ export class RulesRuntime {
   }
   semanticsChanged(): void {
     this.invalidatePreview();
+    this.refreshReport_abyssPrivate([]);
+    if (this.currentWave_abyssPrivate !== undefined)
+      this.currentWave_abyssPrivate.statusesChanged = true;
     this.signature_abyssPrivate = '';
     this.configure_abyssPrivate();
     this.notify('semantics');
@@ -541,6 +616,9 @@ export class RulesRuntime {
       recorded: new Map(),
       writeCounts,
       issues: new RuleRunIssues(),
+      writeIssues: new Map(),
+      planIssues: new Map(),
+      statusesChanged: false,
       revisions: this.issueRevisions_abyssPrivate,
       attempts: new Map(),
       occurrences: new RuleRunOccurrences(),
@@ -555,6 +633,7 @@ export class RulesRuntime {
           await this.ports.store.whenSettled();
           continue;
         }
+        discardOutdatedIssues(wave);
         this.resetInterruptedAttempts(wave);
         const controller = new AbortController();
         this.controller_abyssPrivate = controller;
@@ -567,16 +646,19 @@ export class RulesRuntime {
     } catch (error) {
       this.recordFailure(wave, error);
     }
-    const storageError = this.ports.store.state.error;
-    reportInterrupted(wave);
-    if (storageError !== undefined) wave.issues.add({ ruleId: '', message: storageError });
+    const { error: storageError, rules } = this.ports.store.state;
+    finalizeIssues(wave, this.index_abyssPrivate, rules);
+    this.storageIssue_abyssPrivate =
+      storageError === undefined ? undefined : { ruleId: '', message: storageError };
+    if (this.storageIssue_abyssPrivate !== undefined)
+      wave.issues.add(this.storageIssue_abyssPrivate);
     this.currentWave_abyssPrivate = undefined;
     this.reading_abyssPrivate.clear();
     this.work_abyssPrivate = undefined;
     this.controller_abyssPrivate = undefined;
     const report = {
       changed: [...wave.counts.values()].reduce((s, t) => s + t.size, 0),
-      issues: wave.revisions.refresh([...wave.issues.values()], this.ports.store.state.rules),
+      issues: wave.revisions.refresh([...wave.issues.values()], rules),
     };
     this.previous_abyssPrivate = report;
     this.notify();
@@ -631,6 +713,7 @@ export class RulesRuntime {
       .filter((r) => this.canRead_abyssPrivate(r.id, wave));
     if (rules.length === 0) return;
     const input: RulePlanInput = {
+      trackIssueSubjects: true,
       facts,
       subjects: facts.map((f) => f.id),
       rules,
@@ -652,7 +735,7 @@ export class RulesRuntime {
       this.requeue_abyssPrivate(facts);
       return;
     }
-    for (const issue of plan.issues) wave.issues.add(atRevision(wave, issue, entries));
+    updatePlanIssues(wave, plan, entries, input.subjects);
     await this.apply(plan, facts, wave, signal);
   }
   private requeue_abyssPrivate(facts: readonly RuleFact[]): void {
@@ -987,7 +1070,7 @@ export class RulesRuntime {
       this.clock_abyssPrivate,
     );
     if (held !== undefined) {
-      reportAction(wave, intent, entry, held);
+      wave.issues.add(actionIssue(wave, intent, entry, held));
       return undefined;
     }
     return witness;
@@ -999,8 +1082,7 @@ export class RulesRuntime {
     observation: WriteObservation,
   ): Promise<boolean> {
     const { target, group, stamp, signal } = observation;
-    if (outcome.message !== undefined)
-      reportAction(wave, intent, observation.entry, outcome.message);
+    trackWriteIssue(wave, intent, observation, outcome);
     if (outcome.state === 'changed') {
       group.applied = true;
       tally(wave, intent, observation);

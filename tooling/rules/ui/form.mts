@@ -32,7 +32,7 @@ const labels: Record<string, string> = {
   replace: 'Replace matched text',
   startTimer: 'Start timer',
   stopTimer: 'Stop timer',
-  archive: 'Archive task',
+  archive: 'Archive root task',
 };
 const menuLabel = (name: string) => labels[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
 export const pause = (ms: number) => new Promise((resolve) => ownerWindow.setTimeout(resolve, ms));

@@ -22,6 +22,30 @@ it.each(ruleExamples)('shows a real match and effect for $name', async (rule) =>
   expect(result.evaluation.intents.length).toBeGreaterThan(0);
   expect(result.stable).toBe(true);
 });
+it.each([
+  ['blockers', 'blockers'],
+  ['dependents', 'dependents'],
+  ['dependents', 'blockers'],
+] as const)('resolves %s followed by %s in the generated sample', async (outer, inner) => {
+  const base = expectDefined(ruleExamples[0]);
+  const result = await preview({
+    ...base,
+    when: {
+      ...base.when,
+      children: [
+        {
+          kind: 'related',
+          id: 'outer',
+          relation: outer,
+          quantifier: 'any',
+          where: { kind: 'related', id: 'inner', relation: inner, quantifier: 'any' },
+        },
+      ],
+    },
+  });
+  expect(result.evaluation).toMatchObject({ matched: true, skipped: [] });
+  expect(result.evaluation.intents).toHaveLength(1);
+});
 it('keeps reference IDs and unrelated task text stable as conditions are added', async () => {
   const base = expectDefined(ruleExamples[8]);
   const first = await preview(base);

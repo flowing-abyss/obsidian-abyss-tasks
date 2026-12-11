@@ -98,6 +98,7 @@ function compareDate(p: DayPredicate, f: RuleFact, w: RuleWorld): Match {
   if (p.op === 'withinNext') return tested(p, f, withinNext(current, w, p.value));
   const comparison = resolveRuleDate(p.value, w, f);
   if ('message' in comparison) return unresolved(p.id, comparison.message);
+  if (comparison.value === undefined) return empty(null);
   switch (p.op) {
     case 'before':
       return tested(p, f, current < comparison.value);

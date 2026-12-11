@@ -46,7 +46,7 @@ const names: Record<string, string> = {
   replace: 'Replace matched text',
   startTimer: 'Start timer',
   stopTimer: 'Stop timer',
-  archive: 'Archive task',
+  archive: 'Archive root task',
   self: 'This task',
   descendants: 'All descendants',
   children: 'Direct subtasks',

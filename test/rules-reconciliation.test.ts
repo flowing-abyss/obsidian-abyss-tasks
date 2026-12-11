@@ -41,7 +41,7 @@ const input = (
 });
 
 describe('reconciling enabled rules', () => {
-  it('keeps distinct source problems on one action and drops the one a later rule repairs', () => {
+  it('waits for a parent date and copies it when a later rule supplies it', () => {
     const copy = rule('copy', [
       {
         kind: 'setDate',
@@ -59,12 +59,8 @@ describe('reconciling enabled rules', () => {
       { ...task, id: 'child', parentId: parent.id },
     ];
     const initial = reconcileRules(input([copy], facts));
-    expect(initial.issues.map((issue) => issue.message)).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(/no parent/iu),
-        expect.stringMatching(/due date to the parent/iu),
-      ]),
-    );
+    expect(initial.issues).toEqual([]);
+    expect(initial.intents).toEqual([]);
     const fix = rule('date-parent', [
       {
         kind: 'setDate',
@@ -89,12 +85,68 @@ describe('reconciling enabled rules', () => {
         ],
       },
     };
-    const final = reconcileRules(input([copy, repair], facts));
-    expect(final.issues).toEqual([
-      { ruleId: 'copy', nodeId: 'day', message: expect.stringMatching(/no parent/iu) as unknown },
-    ]);
+    const final = reconcileRules({ ...input([copy, repair], facts), inspectRule: copy.id });
+    expect(final.issues).toEqual([]);
+    expect(final.inspection?.changes).toEqual(['child']);
   });
 
+  it('archives a matching family once without flagging its nested rows', () => {
+    const archive = rule('archive', [{ id: 'move', kind: 'archive' }]);
+    const family = [task, { ...task, id: 'child', parentId: task.id }];
+    const plan = reconcileRules(input([archive], family));
+    expect(plan.issues).toEqual([]);
+    expect(plan.intents).toMatchObject([{ field: 'archive', targetId: task.id }]);
+    expect(reconcileRules({ ...input([archive], family), inspectRule: archive.id })).toMatchObject({
+      issues: [],
+      inspection: { changes: [task.id] },
+    });
+  });
+  it.each([false, true])(
+    'reports only unresolved subjects left after archive (another broken subject=%s)',
+    (remaining) => {
+      const tag = rule('tag-dependents', [{ kind: 'addTag', id: 'tag', value: '#dependent' }]);
+      const dependent: RuleDefinition = {
+        ...tag,
+        when: {
+          ...tag.when,
+          children: [{ kind: 'related', id: 'link', relation: 'blockers', quantifier: 'any' }],
+        },
+      };
+      const archive = rule('archive', [{ kind: 'archive', id: 'move' }]);
+      const prune: RuleDefinition = {
+        ...archive,
+        when: {
+          ...archive.when,
+          children: [{ kind: 'predicate', id: 'old', field: 'tags', op: 'has', value: '#old' }],
+        },
+      };
+      const facts = [
+        { ...task, id: 'dependent', dependsOn: ['duplicate'] },
+        { ...task, id: 'provider', dependencyId: 'duplicate' },
+        { ...task, id: 'old-provider', dependencyId: 'duplicate', tags: ['#old'] },
+        { ...task, id: 'old-broken', dependsOn: ['missing'], tags: ['#old'] },
+      ];
+      if (remaining) facts.push({ ...task, id: 'broken', dependsOn: ['missing'] });
+      const data = input([dependent, prune], facts);
+      const issues = remaining
+        ? [
+            {
+              ruleId: dependent.id,
+              nodeId: 'link',
+              message: expect.stringMatching(/blocker ID matches no task/u) as unknown,
+            },
+          ]
+        : [];
+      expect(reconcileRules(data).issues).toEqual(issues);
+      const dryRun = reconcileRules({ ...data, inspectRule: dependent.id });
+      expect(dryRun.issues).toEqual(
+        remaining
+          ? [...issues, { ruleId: '', message: 'Could not evaluate every task (1 unresolved).' }]
+          : [],
+      );
+      expect(dryRun.inspection).toEqual({ matches: [], changes: ['dependent'] });
+    },
+  );
   it('attributes an undecidable date comparison to its predicate only when the rule depends on it', () => {
     const compare = {
       id: 'compare',

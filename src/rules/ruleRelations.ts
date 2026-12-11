@@ -1,7 +1,7 @@
 import { shiftLocalDate } from '../tasks/domain/localDateMath';
 import { localDate } from '../tasks/domain/valueObjects';
 import { ruleStatus, type RuleFact, type RuleWorld } from './ruleFacts';
-import type { RuleDateField, RuleDateSource, RuleRelation } from './ruleSchema';
+import type { RuleDateSource, RuleRelation } from './ruleSchema';
 
 interface Relations {
   nodes: RuleFact[];
@@ -122,84 +122,39 @@ export function blockage(world: RuleWorld, f: RuleFact): Blockage {
     return { value: 'unresolved' };
   return { value: 'clear' };
 }
-type Resolution<T> = { readonly value: T } | { readonly message: string };
-const blockedDateAdvice = 'In When, set Dependency state to Blocked or choose another date source.';
-function latestActiveDue(world: RuleWorld, nodes: readonly RuleFact[]): Resolution<string> {
-  let latest: string | undefined;
-  for (const node of nodes) {
-    const state = active(world, node);
-    if (state === false) continue;
-    if (state === null)
-      return {
-        message: 'A blocker has an unknown status. Choose a configured status for that blocker.',
-      };
-    if (node.due === undefined)
-      return {
-        message:
-          'An active blocker has no due date. Add a due date to each active blocker or choose another date source.',
-      };
-    if (latest === undefined || node.due > latest) latest = node.due;
-  }
-  return latest === undefined
-    ? {
-        message: `The task has no active blockers. ${blockedDateAdvice}`,
-      }
-    : { value: latest };
-}
-function latestBlocker(world: RuleWorld, f: RuleFact, updated?: ChangedFacts): Resolution<string> {
+/** An absent source is ordinary task state. A message identifies a problem that can be repaired. */
+type DateResolution = { readonly value: string | undefined } | { readonly message: string };
+function latestBlocker(world: RuleWorld, f: RuleFact, updated?: ChangedFacts): DateResolution {
+  if (active(world, f) !== true) return { value: undefined };
   const edges = related(world, f, 'blockers', updated);
   if (edges.issue !== undefined) return { message: edges.issue };
-  const state = active(world, f);
-  if (state === null)
-    return {
-      message:
-        'The task has an unknown status. Choose a configured active status or another date source.',
-    };
-  if (!state)
-    return {
-      message: `This source requires an active task. ${blockedDateAdvice}`,
-    };
-  return latestActiveDue(world, edges.nodes);
-}
-const dateLabels: Partial<Record<RuleDateField, string>> = {
-  created: 'creation',
-  cancelled: 'cancellation',
-};
-function taskDate(
-  task: RuleFact,
-  field: RuleDateField,
-  owner: 'task' | 'parent',
-): Resolution<string> {
-  const value = task[field];
-  return value === undefined
-    ? {
-        message: `Add a ${dateLabels[field] ?? field} date to the ${owner} or choose another date source.`,
-      }
-    : { value };
+  let latest: string | undefined;
+  for (const node of edges.nodes) {
+    const state = active(world, node);
+    if (state === false) continue;
+    if (state === null || node.due === undefined) return { value: undefined };
+    if (latest === undefined || node.due > latest) latest = node.due;
+  }
+  return { value: latest };
 }
 function baseDate(
   source: RuleDateSource,
   world: RuleWorld,
   f: RuleFact,
   updated?: ChangedFacts,
-): Resolution<string> {
+): DateResolution {
   switch (source.source) {
     case 'today':
       return { value: world.today };
     case 'fixed':
       return { value: source.day };
     case 'task':
-      return taskDate(f, source.field, 'task');
+      return { value: f[source.field] };
     case 'parent': {
       const family = related(world, f, 'parent', updated);
-      const node = family.nodes[0];
-      return node === undefined
-        ? {
-            message:
-              family.issue ??
-              'The task has no parent. Limit the rule to subtasks or choose another date source.',
-          }
-        : taskDate(node, source.field, 'parent');
+      return family.issue === undefined
+        ? { value: family.nodes[0]?.[source.field] }
+        : { message: family.issue };
     }
     case 'latestBlockerDue':
       return latestBlocker(world, f, updated);
@@ -210,12 +165,16 @@ export function resolveRuleDate(
   world: RuleWorld,
   f: RuleFact,
   updated?: ChangedFacts,
-): Resolution<string> {
+): DateResolution {
   const base = baseDate(source, world, f, updated);
-  if ('message' in base) return base;
-  const day = localDate(base.value);
-  if (source.offset === undefined || source.offset === 0) return base;
-  const value = shiftLocalDate(day, source.offset);
+  if (
+    'message' in base ||
+    base.value === undefined ||
+    source.offset === undefined ||
+    source.offset === 0
+  )
+    return base;
+  const value = shiftLocalDate(localDate(base.value), source.offset);
   return value === undefined
     ? {
         message:

@@ -247,18 +247,24 @@ export function renderRuleComparison(
 ): void {
   const conditions = rulePredicates(rule.when);
   const resolve = sampleLinkResolver(result.notes ?? []);
-  for (const after of [false, true]) renderLane(host, { after, result, conditions, resolve });
+  const view = { result, conditions, resolve };
+  renderLane(host, { ...view, after: false }, 'Before');
+  renderLane(
+    host,
+    { ...view, after: true },
+    result.firstPassOnly === true ? 'After one pass' : 'After',
+  );
   if (result.evaluation.matched !== true)
     host.createEl('p', { text: 'The sample does not satisfy this rule.' });
   else if (result.evaluation.intents.length === 0)
     host.createEl('p', { text: 'The sample needs no changes.' });
   for (const skip of result.evaluation.skipped) host.createEl('p', { text: skip.message });
-  if (!result.stable) host.createEl('p', { text: 'A second pass would change this sample again.' });
+  if (!result.stable)
+    host.createEl('p', { text: 'The rule did not reach a stable value on this sample.' });
 }
 
-function renderLane(host: HTMLElement, lane: Lane): void {
+function renderLane(host: HTMLElement, lane: Lane, label: string): void {
   const { after, result } = lane;
-  const label = after ? 'After' : 'Before';
   const el = host.createEl('section', {
     cls: 'abyss-rule-lane',
     attr: { 'data-side': after ? 'after' : 'before' },

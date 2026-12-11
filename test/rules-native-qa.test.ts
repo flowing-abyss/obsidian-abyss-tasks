@@ -10,24 +10,27 @@ import { expectDefined } from './helpers';
 const scope = '__qa__/case';
 const cases = generateCases(scope, '2026-12-10');
 it.each(['start', 'scheduled', 'due'])(
-  'requires the missing %s date warning on its action and current revision for same-date fill',
+  'expects no warning for a same-date %s fill and checks real diagnostics at their owning action',
   (target) => {
     const c = expectDefined(cases.find((c) => c.id === `date-${target}-fill-task-${target}`));
     const issue = {
       ruleId: c.id,
       nodeId: 'date',
       revision: 7,
-      message: `Add a ${target} date to the task or choose another date source.`,
+      message: 'The date offset is outside the supported range.',
     };
-    expect(matchesCaseIssues(c, 7, [issue])).toBe(true);
-    expect(matchesCaseIssues(c, 8, [issue])).toBe(false);
-    expect(matchesCaseIssues(c, 7, [{ ...issue, nodeId: 'matrix-when' }])).toBe(false);
-    expect(matchesCaseIssues(c, 7, [{ ...issue, ruleId: 'another-rule' }])).toBe(false);
-    expect(matchesCaseIssues(c, 7, [{ ...issue, message: 'A different date is missing.' }])).toBe(
-      false,
-    );
-    expect(matchesCaseIssues(c, 7, [])).toBe(false);
-    expect(matchesCaseIssues(c, 7, [issue, issue])).toBe(false);
+    expect(matchesCaseIssues(c, 7, [])).toBe(true);
+    expect(matchesCaseIssues(c, 7, [issue])).toBe(false);
+    const invalid = { ...c, expectedIssue: { nodeId: issue.nodeId, message: issue.message } };
+    expect(matchesCaseIssues(invalid, 7, [issue])).toBe(true);
+    expect(matchesCaseIssues(invalid, 8, [issue])).toBe(false);
+    expect(matchesCaseIssues(invalid, 7, [{ ...issue, nodeId: 'matrix-when' }])).toBe(false);
+    expect(matchesCaseIssues(invalid, 7, [{ ...issue, ruleId: 'another-rule' }])).toBe(false);
+    expect(
+      matchesCaseIssues(invalid, 7, [{ ...issue, message: 'A different date is missing.' }]),
+    ).toBe(false);
+    expect(matchesCaseIssues(invalid, 7, [])).toBe(false);
+    expect(matchesCaseIssues(invalid, 7, [issue, issue])).toBe(false);
     const set = expectDefined(cases.find((c) => c.id === `date-${target}-set-task-${target}`));
     expect(matchesCaseIssues(set, 7, [])).toBe(true);
     expect(matchesCaseIssues(set, 7, [{ ...issue, ruleId: set.id }])).toBe(false);

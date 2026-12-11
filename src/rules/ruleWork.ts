@@ -1,7 +1,13 @@
 import { evaluateRule } from './ruleEvaluation';
 import { createRuleWorld, type RuleFact } from './ruleFacts';
 import { sampleLinkResolver } from './ruleLinks';
-import { reconcileRules, type RulePlan, type RulePlanInput } from './ruleReconciliation';
+import { netActions } from './rulePlanChanges';
+import {
+  reconcileRules,
+  ruleSampleConverges,
+  type RulePlan,
+  type RulePlanInput,
+} from './ruleReconciliation';
 import type { RuleEvaluation } from './ruleSchema';
 import { applyRuleIntents } from './ruleSimulation';
 
@@ -17,6 +23,7 @@ export interface RulePreview {
   readonly before: readonly RuleFact[];
   readonly after: readonly RuleFact[];
   readonly stable: boolean;
+  readonly firstPassOnly?: true;
 }
 export type RuleWorkResult =
   | { mode: 'plan'; plan: RulePlan }
@@ -31,13 +38,13 @@ export function runRuleWork(mode: RuleWorkMode, input: RulePlanInput): RuleWorkR
     return { mode: 'error', message: 'Choose a rule and an example task.' };
   const world = createRuleWorld(input.facts, input.today, input.statuses);
   const evaluation = evaluateRule(rule, world, subject, true);
-  const after = applyRuleIntents(
-    world,
-    evaluation.intents,
-    sampleLinkResolver(input.previewNotes ?? []),
-  );
-  const stable =
-    !after.facts.has(subject) || evaluateRule(rule, after, subject).intents.length === 0;
+  const resolve = sampleLinkResolver(input.previewNotes ?? []);
+  const after = applyRuleIntents(world, evaluation.intents, resolve);
+  const firstPassOnly =
+    evaluation.intents.length > 0 &&
+    after.facts.has(subject) &&
+    netActions(evaluateRule(rule, after, subject).intents).length > 0;
+  const stable = !firstPassOnly || ruleSampleConverges(world, rule, subject, resolve);
   return {
     mode,
     preview: {
@@ -45,6 +52,7 @@ export function runRuleWork(mode: RuleWorkMode, input: RulePlanInput): RuleWorkR
       before: input.facts,
       after: [...after.facts.values()],
       stable,
+      ...(firstPassOnly && { firstPassOnly }),
       notes: input.previewNotes ?? [],
     },
   };

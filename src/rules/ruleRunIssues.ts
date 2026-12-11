@@ -14,15 +14,24 @@ function key({ ruleId, nodeId, message }: RuleRunIssue): string {
 
 /** Repeated occurrences of the same clause issue share one entry in a run or preview. */
 export class RuleRunIssues {
-  private readonly entries = new Map<string, RuleRunIssue>();
+  private readonly entries = new Map<string, RuleRunIssue & { subjects?: string[] }>();
+  constructor(readonly trackSubjects = false) {}
 
-  add(issue: RuleRunIssue): void {
-    this.entries.set(key(issue), issue);
+  add(issue: RuleRunIssue, subjects?: string[]): void {
+    const id = key(issue);
+    if (!this.trackSubjects || subjects === undefined) {
+      this.entries.set(id, issue);
+      return;
+    }
+    const previous = this.entries.get(id);
+    if (previous === undefined) this.entries.set(id, { ...issue, subjects: [...subjects] });
+    else if (previous.subjects !== undefined)
+      for (const subject of subjects) previous.subjects.push(subject);
   }
   remove(issue: RuleRunIssue): void {
     this.entries.delete(key(issue));
   }
-  values(): IterableIterator<RuleRunIssue> {
+  values(): IterableIterator<RuleRunIssue & { readonly subjects?: readonly string[] }> {
     return this.entries.values();
   }
 }

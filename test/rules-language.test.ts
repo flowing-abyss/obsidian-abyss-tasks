@@ -271,6 +271,20 @@ it('validates missing named and numbered captures without executing a user patte
   ).toEqual([]);
 });
 
+it.each([
+  [String.raw`\u006E`, 'n'],
+  [String.raw`\u{10400}`, '𐐀'],
+  [String.raw`\uD801\uDC00`, '𐐀'],
+])('uses the JavaScript capture name for %s in a replacement', (escaped, name) => {
+  const rule = definition(
+    { kind: 'predicate', id: 'p', field: 'title', op: 'regex', value: `old-(?<${escaped}>draft)` },
+    { kind: 'replace', id: 'r', conditionId: 'p', value: `new-$<${name}>` },
+  );
+  expect(validateRule(rule)).toEqual([]);
+  const world = createRuleWorld([fact('t', { title: 'old-draft' })], '2026-03-01');
+  expect(evaluateRule(rule, world, 't').intents).toMatchObject([{ after: 'new-draft' }]);
+});
+
 import {
   exampleRuleStatuses,
   isRuleDefinition,
@@ -797,28 +811,68 @@ it('skips active blocker date changes with an unknown edge, missing due, inactiv
 it.each<{
   source: Extract<RuleAction, { kind: 'setDate' }>['source'];
   rows: RuleFact[];
-  advice: RegExp;
 }>([
   {
     source: { source: 'task', field: 'due' },
     rows: [fact('t')],
-    advice: /add a due date to the task/iu,
   },
   {
     source: { source: 'parent', field: 'due' },
     rows: [fact('t')],
-    advice: /no parent.*subtasks/iu,
   },
   {
     source: { source: 'parent', field: 'start' },
     rows: [fact('t', { parentId: 'p' }), fact('p')],
-    advice: /add a start date to the parent/iu,
   },
   {
     source: { source: 'latestBlockerDue' },
     rows: [fact('t', { dependsOn: ['b'] }), fact('b', { dependencyId: 'b' })],
-    advice: /add a due date to each active blocker/iu,
   },
+  {
+    source: { source: 'latestBlockerDue' },
+    rows: [fact('t'), fact('b')],
+  },
+  {
+    source: { source: 'latestBlockerDue' },
+    rows: [fact('t', { status: 'x', dependsOn: ['b'] }), fact('b', { dependencyId: 'b' })],
+  },
+  {
+    source: { source: 'latestBlockerDue' },
+    rows: [fact('t', { dependsOn: ['b'] }), fact('b', { status: '~', dependencyId: 'b' })],
+  },
+  {
+    source: { source: 'latestBlockerDue' },
+    rows: [fact('t', { status: '~', dependsOn: ['b'] }), fact('b', { dependencyId: 'b' })],
+  },
+  {
+    source: { source: 'latestBlockerDue' },
+    rows: [
+      fact('t', { dependsOn: ['a', 'b'] }),
+      fact('a', { due: '2026-03-01', dependencyId: 'a' }),
+      fact('b', { dependencyId: 'b' }),
+    ],
+  },
+])('waits silently for an applicable date source', ({ source, rows }) => {
+  const w = createRuleWorld(
+    rows.map((row) => ({ ...row, scheduled: '2026-03-03' })),
+    '2026-03-01',
+  );
+  const rule = definition(
+    { id: 'check', kind: 'predicate', field: 'title', op: 'equals', value: 'Task' },
+    { id: 'date', kind: 'setDate', field: 'scheduled', mode: 'set', source },
+    { id: 'next', kind: 'addTag', value: '#review' },
+  );
+  expect(evaluateRule(rule, w, 't')).toMatchObject({
+    matched: true,
+    skipped: [],
+    intents: [{ actionId: 'next' }],
+  });
+});
+it.each<{
+  source: Extract<RuleAction, { kind: 'setDate' }>['source'];
+  rows: RuleFact[];
+  advice: RegExp;
+}>([
   {
     source: { source: 'latestBlockerDue' },
     rows: [fact('t', { dependsOn: ['missing'] })],
@@ -832,16 +886,6 @@ it.each<{
       fact('b2', { dependencyId: 'b' }),
     ],
     advice: /blocker ID.*multiple tasks.*unique/iu,
-  },
-  {
-    source: { source: 'latestBlockerDue' },
-    rows: [fact('t'), fact('b')],
-    advice: /no active blocker.*Dependency state.*Blocked/iu,
-  },
-  {
-    source: { source: 'latestBlockerDue' },
-    rows: [fact('t', { status: 'x', dependsOn: ['b'] }), fact('b', { dependencyId: 'b' })],
-    advice: /active task.*Dependency state.*Blocked/iu,
   },
   {
     source: { source: 'fixed', day: '9999-12-31', offset: 1 },

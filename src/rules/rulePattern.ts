@@ -53,12 +53,23 @@ interface GroupStart {
   capture: boolean;
   name?: string;
 }
+function captureName(name: string): string {
+  if (!name.includes('\\')) return name;
+  // The pattern is already valid. Let RegExp decode its identifier using an empty group body.
+  const groups = new RegExp(`(?<${name}>)`, 'u').exec('')?.groups;
+  return Object.keys(groups ?? {})[0] ?? name;
+}
 function groupStart(pattern: string, i: number): GroupStart {
   const tail = pattern.slice(i + 1);
   if (!tail.startsWith('?')) return { end: i + 1, assertion: false, capture: true };
   const name = /^\?<([^=!>][^>]*)>/u.exec(tail);
   if (name?.[1] !== undefined)
-    return { end: i + 1 + name[0].length, assertion: false, capture: true, name: name[1] };
+    return {
+      end: i + 1 + name[0].length,
+      assertion: false,
+      capture: true,
+      name: captureName(name[1]),
+    };
   const modifier = /^\?[ims-]*:/u.exec(tail);
   if (modifier !== null)
     return { end: i + 1 + modifier[0].length, assertion: false, capture: false };

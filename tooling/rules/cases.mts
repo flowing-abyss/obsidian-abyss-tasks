@@ -356,10 +356,6 @@ function dateCase(
   if (same && mode === 'fill') {
     c.expectedCount = 0;
     c.rationale = 'An empty destination cannot simultaneously supply its own date.';
-    c.expectedIssue = {
-      nodeId: 'date',
-      message: `Add a ${target} date to the task or choose another date source.`,
-    };
   } else {
     if (same) sub(c, ' ' + oldToken, '');
     added(c, dateGlyph[target] + ' ' + expectedDay);

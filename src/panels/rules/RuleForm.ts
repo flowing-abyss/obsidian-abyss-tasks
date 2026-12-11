@@ -210,6 +210,7 @@ class RuleForm {
     ]);
     this.remove_abyssPrivate(line, c);
     if (c.kind === 'predicate') return;
+    block.addClass('abyss-rule-clauses');
     const child = block.createDiv({ cls: 'abyss-rule-nested' });
     if (c.where === undefined) {
       const filter = addButton(child, 'Filter related tasks', this.unavailable_abyssPrivate(depth));

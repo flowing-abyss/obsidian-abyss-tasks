@@ -89,6 +89,11 @@ function shifted(day: string, by: number): string {
 function count(value: number, op: string): number {
   return Math.max(0, Math.min(12, value + (op === 'greater' ? 1 : 0) - (op === 'less' ? 1 : 0)));
 }
+function linkBlocker(blocker: Sample, dependent: Sample): void {
+  blocker.dependencyId = blocker.id;
+  if (!dependent.dependsOn.includes(blocker.id))
+    dependent.dependsOn = [...dependent.dependsOn, blocker.id];
+}
 class RuleSampleBuilder {
   readonly nodes = new Map<string, Sample>();
   readonly subject: Sample;
@@ -133,14 +138,10 @@ class RuleSampleBuilder {
     }
     if (label === 'child') other.parentId = task.id;
     if (label === 'blocker') {
-      other.dependencyId = 'copy';
+      linkBlocker(other, task);
       other.due ??= this.options_abyssPrivate.today;
-      task.dependsOn = ['copy'];
     }
-    if (label === 'dependent') {
-      task.dependencyId = 'release';
-      other.dependsOn = ['release'];
-    }
+    if (label === 'dependent') linkBlocker(task, other);
     return other;
   }
   condition(c: RuleCondition, f: Sample): void {

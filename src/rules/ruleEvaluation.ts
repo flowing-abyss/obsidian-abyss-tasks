@@ -166,10 +166,7 @@ function effect(
   step: Step,
 ): void {
   if (a.kind === 'archive') {
-    if (f.parentId !== undefined) {
-      skip(step, 'Only root tasks can be archived.');
-      return;
-    }
+    if (f.parentId !== undefined) return;
     if (f.archiveIssue !== undefined) {
       skip(step, f.archiveIssue);
       return;
@@ -191,7 +188,8 @@ function setDate(a: Extract<RuleAction, { kind: 'setDate' }>, f: RuleFact, step:
     skip(step, day.message);
     return;
   }
-  emit(step, f, { field: a.field, before: f[a.field] ?? null, after: day.value });
+  if (day.value !== undefined)
+    emit(step, f, { field: a.field, before: f[a.field] ?? null, after: day.value });
 }
 function planning(
   a: Extract<RuleAction, { kind: 'setDate' | 'setTime' | 'setPriority' | 'setDuration' | 'clear' }>,

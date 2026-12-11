@@ -19,6 +19,7 @@ export type LinkQuery = readonly [target: string, from: string];
 export type LinkResolution = readonly [target: string, from: string, path: string | null];
 export interface RulePlanInput {
   readonly inspectRule?: string;
+  readonly trackIssueSubjects?: true;
   readonly resolvedLinks?: readonly LinkResolution[];
   readonly previewNotes?: readonly string[];
   readonly facts: readonly RuleFact[];
@@ -38,7 +39,7 @@ export interface RulePlan {
   readonly intents: readonly RuleIntent[];
   /** Positions whose projected condition or action reads an earlier native result. */
   readonly afterAcceptance?: readonly number[];
-  readonly issues: readonly RuleRunIssue[];
+  readonly issues: ReadonlyArray<RuleRunIssue & { readonly subjects?: readonly string[] }>;
 }
 
 /** Native candidates for independent tag memberships can share the same reviewed before value. */
@@ -89,6 +90,8 @@ interface PlanContext {
   readonly subjects: readonly string[];
   readonly rules: readonly RuleDefinition[];
   readonly links: ReturnType<typeof simulationLinks>;
+  readonly inspection?: InspectedMatches;
+  readonly trackIssueSubjects?: true;
 }
 function inspectMatch(
   inspect: InspectedMatches | undefined,
@@ -96,9 +99,7 @@ function inspectMatch(
   id: string,
   result: RuleEvaluation,
 ): void {
-  if (inspect?.ruleId !== ruleId) return;
-  if (result.matched === true) inspect.ids.push(id);
-  else if (result.matched === 'unknown' && result.skipped.length > 0) inspect.unknown++;
+  if (inspect?.ruleId === ruleId && result.matched === true) inspect.ids.push(id);
 }
 interface SkippedClauses {
   condition: boolean;
@@ -107,6 +108,7 @@ interface SkippedClauses {
 interface SubjectSkips {
   byTask: Map<string, SkippedClauses>;
   last?: SkippedClauses;
+  consumed: Set<string>;
 }
 interface PassOptions {
   context: PlanContext;
@@ -138,22 +140,32 @@ function noteSkips(
   let subjects = skipped.get(ruleId);
   if (result.skipped.length > 0) {
     if (subjects === undefined) {
-      subjects = { byTask: new Map() };
+      subjects = { byTask: new Map(), consumed: new Set() };
       skipped.set(ruleId, subjects);
     }
     // A broad rule often skips the same clauses for thousands of consecutive tasks.
     subjects.last = skippedClauses(result, subjects.last);
     subjects.byTask.set(id, subjects.last);
-  } else if (result.matched === true || subjects?.byTask.get(id)?.condition === true) {
-    // Keep an action that really was skipped if a one-shot match consumed its own condition.
-    subjects?.byTask.delete(id);
+    subjects.consumed.delete(id);
+    return;
+  }
+  if (subjects?.byTask.has(id) !== true) return;
+  if (result.matched === true || subjects.byTask.get(id)?.condition === true) {
+    subjects.byTask.delete(id);
+    subjects.consumed.delete(id);
+  } else {
+    // Keep the action that was skipped when a one-shot match consumed its own condition.
+    subjects.consumed.add(id);
   }
 }
 function candidates(rule: RuleDefinition, world: RuleWorld, options: PassOptions): RuleIntent[] {
   const relatedMatches: RelatedMatches = new Map(),
     intents: RuleIntent[] = [];
   for (const id of options.context.subjects) {
-    if (!world.facts.has(id)) continue;
+    if (!world.facts.has(id)) {
+      options.skipped?.get(rule.id)?.byTask.delete(id);
+      continue;
+    }
     const result = evaluateRule(rule, world, id, { relatedMatches });
     inspectMatch(options.inspect, rule.id, id, result);
     noteSkips(options.skipped, rule.id, id, result);
@@ -260,13 +272,16 @@ interface Forecast {
 }
 function hold(forecast: Forecast, key: string, intent: RuleIntent, divergent = false): void {
   forecast.held.add(key);
-  forecast.issues.add({
-    ruleId: intent.ruleId,
-    nodeId: intent.actionId,
-    message: divergent
-      ? 'The rule did not reach a stable value.'
-      : `Rules require conflicting values for ${intent.field}.`,
-  });
+  forecast.issues.add(
+    {
+      ruleId: intent.ruleId,
+      nodeId: intent.actionId,
+      message: divergent
+        ? 'The rule did not reach a stable value.'
+        : `Rules require conflicting values for ${intent.field}.`,
+    },
+    [intent.sourceId],
+  );
 }
 function recordRound(round: Round, values: Forecast['values'], number: number): number {
   let changed = 0;
@@ -344,6 +359,27 @@ function holdUnstable(
 function holdConditionalCycles(round: Round, forecast: Forecast): void {
   for (const [key, cell] of round.cells)
     if (conditionalCycle(cell)) hold(forecast, key, cell.last.intent);
+}
+/** Check the synthetic subject with the same convergence limits and ordering as a vault run. */
+export function ruleSampleConverges(
+  world: RuleWorld,
+  rule: RuleDefinition,
+  subject: string,
+  resolve: RuleLinkResolver,
+): boolean {
+  const held = new Set<string>();
+  const context: PlanContext = {
+    rules: [rule],
+    subjects: [subject],
+    links: { resolve, missing: new Map() },
+  };
+  const options = { context, held };
+  preflight(orderedRound(world, options), options, {
+    held,
+    issues: new RuleRunIssues(),
+    values: new Map(),
+  });
+  return held.size === 0;
 }
 function intentId(i: RuleIntent): string {
   return JSON.stringify([
@@ -503,20 +539,42 @@ function inspectedRound(
 ): Round {
   if (inspect === undefined) return orderedRound(initial, options);
   inspect.ids.length = 0;
-  inspect.unknown = 0;
   return orderedRound(initial, { ...options, inspect });
 }
-function foldIssues(issues: RuleRunIssues, skipped: Map<string, SubjectSkips>): void {
+function unresolvedSubjects(subjects: SubjectSkips | undefined): number {
+  let count = 0;
+  for (const skip of subjects?.byTask.values() ?? []) if (skip.condition) count++;
+  return count;
+}
+function skipOwners(
+  subjects: SubjectSkips,
+  trackSubjects: boolean,
+): Map<SkippedClauses, string[] | null> {
+  const groups = new Map<SkippedClauses, string[] | null>();
+  for (const [id, entry] of subjects.byTask) {
+    const ids = groups.get(entry);
+    if (subjects.consumed.has(id)) groups.set(entry, null);
+    else if (ids === undefined) groups.set(entry, trackSubjects ? [id] : []);
+    else if (trackSubjects) ids?.push(id);
+  }
+  return groups;
+}
+function foldIssues(
+  issues: RuleRunIssues,
+  skipped: Map<string, SubjectSkips>,
+  inspect?: InspectedMatches,
+): void {
+  if (inspect !== undefined) inspect.unknown = unresolvedSubjects(skipped.get(inspect.ruleId));
   for (const [ruleId, subjects] of skipped) {
-    for (const entry of new Set(subjects.byTask.values()))
+    for (const [entry, ids] of skipOwners(subjects, issues.trackSubjects))
       for (const { path, message } of entry.issues)
-        issues.add({ ruleId, ...(path !== '' && { nodeId: path }), message });
+        issues.add({ ruleId, ...(path !== '' && { nodeId: path }), message }, ids ?? undefined);
   }
 }
 /** Release guarded candidates only after the ordered projection reaches a stable result. */
 function nextPlan(initial: RuleWorld, context: PlanContext, inspect?: InspectedMatches): RulePlan {
   const held = new Set<string>(),
-    issues = new RuleRunIssues();
+    issues = new RuleRunIssues(context.trackIssueSubjects);
   for (let attempt = 0; attempt <= maxRuleRounds; attempt++) {
     const options = { context, held, skipped: new Map<string, SubjectSkips>() };
     const first = inspectedRound(initial, options, inspect);
@@ -528,7 +586,7 @@ function nextPlan(initial: RuleWorld, context: PlanContext, inspect?: InspectedM
       if (missing !== undefined) return missing;
       continue;
     }
-    foldIssues(issues, options.skipped);
+    foldIssues(issues, options.skipped, context.inspection);
     const candidates = guardedCandidates(first, { context, held }, forecast);
     return (
       neededLinks(context) ?? {
@@ -598,7 +656,13 @@ export function reconcileRules(input: RulePlanInput): RulePlan {
     input.inspectRule === undefined
       ? undefined
       : { ruleId: input.inspectRule, ids: [], unknown: 0 };
-  const context = { subjects, links, rules: input.rules };
+  const context = {
+    subjects,
+    links,
+    rules: input.rules,
+    ...(input.trackIssueSubjects && { trackIssueSubjects: input.trackIssueSubjects }),
+    ...(inspect !== undefined && { inspection: inspect }),
+  };
   const first = nextPlan(world, context, inspect);
   return inspect === undefined ? first : inspectPlans(world, context, inspect, first);
 }

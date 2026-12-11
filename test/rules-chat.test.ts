@@ -117,6 +117,47 @@ it('appends an action to the attached revision and preserves its conditions, ste
   expect(h.store.state.rules[0]?.definition.icon).toBe('book-open');
   h.chat.dispose();
 });
+it.each([true, false])(
+  'saves a date rule only if its sample converges (converges=%s)',
+  async (converges) => {
+    const h = await harness();
+    const base = expectDefined(ruleExamples[0]);
+    const copy = {
+      id: 'copy',
+      kind: 'setDate',
+      field: converges ? 'scheduled' : 'start',
+      mode: 'set',
+      source: { source: 'task', field: 'start', offset: 1 },
+    };
+    const anchor = {
+      id: 'anchor',
+      kind: 'setDate',
+      field: 'start',
+      mode: 'set',
+      source: { source: 'fixed', day: '2026-12-15' },
+    };
+    const then = converges ? [copy, anchor] : [copy];
+    h.scripts.push(() =>
+      call('check_rule', {
+        patch: JSON.stringify({ name: 'Schedule', when: base.when, then }),
+        save: 'Configured the dates.',
+      }),
+    );
+    if (!converges) h.scripts.push(() => call('reply', { text: 'Finished checking the sample.' }));
+    await h.chat.send('Create the scheduling rule.');
+    const sample: unknown = await h.preview.mock.results[0]?.value;
+    expect(sample).toMatchObject({
+      firstPassOnly: true,
+      stable: converges,
+      ...(converges && { after: [{ scheduled: '2026-12-11', start: '2026-12-15' }] }),
+    });
+    expect(h.store.state.rules.map((entry) => entry.definition.then)).toEqual(
+      converges ? [then] : [],
+    );
+    if (!converges) expect(h.chat.state.error).toMatch(/converge|stable/iu);
+    h.chat.dispose();
+  },
+);
 it('detaching during a provider request drops context and prevents a late apply', async () => {
   const h = await harness(),
     base = expectDefined(ruleExamples[0]);

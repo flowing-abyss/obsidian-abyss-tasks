@@ -243,6 +243,7 @@ interface CheckedRule {
   definition: RuleDefinition;
   preview: {
     matched: RulePreview['evaluation']['matched'];
+    firstPassOnly?: true;
     changes: Array<{ field: string; before: unknown; after: unknown }>;
     skipped: RuleIssue[];
   };
@@ -305,11 +306,14 @@ export class RuleAssistantTurn {
     );
     this.assertCurrent();
     if (!example.stable)
-      throw Error('The changes would apply again. Make the rule converge and check it again.');
+      throw Error(
+        'The rule did not reach a stable value on the sample. Revise the actions and check it again.',
+      );
     this.issue = undefined;
     this.repairing = false;
     const preview = {
       matched: example.evaluation.matched,
+      ...(example.firstPassOnly && { firstPassOnly: example.firstPassOnly }),
       changes: example.evaluation.intents.slice(0, 6).map((i) => ({
         field: i.field,
         before: sampleValue(i.before),

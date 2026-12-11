@@ -136,6 +136,9 @@ due date can therefore change a child’s due date and the dates of tasks blocke
 Startup catch-up and Run all send batches to a dedicated worker. Small edits with simple conditions
 use the same planner locally. A day change rechecks rules that use today. Status and blocker rules
 wait for a complete vault read and run again when an unread source becomes available.
+Date actions wait for a usable source. An active dependent needs a due date on every active
+blocker before the rule can choose the latest one. A missing optional date leaves the destination
+untouched. Broken dependency references and out-of-range offsets identify the affected clause.
 
 The runtime checks eligibility and source evidence inside each write. Before the first action it
 captures the source and target occurrences for the whole plan. If a multiline replacement moves a
@@ -155,7 +158,8 @@ The notice works with the Rules panel closed.
 
 The [vault preview](src/rules/ruleVaultPreview.ts) takes its own snapshot and evaluates the draft
 at its saved position among enabled rules. A new draft runs last. The result lists matches at the
-draft’s first turn and the targets its actions would change across the cascade. The editor can subscribe with every rule
+draft’s first turn and the targets its actions would change across the cascade. The unresolved
+count reflects subjects that still need attention after the forecast. The editor can subscribe with every rule
 disabled. Changes to the evidence or rule order invalidate a preview in progress. Opening a result
 checks the indexed occurrence and current note bytes before revealing its source line.
 

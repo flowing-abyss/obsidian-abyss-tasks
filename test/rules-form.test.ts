@@ -9,7 +9,7 @@ import {
   type RuleDefinition,
 } from '../src/rules/ruleSchema';
 import { validateRule } from '../src/rules/ruleValidation';
-import { expectDefined } from './helpers';
+import { expectDefined, loadPluginStyles } from './helpers';
 import { mountRuleForm } from './support/authoredRule';
 import { ruleControl, pickRuleValue as select } from './support/ruleControl';
 import { fact } from './support/ruleFixtures';
@@ -61,6 +61,33 @@ it('keeps Match controls and add buttons visible and switches dates between all 
     source: { source: 'parent', field: 'created' },
   });
 });
+it.each([
+  [4, 'children'],
+  [6, 'blockers'],
+  [8, 'parent'],
+] as const)(
+  'example %i spaces its %s filter like sibling conditions',
+  async (example, relation) => {
+    const view = editor(example);
+    const sheet = document.createElement('style');
+    sheet.textContent = await loadPluginStyles();
+    view.host.style.setProperty('--size-4-2', '8px');
+    document.head.append(sheet);
+    document.body.append(view.host);
+    try {
+      const container = node(view.host, relation);
+      for (const rows of [expectDefined(container.parentElement), container]) {
+        const style = getComputedStyle(rows);
+        expect(style.display).toBe('grid');
+        expect(style.gap).toBe('8px');
+      }
+    } finally {
+      view.dispose();
+      view.host.remove();
+      sheet.remove();
+    }
+  },
+);
 it('edits a nested related scope and reorders actions without replacing their IDs', () => {
   const e = editor(4);
   select(e.host, 'Related tasks', 'children');
