@@ -425,11 +425,6 @@ button.abyss-compact-pane-button:hover {
   color: var(--text-normal);
 }
 
-button.abyss-compact-pane-button:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
-}
-
 button.abyss-compact-pane-button[aria-expanded='true'] {
   border-color: var(--interactive-accent);
   color: var(--interactive-accent);
@@ -2582,7 +2577,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   flex-basis: var(--abyss-task-card-marker-size);
 }
 
-.abyss-task-card:hover {
+.abyss-task-card:hover,
+.abyss-rule-row:is(:hover, .is-selected) {
   background: var(--background-modifier-hover);
 }
 
@@ -5635,12 +5631,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   opacity: 0.7;
 }
 
-.abyss-tag-picker-modal button.abyss-tag-picker-item:focus-visible,
-.abyss-status-icon-field button.abyss-status-icon-result:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
-}
-
 .abyss-tag-picker-icon {
   width: 16px;
   height: 16px;
@@ -6401,8 +6391,12 @@ button.abyss-view-state-option[aria-pressed]:hover {
   padding: 0;
 }
 
+button.abyss-compact-pane-button:focus-visible,
 .abyss-project-table-controls :is(.abyss-view-state-btn, .abyss-view-mode):focus-visible,
-.abyss-rule-body [aria-keyshortcuts]:focus-visible {
+.abyss-rule-body [aria-keyshortcuts]:focus-visible,
+.abyss-rule-open:focus-visible,
+.abyss-tag-picker-modal button.abyss-tag-picker-item:focus-visible,
+.abyss-status-icon-field button.abyss-status-icon-result:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
 }
@@ -12217,6 +12211,11 @@ button.abyss-calendar-date[aria-pressed='true'] {
   padding-inline: var(--size-4-4);
 }
 
+/* Keep the Android WebView from repainting a selected row beneath the fixed New button. */
+.is-android .abyss-rule-body:not([data-rule-id]) {
+  transform: translateZ(0);
+}
+
 .abyss-rule-body > section + section {
   margin-block-start: var(--size-4-4);
 }
@@ -12350,73 +12349,64 @@ textarea.abyss-rule-description {
   gap: var(--size-4-1);
 }
 
-.abyss-rule-row,
-.abyss-rule-heading-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--size-4-2);
-}
-
 .abyss-rule-row {
+  display: grid;
+  grid: auto / auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--size-4-1) var(--size-4-2);
   border-radius: var(--radius-s);
   padding: var(--size-4-1);
 }
 
-.abyss-rule-row:is(:hover, .is-selected) {
-  background: var(--background-modifier-hover);
-}
-
-.abyss-rule-heading-row {
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: first baseline;
-  min-width: 0;
-}
-
-button.abyss-rule-open {
+article.abyss-rule-row button.abyss-rule-open {
   display: grid;
+  grid: auto / minmax(0, 1fr);
   gap: var(--size-2-1);
   height: auto;
   text-align: start;
-  padding: 0;
+  padding: var(--size-4-1) 0;
   border: 0;
   background: transparent;
   box-shadow: none;
-}
-
-.abyss-rule-open span {
   overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .abyss-rule-row .abyss-rule-line {
+  grid-column: -2;
   flex-wrap: nowrap;
 }
 
-.abyss-rule-recovery {
+.abyss-rule-recovery,
+.abyss-rule-cards .abyss-rule-line {
   grid-column: 1 / -1;
+}
+
+@container abyss-rules (width > 38rem) {
+  .abyss-rule-list > article {
+    grid: auto / auto minmax(0, 1fr) auto;
+  }
+
+  .abyss-rule-list .abyss-rule-open[aria-describedby] {
+    grid: auto / fit-content(55%) minmax(0, 1fr);
+    gap: var(--size-4-3);
+  }
 }
 
 .abyss-rule-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  grid: auto / repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
   gap: var(--size-4-2);
 }
 
-.abyss-rule-cards .abyss-rule-row {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
+.abyss-rule-cards > article {
+  align-content: space-between;
   border: 1px solid var(--background-modifier-border);
   padding: var(--size-4-3);
 }
 
-.abyss-rule-cards .abyss-rule-open {
-  white-space: normal;
+.abyss-rule-cards .abyss-rule-title {
   font-weight: var(--font-semibold);
-}
-
-.abyss-rule-caption {
-  font-weight: normal;
 }
 
 .abyss-rule-notes,
@@ -12436,7 +12426,7 @@ button.abyss-rule-open {
   gap: var(--size-4-2);
 }
 
-.abyss-rule-cards [data-rule-count] {
+.abyss-rule-row [data-rule-count] {
   margin-inline-end: auto;
 }
 

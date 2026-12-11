@@ -2,7 +2,7 @@ import type { RuleDefinition } from '../../src/rules/ruleSchema';
 import type { RuleWorkMessage, RuleWorkResult } from '../../src/rules/ruleWork';
 import { application, fs, ownerWindow, path, remote, requireValue, type Config } from './host.mts';
 import { guard, json } from './matrix.mts';
-import { constrained, plugin } from './ui/evidence.mts';
+import { atViewport, plugin } from './ui/evidence.mts';
 import { click, ensure, named, panel, pause, press, shown, waitFor } from './ui/form.mts';
 
 const alpha = 'QA tracked alpha';
@@ -87,7 +87,7 @@ async function constrainedPanel(cfg: Config, action: () => Promise<void>) {
   const open = [leftSplit, rightSplit].filter((split) => !split.collapsed);
   for (const split of open) split.collapse();
   try {
-    await constrained(cfg, action);
+    await atViewport(cfg, 390, action);
   } finally {
     for (const split of open) split.expand();
   }

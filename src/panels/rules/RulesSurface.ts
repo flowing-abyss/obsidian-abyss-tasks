@@ -506,10 +506,9 @@ export class RulesSurface {
       cls: 'abyss-rule-row',
       attr: { 'data-rule-id': def.id },
     });
-    const heading = row.createDiv({ cls: 'abyss-rule-heading-row' });
-    this.ruleIconButton(heading, def);
+    this.ruleIconButton(row, def);
     const open = button(
-      heading,
+      row,
       name,
       () => {
         this.open_abyssPrivate(def.id);
@@ -520,8 +519,14 @@ export class RulesSurface {
     const titleEl = open.createSpan({ cls: 'abyss-rule-title', text: name });
     labelWithElement(open, titleEl);
     const description = def.description?.trim() ?? '';
-    if (description !== '')
-      open.createSpan({ text: description, cls: 'abyss-rule-caption abyss-rule-hint' });
+    if (description !== '') {
+      const caption = open.createSpan({
+        text: description,
+        cls: 'abyss-rule-caption abyss-rule-hint',
+        attr: { id: `${titleEl.id}-caption` },
+      });
+      open.setAttribute('aria-describedby', caption.id);
+    }
     row.toggleClass('is-selected', this.selected_abyssPrivate === def.id);
     const actions = row.createDiv({ cls: 'abyss-rule-line' });
     this.rows.set(def.id, {

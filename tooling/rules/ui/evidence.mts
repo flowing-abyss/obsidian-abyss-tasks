@@ -102,6 +102,55 @@ export function allFiles(cfg: Config, recipes: ReturnType<typeof cases>) {
     }),
   );
 }
+export function checkListRows(root: HTMLElement, compact: boolean): void {
+  const rows = [...root.querySelectorAll('.abyss-rule-list .abyss-rule-row')];
+  ensure(
+    rows.some((row) => row.querySelector('.abyss-rule-caption')),
+    'Missing described rule',
+  );
+  for (const row of rows) {
+    const rtl = getComputedStyle(row).direction === 'rtl';
+    const start = (box: DOMRect) => (rtl ? -box.right : box.left);
+    const end = (box: DOMRect) => (rtl ? -box.left : box.right);
+    const rect = (selector: string) =>
+      requireValue(row.querySelector(selector), selector).getBoundingClientRect();
+    const icon = rect('.abyss-rule-icon');
+    const label = requireValue(row.querySelector('.abyss-rule-title'), 'Rule title');
+    const title = label.getBoundingClientRect();
+    const actions = rect('.abyss-rule-line');
+    const bounds = row.getBoundingClientRect();
+    const gap = start(title) - end(icon);
+    ensure(gap >= -1 && gap < icon.width, 'Rule title detached from its icon');
+    if (label.scrollWidth <= label.clientWidth + 1) {
+      const ink = label.ownerDocument.createRange();
+      ink.selectNodeContents(label);
+      ensure(
+        Math.abs(start(ink.getBoundingClientRect()) - start(title)) < 2,
+        'Rule name is centered',
+      );
+    }
+    ensure(
+      start(actions) >= start(bounds) - 1 && end(actions) <= end(bounds) + 1,
+      'Rule controls overflow the row',
+    );
+    const caption = row.querySelector('.abyss-rule-caption')?.getBoundingClientRect();
+    if (compact) {
+      ensure(actions.top >= (caption ?? title).bottom - 1, 'Rule controls squeeze compact text');
+      if (caption)
+        ensure(
+          caption.top >= title.bottom - 1 && Math.abs(start(caption) - start(title)) < 1,
+          'Compact description needs its own aligned line',
+        );
+    } else if (caption) {
+      ensure(
+        start(caption) >= end(title) - 1 &&
+          caption.top < title.bottom &&
+          title.top < caption.bottom,
+        'Wide rule title and description need one line',
+      );
+    }
+  }
+}
 export async function screenshot(cfg: Config, name: string) {
   guard(cfg);
   const root = panel(),
@@ -173,7 +222,7 @@ export async function screenshot(cfg: Config, name: string) {
       'The short example description is clipped in the constrained editor',
     );
 }
-export async function constrained(cfg: Config, action: () => Promise<void>) {
+export async function atViewport(cfg: Config, width: number, action: () => Promise<void>) {
   guard(cfg);
   const debug = remote.getCurrentWebContents().debugger;
   const opened = [application.workspace.leftSplit, application.workspace.rightSplit].filter(
@@ -182,15 +231,15 @@ export async function constrained(cfg: Config, action: () => Promise<void>) {
   try {
     for (const dock of opened) dock.collapse();
     await debug.sendCommand('Emulation.setDeviceMetricsOverride', {
-      width: 390,
+      width,
       height: 900,
       deviceScaleFactor: 2,
       mobile: false,
     });
-    await waitFor(() => innerWidth === 390, '390px viewport');
+    await waitFor(() => innerWidth === width, String(width) + 'px viewport');
     await waitFor(
       () => panel().getBoundingClientRect().width >= 330,
-      '390px viewport with the host sidebars closed',
+      'Plugin panel visible with the host sidebars closed',
     );
     await pause(180);
     await action();

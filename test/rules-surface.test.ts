@@ -341,9 +341,12 @@ it('renders only authored descriptions aligned with the title in either layout',
       get(layout).click();
       const entries = center.querySelectorAll('.abyss-rule-open');
       expect(entries[0]?.textContent).toBe(rule.name);
-      expect(entries[1]?.querySelector('.abyss-rule-caption')?.textContent).toBe(
-        'Only this rule has a description.',
-      );
+      expect(entries[0]?.hasAttribute('aria-describedby')).toBe(false);
+      const described = expectDefined(entries[1]);
+      const caption = expectDefined(described.querySelector('.abyss-rule-caption'));
+      expect(caption.textContent).toBe('Only this rule has a description.');
+      expect(caption.id).not.toBe('');
+      expect(described.getAttribute('aria-describedby')).toBe(caption.id);
     }
   } finally {
     surface.dispose();

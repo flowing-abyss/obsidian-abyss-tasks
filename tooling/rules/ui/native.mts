@@ -28,11 +28,12 @@ import { authoringGuards } from './authoringGuards.mts';
 import { chatChecks } from './chat.mts';
 import {
   allFiles,
+  atViewport,
   authoredFile,
   byName,
   cases,
+  checkListRows,
   collection,
-  constrained,
   description,
   groupName,
   incompleteName,
@@ -181,7 +182,7 @@ async function captureCleanExample(cfg: Config) {
   await press('Task preview');
   await waitFor(() => panel().querySelector('[data-side="after"] ins'), 'clean example preview');
   await screenshot(cfg, 'rules-editor-desktop');
-  await constrained(cfg, async () => {
+  await atViewport(cfg, 390, async () => {
     await control('Show task preview and chat');
     await screenshot(cfg, 'rules-editor-constrained');
     await press('Show task preview and chat');
@@ -542,7 +543,14 @@ export function interactionChecks(cfg: Config) {
     save(cfg, 'empty-groups', { movedGroup, deletedGroup, remaining: storedFile(cfg).groups });
     await press('List');
     ensure((await control('List')).getAttribute('aria-pressed') === 'true', 'List not selected');
-    await screenshot(cfg, 'desktop-list');
+    await atViewport(cfg, 1520, async () => {
+      checkListRows(panel(), false);
+      await screenshot(cfg, 'desktop-list');
+    });
+    await atViewport(cfg, 390, async () => {
+      checkListRows(panel(), true);
+      await screenshot(cfg, 'rules-list-constrained');
+    });
     updates(cfg, 'Testing vault dry run and active autosave');
     const first = requireValue(recipes[0], 'first recipe');
     await openRule(first.definition.name);
@@ -590,7 +598,7 @@ export function interactionChecks(cfg: Config) {
     );
     await openRule(first.definition.name);
     await press('Task preview');
-    await constrained(cfg, async () => {
+    await atViewport(cfg, 390, async () => {
       await control('Show task preview and chat');
       await screenshot(cfg, 'constrained-editor');
       await press('Show task preview and chat');
