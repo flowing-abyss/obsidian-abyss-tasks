@@ -520,7 +520,7 @@ class Transaction:
         self.assert_offline()
         self.unacknowledged = None
         auto = (
-            self.vault / self.host["configDir"] / "plugins" / PLUGIN / "rules.JSON"
+            self.vault / self.host["configDir"] / "plugins" / PLUGIN / "rules.json"
         )
         task = self.vault / self.scope / "14" / "Match.md"
         bytes_before = task.read_bytes()
@@ -566,6 +566,7 @@ class Transaction:
             "state.json",
             "automation.json",
             "automation.json.migrating",
+            "rules.json",
             "rules.JSON",
         ]
         if self.cfg["css"]:
@@ -579,9 +580,9 @@ class Transaction:
             self.assert_offline()
             target = contained(self.vault, relative)
             original = self.original / relative
-            if original.is_file():
+            if original.name in os.listdir(original.parent):
                 shutil.copy2(original, target)
-            elif target.is_file():
+            elif target.name in os.listdir(target.parent):
                 target.unlink()
         self.assert_offline()
         fixture = contained(self.vault, NAMESPACE)

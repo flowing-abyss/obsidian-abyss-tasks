@@ -41,7 +41,7 @@ releases plugin-owned services on unload. A new view receives the existing servi
 | Task hierarchy, fields, comments, dependencies, time entries | Vault Markdown. The index, search results, forecasts, and totals can be rebuilt.                                                  |
 | Project membership and properties                            | Project notes and configured membership rules. Each panel's ProjectStore derives its project list and statistics.                 |
 | Configuration and saved views                                | Static preferences in `data.json` and versioned view preferences in `state.json`. Both contribute to the runtime settings object. |
-| Rule definitions, groups and confirmed run counts            | The plugin directory’s versioned `rules.JSON`, owned by RulesStore.                                                               |
+| Rule definitions, groups and confirmed run counts            | The plugin directory’s versioned `rules.json`, owned by RulesStore.                                                               |
 | Current navigation, selection, inspector drafts and undo     | The view's AppState and interaction controllers. Their lifetime is the open view.                                                 |
 | Command conversations, proposals, write journal              | Session files in the plugin directory, managed by CommandSessionStore. They survive reopening.                                    |
 | Credentials                                                  | Obsidian SecretStorage. Settings hold provider choices and secret bindings.                                                       |
@@ -124,7 +124,7 @@ destinations from their source files before checking for cycles.
 [RuleTaskWriter](src/rules/RuleTaskWriter.ts) resolves the exact occurrence and compares its current field with the evaluator's before value. Text, tag and planning edits use a one-shot prepared Markdown edit. The repository checks the rule and its related observations inside the file transform. Status uses the strict status command for dependency and recurrence checks. Conditional timer starts and stops share the manual tracking queue. Each matched occurrence can start its own timer. A stop closes only that occurrence's entries. Before archiving, the writer awaits a durable pending marker. It retains that marker if the copy or removal is uncertain. Source removal checks the rule again and requires the destination copy to remain current. [Markdown and queue tests](test/rules-markdown.test.ts)
 
 [RulesRuntime](src/rules/RulesRuntime.ts) waits for the initial task scan and reads enabled rules in
-their `rules.JSON` array order. The [planner](src/rules/ruleReconciliation.ts) evaluates each
+their `rules.json` array order. The [planner](src/rules/ruleReconciliation.ts) evaluates each
 rule against the preceding rule’s projected results. It folds overlapping field assignments and
 individual tag changes before issuing native commands. A later rule can read an intermediate value.
 If a later rule enables an earlier one, the planner follows that field through subsequent passes
@@ -163,11 +163,14 @@ count reflects subjects that still need attention after the forecast. The editor
 disabled. Changes to the evidence or rule order invalidate a preview in progress. Opening a result
 checks the indexed occurrence and current note bytes before revealing its source line.
 
-[RulesStore](src/rules/RuleStore.ts) serializes writes to `rules.JSON` and checks the previous contents.
-On upgrade, the adapter copies the original bytes from `automation.json`, verifies both files and
+[RulesStore](src/rules/RuleStore.ts) serializes writes to `rules.json` and checks the previous contents.
+On upgrade, the adapter normalizes an existing `rules.JSON` directory entry through the recovery
+file before reading it as `rules.json`. Conflicting copies are kept for manual selection. An older
+build on a case-sensitive filesystem needs the previous spelling restored.
+For the original filename, the adapter copies the original bytes from `automation.json`, verifies both files and
 moves the old source through `automation.json.migrating` into the vault trash. A restart can finish
 an interrupted move. Conflicting versions stay available for recovery. To return to an older build,
-disable the plugin and rename the current `rules.JSON` to `automation.json`.
+disable the plugin and rename the current `rules.json` to `automation.json`.
 Moving a rule changes its position in that array. The list and card layouts show this
 same order, including when a group filter is active. Moving an action or condition reorders
 siblings within its block. The store removes groups without members on load and after rule edits.

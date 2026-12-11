@@ -12,6 +12,10 @@ function adapter() {
     return value;
   };
   const port = {
+    list: async (folder: string) => ({
+      files: [...files.keys()].filter((p) => p.startsWith(`${folder}/`)),
+      folders: [],
+    }),
     exists: async (path: string) => files.has(path),
     read: vi.fn(read),
     copy: vi.fn(async (source: string, destination: string) => {
@@ -42,7 +46,7 @@ function adapter() {
 describe('Rule settings storage authority', () => {
   const directory = '.custom/plugins/abyss-tasks';
   const legacy = `${directory}/automation.json`;
-  const canonical = `${directory}/rules.JSON`;
+  const canonical = `${directory}/rules.json`;
   const recovery = `${directory}/automation.json.migrating`;
   const entry = {
     definition: { ...expectDefined(ruleExamples[0]), groupId: 'reading' },
@@ -59,6 +63,34 @@ describe('Rule settings storage authority', () => {
     vendor: { keep: true },
   };
   const bytes = `${JSON.stringify(contents, null, 3)}\r\n`;
+
+  it.each([false, true])(
+    'normalizes the exact directory entry (case insensitive=%s)',
+    async (insensitive) => {
+      const { files, port } = adapter();
+      const old = `${directory}/rules.JSON`;
+      files.set(old, bytes);
+      if (insensitive)
+        port.exists = async (path) =>
+          [...files.keys()].some((p) => p.toLowerCase() === path.toLowerCase());
+      const storage = new ObsidianRuleStorage(port, directory);
+      expect(await storage.read()).toBe(bytes);
+      expect(files.has(old)).toBe(false);
+      expect(files.get(canonical)).toBe(bytes);
+      expect(await new ObsidianRuleStorage(port, directory).read()).toBe(bytes);
+      expect(port.rename).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps distinct rules files when their contents differ', async () => {
+    const { files, port } = adapter();
+    const old = `${directory}/rules.JSON`;
+    files.set(old, bytes);
+    files.set(canonical, '{}');
+    await expect(new ObsidianRuleStorage(port, directory).read()).rejects.toThrow(/differ/u);
+    expect(files.get(old)).toBe(bytes);
+    expect(files.get(canonical)).toBe('{}');
+  });
 
   it('moves an installed configuration byte-for-byte, including counts, archive markers, extensions and order', async () => {
     const { files, port } = adapter();
@@ -84,7 +116,7 @@ describe('Rule settings storage authority', () => {
     files.set(canonical, changed);
     const store = new RulesStore(new ObsidianRuleStorage(port, directory), () => []);
     await expect(store.load()).rejects.toThrow(
-      /automation\.json.*rules\.JSON|rules\.JSON.*automation\.json/u,
+      /automation\.json.*rules\.json|rules\.json.*automation\.json/u,
     );
     expect(store.state.ready).toBe(false);
     expect(files.get(legacy)).toBe(bytes);
@@ -143,7 +175,7 @@ describe('Rule settings storage authority', () => {
     await expect(open().load()).rejects.toThrow();
     expect(files.get(recovery)).toBe(edited);
     const reopened = open();
-    await expect(reopened.load()).rejects.toThrow(/automation\.json.*rules\.JSON/u);
+    await expect(reopened.load()).rejects.toThrow(/automation\.json.*rules\.json/u);
     expect(reopened.state.ready).toBe(false);
     expect(files.get(canonical)).toBe(bytes);
     expect(files.get(legacy)).toBe(edited);
@@ -161,7 +193,7 @@ describe('Rule settings storage authority', () => {
       throw Error('Destination exists');
     });
     const store = new RulesStore(new ObsidianRuleStorage(port, directory), () => []);
-    await expect(store.load()).rejects.toThrow(/automation\.json.*rules\.JSON/u);
+    await expect(store.load()).rejects.toThrow(/automation\.json.*rules\.json/u);
     expect(files.get(canonical)).toBe(edited);
     expect(files.get(legacy)).toBe(bytes);
   });
@@ -178,7 +210,7 @@ describe('Rule settings storage authority', () => {
       await trash(path);
     });
     const store = new RulesStore(new ObsidianRuleStorage(port, directory), () => []);
-    await expect(store.load()).rejects.toThrow(/automation\.json.*rules\.JSON/u);
+    await expect(store.load()).rejects.toThrow(/automation\.json.*rules\.json/u);
     expect(files.get(canonical)).toBe(bytes);
     expect(files.get(legacy)).toBe(replacement);
     expect(
@@ -252,7 +284,7 @@ describe('Rule settings storage authority', () => {
     expect(readback.state.rules[0]?.runCount).toBe(2);
   });
 
-  it('only writes rules.JSON under the configured plugin directory and checks exact prior bytes', async () => {
+  it('only writes rules.json under the configured plugin directory and checks exact prior bytes', async () => {
     const { files, port } = adapter();
     const storage = new ObsidianRuleStorage(port, '.custom/plugins/abyss-tasks');
     expect(await storage.read()).toBeNull();

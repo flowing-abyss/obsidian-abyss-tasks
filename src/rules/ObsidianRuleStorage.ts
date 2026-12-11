@@ -4,25 +4,26 @@ import { LEGACY_RULES_FILENAME, readRuleFile, RULES_FILENAME } from './ruleFile'
 
 type RuleAdapter = Pick<
   DataAdapter,
-  'exists' | 'read' | 'process' | 'write' | 'copy' | 'rename' | 'trashLocal'
+  'list' | 'exists' | 'read' | 'process' | 'write' | 'copy' | 'rename' | 'trashLocal'
 >;
 const writes = new WeakMap<RuleAdapter, Promise<void>>();
 const recovering = 'automation.json.migrating';
 function migrationConflict(): RuleStorageConflict {
   return new RuleStorageConflict(
-    'automation.json and rules.JSON differ. Back up both files, keep the desired version as rules.JSON, move automation.json out of the plugin folder, then retry.',
+    'automation.json and rules.json differ. Back up both files, keep the desired version as rules.json, move automation.json out of the plugin folder, then retry.',
   );
 }
 
 export class ObsidianRuleStorage implements RuleStoragePort {
   private readonly path: string;
+  private checkedSpelling = false;
   private readonly legacyPath: string;
   private readonly recoveryPath: string;
   private lastAttempt: string | undefined;
 
   constructor(
     private readonly adapter: RuleAdapter,
-    pluginDirectory: string,
+    private readonly pluginDirectory: string,
   ) {
     this.path = normalizePath(`${pluginDirectory}/${RULES_FILENAME}`);
     this.legacyPath = normalizePath(`${pluginDirectory}/${LEGACY_RULES_FILENAME}`);
@@ -61,6 +62,10 @@ export class ObsidianRuleStorage implements RuleStoragePort {
   private async migrateLegacy(): Promise<void> {
     const interrupted = await this.readPath(this.recoveryPath);
     if (interrupted !== null) await this.finishMigration(interrupted);
+    if (!this.checkedSpelling) {
+      await this.normalizeSpelling();
+      this.checkedSpelling = true;
+    }
     const legacy = await this.readPath(this.legacyPath);
     if (legacy === null) return;
     const current = await this.readPath(this.path);
@@ -72,13 +77,32 @@ export class ObsidianRuleStorage implements RuleStoragePort {
       this.readPath(this.path),
     ]);
     if (source !== legacy || destination !== legacy) throw migrationConflict();
+    await this.moveLegacy(this.legacyPath);
+    if (await this.adapter.exists(this.legacyPath)) throw migrationConflict();
+  }
+
+  private async normalizeSpelling(): Promise<void> {
+    const uppercase = normalizePath(`${this.pluginDirectory}/rules.JSON`);
+    if (!(await this.adapter.exists(uppercase))) return;
+    // exists() can see either spelling on a case-insensitive volume.
+    const { files } = await this.adapter.list(this.pluginDirectory);
+    if (!files.includes(uppercase)) return;
+    const bytes = await this.adapter.read(uppercase);
+    readRuleFile(bytes, 'rules.JSON');
+    if (files.includes(this.path) && (await this.adapter.read(this.path)) !== bytes)
+      throw new RuleStorageConflict(
+        'rules.JSON and rules.json differ. Back up both and keep the desired file as rules.json before retrying.',
+      );
+    await this.moveLegacy(uppercase);
+  }
+
+  private async moveLegacy(source: string): Promise<void> {
     // Isolate the actual bytes moved. A synchronizer can replace the original path at any time.
-    await this.adapter.rename(this.legacyPath, this.recoveryPath);
+    await this.adapter.rename(source, this.recoveryPath);
     const moved = await this.readPath(this.recoveryPath);
     if (moved === null)
-      throw Error('Could not finish moving automation.json. Retry after the folder is writable.');
+      throw Error(`Could not finish moving ${source}. Retry after the folder is writable.`);
     await this.finishMigration(moved);
-    if (await this.adapter.exists(this.legacyPath)) throw migrationConflict();
   }
 
   private async copyMissing(source: string, destination: string): Promise<void> {
@@ -100,7 +124,7 @@ export class ObsidianRuleStorage implements RuleStoragePort {
       await this.copyMissing(this.recoveryPath, this.legacyPath);
       if ((await this.readPath(this.legacyPath)) !== moved)
         throw new RuleStorageConflict(
-          'automation.json, rules.JSON and automation.json.migrating contain different versions. Back up all three, keep the desired version as rules.JSON and move the other two out of the plugin folder before retrying.',
+          'automation.json, rules.json and automation.json.migrating contain different versions. Back up all three, keep the desired version as rules.json and move the other two out of the plugin folder before retrying.',
         );
     }
     // Local trash retains the bytes even if sync writes to the recovery name during cleanup.
@@ -114,7 +138,7 @@ export class ObsidianRuleStorage implements RuleStoragePort {
     const previous = await this.readPath(this.path);
     if (previous === content && (previous === expected || this.lastAttempt === content)) return;
     if (previous !== expected)
-      throw new RuleStorageConflict('rules.JSON changed on disk. Reload Rules to review it.');
+      throw new RuleStorageConflict('rules.json changed on disk. Reload Rules to review it.');
     this.lastAttempt = content;
     if (previous === null) {
       // The public adapter provides no exclusive create operation across devices.
@@ -123,12 +147,12 @@ export class ObsidianRuleStorage implements RuleStoragePort {
       await this.adapter.process(this.path, (current) => {
         if (current !== expected) {
           this.lastAttempt = undefined;
-          throw new RuleStorageConflict('rules.JSON changed during the save.');
+          throw new RuleStorageConflict('rules.json changed during the save.');
         }
         return content;
       });
     }
     if ((await this.adapter.read(this.path)) !== content)
-      throw Error('Could not confirm the contents of rules.JSON.');
+      throw Error('Could not confirm the contents of rules.json.');
   }
 }

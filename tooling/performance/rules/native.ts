@@ -147,7 +147,7 @@ class NativeWorkload {
       return [path, file.stat.mtime, file.stat.size];
     });
     const settings = await this.host.vault.adapter.stat(
-      `${this.host.vault.configDir}/plugins/abyss-tasks/rules.JSON`,
+      `${this.host.vault.configDir}/plugins/abyss-tasks/rules.json`,
     );
     return JSON.stringify([notes, settings?.mtime, settings?.size]);
   }

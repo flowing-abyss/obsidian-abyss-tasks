@@ -105,7 +105,10 @@ export async function prepareVault(
     );
   await tx.write(`${before.configDir}/plugins/abyss-tasks/automation.json`, null);
   await tx.write(`${before.configDir}/plugins/abyss-tasks/automation.json.migrating`, null);
-  await tx.write(`${before.configDir}/plugins/abyss-tasks/rules.JSON`, null);
+  const pluginDir = `${before.configDir}/plugins/abyss-tasks`;
+  if ((await readdir(path.join(tx.vault, pluginDir))).includes('rules.JSON'))
+    await tx.write(`${pluginDir}/rules.JSON`, null);
+  await tx.write(`${before.configDir}/plugins/abyss-tasks/rules.json`, null);
   const settings = effectiveSettings(fixture.settings);
   await tx.write(
     `${before.configDir}/plugins/abyss-tasks/data.json`,

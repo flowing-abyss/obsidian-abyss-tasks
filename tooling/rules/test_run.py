@@ -127,7 +127,7 @@ class TransactionTest(unittest.TestCase):
         patch("run.profile_owners", return_value=set()).start()
         (installed / "main.js").write_bytes(b"candidate")
         (installed / "automation.json").write_bytes(b"generated")
-        (installed / "rules.JSON").write_bytes(b"generated candidate")
+        (installed / "rules.json").write_bytes(b"generated candidate")
         (installed / "automation.json.migrating").write_bytes(b"held source")
         fixture = self.vault / NAMESPACE
         fixture.mkdir()
@@ -141,7 +141,7 @@ class TransactionTest(unittest.TestCase):
             (installed / "main.js").read_bytes(), b"original installed build"
         )
         self.assertFalse((installed / "automation.json").exists())
-        self.assertFalse((installed / "rules.JSON").exists())
+        self.assertFalse((installed / "rules.json").exists())
         self.assertFalse((installed / "automation.json.migrating").exists())
         self.assertFalse(fixture.exists())
         self.assertEqual(

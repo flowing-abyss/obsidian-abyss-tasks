@@ -23,7 +23,7 @@ function setup(initial: string | null = null) {
   let bytes = initial;
   const read = vi.fn<RuleStoragePort['read']>(async () => bytes);
   const write = vi.fn<RuleStoragePort['write']>(async (expected, content) => {
-    if (expected !== bytes) throw new RuleStorageConflict('rules.JSON changed on disk');
+    if (expected !== bytes) throw new RuleStorageConflict('rules.json changed on disk');
     bytes = content;
   });
   const store = new RulesStore({ read, write }, (value) =>

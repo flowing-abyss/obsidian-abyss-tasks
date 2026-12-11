@@ -7,7 +7,7 @@ export interface RuleFolder {
   readonly description?: string;
 }
 
-export const RULES_FILENAME = 'rules.JSON';
+export const RULES_FILENAME = 'rules.json';
 export const LEGACY_RULES_FILENAME = 'automation.json';
 
 export interface PendingRuleArchive {

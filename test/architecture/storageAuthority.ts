@@ -25,7 +25,7 @@ export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
     owner: 'ObsidianRuleStorage.replace',
     api: 'DataAdapter.write',
     reason:
-      'Creates only the plugin-owned rules.JSON after an absence check under the adapter queue.',
+      'Creates only the plugin-owned rules.json after an absence check under the adapter queue.',
   },
   {
     file: 'src/rules/ObsidianRuleStorage.ts',
@@ -36,7 +36,7 @@ export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
   },
   {
     file: 'src/rules/ObsidianRuleStorage.ts',
-    owner: 'ObsidianRuleStorage.migrateLegacy',
+    owner: 'ObsidianRuleStorage.moveLegacy',
     api: 'DataAdapter.rename',
     reason:
       'Isolates the legacy configuration under the plugin recovery name before verifying the bytes the host actually moved.',

@@ -40,7 +40,7 @@ interface AllowedWriter {
 const ALLOWED_WRITER_CALLS: Record<string, AllowedWriter> = {
   'src/rules/ObsidianRuleStorage.ts#ObsidianRuleStorage.replace#process#1': {
     mutation: 'rule definition persistence',
-    reason: 'Compares previous bytes inside one transaction on the plugin-owned rules.JSON only.',
+    reason: 'Compares previous bytes inside one transaction on the plugin-owned rules.json only.',
   },
   'src/main.ts#TaskCalendarPlugin.commandSessionStorage#process#1': {
     mutation: 'command history persistence',

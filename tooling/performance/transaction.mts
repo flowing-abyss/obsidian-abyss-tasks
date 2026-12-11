@@ -1,5 +1,15 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  rmdir,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { FIXTURE_FOLDER } from './fixture.mts';
 
@@ -158,6 +168,7 @@ export class VaultTransaction {
       'manifest.json',
       'data.json',
       'state.json',
+      'rules.json',
       'rules.JSON',
       'automation.json',
       'automation.json.migrating',
@@ -255,7 +266,15 @@ export class VaultTransaction {
 
   async verify(): Promise<boolean> {
     for (const [relative, original] of Object.entries(this.journal.originals)) {
-      const content = await readOptional(await this.target(relative));
+      const file = await this.target(relative);
+      const name = path.basename(file);
+      if (
+        original === null &&
+        name === 'rules.json' &&
+        !(await readdir(path.dirname(file))).includes(name)
+      )
+        continue;
+      const content = await readOptional(file);
       if ((content?.toString('base64') ?? null) !== original) return false;
     }
     return true;

@@ -72,7 +72,7 @@ it('rejects a malformed rule icon without discarding the rest of the rule file',
     runCount: 0,
   };
   expect(() => readRuleFile(JSON.stringify({ version: 1, groups: [], rules: [entry] }))).toThrow(
-    /rules\.JSON/u,
+    /rules\.json/u,
   );
   expect(isRuleDefinition(entry.definition)).toBe(false);
 });

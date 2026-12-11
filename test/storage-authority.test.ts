@@ -242,14 +242,14 @@ sourceMap.set(
   `${prelude}
 export class ObsidianRuleStorage {
   async replace() {
-    await app.vault.adapter.write('rules.JSON', '{}');
-    await app.vault.adapter.process('rules.JSON', previous => previous);
+    await app.vault.adapter.write('rules.json', '{}');
+    await app.vault.adapter.process('rules.json', previous => previous);
   }
-  async migrateLegacy() {
+  async moveLegacy() {
     await app.vault.adapter.rename('automation.json', 'automation.json.migrating');
   }
   async copyMissing() {
-    await app.vault.adapter.copy('automation.json', 'rules.JSON');
+    await app.vault.adapter.copy('automation.json', 'rules.json');
   }
   async finishMigration() {
     await app.vault.adapter.trashLocal('automation.json.migrating');
@@ -431,12 +431,12 @@ describe('resolved Obsidian storage authority', () => {
     [
       'src/rules/ObsidianRuleStorage.ts',
       'replace',
-      "await app.vault.adapter.remove('rules.JSON');",
+      "await app.vault.adapter.remove('rules.json');",
       'ObsidianRuleStorage',
     ],
     [
       'src/rules/ObsidianRuleStorage.ts',
-      'migrateLegacy',
+      'moveLegacy',
       "await app.vault.adapter.write('automation.json', 'other');",
       'ObsidianRuleStorage',
     ],

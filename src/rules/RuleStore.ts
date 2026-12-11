@@ -11,7 +11,7 @@ import {
 import { moveRuleItem, type RuleOrderSide } from './ruleOrder';
 import type { RuleDefinition, RuleIssue } from './ruleSchema';
 
-/** Storage is bound to the plugin-owned rules.JSON in the composition root. */
+/** Storage is bound to the plugin-owned rules.json in the composition root. */
 export interface RuleStoragePort {
   read(): Promise<string | null>;
   write(expected: string | null, content: string): Promise<void>;
@@ -258,7 +258,7 @@ export class RulesStore {
       if (pending.counts !== undefined)
         this.file_abyssPrivate = freezeTree(withFixCounts(this.file_abyssPrivate, pending.counts));
     } else if (observed !== pending.expected) {
-      throw Error('Could not confirm the previous save. Reload Rules to review rules.JSON.');
+      throw Error('Could not confirm the previous save. Reload Rules to review rules.json.');
     }
     this.unconfirmed_abyssPrivate = undefined;
   }

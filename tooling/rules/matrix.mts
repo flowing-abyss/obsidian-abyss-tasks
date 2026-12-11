@@ -214,7 +214,7 @@ function compareBytes(c: MatrixCase, after: FilesEvidence) {
     );
 }
 function automation(cfg: Config) {
-  const f = path.join(cfg.vault, application.vault.configDir, 'plugins', id, 'rules.JSON');
+  const f = path.join(cfg.vault, application.vault.configDir, 'plugins', id, 'rules.json');
   const bytes = fs.readFileSync(f);
   return {
     sha256: hashes.createHash('sha256').update(bytes).digest('hex'),
@@ -462,7 +462,7 @@ async function install(cfg: Config) {
     ...(cfg.css ? ['styles.css'] : []),
   ])
     fs.copyFileSync(path.join(cfg.temp, 'candidate', name), path.join(dir, name));
-  for (const name of ['automation.json', 'rules.JSON', 'automation.json.migrating']) {
+  for (const name of ['automation.json', 'rules.json', 'rules.JSON', 'automation.json.migrating']) {
     const file = path.join(dir, name);
     if (fs.existsSync(file)) fs.unlinkSync(file);
   }
@@ -571,13 +571,14 @@ async function restore(cfg: Config) {
     'state.json',
     'automation.json',
     'automation.json.migrating',
+    'rules.json',
     'rules.JSON',
     ...(cfg.css ? ['styles.css'] : []),
   ]) {
     const source = path.join(original, name),
       dest = path.join(cfg.vault, dir, name);
-    if (fs.existsSync(source)) fs.copyFileSync(source, dest);
-    else if (fs.existsSync(dest)) fs.unlinkSync(dest);
+    if (fs.readdirSync(original).includes(name)) fs.copyFileSync(source, dest);
+    else if (fs.readdirSync(path.dirname(dest)).includes(name)) fs.unlinkSync(dest);
   }
   if (initial.enabled) await application.plugins.enablePlugin(id);
   await waitFor(

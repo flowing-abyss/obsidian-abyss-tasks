@@ -72,7 +72,7 @@ it('exercises the native lifecycle protocol against checked Markdown commands an
   });
   const read = app.vault.adapter.read.bind(app.vault.adapter);
   vi.spyOn(app.vault.adapter, 'read').mockImplementation(async (p) =>
-    p.endsWith('/rules.JSON') ? bytes : await read(p),
+    p.endsWith('/rules.json') ? bytes : await read(p),
   );
   vi.spyOn(app.vault, 'getName').mockReturnValue('dev-vault-tasks');
   bind({
