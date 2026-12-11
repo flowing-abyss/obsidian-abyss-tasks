@@ -108,21 +108,21 @@ export function blocksCompletion(world: RuleWorld, f: RuleFact, updated: Changed
         ?.some((other) => active(world, updated.get(other.id) ?? other) !== false) === true,
   );
 }
-type Resolution<T> = { readonly value: T } | { readonly message: string };
-export function blockage(world: RuleWorld, f: RuleFact): Resolution<'blocked' | 'clear'> {
+type Blockage =
+  | { readonly value: 'blocked' | 'clear' }
+  | { readonly value: 'unresolved'; readonly issue?: string };
+export function blockage(world: RuleWorld, f: RuleFact): Blockage {
   const edges = blockers(world, f),
     self = active(world, f);
   if (self === false) return { value: 'clear' };
   const states = edges.nodes.map((n) => active(world, n));
   if (self === true && states.includes(true)) return { value: 'blocked' };
-  if (edges.issue !== undefined) return { message: edges.issue };
+  if (edges.issue !== undefined) return { value: 'unresolved', issue: edges.issue };
   if (states.includes(null) || (self === null && states.includes(true)))
-    return {
-      message:
-        'Choose configured statuses for the task and its blockers so the rule can check which are active.',
-    };
+    return { value: 'unresolved' };
   return { value: 'clear' };
 }
+type Resolution<T> = { readonly value: T } | { readonly message: string };
 const blockedDateAdvice = 'In When, set Dependency state to Blocked or choose another date source.';
 function latestActiveDue(world: RuleWorld, nodes: readonly RuleFact[]): Resolution<string> {
   let latest: string | undefined;

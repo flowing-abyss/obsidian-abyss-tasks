@@ -1307,15 +1307,16 @@ it('opens a group-only warning beside the group chooser from the library', async
   }
 });
 
-it('keeps three concise automation notes below preview content and outside chat and live updates', async () => {
+it('keeps named automation notes below the preview without a hover tooltip', async () => {
   const { get, right, rule, surface } = await harness();
-  const notes = () =>
-    expectDefined(
-      right.querySelector<HTMLElement>('.abyss-rule-preview [aria-label="How rules run"]'),
-    );
+  const notes = () => expectDefined(right.querySelector<HTMLElement>('.abyss-rule-preview ul'));
   try {
     const footer = notes();
     const lines = [...footer.querySelectorAll('li')];
+    expect(footer.closest('[aria-label],[title]')).toBeNull();
+    expect(footer.querySelector('[aria-label],[title]')).toBeNull();
+    const nameId = expectDefined(footer.getAttribute('aria-labelledby'));
+    expect(right.querySelector(`[id="${nameId}"]`)?.textContent).toBe('How rules run');
     expect(lines).toHaveLength(3);
     expect(lines.every((line) => line.querySelector('[aria-hidden="true"]') !== null)).toBe(true);
     expect(footer.textContent).toMatch(/startup/iu);
@@ -1331,7 +1332,7 @@ it('keeps three concise automation notes below preview content and outside chat 
     expect(footer.parentElement?.lastElementChild).toBe(footer);
     get('Chat', right).click();
     expect(footer.closest('[hidden]')).toBeTruthy();
-    expect(right.querySelector('.abyss-rule-chat [aria-label="How rules run"]')).toBeNull();
+    expect(right.querySelector('.abyss-rule-chat .abyss-rule-notes')).toBeNull();
     get('Task preview', right).click();
     get('Back to rules').click();
     expect(notes()).toBe(footer);

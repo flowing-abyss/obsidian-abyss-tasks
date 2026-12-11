@@ -80,6 +80,9 @@ interface ActionOptions {
   statuses(): RuleStatusCatalog;
   change: (patch: ActionPatch, redraw?: boolean) => void;
 }
+function defaultStatusLabel(type: string): string {
+  return `Default ${ruleLabel(type).toLowerCase()}`;
+}
 function statusAction(
   row: HTMLElement,
   a: Extract<RuleAction, { kind: 'setStatus' }>,
@@ -96,16 +99,21 @@ function statusAction(
     typeof a.value === 'string' ? `symbol:${a.value}` : `category:${a.value.defaultFor}`;
   o.picker.select(row, 'Desired status', {
     get options() {
+      const catalog = o.statuses();
       return [
-        ...statuses(o.statuses()).map((s) => ({ ...s, value: `symbol:${s.value}` })),
-        ...ruleCatalog.categories.map((v) => ({
-          section: 'Status type defaults',
-          value: `category:${v}`,
-          label: `Default ${ruleLabel(v).toLowerCase()}`,
-        })),
+        ...statuses(catalog).map((s) => ({ ...s, value: `symbol:${s.value}` })),
+        ...catalog
+          .filter((s) => s.defaultForType === true)
+          .map(({ type }) => ({
+            section: 'Status type defaults',
+            value: `category:${type}`,
+            label: defaultStatusLabel(type),
+          })),
       ];
     },
     value,
+    fallbackLabel:
+      typeof a.value === 'string' ? `[${a.value}]` : defaultStatusLabel(a.value.defaultFor),
     change: (v) => {
       const category = ruleCatalog.categories.find((c) => `category:${c}` === v);
       o.change(

@@ -106,7 +106,9 @@ Test selecting it from a larger proposal and confirm that the other fields remai
 
 The [rule language](src/rules/ruleSchema.ts) defines the conditions, related-task groups and
 ordered actions that an author can combine. An exact status uses the checkbox symbol. Status type
-matches all configured statuses of that type. Tag predicates and actions use the Markdown tag
+matches all configured statuses of that type. An unconfigured checkbox leaves a status comparison
+undecided, including under negation. A dry run counts unresolved comparisons that have a specific
+issue to report, such as a missing blocker ID. Tag predicates and actions use the Markdown tag
 normalizer, so an input such as `work` is saved as `#work`. [Projection](src/rules/ruleFacts.ts) reads each
 occurrence's own Markdown fields and resolves outgoing note links through a caller-supplied
 resolver. Separate host maps retain the source-bound task and comment references.

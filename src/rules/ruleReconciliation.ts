@@ -98,7 +98,7 @@ function inspectMatch(
 ): void {
   if (inspect?.ruleId !== ruleId) return;
   if (result.matched === true) inspect.ids.push(id);
-  else if (result.matched === 'unknown') inspect.unknown++;
+  else if (result.matched === 'unknown' && result.skipped.length > 0) inspect.unknown++;
 }
 interface SkippedClauses {
   condition: boolean;

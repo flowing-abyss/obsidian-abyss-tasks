@@ -668,36 +668,112 @@ it('keeps new, unused status symbols available and treats retired task symbols a
   expect(evaluateRule(rule, w, 'node').intents).toMatchObject([{ after: 'v' }]);
   expect(evaluateRule(rule, w, 'obsolete')).toMatchObject({
     matched: 'unknown',
-    skipped: [{ path: 'test', message: expect.stringMatching(/configured status/iu) as unknown }],
+    intents: [],
+    skipped: [],
   });
-  const preview = reconcileRules({
-    facts: [fact('obsolete', { status: '?' })],
-    subjects: ['obsolete'],
-    statuses,
-    today: '2026-03-01',
-    rules: [rule],
-    inspectRule: rule.id,
+});
+it.each<RuleCondition>([
+  { kind: 'predicate', id: 's', field: 'status', op: 'notEquals', value: 'x' },
+  { kind: 'predicate', id: 't', field: 'category', op: 'notEquals', value: 'done' },
+  {
+    kind: 'group',
+    id: 'negated',
+    match: 'none',
+    children: [{ kind: 'predicate', id: 't', field: 'category', op: 'equals', value: 'done' }],
+  },
+  {
+    kind: 'related',
+    id: 'children',
+    relation: 'children',
+    quantifier: 'none',
+    where: { kind: 'predicate', id: 's', field: 'status', op: 'equals', value: 'x' },
+  },
+])('keeps an unknown checkbox from satisfying a negative status condition ($id)', (condition) => {
+  const world = createRuleWorld(
+    [fact('parent', { status: '~' }), fact('child', { parentId: 'parent', status: '~' })],
+    '2026-03-01',
+  );
+  expect(evaluateRule(definition(condition), world, 'parent')).toMatchObject({
+    matched: 'unknown',
+    intents: [],
+    skipped: [],
   });
-  expect(preview.issues).toContainEqual({
-    ruleId: '',
-    message: 'Could not evaluate every task (1 unresolved).',
+});
+it.each([
+  ['blocked', 'equals', 'all', 'unknown'],
+  ['clear', 'equals', 'all', 'unknown'],
+  ['blocked', 'notEquals', 'all', 'unknown'],
+  ['clear', 'equals', 'none', 'unknown'],
+  ['unresolved', 'equals', 'all', true],
+  ['unresolved', 'notEquals', 'all', false],
+] as const)('compares unclear dependency states with %s %s in %s', (value, op, match, expected) => {
+  const world = createRuleWorld(
+    [
+      fact('unknown-task', { status: '~', dependsOn: ['active'] }),
+      fact('dependent', { dependsOn: ['unknown'] }),
+      fact('active-blocker', { dependencyId: 'active' }),
+      fact('unknown-blocker', { status: '~', dependencyId: 'unknown' }),
+    ],
+    '2026-03-01',
+  );
+  const rule = definition({
+    id: 'group',
+    kind: 'group',
+    match,
+    children: [{ id: 'check', kind: 'predicate', field: 'blocking', op, value }],
   });
+  for (const id of ['unknown-task', 'dependent']) {
+    const result = evaluateRule(rule, world, id);
+    expect(result).toMatchObject({ matched: expected, skipped: [] });
+    expect(result.intents).toHaveLength(expected === true ? 1 : 0);
+  }
 });
 it.each<RuleCondition>([
   { id: 'check', kind: 'related', relation: 'blockers', quantifier: 'none' },
   { id: 'check', kind: 'predicate', field: 'blocking', op: 'equals', value: 'blocked' },
-])('identifies the condition that depends on a missing blocker ($kind)', (condition) => {
+])('identifies a missing or ambiguous blocker in its condition ($kind)', (condition) => {
   const rule = definition(condition);
-  const world = createRuleWorld([fact('t', { dependsOn: ['missing'] })], '2026-03-01');
-  expect(evaluateRule(rule, world, 't')).toMatchObject({
-    matched: 'unknown',
-    skipped: [
-      {
-        path: 'check',
-        message: expect.stringMatching(/blocker ID.*no task.*correct/iu) as unknown,
-      },
+  const duplicate = ['a', 'b'].map((id) => fact(id, { dependencyId: 'blocker' }));
+  for (const [blockers, advice] of [
+    [[], /blocker ID.*no task.*correct/iu],
+    [duplicate, /blocker ID.*multiple tasks.*unique/iu],
+  ] as const) {
+    const world = createRuleWorld(
+      [fact('t', { dependsOn: ['blocker'] }), ...blockers],
+      '2026-03-01',
+    );
+    expect(evaluateRule(rule, world, 't')).toMatchObject({
+      matched: 'unknown',
+      skipped: [{ path: 'check', message: expect.stringMatching(advice) as unknown }],
+    });
+  }
+});
+it('counts only actionable unresolved matches in a vault preview', () => {
+  const rule = definition({
+    kind: 'group',
+    id: 'either',
+    match: 'any',
+    children: [
+      { kind: 'predicate', id: 's', field: 'category', op: 'equals', value: 'done' },
+      { kind: 'related', id: 'b', relation: 'blockers', quantifier: 'any' },
     ],
   });
+  const preview = reconcileRules({
+    facts: [fact('retired', { status: '~' }), fact('broken', { dependsOn: ['missing'] })],
+    subjects: ['retired', 'broken'],
+    statuses: exampleRuleStatuses,
+    today: '2026-03-01',
+    rules: [rule],
+    inspectRule: rule.id,
+  });
+  expect(preview.issues).toEqual([
+    {
+      ruleId: rule.id,
+      nodeId: 'b',
+      message: expect.stringMatching(/blocker ID.*no task/iu) as unknown,
+    },
+    { ruleId: '', message: 'Could not evaluate every task (1 unresolved).' },
+  ]);
 });
 it('skips active blocker date changes with an unknown edge, missing due, inactive dependent, or no active prerequisites', () => {
   const rule = expectDefined(ruleExamples[13]);

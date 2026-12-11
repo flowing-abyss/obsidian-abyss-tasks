@@ -15,6 +15,7 @@ export interface Choice<V extends string = string> {
 }
 interface ChoiceSpec<V extends string> {
   value: string;
+  fallbackLabel?: string;
   options: ReadonlyArray<Choice<V>>;
   change(value: V): void;
 }
@@ -59,9 +60,14 @@ function decorateChoice(caption: HTMLElement | null, choice: Choice | undefined)
   flag.addClass('abyss-rule-choice-icon');
   caption.prepend(flag);
 }
-function selectChoice(button: HTMLButtonElement, value: string, items: readonly Choice[]): void {
+function selectChoice(
+  button: HTMLButtonElement,
+  value: string,
+  items: readonly Choice[],
+  fallbackLabel = value,
+): void {
   const selected = items.find((item) => item.value === value);
-  displayChoice(button, value, selected?.label ?? value);
+  displayChoice(button, value, selected?.label ?? fallbackLabel);
   decorateChoice(button.querySelector('.abyss-rule-choice-value'), selected);
 }
 export class RulePickerPage {
@@ -201,7 +207,7 @@ export class RuleChoicePicker {
   }
   configure<V extends string>(button: HTMLButtonElement, label: string, spec: ChoiceSpec<V>): void {
     if (button.getAttribute('aria-expanded') === 'true') this.active?.close(true);
-    selectChoice(button, spec.value, spec.options);
+    selectChoice(button, spec.value, spec.options, spec.fallbackLabel);
     this.bind(button, (page) => {
       const options = spec.options;
       page.show({

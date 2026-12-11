@@ -126,10 +126,9 @@ type EnumPredicate = Extract<
 type BlockingPredicate = Extract<RulePredicate, { field: 'blocking' }>;
 function compareBlockage(w: RuleWorld, f: RuleFact, p: BlockingPredicate): Match {
   const state = blockage(w, f);
-  if ('value' in state) return tested(p, f, equal(state.value, p));
-  return p.value === 'unresolved'
-    ? tested(p, f, equal('unresolved', p))
-    : unresolved(p.id, state.message);
+  if (state.value === 'unresolved' && p.value !== 'unresolved')
+    return state.issue === undefined ? empty(null) : unresolved(p.id, state.issue);
+  return tested(p, f, equal(state.value, p));
 }
 function nodeKind(f: RuleFact): 'root' | 'subtask' {
   return f.parentId === undefined ? 'root' : 'subtask';
@@ -185,8 +184,6 @@ function isEnum(p: Exclude<RulePredicate, TextTest>): p is EnumPredicate {
   return ['status', 'category', 'priority', 'onCompletion', 'kind', 'running'].includes(p.field);
 }
 function tested(p: RulePredicate, f: RuleFact, value: boolean | null): Match {
-  if (value === null && (p.field === 'status' || p.field === 'category'))
-    return unresolved(p.id, 'The task has an unknown status. Choose a configured status for it.');
   if (value !== true) return empty(value);
   return { value, evidence: [{ conditionId: p.id, targetId: f.id, field: p.field }], hits: [] };
 }

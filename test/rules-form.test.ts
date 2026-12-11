@@ -340,7 +340,7 @@ it('loads current configured checkbox symbols in order before category defaults 
   catalog = [
     { symbol: '9', name: 'Queued', type: 'todo' },
     { symbol: '2', name: 'Hold', type: 'todo' },
-    ...exampleRuleStatuses,
+    ...exampleRuleStatuses.filter((status) => status.type !== 'cancelled'),
   ];
   try {
     ruleControl(view.host, 'Desired status').click();
@@ -353,8 +353,41 @@ it('loads current configured checkbox symbols in order before category defaults 
     expect(buttons[0]?.textContent).toBe('Queued [9]');
     const firstDefault = buttons.findIndex((b) => b.value.startsWith('category:'));
     expect(firstDefault).toBe(catalog.length);
+    expect(buttons.slice(firstDefault).map((button) => button.value)).toEqual([
+      'category:todo',
+      'category:in-progress',
+      'category:done',
+    ]);
   } finally {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  }
+});
+
+it.each([
+  { value: { defaultFor: 'done' }, label: 'Default done' },
+  { value: 'x', label: '[x]' },
+] as const)('shows the saved status $label when it needs a replacement', ({ value, label }) => {
+  const base = expectDefined(ruleExamples[4]);
+  const catalog = exampleRuleStatuses.filter((s) => s.type !== 'done');
+  const view = editor(
+    {
+      ...base,
+      then: [{ id: 'target', kind: 'setStatus', target: 'self', value }],
+    },
+    () => catalog,
+  );
+  try {
+    expect(ruleControl(view.host, 'Desired status').textContent).toBe(label);
+    expect(validateRule(view.read(), catalog)).toEqual([
+      {
+        path: 'then[0]',
+        message: expect.stringMatching(/choose a configured status/iu) as unknown,
+      },
+    ]);
+    select(view.host, 'Desired status', 'category:todo');
+    expect(validateRule(view.read(), catalog)).toEqual([]);
+  } finally {
+    view.dispose();
   }
 });
 

@@ -10,6 +10,7 @@ import { validateRule } from '../src/rules/ruleValidation';
 import { runRuleWork } from '../src/rules/ruleWork';
 import { deferred, expectDefined, flushMicrotasks } from './helpers';
 import { publicApiHarness } from './support/publicApiHarness';
+import { definition } from './support/ruleFixtures';
 
 const cleanup: Array<() => void> = [];
 afterEach(() => {
@@ -151,6 +152,27 @@ it('waits for the enabled rule to be saved before reporting a manual run', async
   expect(f.store.state.rules[0]?.runCount).toBe(1);
   expect((await f.runtime.runAll()).changed).toBe(0);
   expect(f.applied).toHaveBeenCalledTimes(1);
+});
+
+it('previews and completes children of done parents alongside an unconfigured checkbox', async () => {
+  const f = await fixture({
+    'Family.md': '- [x] Release\n\t- [ ] Ship\n- [~] Parked\n\t- [ ] Keep open',
+  });
+  const rule = definition(
+    { kind: 'predicate', id: 'done', field: 'category', op: 'equals', value: 'done' },
+    { kind: 'setStatus', id: 'complete', target: 'descendants', value: { defaultFor: 'done' } },
+  );
+  const preview = await f.runtime.previewVault(rule, new AbortController().signal);
+  expect(preview.matches.map((task) => task.title)).toEqual(['Release']);
+  expect(preview.changes.map((task) => task.title)).toEqual(['Ship']);
+  expect(preview.issues).toEqual([]);
+  await f.enable(rule);
+  expect((await f.runtime.idle()).issues).toEqual([]);
+  expect(await f.h.read('Family.md')).toMatch(
+    /^- \[x\] Release\n\t- \[x\] Ship[^\n]*\n- \[~\] Parked\n\t- \[ \] Keep open$/u,
+  );
+  expect(f.store.state.rules[0]?.runCount).toBe(1);
+  expect(await f.runtime.runAll()).toMatchObject({ changed: 0, issues: [] });
 });
 
 it('reports each skipped action once per rule revision across matching tasks, including a rejected native edit', async () => {

@@ -7,6 +7,7 @@ import type {
 } from '../../rules/RulesPanelServices';
 import { validateRule } from '../../rules/ruleValidation';
 import {
+  labelWithElement,
   writeAttribute,
   writeIcon,
   writeOptionalAttribute,
@@ -32,10 +33,11 @@ function renderMessage(host: HTMLElement, message: RuleChatMessage): void {
 }
 
 function addPreviewNotes(host: HTMLElement): void {
+  const label = host.createSpan({ text: 'How rules run', attr: { hidden: '' } });
   const notes = host.createEl('ul', {
     cls: 'abyss-rule-notes abyss-rule-clauses abyss-rule-hint',
-    attr: { 'aria-label': 'How rules run' },
   });
+  labelWithElement(notes, label);
   for (const [icon, text] of [
     ['power', 'Enabled rules check existing tasks at startup.'],
     ['list-ordered', 'Task edits run matching rules in list order.'],
