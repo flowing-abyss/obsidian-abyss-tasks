@@ -1,4 +1,4 @@
-import { readCommentBlock } from '../../domain/commentSource';
+import { commentBlockEnd } from '../../domain/commentSource';
 import { readTaskLinePrefix } from '../../domain/taskLineSourceModel';
 import { consumeMarkdownFenceLine, type MarkdownFence } from './taskBlockSyntax';
 
@@ -23,7 +23,6 @@ interface FallbackFenceTransition {
 }
 
 interface FallbackScanState {
-  readonly items: FallbackListItem[];
   readonly ancestorsByQuoteDepth: Map<number, FallbackListAncestor[]>;
   offset: number;
   frontmatter: boolean;
@@ -136,7 +135,7 @@ function fallbackParent(
   return ancestors[ancestors.length - 1]?.line ?? -(lineNumber + 1);
 }
 
-function appendFallbackListItem(state: FallbackScanState, item: FallbackListLine): void {
+function fallbackListItem(state: FallbackScanState, item: FallbackListLine): FallbackListItem {
   const { line, lineNumber, quoteDepth, prefix } = item;
   state.previousQuoteDepth = transitionFallbackQuoteDepth(
     quoteDepth,
@@ -146,22 +145,28 @@ function appendFallbackListItem(state: FallbackScanState, item: FallbackListLine
   const indent = fallbackIndent(prefix);
   const ancestors = state.ancestorsByQuoteDepth.get(quoteDepth) ?? [];
   const task = readTaskLinePrefix(line)?.statusSymbol;
-  state.items.push({
+  const parent = fallbackParent(ancestors, indent, lineNumber);
+  ancestors.push({ line: lineNumber, indent });
+  state.ancestorsByQuoteDepth.set(quoteDepth, ancestors);
+  return {
     ...(task !== undefined && { task }),
-    parent: fallbackParent(ancestors, indent, lineNumber),
+    parent,
     position: {
       start: { line: lineNumber, col: prefix.length, offset: state.offset },
       end: { line: lineNumber, col: line.length, offset: state.offset + line.length },
     },
-  });
-  ancestors.push({ line: lineNumber, indent });
-  state.ancestorsByQuoteDepth.set(quoteDepth, ancestors);
+  };
 }
 
-function consumeFallbackLine(state: FallbackScanState, line: string, lineNumber: number): void {
+function consumeFallbackLine(
+  state: FallbackScanState,
+  line: string,
+  lineNumber: number,
+): FallbackListItem | undefined {
   if (consumeFallbackFrontmatter(state, line, lineNumber)) return;
   const leadingPrefix = FALLBACK_PREFIX_RE.exec(line)?.[1] ?? '';
-  const quoteDepth = [...leadingPrefix].filter((character) => character === '>').length;
+  let quoteDepth = 0;
+  for (let i = 0; i < leadingPrefix.length; i++) if (leadingPrefix[i] === '>') quoteDepth++;
   if (consumeFallbackFence(state, line, quoteDepth, leadingPrefix)) return;
   if (/^[\s>]*$/u.test(line)) {
     advanceFallbackOffset(state, line);
@@ -173,29 +178,20 @@ function consumeFallbackLine(state: FallbackScanState, line: string, lineNumber:
     advanceFallbackOffset(state, line);
     return;
   }
-  appendFallbackListItem(state, {
+  const item = fallbackListItem(state, {
     line,
     lineNumber,
     quoteDepth,
     prefix: listMatch[1] ?? '',
   });
   advanceFallbackOffset(state, line);
+  return item;
 }
 
-function sourceComment(
-  state: FallbackScanState,
-  lines: readonly string[],
-  lineNumber: number,
-): ReturnType<typeof readCommentBlock> {
-  return !state.frontmatter && state.fence === undefined
-    ? readCommentBlock(lines, lineNumber)
-    : undefined;
-}
 export function* taskSourceListItemSteps(
   lines: readonly string[],
 ): Generator<FallbackListItem | undefined> {
   const state: FallbackScanState = {
-    items: [],
     ancestorsByQuoteDepth: new Map(),
     offset: 0,
     frontmatter: lines[0]?.trim() === '---',
@@ -204,17 +200,16 @@ export function* taskSourceListItemSteps(
   };
   let lineNumber = 0;
   while (lineNumber < lines.length) {
-    const comment = sourceComment(state, lines, lineNumber);
-    const priorCount = state.items.length;
-    consumeFallbackLine(state, lines[lineNumber] ?? '', lineNumber);
-    yield state.items.length > priorCount ? state.items[state.items.length - 1] : undefined;
+    const next =
+      !state.frontmatter && state.fence === undefined
+        ? commentBlockEnd(lines, lineNumber)
+        : lineNumber + 1;
+    yield consumeFallbackLine(state, lines[lineNumber] ?? '', lineNumber);
     // Accepted continuations belong to the list head even when quote spacing changes.
     // Their raw indentation must not pop the head's task ancestors.
-    if (comment !== undefined) {
-      for (let continuation = lineNumber + 1; continuation < comment.toExclusive; continuation++)
-        advanceFallbackOffset(state, lines[continuation] ?? '');
-      lineNumber = comment.toExclusive;
-    } else lineNumber++;
+    for (let continuation = lineNumber + 1; continuation < next; continuation++)
+      advanceFallbackOffset(state, lines[continuation] ?? '');
+    lineNumber = next;
   }
 }
 

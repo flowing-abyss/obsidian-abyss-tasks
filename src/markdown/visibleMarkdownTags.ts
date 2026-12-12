@@ -855,15 +855,17 @@ function markdownSemanticLiteralRanges(source: string): readonly SourceRange[] {
     codeIndex: 0,
     cursor: 0,
   };
-  // Every literal begins at one of these positions. A newline can also cancel an open wiki
-  // link, including when it occurs inside a code span. Code ranges are already in the result.
-  const markers = /(?:^ {0,3}\[)|\[\[|\]\]|%%|[<$|\n]/gmu;
-  let marker = markers.exec(source);
-  while (marker !== null) {
+  // Pipes, closing brackets and line breaks only matter inside an open wiki link.
+  // Keep looking for line breaks there even in code, which can cancel the link.
+  const outsideWiki = /(?:^ {0,3}\[)|\[\[|%%|[<$]/gmu;
+  const insideWiki = /(?:^ {0,3}\[)|\[\[|\]\]|%%|[<$|\n]/gmu;
+  while (context.cursor < source.length) {
+    const markers = context.wikiState.from < 0 ? outsideWiki : insideWiki;
+    markers.lastIndex = context.cursor;
+    const marker = markers.exec(source);
+    if (marker === null) break;
     context.cursor = marker.index;
     scanSemanticRange(context);
-    markers.lastIndex = context.cursor;
-    marker = markers.exec(source);
   }
   if (source.includes('](')) {
     ranges.push(...inlineLinkDestinationRanges(source, mergeSourceRanges(opaqueRanges)));

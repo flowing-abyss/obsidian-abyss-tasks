@@ -35,6 +35,7 @@ import {
 } from './taskBlockSyntax';
 import type { TaskMarkdownCodec } from './TaskMarkdownCodec';
 import {
+  fallbackListItems,
   hasTaskAncestor,
   taskSourceListItemSteps,
   type FallbackListItem,
@@ -667,9 +668,23 @@ function isOwnedSectionBlock(
   );
 }
 
-function readTaskRootBlocks(content: string): readonly TaskRootBlock[] {
+/** Keep authored ancestry separate from host metadata, which can retain stale checkboxes. */
+export function scanTaskSource(content: string): {
+  readonly listItems: readonly FallbackListItem[];
+  readonly rootBlocks: () => readonly TaskRootBlock[];
+} {
+  const listItems = fallbackListItems(content);
+  // The editor strips CRLF endings before scanning. Only reuse a scan of the same lines.
+  const reusable = content.includes('\r\n') ? undefined : listItems;
+  return { listItems, rootBlocks: () => readTaskRootBlocks(content, reusable) };
+}
+
+function readTaskRootBlocks(
+  content: string,
+  items?: readonly FallbackListItem[],
+): readonly TaskRootBlock[] {
   const roots: TaskRootBlock[] = [];
-  for (const step of taskRootBlockSteps(content)) {
+  for (const step of taskRootBlockSteps(content, items)) {
     if (step !== undefined) roots.push(step);
   }
   return roots;
@@ -677,11 +692,11 @@ function readTaskRootBlocks(content: string): readonly TaskRootBlock[] {
 
 /** The synchronous editor and cooperative evidence reader consume the same ownership algorithm. */
 function* semanticTaskRootLines(
-  commentLines: readonly string[],
+  items: Iterable<FallbackListItem | undefined>,
 ): Generator<undefined, ReadonlySet<number>> {
   const semanticItems = new Map<number, FallbackListItem>();
   const rootLines = new Set<number>();
-  for (const item of taskSourceListItemSteps(commentLines)) {
+  for (const item of items) {
     if (item !== undefined) {
       semanticItems.set(item.position.start.line, item);
       if (item.task !== undefined && !hasTaskAncestor(item, semanticItems))
@@ -692,14 +707,17 @@ function* semanticTaskRootLines(
   return rootLines;
 }
 
-function* taskRootBlockSteps(content: string): Generator<TaskRootBlock | undefined> {
+function* taskRootBlockSteps(
+  content: string,
+  items?: readonly FallbackListItem[],
+): Generator<TaskRootBlock | undefined> {
   const lines: SourceLine[] = [];
   for (const line of sourceLineSteps(content)) {
     lines.push(line);
     yield undefined;
   }
   const commentLines = lines.map((line) => line.text);
-  const rootLines = yield* semanticTaskRootLines(commentLines);
+  const rootLines = yield* semanticTaskRootLines(items ?? taskSourceListItemSteps(commentLines));
   let index = 0;
   while (index < lines.length) {
     const found = rootLines.has(index)

@@ -45,7 +45,7 @@ export function consumeMarkdownFenceLine(
   line: string,
 ): MarkdownFenceLine {
   const markdownLine = line.endsWith('\r') ? line.slice(0, -1) : line;
-  const depth = quoteDepth(markdownLine);
+  const depth = active === undefined ? 0 : quoteDepth(markdownLine);
   const retained = retainedFence(active, depth);
   if (retained !== undefined) {
     return {
@@ -61,7 +61,7 @@ export function consumeMarkdownFenceLine(
     return { fence: undefined, isContent: true, opened: false };
   }
   return {
-    fence: { marker, length: token.length, quoteDepth: depth },
+    fence: { marker, length: token.length, quoteDepth: quoteDepth(markdownLine) },
     isContent: false,
     opened: true,
   };

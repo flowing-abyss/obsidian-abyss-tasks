@@ -190,7 +190,13 @@ export function commentBlockEnd(
   from: number,
   toExclusive = lines.length,
 ): number {
-  return readCommentBlock(lines, from, toExclusive)?.toExclusive ?? from + 1;
+  const next = from + 1;
+  if (next >= toExclusive) return next;
+  const line = lines[next] ?? '';
+  // A continuation needs indentation or a quote container. Removing any such prefix
+  // before a "- " list marker still leaves a list or quote, never comment text.
+  if (!/^[\t >]/u.test(line) || /^[\t >]*- /u.test(line)) return next;
+  return readCommentBlock(lines, from, toExclusive)?.toExclusive ?? next;
 }
 
 /** Retains each authored physical prefix; added continuations use one stable fallback. */

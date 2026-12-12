@@ -479,6 +479,15 @@ describe('TagManager exact and prefix vault rename', () => {
     expect(counted.indexedReads()).toBeLessThan(prose.length);
   });
 
+  it('skips line breaks and pipes outside wiki links while retaining alias boundaries', () => {
+    const rows = '- [ ] Task | status\n'.repeat(500);
+    const counted = countedString(`${rows}[[#work|#work]]\n${rows}[[open\n#work]]`);
+    expect(transformMarkdownTags(counted.source, '#work', '#focus', 'exact')).toBe(
+      `${rows}[[#work|#focus]]\n${rows}[[open\n#focus]]`,
+    );
+    expect(counted.indexedReads()).toBeLessThan(500);
+  });
+
   it('keeps unmatched label scanning within a linear indexed-read budget', () => {
     const readsFor = (
       bracketCount: number,

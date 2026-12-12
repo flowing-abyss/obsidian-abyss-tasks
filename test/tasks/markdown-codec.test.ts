@@ -1811,6 +1811,17 @@ describe('TaskMarkdownCodec', () => {
     expectLosslessPartition(parsed);
   });
 
+  it('keeps the first value and each source range when a field repeats after a bad value', () => {
+    const parsed = parse(
+      '- [ ] Task ⏱️ bad 📅 later 📅 2026-12-01 ⏱️ 1h05m 📅 2026-12-04 🏁 DELETE',
+    );
+    expect(spanText(parsed, 'malformed-known')).toEqual(['⏱️ bad', '📅 later']);
+    expect(spanText(parsed, 'due')).toEqual(['📅 2026-12-01', '📅 2026-12-04']);
+    expect(parsed.planning).toEqual({ duration: 65, due: '2026-12-01' });
+    expect(parsed.onCompletion).toBe('delete');
+    expectLosslessPartition(parsed);
+  });
+
   it('recognizes adjacent metadata only when separated by whitespace', () => {
     const parsed = parse('- [ ] Task 🆔 id-1 📅 2026-07-20 ⛔ prep,next ✅ 2026-07-21');
     expect(spanText(parsed, 'task-id')).toEqual(['🆔 id-1']);

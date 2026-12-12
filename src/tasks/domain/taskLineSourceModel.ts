@@ -86,43 +86,37 @@ const TASK_TAG_ADJACENT = String.raw`[\u200D\p{L}\p{M}\p{N}\p{Pc}\p{Extended_Pic
 const TAG_RE = new RegExp(String.raw`#${TASK_TAG_BODY}(?!${TASK_TAG_ADJACENT})`, 'gu');
 const TASK_TAG_ADJACENT_RE = new RegExp(`^${TASK_TAG_ADJACENT}$`, 'u');
 const PRIORITY_RE = /[🔺⏫🔼🔽⏬]/gu;
-const DATE_PATTERNS: ReadonlyArray<{
-  kind: 'created' | 'start' | 'scheduled' | 'due' | 'completion' | 'cancelled';
-  regex: RegExp;
-}> = [
-  { kind: 'created', regex: /➕\s*(\d{4}-\d{2}-\d{2})/gu },
-  { kind: 'start', regex: /🛫\s*(\d{4}-\d{2}-\d{2})/gu },
-  { kind: 'scheduled', regex: /⏳\s*(\d{4}-\d{2}-\d{2})/gu },
-  { kind: 'due', regex: /📅\s*(\d{4}-\d{2}-\d{2})/gu },
-  { kind: 'completion', regex: /✅\s*(\d{4}-\d{2}-\d{2})/gu },
-  { kind: 'cancelled', regex: /❌\s*(\d{4}-\d{2}-\d{2})/gu },
-];
-const TIME_RE = /⏰\s*(\d{1,2}:\d{2})/gu;
-const DURATION_RE = /⏱️\s*(?:(\d{1,2}):([0-5]\d)(?=\s|$)|(?:(\d+)h)?(?:(\d+)m)?)/gu;
+const DATE_PATTERNS = [
+  { marker: '➕', kind: 'created', regex: /➕\s*(\d{4}-\d{2}-\d{2})/uy },
+  { marker: '🛫', kind: 'start', regex: /🛫\s*(\d{4}-\d{2}-\d{2})/uy },
+  { marker: '⏳', kind: 'scheduled', regex: /⏳\s*(\d{4}-\d{2}-\d{2})/uy },
+  { marker: '📅', kind: 'due', regex: /📅\s*(\d{4}-\d{2}-\d{2})/uy },
+  { marker: '✅', kind: 'completion', regex: /✅\s*(\d{4}-\d{2}-\d{2})/uy },
+  { marker: '❌', kind: 'cancelled', regex: /❌\s*(\d{4}-\d{2}-\d{2})/uy },
+] as const;
+const TIME_RE = /⏰\s*(\d{1,2}:\d{2})/uy;
+const DURATION_RE = /⏱️\s*(?:(\d{1,2}):([0-5]\d)(?=\s|$)|(?:(\d+)h)?(?:(\d+)m)?)/uy;
 const RECURRENCE_MARKER_RE = /🔁/gu;
-const ON_COMPLETION_RE = /🏁\s*(keep|delete)(?=\s|$)/giu;
+const ON_COMPLETION_RE = /🏁\s*(keep|delete)(?=\s|$)/iuy;
 const BLOCK_ID_RE = /\^[A-Za-z0-9-]+(?=\s*$)/gu;
 const TASK_ID = '[A-Za-z0-9_-]+';
 const TASK_ID_VALUE_RE = new RegExp(`^${TASK_ID}$`, 'u');
 const TASK_ID_SEQUENCE = `${TASK_ID}( *, *${TASK_ID} *)*`;
 const TASK_ID_RE = new RegExp(`🆔\\uFE0F? *(${TASK_ID})(?=$|\\s)`, 'uy');
 const DEPENDS_ON_RE = new RegExp(`⛔\\uFE0F? *(${TASK_ID_SEQUENCE})(?=$|\\s)`, 'uy');
-const KNOWN_CARRIER_MARKERS = [
-  { marker: '➕', kind: 'created' },
-  { marker: '🛫', kind: 'start' },
-  { marker: '⏳', kind: 'scheduled' },
-  { marker: '📅', kind: 'due' },
-  { marker: '✅', kind: 'completion' },
-  { marker: '❌', kind: 'cancelled' },
-  { marker: '⏰', kind: 'time' },
-  { marker: '⏱️', kind: 'duration' },
-  { marker: '🏁', kind: 'on-completion' },
-  { marker: '🆔', kind: 'task-id' },
-  { marker: '⛔', kind: 'depends-on' },
-] as const satisfies ReadonlyArray<{
+const KNOWN_CARRIERS = [
+  ...DATE_PATTERNS,
+  { marker: '⏰', kind: 'time', regex: TIME_RE },
+  { marker: '⏱️', kind: 'duration', regex: DURATION_RE },
+  { marker: '🏁', kind: 'on-completion', regex: ON_COMPLETION_RE },
+  { marker: '🆔', kind: 'task-id', regex: TASK_ID_RE },
+  { marker: '⛔', kind: 'depends-on', regex: DEPENDS_ON_RE },
+] as const;
+interface CarrierMarker {
+  readonly at: number;
   readonly marker: string;
-  readonly kind: NonNullable<TaskLineSourceSpan['malformedKind']>;
-}>;
+  readonly kind: (typeof KNOWN_CARRIERS)[number]['kind'];
+}
 const PRIORITY_BY_MARKER: Readonly<Record<string, TaskPriority>> = {
   '🔺': 'A',
   '⏫': 'B',
@@ -153,30 +147,6 @@ function matches(regex: RegExp, text: string): RegExpExecArray[] {
   let match: RegExpExecArray | null;
   while ((match = regex.exec(text)) !== null) result.push(match);
   return result;
-}
-
-function pushPatternCandidates(
-  ...args: [
-    candidates: Candidate[],
-    body: string,
-    bodyFrom: number,
-    kind: TaskLineSourceSpanKind,
-    regex: RegExp,
-    valueGroup?: number,
-  ]
-): void {
-  const [candidates, body, bodyFrom, kind, regex, valueGroup] = args;
-  for (const match of matches(regex, body)) {
-    if (match[0].length === 0) continue;
-    candidates.push({
-      kind,
-      from: bodyFrom + match.index,
-      to: bodyFrom + match.index + match[0].length,
-      ...(valueGroup !== undefined && match[valueGroup] !== undefined
-        ? { value: match[valueGroup] }
-        : {}),
-    });
-  }
 }
 
 function mergedRanges(ranges: readonly SourceRange[]): readonly SourceRange[] {
@@ -247,52 +217,45 @@ function pushTagCandidates(candidates: Candidate[], body: string, bodyFrom: numb
   }
 }
 
-function pushPinnedCarrierCandidates(
-  ...args: [
-    candidates: Candidate[],
-    body: string,
-    bodyFrom: number,
-    marker: '🆔' | '⛔',
-    regex: RegExp,
-    kind: 'task-id' | 'depends-on',
-  ]
-): void {
-  const [candidates, body, bodyFrom, marker, regex, kind] = args;
-  let searchFrom = 0;
-  while (searchFrom < body.length) {
-    const markerAt = body.indexOf(marker, searchFrom);
-    if (markerAt < 0) break;
-    regex.lastIndex = markerAt;
-    const match = regex.exec(body);
-    if (match?.index === markerAt) {
-      const value = match[1];
-      candidates.push({
-        kind,
-        from: bodyFrom + markerAt,
-        to: bodyFrom + markerAt + match[0].length,
-        ...(value !== undefined && { value }),
-      });
-    }
-    searchFrom = markerAt + marker.length;
+function matchedCarrier(
+  kind: CarrierMarker['kind'],
+  match: RegExpExecArray,
+  prefixEnd: number,
+): Candidate | undefined {
+  const from = prefixEnd + match.index;
+  const to = from + match[0].length;
+  if (kind !== 'duration') {
+    const value = match[1];
+    return { kind, from, to, ...(value !== undefined && { value }) };
   }
+  const hours = match[1] ?? match[3];
+  const minutes = match[2] ?? match[4];
+  if (hours === undefined && minutes === undefined) return undefined;
+  const value = durationMinutes(hours, minutes);
+  return { kind, from, to, ...(value !== undefined && { value }) };
 }
 
-function markerPositions(body: string): ReadonlyArray<{
-  readonly at: number;
-  readonly marker: string;
-  readonly kind: NonNullable<TaskLineSourceSpan['malformedKind']>;
-}> {
-  return KNOWN_CARRIER_MARKERS.flatMap(({ marker, kind }) => {
-    const positions: Array<{ at: number; marker: string; kind: typeof kind }> = [];
-    let from = 0;
-    while (from < body.length) {
-      const at = body.indexOf(marker, from);
-      if (at < 0) break;
-      positions.push({ at, marker, kind });
-      from = at + marker.length;
+/** A marker still delimits malformed fields and recurrence text when its own value is invalid. */
+function scanCarriers(
+  body: string,
+  prefixEnd: number,
+): {
+  candidates: Candidate[];
+  markers: CarrierMarker[];
+} {
+  const candidates: Candidate[] = [];
+  const markers: CarrierMarker[] = [];
+  for (const { marker, kind, regex } of KNOWN_CARRIERS) {
+    for (let at = body.indexOf(marker); at >= 0; at = body.indexOf(marker, at + marker.length)) {
+      markers.push({ at, marker, kind });
+      regex.lastIndex = at;
+      const match = regex.exec(body);
+      if (match?.index !== at) continue;
+      const candidate = matchedCarrier(kind, match, prefixEnd);
+      if (candidate !== undefined) candidates.push(candidate);
     }
-    return positions;
-  }).sort((left, right) => left.at - right.at);
+  }
+  return { candidates, markers };
 }
 
 function terminalCaretRange(
@@ -398,7 +361,7 @@ function pushMalformedKnownCandidates(
     candidates: Candidate[],
     body: string,
     bodyFrom: number,
-    markers: ReturnType<typeof markerPositions>,
+    markers: readonly CarrierMarker[],
     boundaries: readonly number[],
   ]
 ): void {
@@ -567,7 +530,7 @@ function pushBlockIdCandidates(candidates: Candidate[], body: string, bodyFrom: 
 
 function candidateBoundaries(
   candidates: readonly Candidate[],
-  knownMarkers: ReturnType<typeof markerPositions>,
+  knownMarkers: readonly CarrierMarker[],
   recurrenceMarkers: readonly number[],
   prefixEnd: number,
 ): readonly number[] {
@@ -623,33 +586,13 @@ export function taskLineAtomicRanges(original: string): readonly SourceRange[] {
   return taskLineParseContext(original)?.atomicTitleRanges ?? [];
 }
 
-function pushDurationCandidates(candidates: Candidate[], body: string, prefixEnd: number): void {
-  for (const match of matches(DURATION_RE, body)) {
-    if ([match[1], match[2], match[3], match[4]].every((value) => value === undefined)) continue;
-    const value = durationMinutes(match[1] ?? match[3], match[2] ?? match[4]);
-    candidates.push({
-      kind: 'duration',
-      from: prefixEnd + match.index,
-      to: prefixEnd + match.index + match[0].length,
-      ...(value !== undefined && { value }),
-    });
+function pushOtherCandidates(candidates: Candidate[], body: string, prefixEnd: number): void {
+  if (body.includes('#')) pushTagCandidates(candidates, body, prefixEnd);
+  for (const match of matches(PRIORITY_RE, body)) {
+    const from = prefixEnd + match.index;
+    candidates.push({ kind: 'priority', from, to: from + match[0].length });
   }
-}
-
-function initialCandidates(body: string, prefixEnd: number): Candidate[] {
-  const candidates: Candidate[] = [];
-  for (const pattern of DATE_PATTERNS) {
-    pushPatternCandidates(candidates, body, prefixEnd, pattern.kind, pattern.regex, 1);
-  }
-  pushPatternCandidates(candidates, body, prefixEnd, 'on-completion', ON_COMPLETION_RE, 1);
-  pushTagCandidates(candidates, body, prefixEnd);
-  pushPatternCandidates(candidates, body, prefixEnd, 'priority', PRIORITY_RE);
-  pushPatternCandidates(candidates, body, prefixEnd, 'time', TIME_RE, 1);
-  pushBlockIdCandidates(candidates, body, prefixEnd);
-  pushPinnedCarrierCandidates(candidates, body, prefixEnd, '🆔', TASK_ID_RE, 'task-id');
-  pushPinnedCarrierCandidates(candidates, body, prefixEnd, '⛔', DEPENDS_ON_RE, 'depends-on');
-  pushDurationCandidates(candidates, body, prefixEnd);
-  return candidates;
+  if (body.includes('^')) pushBlockIdCandidates(candidates, body, prefixEnd);
 }
 
 function sortedCandidates(candidates: readonly Candidate[]): Candidate[] {
@@ -694,6 +637,7 @@ function recurrenceMarkerPositions(
   context: TaskLineParseContext,
   malformed: Candidate | undefined,
 ): readonly number[] {
+  if (!context.body.includes('🔁')) return [];
   const exclusions = mergedRanges([
     ...context.atomicTitleRanges,
     ...(malformed == null ? [] : [malformed]),
@@ -707,17 +651,23 @@ function recurrenceMarkerPositions(
 }
 
 function collectCandidates(context: TaskLineParseContext): Candidate[] {
-  let candidates = excludeOverlappingRanges(
-    sortedCandidates(initialCandidates(context.body, context.prefixEnd)),
-    context.atomicTitleRanges,
-  );
+  const { body, prefixEnd, atomicTitleRanges } = context;
+  const { candidates: initial, markers: knownMarkers } = scanCarriers(body, prefixEnd);
+  const allMatched = initial.length === knownMarkers.length;
+  pushOtherCandidates(initial, body, prefixEnd);
+  const sorted = sortedCandidates(initial);
+  // With no protected text, terminal ID or recurrence, every matched marker is already
+  // covered by its own candidate. Only the ordinary overlap check remains.
+  if (allMatched && atomicTitleRanges.length === 0 && !body.includes('^') && !body.includes('🔁'))
+    return sorted;
+  let candidates = excludeOverlappingRanges(sorted, atomicTitleRanges);
   const terminal = withMalformedTerminal(context, candidates);
   candidates = terminal.candidates;
   candidates.push(
     ...context.atomicTitleRanges.map((range) => ({ kind: 'title' as const, ...range })),
   );
   const recurrenceMarkers = recurrenceMarkerPositions(context, terminal.malformed);
-  const knownMarkers = markerPositions(context.body);
+  knownMarkers.sort((left, right) => left.at - right.at);
   const boundaries = candidateBoundaries(
     candidates,
     knownMarkers,

@@ -87,7 +87,7 @@ import {
   type TaskRef,
   type TaskSnapshot,
 } from '../domain/types';
-import { TaskBlockEditor, type TaskRootBlock } from './markdown/TaskBlockEditor';
+import { scanTaskSource, TaskBlockEditor, type TaskRootBlock } from './markdown/TaskBlockEditor';
 import { parseMarkdownFrontmatter } from './markdown/taskBlockSyntax';
 import { TaskLocator } from './markdown/TaskLocator';
 import { TaskMarkdownCodec } from './markdown/TaskMarkdownCodec';
@@ -96,7 +96,7 @@ import {
   projectTaskSnapshotSteps,
   type TaskSnapshotProjection,
 } from './markdown/TaskSnapshotProjector';
-import { fallbackListItems, hasTaskAncestor } from './markdown/taskSourceListItems';
+import { hasTaskAncestor } from './markdown/taskSourceListItems';
 import { taskSearchDocument } from './search/taskSearchDocuments';
 import { calendarDatesForPlanning, calendarRangeForPlanning, TaskDateIndex } from './TaskDateIndex';
 import { taskIntegrationProjection } from './taskIntegrationProjection';
@@ -137,11 +137,16 @@ export interface TaskIndexOptions {
   readonly timeZoneOffsetAt?: OffsetAt;
 }
 
+interface PreparedTaskSource {
+  readonly cache: CachedMetadata;
+  readonly rootBlocks: () => readonly TaskRootBlock[];
+}
+
 interface PreparedObservation {
+  readonly cache: CachedMetadata;
   readonly structureVerified?: boolean;
   readonly projectVerified: boolean;
   readonly stamp: NoteFileStamp | undefined;
-  readonly cache: CachedMetadata;
   readonly metadata: TaskSourceMetadata;
   readonly validFrontmatter: boolean;
 }
@@ -366,17 +371,21 @@ function deliverIsolated<T>(
   }
 }
 
-function cacheWithContentFallback(
+function prepareTaskSource(
   data: string,
   cache: CachedMetadata | null | undefined,
-): CachedMetadata {
-  const fallbackItems = fallbackListItems(data);
+): PreparedTaskSource {
+  const { listItems: fallbackItems, rootBlocks } = scanTaskSource(data);
   const cachedByLine = metadataItemsByLine(cache?.listItems ?? []);
   const listItems = fallbackItems.map((item) => ({
     ...cachedByLine.get(item.position.start.line),
     ...item,
   }));
-  return { ...(cache ?? {}), listItems };
+  const frontmatter = cache?.frontmatter ?? frontmatterFromContent(data);
+  return {
+    cache: { ...cache, listItems, ...(frontmatter !== undefined && { frontmatter }) },
+    rootBlocks,
+  };
 }
 
 function frontmatterFromContent(data: string): Record<string, unknown> | undefined {
@@ -2733,6 +2742,7 @@ export class TaskIndex
           filePath: observation.path,
           content,
           cache: prepared.cache,
+          rootBlocks: prepared.rootBlocks,
           allocateSuccessor: true,
           observedFile,
           captureAuthorityTransitions: (value) => {
@@ -2802,30 +2812,16 @@ export class TaskIndex
       console.error('[abyss-tasks] statistics source acquisition failed', { path, reason, error });
   }
 
-  private cacheWithFrontmatter_abyssPrivate(
-    content: string,
-    cache: CachedMetadata | null | undefined,
-    authoredFrontmatter: Record<string, unknown> | undefined,
-  ): CachedMetadata {
-    const selected = cacheWithContentFallback(content, cache);
-    const frontmatter = selected.frontmatter ?? authoredFrontmatter;
-    return frontmatter === undefined ? selected : { ...selected, frontmatter };
-  }
-
   private prepareObservation_abyssPrivate(
     filePath: string,
     content: string,
     cache: CachedMetadata | null | undefined,
     proof: Pick<PreparedObservation, 'stamp' | 'projectVerified' | 'structureVerified'>,
-  ): PreparedObservation {
+  ): PreparedObservation & PreparedTaskSource {
     const source = inspectTaskSourceMetadata(filePath, content);
     return {
       ...proof,
-      cache: this.cacheWithFrontmatter_abyssPrivate(
-        content,
-        cache,
-        frontmatterFromContent(content),
-      ),
+      ...prepareTaskSource(content, cache),
       ...source,
     };
   }
@@ -2955,7 +2951,9 @@ export class TaskIndex
     this.statistics_abyssPrivate.update(path);
   }
 
-  private parseFile_abyssPrivate(input: ParseFileInput): readonly TaskSnapshot[] {
+  private parseFile_abyssPrivate(
+    input: ParseFileInput & PreparedTaskSource,
+  ): readonly TaskSnapshot[] {
     const { cache } = input;
     const overrides =
       input.noAuthority === true ? [] : this.observeAuthorityTransition_abyssPrivate(input);
@@ -2984,14 +2982,10 @@ export class TaskIndex
   }
 
   private createParseContext_abyssPrivate(
-    input: ParseFileInput,
+    input: ParseFileInput & PreparedTaskSource,
     overrides: readonly RootRevisionOverride[],
   ): FileParseContext {
-    const blocks = new Map(
-      this.blockEditor_abyssPrivate
-        .rootBlocks(input.content)
-        .map((block) => [block.line, block] as const),
-    );
+    const blocks = new Map(input.rootBlocks().map((block) => [block.line, block] as const));
     return this.assembleParseContext_abyssPrivate(
       input,
       overrides,
@@ -3245,15 +3239,10 @@ export class TaskIndex
   }
 
   previewContent(filePath: string, content: string): readonly TaskSnapshot[] {
-    const cache = this.cacheWithFrontmatter_abyssPrivate(
-      content,
-      null,
-      frontmatterFromContent(content),
-    );
     return this.parseFile_abyssPrivate({
       filePath,
       content,
-      cache,
+      ...prepareTaskSource(content, null),
     });
   }
 
@@ -3292,6 +3281,7 @@ export class TaskIndex
             filePath,
             content,
             cache: observation.cache,
+            rootBlocks: observation.rootBlocks,
             allocateSuccessor: true,
             captureAuthorityTransitions: (value) => {
               authority = value;
@@ -3827,6 +3817,7 @@ export class TaskIndex
           filePath: path,
           content: data,
           cache: prepared.cache,
+          rootBlocks: prepared.rootBlocks,
           allocateSuccessor: true,
           captureAuthorityTransitions: (value) => {
             authority = value;
