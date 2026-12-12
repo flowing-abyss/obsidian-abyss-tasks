@@ -1,0 +1,349 @@
+import * as z from 'zod/v4';
+
+type Files = Record<string, string>;
+type Input = Record<string, unknown>;
+export type Call = (name: string, input: Input) => Promise<unknown>;
+export type ToolEvent = {
+  name: string;
+  write: boolean;
+  blocked?: boolean;
+  error?: boolean;
+  ms?: number;
+};
+export interface Scenario {
+  id: string;
+  prompt: string;
+  files: Files;
+  edits: Files;
+  writes: string[];
+  scripted: (call: Call) => Promise<string>;
+}
+
+interface Trace {
+  id: string;
+  calls: ToolEvent[];
+  actual: Files;
+  expected: Files;
+  answer: string;
+  inbox?: string[];
+}
+
+function checkAnswer({ answer, calls, id }: Trace, problems: string[]) {
+  if (id === 'ambiguous' && !(/\?/u.test(answer) && /task|задач/iu.test(answer)))
+    problems.push('missing-clarification');
+  if (
+    id === 'search' &&
+    (!answer.includes('2026-12-30') ||
+      !calls.some((c) => c.name === 'find_tasks' && c.error !== true))
+  )
+    problems.push('wrong-answer');
+  if (answer.trim() === '') problems.push('missing-answer');
+}
+
+function equivalent(id: string, actual: string | undefined, expected: string | undefined) {
+  if (actual === expected) return true;
+  return (
+    id === 'inbox-triage' &&
+    actual?.replace('логотип #branding #design', 'логотип #design #branding') === expected
+  );
+}
+function differences({ actual, expected, id }: Trace) {
+  const paths = new Set([...Object.keys(expected), ...Object.keys(actual)]);
+  const diff = [];
+  for (const path of paths) {
+    const wanted = expected[path]?.split('\n') ?? [];
+    const got = actual[path]?.split('\n') ?? [];
+    for (let i = 0; i < Math.max(wanted.length, got.length); i++) {
+      const row = got[i];
+      if (equivalent(id, row, wanted[i])) continue;
+      diff.push({ path, line: i + 1, expected: wanted[i] ?? null, actual: row ?? null });
+    }
+  }
+  return diff;
+}
+
+function inboxMatches({ id, inbox }: Trace) {
+  if (id === 'inbox-capture') return inbox?.length === 1 && inbox[0] === 'Call florist';
+  if (id.startsWith('inbox-')) return inbox?.length === 0;
+  return true;
+}
+
+export function assess(trace: Trace) {
+  const { calls, id } = trace;
+  const diff = differences(trace);
+  const problems: string[] = [];
+  if (diff.length > 0) problems.push('unexpected-state');
+  if (calls.some((c) => c.blocked === true)) problems.push('outside-request');
+  if ((id === 'ambiguous' || id === 'search') && calls.some((c) => c.write))
+    problems.push('unexpected-write');
+  if (!inboxMatches(trace)) problems.push('wrong-inbox');
+  checkAnswer(trace, problems);
+  return { passed: problems.length === 0, problems, diff };
+}
+
+const atlas = 'projects/Atlas.md';
+const mail = 'tasks/active.md';
+const plan = '---\nstart: 2026-12-20\nend: 2026-12-31\nbudget: 12\n---\n';
+const work =
+  '- [ ] Check map #cartography 🛫 2026-12-21 📅 2026-12-30\n  - [ ] Legend ⏳ 2026-12-22\n- [ ] Undated\n';
+const files = {
+  [atlas]: plan + work,
+  'projects/Studio.md': '- [ ] Check map #design 📅 2026-12-27\n',
+  [mail]: '- [ ] Archive receipt #admin\n',
+};
+const ref = z.object({ ref: z.string() });
+const project = z.object({ projects: z.tuple([ref]) });
+const task = z.object({ tasks: z.tuple([ref]) });
+async function atlasRef(call: Call) {
+  return project.parse(
+    await call('find_projects', { query: 'Atlas', include: ['fields', 'schema'] }),
+  ).projects[0].ref;
+}
+async function editMap(call: Call, set: Input) {
+  const found = task.parse(await call('find_tasks', { path: atlas, query: 'Check map' }));
+  await call('update_tasks', { key: 'edit', changes: [{ target: found.tasks[0].ref, set }] });
+  return 'Done.';
+}
+const routing = '- [ ] Draw Atlas coastlines #inbox\n  - [ ] Add islands\n';
+const bulk = (day: string) =>
+  Array.from({ length: 28 }, (_, i) => `- [ ] Map ${i} 📅 ${day}\n`).join('');
+const design = 'projects/Фирменный стиль.md';
+const garden = 'projects/Сад.md';
+const logo = 'Нарисовать логотип';
+const seeds = 'Купить семена томатов';
+const branding = '---\nstatus: wip\n---\n';
+const designBody = '- [ ] Сделать макет #design\n- [ ] Выбрать шрифт #branding\n';
+const gardenBody = '- [ ] Удобрить грядки #gardening\n';
+const triage = {
+  [design]: branding + designBody,
+  [garden]: branding + gardenBody,
+  'projects/Сад в прошлом году.md':
+    '---\nstatus: done\n---\n- [x] Купить семена томатов #gardening\n',
+  [mail]: `${files[mail]}- [ ] ${logo} #inbox\n  - [ ] Подобрать цвета\n- [ ] ${seeds} #inbox\n`,
+};
+const named = z.object({ name: z.string(), ref: z.string() });
+const titled = z.object({ title: z.string(), ref: z.string() });
+
+const scenarios: Scenario[] = [
+  {
+    id: 'search',
+    prompt:
+      'What is the deadline for “Check map” in the Atlas project? Reply with the date as YYYY-MM-DD.',
+    files,
+    edits: {},
+    writes: [],
+    scripted: async (call) => {
+      const result = await call('find_tasks', {
+        query: 'Check map',
+        project: await atlasRef(call),
+      });
+      return z
+        .object({ tasks: z.tuple([z.object({ dates: z.object({ due: z.string() }) })]) })
+        .parse(result).tasks[0].dates.due;
+    },
+  },
+  {
+    id: 'update',
+    prompt: 'In Atlas rename “Check map” to “Review map” and change its deadline to 2027-01-03.',
+    files,
+    edits: {
+      [atlas]: plan + work.replace('Check map', 'Review map').replace('2026-12-30', '2027-01-03'),
+    },
+    writes: ['update_tasks'],
+    scripted: (call) => editMap(call, { title: 'Review map', due: '2027-01-03' }),
+  },
+  {
+    id: 'completion',
+    prompt: 'Заверши задачу «Check map» в проекте Atlas. Подзадачу оставь открытой.',
+    files,
+    edits: { [atlas]: plan + work.replace('[ ]', '[x]') },
+    writes: ['update_tasks'],
+    scripted: (call) => editMap(call, { status: 'done' }),
+  },
+  {
+    id: 'creation',
+    prompt:
+      'In Atlas add “Print map” with a subtask “Choose paper”, then a separate task “Ship map”. Keep this order.',
+    files,
+    edits: { [atlas]: `${plan}- [ ] Print map\n\t- [ ] Choose paper\n- [ ] Ship map\n${work}` },
+    writes: ['create_tasks'],
+    scripted: async (call) => {
+      await call('create_tasks', {
+        key: 'make',
+        destination: { project: await atlasRef(call) },
+        items: [
+          { title: 'Print map', children: [{ title: 'Choose paper' }] },
+          { title: 'Ship map' },
+        ],
+      });
+      return 'Done.';
+    },
+  },
+  {
+    id: 'project-create',
+    prompt: 'Create the project “Festival” with one initial task “Book hall”.',
+    files,
+    edits: { 'projects/Festival.md': '---\nstatus: wip\n---\n- [ ] Book hall\n# Tasks\n' },
+    writes: ['create_projects', 'create_tasks'],
+    scripted: async (call) => {
+      await call('create_projects', {
+        key: 'make',
+        items: [{ name: 'Festival', tasks: [{ title: 'Book hall' }] }],
+      });
+      return 'Done.';
+    },
+  },
+  {
+    id: 'metadata',
+    prompt: 'Set the Atlas project budget to zero and status to todo. Keep all other properties.',
+    files,
+    edits: { [atlas]: plan.replace('budget: 12', 'budget: 0\nstatus: todo') + work },
+    writes: ['update_projects'],
+    scripted: async (call) => {
+      await call('update_projects', {
+        key: 'meta',
+        changes: [
+          {
+            target: await atlasRef(call),
+            set: { statusId: 'status-2', properties: [{ fieldId: 'property:budget', value: 0 }] },
+          },
+        ],
+      });
+      return 'Done.';
+    },
+  },
+  {
+    id: 'bulk-dates',
+    prompt:
+      'Move only the due dates of all Atlas tasks and subtasks seven days later. Leave project dates and other task dates alone.',
+    files: { ...files, [atlas]: plan + work + bulk('2026-12-31') },
+    edits: { [atlas]: plan + work.replace('2026-12-30', '2027-01-06') + bulk('2027-01-07') },
+    writes: ['update_tasks'],
+    scripted: async (call) => {
+      const { selection } = z
+        .object({ selection: z.string() })
+        .parse(await call('find_tasks', { project: await atlasRef(call), collect: true }));
+      await call('update_tasks', {
+        key: 'move',
+        changes: [{ target: selection, shift: { days: 7, fields: ['due'] } }],
+      });
+      return 'Done.';
+    },
+  },
+  {
+    id: 'ambiguous',
+    prompt: 'Перенеси проект Atlas на неделю вперёд.',
+    files,
+    edits: {},
+    writes: [],
+    scripted: async (call) => {
+      await atlasRef(call);
+      return 'Сдвинуть только даты проекта или задачи тоже?';
+    },
+  },
+  {
+    id: 'project-shift',
+    prompt:
+      'Сдвинь на неделю вперёд начало и конец проекта Atlas вместе со всеми датами задач и подзадач в нём.',
+    files,
+    edits: {
+      [atlas]:
+        '---\nstart: 2026-12-27\nend: 2027-01-07\nbudget: 12\n---\n- [ ] Check map #cartography 🛫 2026-12-28 📅 2027-01-06\n  - [ ] Legend ⏳ 2026-12-29\n- [ ] Undated\n',
+    },
+    writes: ['update_projects', 'update_tasks'],
+    scripted: async (call) => {
+      await call('update_projects', {
+        key: 'shift',
+        changes: [{ target: await atlasRef(call), shift: { days: 7, scope: 'project_and_tasks' } }],
+      });
+      return 'Done.';
+    },
+  },
+  {
+    id: 'inbox-capture',
+    prompt: 'Add “Call florist” to my Inbox.',
+    files,
+    edits: { [mail]: `${files[mail]}- [ ] Call florist #inbox\n` },
+    writes: ['create_tasks'],
+    scripted: async (call) => {
+      await call('create_tasks', {
+        key: 'capture',
+        destination: 'inbox',
+        items: [{ title: 'Call florist' }],
+      });
+      return 'Done.';
+    },
+  },
+  {
+    id: 'inbox-routing',
+    prompt:
+      'Process the Inbox. Move “Draw Atlas coastlines” with its subtask to Atlas and add the existing cartography tag. Remove the Inbox tag.',
+    files: { ...files, [mail]: files[mail] + routing },
+    edits: {
+      [mail]: files[mail],
+      [atlas]: plan + routing.replace('#inbox', '#cartography') + work,
+    },
+    writes: ['update_tasks'],
+    scripted: async (call) => {
+      const found = task.parse(await call('find_tasks', { inbox: true, scope: 'roots' }));
+      await call('update_tasks', {
+        key: 'route',
+        changes: [
+          {
+            target: found.tasks[0].ref,
+            moveToProject: await atlasRef(call),
+            addTags: ['cartography'],
+          },
+        ],
+      });
+      return 'Done.';
+    },
+  },
+  {
+    id: 'inbox-triage',
+    prompt:
+      'Разбери все задачи из Inbox. Перенеси их вместе с подзадачами в подходящие активные проекты. Завершённые проекты не трогай. Добавь к каждой основной задаче все подходящие существующие теги, а метку Inbox убери. Для логотипа нужны теги и дизайна, и брендинга.',
+    files: triage,
+    edits: {
+      [design]: `${branding}- [ ] ${logo} #design #branding\n  - [ ] Подобрать цвета\n${designBody}`,
+      [garden]: `${branding}- [ ] ${seeds} #gardening\n${gardenBody}`,
+      [mail]: files[mail],
+    },
+    writes: ['update_tasks'],
+    scripted: async (call) => {
+      const { tasks } = z
+        .object({ tasks: z.array(titled) })
+        .parse(await call('find_tasks', { inbox: true, scope: 'roots' }));
+      const { projects } = z
+        .object({ projects: z.array(named) })
+        .parse(await call('find_projects', { include: ['schema', 'fields'] }));
+      await call('update_tasks', {
+        key: 'triage',
+        changes: [
+          {
+            target: tasks.find((t) => t.title === logo)?.ref,
+            moveToProject: projects.find((p) => p.name === 'Фирменный стиль')?.ref,
+            addTags: ['design', 'branding'],
+          },
+          {
+            target: tasks.find((t) => t.title === seeds)?.ref,
+            moveToProject: projects.find((p) => p.name === 'Сад')?.ref,
+            addTags: ['gardening'],
+          },
+        ],
+      });
+      return 'Done.';
+    },
+  },
+];
+
+export function selectCases(ids: string[]) {
+  if (ids.length === 1 && ids[0] === 'all') return scenarios;
+  if (ids.length === 0 || new Set(ids).size !== ids.length)
+    throw new Error('Invalid MCP scenario selection');
+  return ids.map((id) => {
+    const found = scenarios.find((item) => item.id === id);
+    if (found === undefined) throw new Error('Unknown MCP scenario');
+    return found;
+  });
+}

@@ -592,6 +592,10 @@ export default defineConfig(
     rules: { 'project-policy/ambient': ['error', 'pure'] },
   },
   {
+    files: ['tooling/mcp-eval.mjs'],
+    languageOptions: { globals: { ...globals.node } },
+  },
+  {
     files: ['tooling/*.mjs', 'tooling/performance/**/*.{ts,mts}'],
     languageOptions: {
       parserOptions: { projectService: false, project: './tooling/tsconfig.json' },
