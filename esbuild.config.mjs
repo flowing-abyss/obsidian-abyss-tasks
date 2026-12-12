@@ -11,6 +11,8 @@ import { embeddedWorkers, workerSourceModule } from './tooling/embeddedWorkers.m
 const { mainJsBudgetBytes: MAIN_JS_BUDGET_BYTES } = JSON.parse(
   readFileSync('package.json', 'utf8'),
 ).release;
+const mcpEntry = fileURLToPath(import.meta.resolve('@modelcontextprotocol/server'));
+const mcpRequire = createRequire(mcpEntry);
 const chartsEntry = fileURLToPath(import.meta.resolve('@tanstack/charts'));
 const chartsRequire = createRequire(chartsEntry);
 const arrayRequire = createRequire(chartsRequire.resolve('d3-array'));
@@ -90,6 +92,13 @@ const thirdPartyNotices = combineNotices([
     providerUtilsRequire.resolve('@workflow/serde'),
     'LICENSE.md',
   ),
+  dependencyNotice('@modelcontextprotocol/server', mcpEntry, 'LICENSE'),
+  dependencyNotice(
+    '@modelcontextprotocol/core',
+    mcpRequire.resolve('@modelcontextprotocol/core'),
+    'LICENSE',
+  ),
+  dependencyNotice('@opentelemetry/api', mcpRequire.resolve('@opentelemetry/api'), 'LICENSE'),
 ]);
 if (thirdPartyNotices.length === 0 || thirdPartyNotices.includes('*/')) {
   throw new Error('Third-party notices must be nonempty and safe to embed in a JavaScript comment');

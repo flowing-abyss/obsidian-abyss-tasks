@@ -21,6 +21,31 @@ export interface StorageAuthorization {
 // transactions. This adds the raw settings port and resolves the actual APIs.
 export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
   {
+    file: 'src/mcp/settings.ts',
+    owner: 'McpService.persist',
+    api: 'App.saveLocalStorage',
+    reason: 'Saves only the per-vault, device-local MCP listener preferences without credentials.',
+  },
+  {
+    file: 'src/mcp/settings.ts',
+    owner: 'McpService.storeHistory',
+    api: 'App.saveLocalStorage',
+    reason:
+      'Stores bounded MCP request digests and receipt counters to prevent blind replay on reload.',
+  },
+  {
+    file: 'src/mcp/settings.ts',
+    owner: 'McpService.issue',
+    api: 'SecretStorage.setSecret',
+    reason: 'Issues and rotates only the vault MCP bearer credential.',
+  },
+  {
+    file: 'src/mcp/settings.ts',
+    owner: 'McpService.readToken',
+    api: 'SecretStorage.getSecret',
+    reason: 'Loads only the vault MCP bearer credential when authorization is enabled.',
+  },
+  {
     file: 'src/rules/ObsidianRuleStorage.ts',
     owner: 'ObsidianRuleStorage.replace',
     api: 'DataAdapter.write',

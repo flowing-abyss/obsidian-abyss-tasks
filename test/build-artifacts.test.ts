@@ -357,6 +357,9 @@ describe('production JavaScript artifact', () => {
   });
   it('ships the exact installed license texts for the approved runtime inventory', () => {
     for (const file of [
+      'node_modules/@modelcontextprotocol/server/LICENSE',
+      'node_modules/.pnpm/@modelcontextprotocol+core@2.5.0/node_modules/@modelcontextprotocol/core/LICENSE',
+      'node_modules/.pnpm/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/LICENSE',
       'node_modules/@tanstack/charts/LICENSE',
       'node_modules/.pnpm/d3-array@3.2.4/node_modules/d3-array/LICENSE',
       'node_modules/.pnpm/d3-scale@4.0.2/node_modules/d3-scale/LICENSE',
@@ -413,6 +416,9 @@ describe('production JavaScript artifact', () => {
       'zod@4.6.7',
       'eventsource-parser@3.1.1',
       '@workflow/serde@4.1.0',
+      '@modelcontextprotocol/server@2.5.0',
+      '@modelcontextprotocol/core@2.5.0',
+      '@opentelemetry/api@1.9.1',
     ]);
     const rewrittenProviders = [
       ...code.matchAll(

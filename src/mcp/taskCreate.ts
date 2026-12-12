@@ -38,14 +38,14 @@ export function fields(input: NonNullable<TaskChange['set']>): TaskPatchV1 {
   return patch;
 }
 
-function tree(item: CreateInput['items'][number]): TaskCreateTreeV1 {
+export function creationTree(item: CreateInput['items'][number]): TaskCreateTreeV1 {
   const { title, description, tags, comments, children } = item;
   const node = {
     markdownTitle: title,
     initial: { ...fields(item), ...(tags != null ? { tags: { add: tags } } : {}) },
     ...(description != null ? { description } : {}),
     ...(comments != null ? { comments: comments.map((text) => ({ text })) } : {}),
-    ...(children != null ? { children: children.map(tree) } : {}),
+    ...(children != null ? { children: children.map(creationTree) } : {}),
   };
   if (!validProjectTask(node))
     fail('INVALID_ARGUMENT', 'Check the task title, recurrence, dates, description and comments.');
@@ -154,7 +154,7 @@ export async function createTasks(ctx: McpContext, input: CreateInput): Promise<
     (input.destination !== undefined && 'inbox' in input.destination);
   const dest = await destination(ctx, input.destination);
   checked(await available(ctx.api.tasks.creationPolicy)({ signal: ctx.signal }));
-  const pending = input.items.map((item) => ({ tree: tree(item), row: batch.add() }));
+  const pending = input.items.map((item) => ({ tree: creationTree(item), row: batch.add() }));
   const work = { pending, dest, inbox, first: true };
   try {
     while (pending.length > 0)

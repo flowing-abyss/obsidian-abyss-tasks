@@ -13,6 +13,7 @@ flowchart LR
   Index -->|snapshots| View[Panel or inspector]
   View -->|task command| Service[TaskApplicationService]
   Agent[Command mode] -->|versioned client| API[TaskApiProvider]
+  MCP[Local MCP] -->|versioned client| API
   API -->|task operations| Service
   Service -->|repository port| Repo[ObsidianTaskRepository]
   Repo -->|guarded write| Vault
@@ -356,6 +357,36 @@ Clients receive opaque targets and revisions. Targets can expire and must be res
 after a provider reload. Disposing the client releases subscriptions and pending reads. Source
 coverage matters. A lookup with incomplete coverage or more pages to read cannot establish absence.
 [API guide](API.md) · [External contract](api.d.ts) · [Identity tests](test/public-api-identity.test.ts)
+
+### Local MCP clients
+
+On desktop, [MCP settings](src/mcp/settings.ts) follow the provider controls in Command mode.
+The server is off by default. Enabling it binds a single [HTTP listener](src/mcp/http.ts) to
+`127.0.0.1` on the selected port. It accepts native clients with an exact Host and rejects browser
+origins. Without authorization, local processes can read and change tasks and projects. Optional
+Bearer authorization stores a generated key in Obsidian SecretStorage. Config copies for Codex
+and Claude Code include that key when enabled. Listener preferences and write fingerprints use
+vault-local device storage. Neither belongs to the synced settings or the API contract.
+
+[The official MCP server](src/mcp/server.ts) publishes seven tools and a task management skill.
+Each request gets a fresh protocol server. A shared client acquired through `getApi(1)` owns
+read references, including comment handles. Tasks and projects use the same public v1 capabilities
+as external consumers, including the restriction to static templates. The adapter checks the
+current project schema and resolves exact task targets before writing. A collected selection
+pins revisions across pages. Project shifts have an explicit scope. The server verifies identities
+again after editing project frontmatter and before changing any task dates.
+
+All MCP writers share [one FIFO](src/mcp/operations.ts). It orders complete operations across
+connections. A key and argument digest identify a logical write. Only counts and outcome codes
+for the last 64 writes can be replayed from memory. The device keeps up to 256 fingerprints
+with receipt counts and the last request ID. Settled entries expire after a day. Pending and
+unknown outcomes are retained to guard against duplicate writes. After a reload, a recognized repeat requires
+a read to reconcile the outcome. A partial write can leave earlier stages committed. The
+queue never rolls those back or automatically repeats an uncertain mutation. On shutdown the
+listener closes, pending work is cancelled and server-owned clients are released.
+
+[Protocol tests](test/mcp-server.test.ts) · [Queue tests](test/mcp-operations.test.ts) ·
+[Project tests](test/mcp-projects.test.ts) · [Task tests](test/mcp-tasks.test.ts)
 
 ### Add an operation to Command mode
 

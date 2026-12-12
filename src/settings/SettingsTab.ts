@@ -12,6 +12,7 @@ import type { ChatGptPlan } from '../ai/providers/ChatGptPlan';
 import type { ProviderModelCatalog } from '../ai/providers/ProviderModelCatalog';
 import type { ProviderSecrets } from '../ai/providers/ProviderSecrets';
 import { extractMarkdownBodyTags } from '../markdown/markdownTagRename';
+import type { McpService } from '../mcp/settings';
 import {
   ObsidianProjectProperties,
   type ProjectPropertyCatalog,
@@ -46,6 +47,7 @@ const IGNORED_SOURCE_DESCRIPTION =
   'Exclude note paths, tags, or frontmatter from all task views. Example: archive/ OR #private.';
 
 interface TaskCalendarPlugin extends Plugin {
+  mcp?: McpService | undefined;
   chatGptPlan?: ChatGptPlan;
   providerSecrets?: ProviderSecrets;
   providerModels?: ProviderModelCatalog;
@@ -360,6 +362,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
     });
     this.addSection_abyssPrivate(nextContainer, 'Command mode', 'sparkles', (body) => {
       this.#providers?.render(body);
+      this.plugin_abyssPrivate.mcp?.render(body);
     });
     this.addSection_abyssPrivate(nextContainer, 'Hotkeys', 'keyboard', (body) => {
       this.#shortcuts.render(body);

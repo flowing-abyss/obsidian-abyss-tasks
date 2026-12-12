@@ -1,0 +1,118 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import * as http from 'node:http';
+import { expect, it } from 'vitest';
+import * as z from 'zod/v4';
+import { listenMcp } from '../src/mcp/http';
+import { createAbyssMcp } from '../src/mcp/server';
+import { useRealMoment } from './helpers';
+import { mcpHarness } from './support/mcpHarness';
+
+useRealMoment();
+it('discovers the seven tools and skill over HTTP and uses the public API through two independent clients', async () => {
+  const { plugin, open } = await mcpHarness({ 'Tasks.md': '- [ ] Read #reading' });
+  let journal: unknown;
+  const handler = await createAbyssMcp(
+    open,
+    {
+      load: () => journal,
+      store: (x) => {
+        journal = x;
+      },
+    },
+    '1.0.0',
+  );
+  const server = await listenMcp(http, 0, {
+    secret: () => undefined,
+    handler: handler.fetch,
+    onError: (err) => {
+      throw err;
+    },
+  });
+  const clients = [
+    new Client({ name: 'one', version: '1' }),
+    new Client({ name: 'two', version: '1' }),
+  ] as const;
+  const [a, b] = clients;
+  try {
+    await Promise.all(
+      clients.map((c) => c.connect(new StreamableHTTPClientTransport(new URL(server.url)))),
+    );
+    const list = await a.listTools();
+    expect(list.tools.map((t) => t.name).sort((a, b) => a.localeCompare(b))).toEqual([
+      'create_projects',
+      'create_tasks',
+      'find_projects',
+      'find_tasks',
+      'get_tasks',
+      'update_projects',
+      'update_tasks',
+    ]);
+    expect(list.tools.every((t) => t.outputSchema?.['type'] === 'object')).toBe(true);
+    const skill = await a.readResource({ uri: 'skill://abyss-tasks/SKILL.md' });
+    expect(skill.contents[0]).toMatchObject({
+      text: expect.stringContaining('schemaOnly') as unknown,
+    });
+    const result = await b.callTool({ name: 'find_tasks', arguments: { path: 'Tasks.md' } });
+    expect(result.structuredContent).toMatchObject({
+      tasks: [{ title: expect.stringContaining('Read') as unknown }],
+    });
+    const [target] = z
+      .object({ tasks: z.array(z.object({ ref: z.string() })) })
+      .parse(result.structuredContent).tasks;
+    const edits = await Promise.all(
+      clients.map((client, i) =>
+        client.callTool({
+          name: 'update_tasks',
+          arguments: {
+            key: `rename-${String(i)}`,
+            changes: [{ target: target?.ref, set: { title: `Title ${String(i)}` } }],
+          },
+        }),
+      ),
+    );
+    expect(edits.filter((e) => e.isError !== true)).toHaveLength(1);
+    expect(edits.find((e) => e.isError === true)?.structuredContent).toMatchObject({
+      code: 'STALE_REF',
+    });
+    const create = {
+      name: 'create_projects',
+      arguments: { key: 'op-one', items: [{ name: 'One' }] },
+    };
+    const results = await Promise.all([a.callTool(create), b.callTool(create)]);
+    for (const r of results) expect(r.structuredContent).toMatchObject({ changed: 1 });
+    expect(
+      (await a.callTool({ name: 'find_projects', arguments: {} })).structuredContent,
+    ).toMatchObject({ projects: [{ name: 'One' }] });
+    const bad = await b.callTool({
+      name: 'create_projects',
+      arguments: { key: 'op-two', items: [{ name: 'No', statusId: 'bad' }] },
+    });
+    expect(bad).toMatchObject({
+      isError: true,
+      structuredContent: { code: 'INVALID_STATUS', allowed: expect.any(Array) as unknown },
+    });
+    const response = await globalThis.fetch(server.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-11-25',
+          clientInfo: { name: 'older', version: '1' },
+          capabilities: {},
+        },
+      }),
+    });
+    expect(await response.text()).toContain('abyss-tasks');
+  } finally {
+    await Promise.all(clients.map((c) => c.close()));
+    server.close();
+    await handler.close();
+    plugin.onunload();
+  }
+});
