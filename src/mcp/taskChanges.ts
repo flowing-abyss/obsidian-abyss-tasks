@@ -183,7 +183,7 @@ function comments(ctx: McpContext, dto: TaskDtoV1, change: TaskChange, edit: Edi
     operations.push({ type: 'update-comment', target: ref.target, text: editComment.text });
   }
 }
-export async function allowedCompletion(
+async function allowedCompletion(
   ctx: McpContext,
   dto: TaskDtoV1,
   selected: Set<string>,
