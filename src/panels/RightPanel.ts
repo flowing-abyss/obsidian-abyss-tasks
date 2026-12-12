@@ -8,7 +8,7 @@ import type { TaskDependencySearchProvider } from '../ui/TaskDependencySearchPro
 import { InspectorDependencies } from './right/InspectorDependencies';
 import { mountInspectorFieldVisibility } from './right/inspectorFieldVisibility';
 import { InspectorPlanningSurfaces } from './right/InspectorPlanningSurfaces';
-import { InspectorSections } from './right/InspectorSections';
+import { growCommentEditor, InspectorSections } from './right/InspectorSections';
 import type {
   AddDateField,
   InspectorTaskOwner,
@@ -1392,6 +1392,7 @@ export class RightPanel {
       return undefined;
     }
     edit.value = rebased.value;
+    if (rebased.kind === 'existing-comment') growCommentEditor(edit);
     edit.setSelectionRange(rebased.selectionStart, rebased.selectionEnd);
     return rebased.hadFocus ? edit : undefined;
   }

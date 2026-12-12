@@ -1133,6 +1133,13 @@ describe('RightPanel block editing', () => {
   ] as const)(
     'retains dirty $kind text, focus, and selection across a proven refresh',
     async (entry) => {
+      if (entry.kind === 'existing-comment') {
+        vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
+          this: HTMLTextAreaElement,
+        ) {
+          return this.value === 'local unsaved' ? 100 : 20;
+        });
+      }
       const initial = snapshot('old');
       const execute = vi.fn<TaskApplicationApi['execute']>();
       const { panel, state } = await panelWith(initial, execute);
@@ -1162,6 +1169,7 @@ describe('RightPanel block editing', () => {
       );
       expect(restored).not.toBeNull();
       expect(restored.value).toBe('local unsaved');
+      if (entry.kind === 'existing-comment') expect(restored.style.height).toBe('100px');
       expect(restored.selectionStart).toBe(3);
       expect(restored.selectionEnd).toBe(8);
       expect(activeDocument.activeElement).toBe(restored);
@@ -2775,6 +2783,27 @@ describe('multiline inspector comment and description editing', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     for (const cleanup of inspectorCleanups.splice(0)) cleanup();
+  });
+
+  it('fits the entire comment on direct edit from a collapsed preview and as it wraps', async () => {
+    const h = await inspectorHarness('- [ ] Owner\n  - 2026-07-13: first\n    second', 'Owner');
+    const text = expectDefined(h.el.querySelector<HTMLElement>('.abyss-comment-text'));
+    vi.spyOn(text, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 20));
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(60);
+    text.click();
+    const editor = expectDefined(
+      h.el.querySelector<HTMLTextAreaElement>('.abyss-comment-edit-input'),
+    );
+    expect(editor.value).toBe('first\nsecond');
+    expect(editor.style.height).toBe('60px');
+    height.mockReturnValue(100);
+    editor.value += '\nthird';
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(editor.style.height).toBe('100px');
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(h.el.querySelector('.abyss-comment-disclosure')?.getAttribute('aria-expanded')).toBe(
+      'false',
+    );
   });
 
   it('retains multiline disclosure through refresh and editing, restoring expanded text on cancel', async () => {

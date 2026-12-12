@@ -106,6 +106,29 @@ async function fixture(mobile = true) {
 }
 
 describe('mobile inspector field visibility', () => {
+  it('fits a comment that wraps onto more lines after the inspector narrows', async () => {
+    const native = nativeGeometry();
+    const h = await inspectorHarness('- [ ] Owner\n  - 2026-07-13: first\n    second', 'Owner');
+    expectDefined(h.el.querySelector<HTMLElement>('.abyss-comment-text')).click();
+    const field = expectDefined(
+      h.el.querySelector<HTMLTextAreaElement>('.abyss-comment-edit-input'),
+    );
+    const width = vi.spyOn(field, 'clientWidth', 'get').mockReturnValue(210);
+    vi.spyOn(field, 'clientHeight', 'get').mockReturnValue(40);
+    const height = vi.spyOn(field, 'scrollHeight', 'get').mockReturnValue(80);
+    native.resize();
+    expect(field.style.height).not.toBe('80px');
+    native.flush();
+    expect(field.style.height).toBe('80px');
+    expect(field.value).toBe('first\nsecond');
+    width.mockReturnValue(150);
+    height.mockReturnValue(120);
+    native.resize();
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    native.flush();
+    expect(field.style.height).toBe('80px');
+  });
+
   it('reveals a comment after the keyboard opens without changing its draft or focus', async () => {
     const h = await fixture();
     h.field.value = 'Unsubmitted comment';

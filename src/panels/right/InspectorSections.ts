@@ -109,14 +109,47 @@ function renderedHeight(element: HTMLElement | null): number {
   return height > 0 ? height : element.offsetHeight;
 }
 
-function replaceCommentText(row: HTMLElement): HTMLTextAreaElement {
+function replaceCommentText(row: HTMLElement, value: string): HTMLTextAreaElement {
   const text = row.querySelector<HTMLElement>('.abyss-comment-text');
   const height = renderedHeight(text);
   const textarea = row.createEl('textarea', { cls: 'abyss-comment-edit-input' });
+  textarea.value = value;
   text?.replaceWith(textarea);
   if (height > 0) textarea.setCssStyles({ height: `${height}px` });
   row.addClass('is-editing');
   return textarea;
+}
+
+export function growCommentEditor(textarea: HTMLElement): void {
+  const required = textarea.scrollHeight;
+  if (required > textarea.clientHeight) textarea.setCssStyles({ height: `${required}px` });
+}
+
+function fitCommentEditor(textarea: HTMLTextAreaElement, owner: Component): void {
+  // The preview may show only the first line. Fit the full source before selecting it.
+  const grow = (): void => {
+    growCommentEditor(textarea);
+  };
+  grow();
+  owner.registerDomEvent(textarea, 'input', grow);
+  const win = textarea.ownerDocument.defaultView;
+  if (win === null || typeof win.ResizeObserver !== 'function') return;
+  let frame: number | undefined;
+  let width = textarea.clientWidth;
+  const observer = new win.ResizeObserver(() => {
+    if (textarea.clientWidth === width) return;
+    width = textarea.clientWidth;
+    if (frame !== undefined) return;
+    frame = win.requestAnimationFrame(() => {
+      frame = undefined;
+      grow();
+    });
+  });
+  observer.observe(textarea);
+  owner.register(() => {
+    observer.disconnect();
+    if (frame !== undefined) win.cancelAnimationFrame(frame);
+  });
 }
 
 class AsyncEditLifecycle {
@@ -405,7 +438,9 @@ export class InspectorSections {
             sourcePath: rootTaskRef(task).filePath,
             isCurrent: () => el.isConnected && isCurrent(),
             onInsert: (links) => {
-              if (el.isConnected && isCurrent()) insertAtCaret(el, links);
+              if (!el.isConnected || !isCurrent()) return;
+              insertAtCaret(el, links);
+              if (el.hasClass('abyss-comment-edit-input')) growCommentEditor(el);
             },
           };
         },
@@ -1211,9 +1246,8 @@ export class InspectorSections {
       currentTask = next;
       currentComment = comment;
     };
-    const textarea = replaceCommentText(row);
+    const textarea = replaceCommentText(row, entry.comment.text);
     const lifecycle = new AsyncEditLifecycle();
-    textarea.value = entry.comment.text;
     const editorOwner = this.#editorOwner(
       textarea,
       this.#commentRows.find((entry) => entry.row === row)?.component,
@@ -1223,6 +1257,7 @@ export class InspectorSections {
       lifecycle.close();
       row.removeClass('is-editing');
     });
+    fitCommentEditor(textarea, editorOwner);
     this.#enablePaste(textarea, task, () => () => !lifecycle.isClosed(), editorOwner);
     this.#enableWikiLinks(textarea, task, editorOwner);
     const isCurrent = (): boolean => !lifecycle.isClosed() && textarea.isConnected;
