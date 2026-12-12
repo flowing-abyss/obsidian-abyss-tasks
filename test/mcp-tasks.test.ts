@@ -422,3 +422,159 @@ it.each([true, false])(
     expect(dispatched).toBe(1);
   },
 );
+
+it('keeps subtree search discovery-only when a root matches through a child', async () => {
+  const { ctx } = await setup('- [ ] Parent\n  - [ ] Needle\n');
+  const result = await findTasks(ctx, {
+    query: 'Needle',
+    matchScope: 'subtree',
+    scope: 'roots',
+    collect: true,
+  });
+  expect(result.tasks).toMatchObject([{ title: 'Parent' }]);
+  expect(result.selection).toBeUndefined();
+  expect(result).toMatchObject({ selectionComplete: false });
+});
+
+it('counts unchanged nodes in a mixed tag plan separately from changed children', async () => {
+  const { ctx, h } = await setup('- [ ] Parent #ops\n  - [ ] One #ops\n  - [ ] Two\n');
+  const target = expectDefined((await findTasks(ctx, { path: 'a.md', collect: true })).selection);
+  const changes = [{ target, addTags: ['ops'] }];
+  const preview = await updateTasks(ctx, { key: 'mixed', dryRun: true, changes });
+  const result = await updateTasks(ctx, { key: 'mixed', changes });
+  expect(result).toMatchObject({
+    changed: 1,
+    committed: 1,
+    noop: 2,
+    tasks: [
+      { state: 'noop', stages: [] },
+      { state: 'noop', stages: [] },
+      { state: 'changed', stages: ['content'] },
+    ],
+  });
+  expect(preview).toMatchObject({ planned: 1, noop: 2 });
+  expect(await h.read('a.md')).toBe('- [ ] Parent #ops\n  - [ ] One #ops\n  - [ ] Two #ops\n');
+});
+
+it('stops before deleting a parent that gained a comment after a child completed', async () => {
+  const { ctx, h } = await setup('- [ ] Parent 🏁 delete\n  - [ ] Child\n');
+  const base = ctx.api.tasks;
+  let inserted = false;
+  const wrapped: typeof base = {
+    ...base,
+    get: async (target, options) => {
+      const read = await base.get(target, options);
+      if (!inserted && read.ok && read.value.title === 'Child' && read.value.status === 'done') {
+        inserted = true;
+        const parent = expectDefined((await findTasks(ctx, { scope: 'roots' })).tasks[0]).ref;
+        const saved = await updateTasks(ctx, {
+          key: 'manual',
+          changes: [{ target: parent, addComment: 'Keep' }],
+        });
+        expect(saved).toMatchObject({ changed: 1 });
+      }
+      return read;
+    },
+  };
+  const client = new McpContext({ ...ctx.api, tasks: wrapped }, ctx.open, ctx.signal);
+  const target = expectDefined(
+    (await findTasks(client, { path: 'a.md', collect: true })).selection,
+  );
+  const result = await updateTasks(client, {
+    key: 'complete',
+    changes: [{ target, set: { status: 'done' } }],
+  });
+  expect(inserted).toBe(true);
+  expect(result).toMatchObject({
+    outcome: 'partial',
+    code: 'STALE_REF',
+    changed: 1,
+    notStarted: 1,
+  });
+  const body = await h.read('a.md');
+  expect(body).toContain('- [ ] Parent');
+  expect(body).toContain('- [x] Child');
+  expect(body).toContain('Keep');
+});
+
+it('continues a mixed sibling completion with unchanged comments and a deleting child', async () => {
+  const { ctx, h } = await setup(
+    '- [ ] Parent\n  - [ ] One\n    - 2026-08-01: Keep\n  - [ ] Two 🏁 delete\n  - [ ] Three\n',
+  );
+  const target = expectDefined(
+    (await findTasks(ctx, { scope: 'subtasks', collect: true })).selection,
+  );
+  const result = await updateTasks(ctx, {
+    key: 'siblings',
+    changes: [{ target, addTags: ['ops'], set: { status: 'done' } }],
+  });
+  expect(result).toMatchObject({ outcome: 'changed', changed: 3 });
+  const body = await h.read('a.md');
+  expect(body).toContain('- [x] One #ops');
+  expect(body).toContain('- [x] Three #ops');
+  expect(body).toContain('Keep');
+  expect(body).not.toContain('Two');
+});
+
+it('continues past a recurring sibling and leaves a new occurrence open', async () => {
+  const { ctx, h } = await setup(
+    '- [ ] Parent\n  - [ ] One #ops\n  - [ ] Repeat #ops 🔁 every day 📅 2026-12-30\n',
+  );
+  const target = expectDefined(
+    (await findTasks(ctx, { scope: 'subtasks', collect: true })).selection,
+  );
+  const result = await updateTasks(ctx, {
+    key: 'next',
+    changes: [{ target, addTags: ['ops'], set: { status: 'done' } }],
+  });
+  expect(result).toMatchObject({
+    outcome: 'changed',
+    changed: 2,
+    noop: 0,
+    tasks: [{ stages: ['status'] }, { stages: ['status'], next: { dates: { due: '2026-12-31' } } }],
+  });
+  const body = await h.read('a.md');
+  expect(body).toContain('- [x] One #ops');
+  expect(body).toContain('- [x] Repeat #ops');
+  expect(body).toContain('- [ ] Repeat #ops');
+});
+
+it('stops after a deleting child when an unselected sibling gains a description', async () => {
+  const { ctx, h } = await setup(
+    '- [ ] Parent\n  - [ ] First #batch\n  - [ ] Other\n  - [ ] Last #batch 🏁 delete\n',
+  );
+  const base = ctx.api.tasks;
+  const wrapped: typeof base = {
+    ...base,
+    complete: async (input, options) => {
+      const result = await base.complete(input, options);
+      if (result.ok && result.receipt.original.state === 'removed') {
+        const other = expectDefined((await findTasks(ctx, { query: 'Other' })).tasks[0]).ref;
+        const saved = await updateTasks(ctx, {
+          key: 'manual',
+          changes: [{ target: other, set: { description: 'Keep' } }],
+        });
+        expect(saved).toMatchObject({ changed: 1 });
+      }
+      return result;
+    },
+  };
+  const client = new McpContext({ ...ctx.api, tasks: wrapped }, ctx.open, ctx.signal);
+  const target = expectDefined(
+    (await findTasks(client, { tagsAll: ['batch'], collect: true })).selection,
+  );
+  const result = await updateTasks(client, {
+    key: 'complete',
+    changes: [{ target, set: { status: 'done' } }],
+  });
+  expect(result).toMatchObject({
+    outcome: 'partial',
+    code: 'STALE_REF',
+    changed: 1,
+    notStarted: 1,
+  });
+  const body = await h.read('a.md');
+  expect(body).toContain('- [ ] First');
+  expect(body).not.toContain('Last');
+  expect(body).toContain('Keep');
+});

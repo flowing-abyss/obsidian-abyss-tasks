@@ -10,6 +10,7 @@ import { checked, fail, McpFailure, type McpContext } from './context';
 import { changesFor, type Edit, type Work } from './taskChanges';
 import { available, currentProject, currentTask, readOccurrence, readTree } from './taskReads';
 import type { UpdateInput } from './taskSchemas';
+import { changedRows, continueTree, startTree } from './taskTree';
 import {
   Batch,
   commitPlan,
@@ -81,9 +82,9 @@ async function stage(
   batch: Batch,
   api: TasksApiV1,
   edits: Edit[],
-): Promise<{ plan: ContentPlanV1 | undefined; affected: Row[] }> {
+): Promise<{ plan: ContentPlanV1 | undefined; affected: Edit[] }> {
   let plan: ContentPlanV1 | undefined;
-  const affected: Row[] = [];
+  const affected: Edit[] = [];
   for (const edit of edits) {
     if (edit.operations.length === 0) continue;
     try {
@@ -92,7 +93,7 @@ async function stage(
       if (plan === undefined || !reachedLimit(error, edit)) throw error;
       break;
     }
-    affected.push(edit.row);
+    affected.push(edit);
   }
   return { plan, affected };
 }
@@ -107,13 +108,15 @@ async function editPlan(
   let { plan } = staged;
   if (plan === undefined) return;
   if (sameFile) plan = await refresh(batch.ctx, api, plan);
-  if (batch.dryRun) preview(plan, affected);
-  else if (plan.hasChanges === false)
-    affected.forEach((row) => {
-      row.state = 'noop';
-    });
-  else await commitPlan(batch, api, plan, { rows: affected, witnesses: edits.map((e) => e.row) });
-  for (const edit of edits) if (affected.includes(edit.row)) edit.operations = [];
+  const rows = changedRows(plan, affected);
+  if (batch.dryRun)
+    preview(
+      plan,
+      affected.map((edit) => edit.row),
+    );
+  else if (rows.length > 0)
+    await commitPlan(batch, api, plan, { rows, witnesses: edits.map((e) => e.row) });
+  for (const edit of affected) edit.operations = [];
 }
 async function content(batch: Batch, edits: Edit[], sameFile: boolean): Promise<void> {
   // Live comment handles are scoped to the reader and can start only that reader's edit.
@@ -214,7 +217,9 @@ async function moveTask(batch: Batch, work: Work, edit: Edit): Promise<void> {
   const { move, row } = edit;
   if (move == null) return;
   const { ctx } = batch;
-  const project = await currentProject(ctx.api, available(work.projects.get(move)));
+  const destination = available(work.projects.get(move));
+  row.destinationPath = destination.path;
+  const project = await currentProject(ctx.api, destination);
   const task = await currentTask(ctx.api, available(row.task));
   await batch.write<ProjectMutationReceiptV1>(
     [row],
@@ -251,27 +256,18 @@ async function moveTask(batch: Batch, work: Work, edit: Edit): Promise<void> {
   );
 }
 
-function sameOccurrence(dto: TaskDtoV1): string {
-  const { source, ...other } = dto;
-  return JSON.stringify([source.path, { ...other, revision: undefined }]);
-}
-async function continued(ctx: McpContext, dto: TaskDtoV1): Promise<TaskDtoV1> {
-  const current = checked(await readOccurrence(ctx.api, dto.target));
-  if (sameOccurrence(current) !== sameOccurrence(dto))
-    fail('STALE_REF', 'The next task changed during the operation.');
-  return current;
-}
 async function finishGroup(batch: Batch, work: Work, edits: Edit[]): Promise<void> {
-  const ordered = [...edits].sort(
-    (a, b) => available(b.row.task).source.line - available(a.row.task).source.line,
-  );
-  let changed = false;
+  const ordered = edits
+    .filter((edit) => edit.status !== undefined || edit.move !== undefined)
+    .sort((a, b) => available(b.row.task).source.line - available(a.row.task).source.line);
+  let tree = ordered.length > 1 ? await startTree(batch.ctx, ordered) : undefined;
+  let previous: Row | undefined;
   for (const edit of ordered) {
-    if (edit.status == null && edit.move == null) continue;
-    if (changed) edit.row.task = await continued(batch.ctx, available(edit.row.task));
+    if (tree !== undefined && previous !== undefined)
+      tree = await continueTree(batch.ctx, tree, previous, edit.row);
     await transition(batch, work, edit);
     await moveTask(batch, work, edit);
-    changed = true;
+    previous = edit.row;
   }
 }
 async function projectLink(batch: Batch, paths: Set<string>): Promise<void> {

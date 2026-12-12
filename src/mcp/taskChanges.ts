@@ -193,10 +193,10 @@ async function allowedCompletion(
   return nodes(tree).every((node) => selected.has(node.target));
 }
 
-async function rootTarget(
+export async function rootTarget(
   ctx: McpContext,
   dto: TaskDtoV1,
-  parents: Map<string, string>,
+  parents = new Map<string, string>(),
 ): Promise<string> {
   let current = dto;
   while (current.parentTarget != null) {

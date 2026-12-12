@@ -51,7 +51,12 @@ export const findTasksInput = z.strictObject({
     .min(1)
     .optional(),
   fields: z.enum(['title', 'body', 'all']).optional(),
-  matchScope: z.enum(['node', 'subtree']).optional(),
+  matchScope: z
+    .enum(['node', 'subtree'])
+    .describe(
+      'Use node for bulk updates. Subtree search can return parents through child matches and cannot create a selection.',
+    )
+    .optional(),
   scope: z.enum(['roots', 'subtasks', 'all']).optional(),
   authoredId: text.optional(),
   line: z.int().positive().describe('One-based line in path').optional(),

@@ -294,7 +294,13 @@ function collect(input: FindInput): boolean {
     [path, folder, project, inbox, statuses, tagsAll, dates].some((v) => v !== undefined) ||
     scope === 'roots' ||
     scope === 'subtasks';
-  return input.collect === true && structured && authoredId === undefined && line === undefined;
+  return (
+    input.collect === true &&
+    input.matchScope !== 'subtree' &&
+    structured &&
+    authoredId === undefined &&
+    line === undefined
+  );
 }
 async function rowsFor(ctx: McpContext, shown: TaskDtoV1[]): Promise<Compact[]> {
   const refs = new Map(shown.map((dto) => [dto.target, ctx.task(dto)]));

@@ -21,6 +21,7 @@ export interface Row {
   task?: TaskDtoV1;
   next?: TaskDtoV1;
   removed?: boolean;
+  destinationPath?: string;
   code?: string;
   state: 'planned' | 'changed' | 'skipped' | 'noop' | 'failed' | 'unknown';
   stages: string[];
@@ -41,6 +42,23 @@ export interface WriteResult extends Record<string, unknown> {
   changed: number;
   project?: string;
 }
+function moveEffects(receipt: Receipt | undefined, row: Row | undefined): Record<string, unknown> {
+  if (
+    row?.destinationPath === undefined ||
+    receipt === undefined ||
+    !('destinationCopy' in receipt)
+  )
+    return {};
+  const { destinationCopy, sourceRemoval } = receipt;
+  if (destinationCopy === 'committed' && sourceRemoval === 'unchanged') row.state = 'failed';
+  return {
+    destinationCopy,
+    sourceRemoval,
+    sourcePath: row.task?.source.path,
+    destinationPath: row.destinationPath,
+    possibleDuplicate: destinationCopy !== 'unchanged' && sourceRemoval !== 'committed',
+  };
+}
 function receiptFor<R extends Receipt>(result: Result<R>, rows: Row[], stage: string): R {
   if (result.ok) return result.receipt;
   for (const row of rows) {
@@ -51,17 +69,21 @@ function receiptFor<R extends Receipt>(result: Result<R>, rows: Row[], stage: st
   fail(result.error.code, result.error.message, {
     effects: result.effects,
     recovery: result.recovery,
+    ...moveEffects(result.receipt, rows[0]),
   });
 }
 
-function verifyRequest(r: Receipt, request: ProjectRequestV1, api: TasksApiV1): void {
+function verifyIdentity(r: Receipt, request: ProjectRequestV1, api: TasksApiV1): void {
   if (
     r.requestId !== request.requestId ||
     r.expiresAt !== request.expiresAt ||
-    r.providerEpoch !== api.info.providerEpoch ||
-    r.outcome === 'failed' ||
-    r.effects !== (r.outcome === 'noop' ? 'unchanged' : 'committed')
+    r.providerEpoch !== api.info.providerEpoch
   )
+    unverified();
+}
+
+function verifyRequest(r: Receipt): void {
+  if (r.outcome === 'failed' || r.effects !== (r.outcome === 'noop' ? 'unchanged' : 'committed'))
     unverified();
 }
 
@@ -134,8 +156,9 @@ export class Batch {
     };
     for (const row of rows) row.state = 'unknown';
     const result = await dispatch(send, request, signal);
+    if (result.receipt !== undefined) verifyIdentity(result.receipt, request, api);
     const r = receiptFor(result, rows, stage);
-    verifyRequest(r, request, api);
+    verifyRequest(r);
     if (r.effects === 'committed')
       rows.forEach((row) => {
         row.stages.push(stage);

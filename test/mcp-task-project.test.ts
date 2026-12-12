@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { checked } from '../src/mcp/context';
 import { createTasks, findTasks, updateTasks } from '../src/mcp/tasks';
 import { expectDefined, useRealMoment } from './helpers';
@@ -38,3 +38,52 @@ it('adds tasks to an exact project in order and moves an Inbox root with its tag
     plugin.onunload();
   }
 });
+
+it.each(['source changed', 'removal acknowledgement lost', 'copy acknowledgement lost'] as const)(
+  'reports both endpoints and a possible duplicate when a move fails (%s)',
+  async (race) => {
+    const path = 'projects/Atlas.md';
+    const original = '- [ ] Sort\n  - [ ] Child #keep\n';
+    const { ctx, app, plugin } = await mcpHarness({ [path]: '', 'source.md': original });
+    try {
+      const project = ctx.project(
+        expectDefined(checked(await expectDefined(ctx.api.projects).list()).items[0]),
+      );
+      const target = expectDefined(
+        (await findTasks(ctx, { scope: 'roots', path: 'source.md' })).tasks[0],
+      ).ref;
+      const process = app.vault.process.bind(app.vault);
+      vi.spyOn(app.vault, 'process').mockImplementation(async (file, edit) => {
+        if (file.path === 'source.md' && race === 'source changed')
+          await app.vault.modify(file, `${original}\n#external`);
+        const result = await process(file, edit);
+        if (
+          (file.path === path && race === 'copy acknowledgement lost') ||
+          (file.path === 'source.md' && race === 'removal acknowledgement lost')
+        )
+          throw new Error('Acknowledgement lost');
+        return result;
+      });
+      const result = await updateTasks(ctx, {
+        key: 'partial',
+        changes: [{ target, moveToProject: project }],
+      });
+      expect(result).toMatchObject({
+        outcome: race === 'source changed' ? 'partial' : 'unknown',
+        effects: race === 'copy acknowledgement lost' ? 'unknown' : 'partial',
+        recovery: 'reconcile',
+        destinationCopy: race === 'copy acknowledgement lost' ? 'unknown' : 'committed',
+        sourceRemoval: race === 'removal acknowledgement lost' ? 'unknown' : 'unchanged',
+        possibleDuplicate: true,
+        sourcePath: 'source.md',
+        destinationPath: path,
+      });
+      expect(await app.vault.adapter.read(path)).toContain('Sort');
+      expect((await app.vault.adapter.read('source.md')).includes('Sort')).toBe(
+        race !== 'removal acknowledgement lost',
+      );
+    } finally {
+      plugin.onunload();
+    }
+  },
+);
