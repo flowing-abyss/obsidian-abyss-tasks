@@ -1985,6 +1985,7 @@ it('shares one lazy command owner and persists input in scoped JSON outside sett
   let raw: unknown = null;
   const written: string[] = [];
   vi.spyOn(plugin.app, 'loadLocalStorage').mockImplementation((key) => {
+    if (key === 'abyss-tasks-mcp') return null;
     expect(key).toBe('abyss-tasks:command-sessions:v1');
     return structuredClone(raw);
   });
@@ -2228,7 +2229,12 @@ it.each(['before', 'after'] as const)(
         snapshot,
       })),
     };
-    vi.spyOn(first.app, 'loadLocalStorage').mockImplementation(() => structuredClone(legacy));
+    const readLegacy = (key: string): unknown => {
+      if (key === 'abyss-tasks-mcp') return null;
+      expect(key).toBe('abyss-tasks:command-sessions:v1');
+      return structuredClone(legacy);
+    };
+    vi.spyOn(first.app, 'loadLocalStorage').mockImplementation(readLegacy);
     const clear = vi.spyOn(first.app, 'saveLocalStorage').mockImplementation((_key, value) => {
       legacy = value;
     });
@@ -2253,7 +2259,7 @@ it.each(['before', 'after'] as const)(
     first.onunload();
     const next = makePlugin() as unknown as TaskCalendarPlugin;
     Object.assign(next.app.vault, { adapter: first.app.vault.adapter });
-    vi.spyOn(next.app, 'loadLocalStorage').mockImplementation(() => structuredClone(legacy));
+    vi.spyOn(next.app, 'loadLocalStorage').mockImplementation(readLegacy);
     vi.spyOn(next.app, 'saveLocalStorage').mockImplementation((key, value) => {
       first.app.saveLocalStorage(key, value);
     });
