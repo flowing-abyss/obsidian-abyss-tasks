@@ -140,7 +140,7 @@ async function transition(batch: Batch, work: Work, edit: Edit): Promise<void> {
   let subtree: string[] = [];
   if (status.status === 'done' && task.onCompletion === 'delete') {
     subtree = nodes(await readTree(ctx, task)).map((n) => n.target);
-    if (subtree.some((target) => !work.selected.has(target)))
+    if (subtree.some((target) => !work.completions.has(target)))
       fail(
         'WOULD_REMOVE_UNSELECTED_CHILDREN',
         'Completing this task could remove a new descendant.',

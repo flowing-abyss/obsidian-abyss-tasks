@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { checked, McpContext } from '../src/mcp/context';
 import { McpOperations } from '../src/mcp/operations';
 import { createProjects, findProjects, updateProjects } from '../src/mcp/projects';
+import { findTasks } from '../src/mcp/tasks';
 import { expectDefined, useRealMoment } from './helpers';
 import { mcpHarness } from './support/mcpHarness';
 
@@ -164,6 +165,78 @@ it('keeps committed effects and recovery on failed receipts and never adds depen
       effects: 'committed',
       recovery: 'reconcile',
     });
+  } finally {
+    plugin.onunload();
+  }
+});
+
+it.each([
+  { description: '' },
+  { properties: [{ fieldId: 'property:labels', value: [] }] },
+  { properties: [{ fieldId: 'property:labels', value: ['valid', ''] }] },
+])('rejects empty project values %j before creating any project', async (meta) => {
+  const { plugin, ctx } = await mcpHarness({});
+  try {
+    plugin.settings.projects.propertyDefinitions = { 'property:labels': { type: 'list' } };
+    await plugin.saveSettings();
+    const items = [{ name: 'One' }, { name: 'Two', ...meta }];
+    for (const dryRun of [false, true]) {
+      await expect(createProjects(ctx, { key: 'empty', items, dryRun })).rejects.toMatchObject({
+        code: 'INVALID_FIELD',
+        message: expect.stringContaining('null') as unknown,
+      });
+      expect(checked(await expectDefined(ctx.api.projects).list()).items).toHaveLength(0);
+    }
+  } finally {
+    plugin.onunload();
+  }
+});
+
+it('rechecks project task selection membership after an Inbox settings change', async () => {
+  const path = 'projects/Atlas.md';
+  const original = '---\nstart: 2026-01-01\n---\n- [ ] Sort #inbox 📅 2026-01-04\n';
+  const { plugin, ctx, app } = await mcpHarness({ [path]: original });
+  try {
+    Object.assign(plugin.settings.inbox, { mode: 'tag', tag: '#inbox' });
+    await plugin.saveSettings();
+    const target = ctx.project(
+      expectDefined(checked(await expectDefined(ctx.api.projects).list()).items[0]),
+    );
+    const taskSelection = expectDefined(
+      (await findTasks(ctx, { project: target, inbox: true, collect: true })).selection,
+    );
+    plugin.settings.inbox.tag = '#later';
+    await plugin.saveSettings();
+    const changes = [
+      { target, shift: { days: 7, scope: 'project_and_tasks' as const, taskSelection } },
+    ];
+    for (const dryRun of [false, true]) {
+      await expect(updateProjects(ctx, { key: 'inbox', changes, dryRun })).rejects.toMatchObject({
+        code: 'STALE_REF',
+      });
+      expect(await app.vault.adapter.read(path)).toBe(original);
+    }
+  } finally {
+    plugin.onunload();
+  }
+});
+
+it('preflights the final task date range before shifting project dates', async () => {
+  const path = 'projects/Atlas.md';
+  const original =
+    '---\nstart: 2026-12-01\n---\n- [ ] Root\n  - [ ] Invalid 🛫 2026-12-20 📅 2026-12-15\n';
+  const { plugin, ctx, app } = await mcpHarness({ [path]: original });
+  try {
+    const target = ctx.project(
+      expectDefined(checked(await expectDefined(ctx.api.projects).list()).items[0]),
+    );
+    const changes = [{ target, shift: { days: 7, scope: 'project_and_tasks' as const } }];
+    for (const dryRun of [false, true]) {
+      await expect(updateProjects(ctx, { key: 'dates', changes, dryRun })).rejects.toMatchObject({
+        code: 'INVALID_DATE',
+      });
+      expect(await app.vault.adapter.read(path)).toBe(original);
+    }
   } finally {
     plugin.onunload();
   }

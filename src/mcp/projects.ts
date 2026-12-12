@@ -16,7 +16,10 @@ import {
 import { fieldCompatible } from '../projects/projectMetadataPolicy';
 import { checked, fail, McpFailure, randomKey, type McpContext } from './context';
 import { freshProject, projects, summary } from './projectReads';
+import { plannedFields } from './taskChanges';
 import { creationTree } from './taskCreate';
+import { verifiedTargets } from './taskReads';
+import type { TaskChange } from './taskSchemas';
 import { createTasks, projectTasks, taskItemSchema, updateTasks } from './tasks';
 export { findProjects, findProjectsInput } from './projectReads';
 
@@ -100,11 +103,13 @@ function checkStatus(schema: ProjectSchemaV1, meta: Meta): void {
 }
 function invalidValue(value: unknown, limits: Limits): boolean {
   const invalid = (v: unknown): boolean =>
-    typeof v === 'string' && (v.length > limits.maxTextLength || /[\n\r\0]/u.test(v));
+    typeof v === 'string' &&
+    (v.length === 0 || v.length > limits.maxTextLength || /[\n\r\0]/u.test(v));
 
   return (
     invalid(value) ||
-    (Array.isArray(value) && (value.length > limits.maxValuesPerField || value.some(invalid)))
+    (Array.isArray(value) &&
+      (value.length === 0 || value.length > limits.maxValuesPerField || value.some(invalid)))
   );
 }
 function checkFields(
@@ -122,11 +127,15 @@ function checkFields(
       (value !== null && !fieldCompatible(field, value)) ||
       invalidValue(value, limits)
     )
-      fail('INVALID_FIELD', 'Use each writable field once with a value of its configured type.', {
-        field: fieldId,
-        expected: field,
-        allowed: schema.fields.filter((f) => f.writable).map((f) => f.id),
-      });
+      fail(
+        'INVALID_FIELD',
+        'Use each writable field once with a nonempty value of its configured type. Use null to clear a field.',
+        {
+          field: fieldId,
+          expected: field,
+          allowed: schema.fields.filter((f) => f.writable).map((f) => f.id),
+        },
+      );
     seen.add(fieldId);
   }
 }
@@ -294,7 +303,7 @@ async function relatedTasks(
     changes: [
       {
         target: ctx.selection(verified),
-        shift: { days: move.days, fields: ['start', 'scheduled', 'due'] },
+        shift: taskShift(move.days),
       },
     ],
   });
@@ -408,6 +417,9 @@ export async function updateProjects(
   }
   return run(ctx, schema, plans, input);
 }
+function taskShift(days: number): NonNullable<TaskChange['shift']> {
+  return { days, fields: ['start', 'scheduled', 'due'] };
+}
 async function prepareMove(
   ctx: McpContext,
   project: ProjectDtoV1,
@@ -415,13 +427,16 @@ async function prepareMove(
 ): Promise<NonNullable<Plan['move']>> {
   const full = await projectTasks(ctx, project);
   const snapshots = new Map(full.map((t) => [t.target, t]));
-  const tasks = shift.taskSelection !== undefined ? [...ctx.targets(shift.taskSelection)] : full;
+  const tasks =
+    shift.taskSelection !== undefined
+      ? [...(await verifiedTargets(ctx, shift.taskSelection))]
+      : full;
+  const change = { shift: taskShift(shift.days) };
   for (const task of tasks) {
     const current = snapshots.get(task.target);
     if (current?.revision !== task.revision)
       fail('STALE_TASK', 'Choose only current tasks in this project.');
-    for (const value of [task.dates.start, task.dates.scheduled, task.dates.due])
-      if (value !== undefined) shifted(value, shift.days);
+    plannedFields(task, change);
   }
   return { days: shift.days, tasks };
 }

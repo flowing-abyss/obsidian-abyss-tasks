@@ -39,7 +39,7 @@ export interface Edit {
 }
 export interface Work {
   groups: Edit[][];
-  selected: Set<string>;
+  completions: Set<string>;
   projects: Map<string, ProjectSummaryV1>;
 }
 
@@ -108,7 +108,10 @@ function titleWithLinks(before: string, title: string): string {
     .filter((raw) => !retained.includes(raw));
   return [retained, ...links].join(' ');
 }
-function planned(dto: TaskDtoV1, change: TaskChange): NonNullable<TaskChange['set']> {
+export function plannedFields(
+  dto: TaskDtoV1,
+  change: Pick<TaskChange, 'set' | 'shift'>,
+): NonNullable<TaskChange['set']> {
   const set = { ...change.set };
   for (const field of change.shift?.fields ?? []) {
     if (set[field] !== undefined) conflict(field);
@@ -120,14 +123,17 @@ function planned(dto: TaskDtoV1, change: TaskChange): NonNullable<TaskChange['se
       set[field] = value;
     }
   }
+  checkDates(dto, set);
   return set;
 }
-function patchFor(dto: TaskDtoV1, change: TaskChange): TaskPatchV1 {
-  const set = planned(dto, change);
+function checkDates(dto: TaskDtoV1, set: NonNullable<TaskChange['set']>): void {
   const start = set.start === undefined ? dto.dates.start : set.start;
   const due = set.due === undefined ? dto.dates.due : set.due;
   if (start != null && due != null && start > due)
     fail('INVALID_DATE', 'The task cannot start after its due date.', { field: 'due' });
+}
+function patchFor(dto: TaskDtoV1, change: TaskChange): TaskPatchV1 {
+  const set = plannedFields(dto, change);
   if (set.recurrence != null && parseRecurrenceRule(set.recurrence).type === 'invalid')
     fail('INVALID_ARGUMENT', 'Use a supported English recurrence rule.', { field: 'recurrence' });
   return {
@@ -186,11 +192,11 @@ function comments(ctx: McpContext, dto: TaskDtoV1, change: TaskChange, edit: Edi
 async function allowedCompletion(
   ctx: McpContext,
   dto: TaskDtoV1,
-  selected: Set<string>,
+  completions: Set<string>,
 ): Promise<boolean> {
   if (dto.onCompletion !== 'delete') return true;
   const tree = await readTree(ctx, dto);
-  return nodes(tree).every((node) => selected.has(node.target));
+  return nodes(tree).every((node) => completions.has(node.target));
 }
 
 export async function rootTarget(
@@ -240,7 +246,8 @@ async function blocked(batch: Batch, work: Work, edit: Edit, change: TaskChange)
   if (
     status?.status === 'done' &&
     dto.onCompletion === 'delete' &&
-    (change.addChildren !== undefined || !(await allowedCompletion(batch.ctx, dto, work.selected)))
+    (change.addChildren !== undefined ||
+      !(await allowedCompletion(batch.ctx, dto, work.completions)))
   ) {
     row.state = 'skipped';
     row.code = 'WOULD_REMOVE_UNSELECTED_CHILDREN';
@@ -270,15 +277,24 @@ function source(group: Edit[]): TaskDtoV1['source'] {
 export async function changesFor(batch: Batch, input: UpdateInput): Promise<Work> {
   const ctx = batch.ctx;
   const targets = await expand(ctx, input);
-  const work: Work = { groups: [], selected: new Set(targets.keys()), projects: new Map() };
   const groups = new Map<string, Edit[]>();
   const catalog = checked(await ctx.api.tasks.statuses({ signal: ctx.signal }));
+  // Resolve completion intent before filtering no-ops or checking a deleting parent.
+  const changes = [...targets.values()].map(({ dto, change }) => ({
+    dto,
+    change,
+    status: statusFor(change.set, catalog),
+  }));
+  const completions = new Set(
+    changes.filter(({ status }) => status?.status === 'done').map(({ dto }) => dto.target),
+  );
+  const work: Work = { groups: [], completions, projects: new Map() };
   const parents = new Map<string, string>();
-  for (const { dto, change } of targets.values()) {
+  for (const { dto, change, status } of changes) {
     ctx.signal.throwIfAborted();
     await currentTask(ctx.api, dto);
     const edit = content(ctx, dto, change, batch.add(dto));
-    addStatus(edit, statusFor(change.set, catalog), dto);
+    addStatus(edit, status, dto);
     if (!(await actionable(batch, work, edit, change))) continue;
     const root = await rootTarget(ctx, dto, parents);
     parents.set(dto.target, root);

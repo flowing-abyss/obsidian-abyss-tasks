@@ -578,3 +578,40 @@ it('stops after a deleting child when an unselected sibling gains a description'
   expect(body).not.toContain('Last');
   expect(body).toContain('Keep');
 });
+
+it.each([{ status: 'open' as const }, { due: '2026-12-30' }])(
+  'preserves a deleting parent when a child is only assigned %j',
+  async (set) => {
+    const { ctx, h } = await setup('- [ ] Parent 🏁 delete\n  - [ ] Child\n');
+    const [parent, child] = (await findTasks(ctx, { path: 'a.md' })).tasks;
+    const changes = [
+      { target: expectDefined(parent).ref, set: { status: 'done' as const } },
+      { target: expectDefined(child).ref, set },
+    ];
+    const preview = await updateTasks(ctx, { key: 'mixed', dryRun: true, changes });
+    const result = await updateTasks(ctx, { key: 'mixed', changes });
+    expect(result).toMatchObject({
+      skipped: 1,
+      code: 'WOULD_REMOVE_UNSELECTED_CHILDREN',
+      changed: set.due === undefined ? 0 : 1,
+    });
+    expect(preview).toMatchObject({ skipped: 1, code: 'WOULD_REMOVE_UNSELECTED_CHILDREN' });
+    expect(await h.read('a.md')).toBe(
+      `- [ ] Parent 🏁 delete\n  - [ ] Child${set.due === undefined ? '' : ' 📅 2026-12-30'}\n`,
+    );
+  },
+);
+
+it('counts explicit done symbols on descendants even when the parent comes first', async () => {
+  const { ctx, h } = await setup('- [ ] Parent 🏁 delete\n  - [ ] Child\n');
+  const [parent, child] = (await findTasks(ctx, { path: 'a.md' })).tasks;
+  const result = await updateTasks(ctx, {
+    key: 'done',
+    changes: [
+      { target: expectDefined(parent).ref, set: { status: 'done' } },
+      { target: expectDefined(child).ref, set: { statusSymbol: 'x' } },
+    ],
+  });
+  expect(result).toMatchObject({ changed: 2, skipped: 0 });
+  expect(await h.read('a.md')).not.toContain('Child');
+});
