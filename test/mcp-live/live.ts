@@ -18,7 +18,14 @@ import { parseOptions } from '../../tooling/mcp-eval.mjs';
 import { RequestBudget } from '../command-live/safety';
 import { useRealMoment } from '../helpers';
 import { mcpHarness } from '../support/mcpHarness';
-import { assess, selectCases, type Call, type Scenario, type ToolEvent } from './scenarios';
+import {
+  assess,
+  foundDeadline,
+  selectCases,
+  type Call,
+  type Scenario,
+  type ToolEvent,
+} from './scenarios';
 
 import { WriteScope } from './writeScope';
 
@@ -72,6 +79,8 @@ function caller(client: Client, scenario: Scenario, calls: ToolEvent[]): Call {
     const result = await client.callTool({ name, arguments: input });
     event.ms = Math.round(performance.now() - start);
     event.error = result.isError === true;
+    if (scenario.id === 'search' && ['find_tasks', 'get_tasks'].includes(name))
+      event.deadlineFound = foundDeadline(result.structuredContent);
     if (!event.error) scope.observe(input, result.structuredContent);
     return result.structuredContent ?? result.content;
   };

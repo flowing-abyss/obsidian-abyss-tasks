@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
 import type { Scenario } from './scenarios';
+import { allowedItems, projectChange, taskChange } from './writePolicy';
 
 type Input = Record<string, unknown>;
 const location = z.object({ ref: z.string(), path: z.string() });
@@ -10,17 +11,14 @@ const read = z.object({
   selection: z.string().optional(),
   count: z.number().optional(),
 });
-const changes = z
-  .array(z.object({ target: z.string(), moveToProject: z.string().optional() }))
-  .min(1);
-const newProjects = z.array(z.object({ name: z.string() })).min(1);
+const changes = z.array(z.looseObject({ target: z.string() })).min(1);
 const destination = z.object({ path: z.string().optional(), project: z.string().optional() });
 
 // The model sees only the actual SDK results. Keep refs that can address this
 // request locally, including collections whose preview hides later matches.
 export class WriteScope {
-  private readonly projects = new Set<string>();
-  private readonly tasks = new Set<string>();
+  private readonly projects = new Map<string, string>();
+  private readonly tasks = new Map<string, string[]>();
 
   constructor(private readonly scenario: Pick<Scenario, 'id' | 'edits' | 'writes'>) {}
 
@@ -36,7 +34,10 @@ export class WriteScope {
         return item.title === 'Check map' || item.title === 'Review map';
       case 'inbox-routing':
       case 'inbox-triage':
-        return item.tags?.includes('#inbox') === true;
+        return (
+          item.tags?.includes('#inbox') === true ||
+          [...this.tasks.values()].some((titles) => titles.includes(item.title))
+        );
       default:
         return true;
     }
@@ -49,10 +50,15 @@ export class WriteScope {
   }
 
   private retain(input: Input, { projects, tasks, selection, count }: z.infer<typeof read>) {
-    for (const item of projects) if (this.edited(item.path)) this.projects.add(item.ref);
-    for (const item of tasks) if (this.allowedTask(item)) this.tasks.add(item.ref);
+    for (const item of projects) if (this.edited(item.path)) this.projects.set(item.ref, item.path);
+    for (const item of tasks) if (this.allowedTask(item)) this.tasks.set(item.ref, [item.title]);
     if (selection === undefined || !this.knownTasks(tasks)) return;
-    if (count === tasks.length || this.boundedSearch(input)) this.tasks.add(selection);
+    if (count === tasks.length)
+      this.tasks.set(
+        selection,
+        tasks.map((t) => t.title),
+      );
+    else if (this.boundedSearch(input)) this.tasks.set(selection, ['']);
   }
 
   private knownTasks(tasks: Array<z.infer<typeof task>>) {
@@ -79,21 +85,19 @@ export class WriteScope {
     );
   }
 
+  private allowedChange(name: string, change: z.infer<typeof changes>[number]) {
+    const { id } = this.scenario;
+    if (name === 'update_projects')
+      return this.projects.has(change.target) && projectChange(id, change, this.tasks);
+    const titles = this.tasks.get(change.target);
+    return titles?.every((t) => taskChange(id, t, change, this.projects)) === true;
+  }
+
   admit(name: string, input: Input) {
     if (!this.scenario.writes.includes(name)) return false;
-    if (name === 'create_tasks') return this.creator(input['destination']);
-    if (name === 'create_projects') {
-      const items = newProjects.safeParse(input['items']);
-      return items.success && items.data.every((item) => this.edited(`projects/${item.name}.md`));
-    }
+    if (name === 'create_tasks' && !this.creator(input['destination'])) return false;
+    if (name.startsWith('create_')) return allowedItems(this.scenario.id, name, input['items']);
     const result = changes.safeParse(input['changes']);
-    const refs = name === 'update_projects' ? this.projects : this.tasks;
-    return (
-      result.success &&
-      result.data.every(
-        ({ target, moveToProject }) =>
-          refs.has(target) && (moveToProject === undefined || this.projects.has(moveToProject)),
-      )
-    );
+    return result.success && result.data.every((change) => this.allowedChange(name, change));
   }
 }

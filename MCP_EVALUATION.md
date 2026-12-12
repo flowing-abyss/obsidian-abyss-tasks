@@ -51,12 +51,13 @@ show whether a client would discover it on its own.
 | `inbox-routing`  | Move a root and its child to Atlas and replace the Inbox tag.                                                    |
 | `inbox-triage`   | Route two Russian Inbox items to active projects, reuse the relevant tags and leave the completed project alone. |
 
-The harness restricts write tools, references and destinations to each case. A blocked write
-fails the case. The scorer compares every Markdown file with the expected result and checks
-Inbox membership through the public task API. It accepts either order of the two requested
-logo tags. The search and clarification cases also check the answer for the requested date
-or a question about tasks. Other cases require a nonempty answer and verify the resulting
-state. These checks cannot judge every claim in the final response.
+Before dispatch, the harness checks the tool, target, destination, fields and values against
+the request. A blocked write fails the case. The scorer compares every Markdown file with the
+expected result and checks Inbox membership through the public task API. It accepts either
+order of the two requested logo tags. Search requires a matching Atlas lookup and a single
+correct date in the answer. The ambiguity check looks for a question about moving tasks and
+rejects claims that the project already moved. Other cases require a nonempty answer and verify
+the resulting state. These checks cannot judge every claim in the final response.
 
 Each run prints one JSON record per case and writes the records under a fresh
 `docs/mcp-eval/<run-id>/` directory. Reports include tool names, errors, elapsed milliseconds,

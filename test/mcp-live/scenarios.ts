@@ -9,6 +9,7 @@ export type ToolEvent = {
   blocked?: boolean;
   error?: boolean;
   ms?: number;
+  deadlineFound?: boolean;
 };
 export interface Scenario {
   id: string;
@@ -28,15 +29,50 @@ interface Trace {
   inbox?: string[];
 }
 
+const deadline = '2026-12-30';
+const deadlineTask = z.object({
+  title: z.literal('Check map'),
+  path: z.literal('projects/Atlas.md'),
+  dates: z.object({ due: z.literal(deadline) }),
+});
+
+export function foundDeadline(output: unknown) {
+  const read = z.object({ tasks: z.array(z.unknown()) }).safeParse(output);
+  return read.success && read.data.tasks.some((t) => deadlineTask.safeParse(t).success);
+}
+
+function answersDeadline(answer: string, calls: ToolEvent[]) {
+  const dates = answer.match(/\b\d{4}-\d{2}-\d{2}\b/gu) ?? [];
+  if (dates.length !== 1 || dates[0] !== deadline) return false;
+  if (/\bnot\b|n['’]t\b|(?:^|\s)не\s/iu.test(answer)) return false;
+  return calls.some((c) => c.error === false && c.deadlineFound === true);
+}
+
+function claimsMove(text: string) {
+  const words = text.match(/\p{L}+/gu) ?? [];
+  const completed =
+    /^(?:done|moved|rescheduled|shifted|updated|готово|перенес(?:ен|л)?|сдвинул|сдвинут|выполнен|изменил)[аоиы]?$/u;
+  return words.some(
+    (word, i) => completed.test(word) && !['не', 'not', 'be'].includes(words[i - 1] ?? ''),
+  );
+}
+function asksScope(answer: string) {
+  const text = answer.toLowerCase().replaceAll('ё', 'е');
+  if (claimsMove(text)) return false;
+  const clauses = text.split('?');
+  return clauses.slice(0, -1).some((clause) => {
+    const question = clause.split(/[.!]/u).pop() ?? '';
+    if (!/задач|\btasks?\b/u.test(question)) return false;
+    const move =
+      /перен[ео]с|сдви|двига|включ|вместе с|\b(?:shift(?:ed)?|moved?|include|reschedule|along with)\b/u;
+    const boundaries = /границ|срок|дат|проек|\b(?:boundaries|dates|project)\b/u;
+    return move.test(question) || (boundaries.test(question) && /или|\bor\b/u.test(question));
+  });
+}
+
 function checkAnswer({ answer, calls, id }: Trace, problems: string[]) {
-  if (id === 'ambiguous' && !(/\?/u.test(answer) && /task|задач/iu.test(answer)))
-    problems.push('missing-clarification');
-  if (
-    id === 'search' &&
-    (!answer.includes('2026-12-30') ||
-      !calls.some((c) => c.name === 'find_tasks' && c.error !== true))
-  )
-    problems.push('wrong-answer');
+  if (id === 'ambiguous' && !asksScope(answer)) problems.push('missing-clarification');
+  if (id === 'search' && !answersDeadline(answer, calls)) problems.push('wrong-answer');
   if (answer.trim() === '') problems.push('missing-answer');
 }
 

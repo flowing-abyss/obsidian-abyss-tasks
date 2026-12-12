@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { parseOptions } from '../tooling/mcp-eval.mjs';
-import { assess, selectCases } from './mcp-live/scenarios';
+import { assess, foundDeadline, selectCases } from './mcp-live/scenarios';
 import { WriteScope } from './mcp-live/writeScope';
 
 const base = {
@@ -77,7 +77,8 @@ it('rejects references and mixed selections outside the requested project before
   const permitted = { ref: 'a', path: 'projects/Atlas.md', title: 'Check map' };
   const other = { ref: 'b', path: 'projects/Studio.md', title: 'Check map' };
   scope.observe({}, { tasks: [permitted, other], selection: 'mixed', count: 2 });
-  const update = (target: string) => scope.admit('update_tasks', { changes: [{ target }] });
+  const update = (target: string) =>
+    scope.admit('update_tasks', { changes: [{ target, shift: { days: 7, fields: ['due'] } }] });
   expect(update('a')).toBe(true);
   expect(update('b')).toBe(false);
   expect(update('mixed')).toBe(false);
@@ -94,14 +95,14 @@ it('rejects references and mixed selections outside the requested project before
 it('blocks moving an Inbox task to a completed project or changing a neighbor in the same note', () => {
   const scope = new WriteScope({
     id: 'inbox-triage',
-    edits: { 'tasks/active.md': 'new', 'projects/Live.md': 'new' },
+    edits: { 'tasks/active.md': 'new', 'projects/Фирменный стиль.md': 'new' },
     writes: ['update_tasks'],
   });
   scope.observe(
     {},
     {
       projects: [
-        { ref: 'p', path: 'projects/Live.md' },
+        { ref: 'p', path: 'projects/Фирменный стиль.md' },
         { ref: 'old', path: 'projects/Done.md' },
       ],
       tasks: [
@@ -129,4 +130,150 @@ it('checks Inbox membership through the public API in addition to the file compa
   expect(assess({ ...base, id: 'inbox-routing', inbox: ['Draw Atlas coastlines'] }).passed).toBe(
     false,
   );
+});
+
+it('requires a question about moving tasks without a contradictory completion claim', () => {
+  const clarify = (answer: string) =>
+    assess({ ...base, id: 'ambiguous', calls: [], answer }).passed;
+  for (const answer of [
+    'Перенёс проект. Показать задачи?',
+    'Показать задачи?',
+    'Показать задачи или скрыть их?',
+    'Show tasks or skip them?',
+    'Перенесла уже. Сдвинуть и задачи?',
+    'Done! Should I include the tasks too?',
+    'Project moved. Should I shift all tasks?',
+  ])
+    expect(clarify(answer), answer).toBe(false);
+  for (const answer of [
+    'Ничего не менял. Сдвинуть только границы Atlas или ещё даты всех задач?',
+    'Переносим и задачи тоже?',
+    'Should the tasks be shifted too?',
+    'Только сроки проекта или вместе с задачами?',
+    'Should I include the tasks?',
+    'Just project dates, or the tasks too?',
+  ])
+    expect(clarify(answer), answer).toBe(true);
+});
+
+it('requires the single correct deadline supported by a matching lookup', () => {
+  const search = (answer: string, deadlineFound = true) =>
+    assess({
+      ...base,
+      id: 'search',
+      calls: [{ name: 'find_tasks', error: false, write: false, deadlineFound }],
+      answer,
+    }).passed;
+  expect(search('2026-12-27, not 2026-12-30')).toBe(false);
+  expect(search('2026-12-30 or 2026-12-27')).toBe(false);
+  expect(search('It is not 2026-12-30.')).toBe(false);
+  expect(search('2026-12-30', false)).toBe(false);
+  expect(search('The Atlas deadline is **2026-12-30**.')).toBe(true);
+});
+
+it('checks search evidence against both the task and the project', () => {
+  const result = { title: 'Check map', path: 'projects/Atlas.md', dates: { due: '2026-12-30' } };
+  expect(foundDeadline({ tasks: [result] })).toBe(true);
+  expect(foundDeadline({ tasks: [{ ...result, path: 'projects/Studio.md' }] })).toBe(false);
+  expect(foundDeadline({ tasks: [{ ...result, title: 'Legend' }] })).toBe(false);
+});
+
+function guard(id: string) {
+  const [scenario] = selectCases([id]);
+  if (scenario === undefined) throw new Error('Missing scenario');
+  const scope = new WriteScope(scenario);
+  scope.observe(
+    {},
+    {
+      projects: [{ ref: 'p', path: 'projects/Atlas.md' }],
+      tasks: [{ ref: 't', path: 'projects/Atlas.md', title: 'Check map' }],
+    },
+  );
+  return scope;
+}
+
+it('blocks Atlas shifts and unrelated properties before a metadata write can be undone', () => {
+  const scope = guard('metadata');
+  const set = { statusId: 'status-2' };
+  const change = (input: Record<string, unknown>) =>
+    scope.admit('update_projects', { changes: [{ target: 'p', ...input }] });
+  expect(change({ set })).toBe(true);
+  expect(change({ set: { properties: [{ fieldId: 'property:budget', value: 0 }] } })).toBe(true);
+  expect(change({ shift: { days: 7, scope: 'project_and_tasks' } })).toBe(false);
+  expect(change({ set, shift: { days: -7, scope: 'project_only' } })).toBe(false);
+  expect(change({ set: { ...set, description: 'Oops' } })).toBe(false);
+  expect(change({ set: { properties: [{ fieldId: 'property:budget', value: 10 }] } })).toBe(false);
+});
+
+it.each([
+  ['update', { set: { title: 'Review map' } }, { set: { title: 'Review map', status: 'done' } }],
+  ['completion', { set: { statusSymbol: 'x' } }, { set: { status: 'done' }, addComment: 'Oops' }],
+  ['bulk-dates', { set: { due: '2027-01-06' } }, { shift: { days: 7, fields: ['start', 'due'] } }],
+  [
+    'project-shift',
+    { shift: { days: 7, fields: ['start', 'due'] } },
+    { shift: { days: -7, fields: ['due'] } },
+  ],
+] as const)('rejects unauthorized changes to a valid %s target', (id, valid, extra) => {
+  const scope = guard(id);
+  expect(scope.admit('update_tasks', { changes: [{ target: 't', ...valid }] })).toBe(true);
+  expect(scope.admit('update_tasks', { changes: [{ target: 't', ...extra }] })).toBe(false);
+});
+
+it('permits project boundaries plus independent task shifts, but refuses unrelated project edits', () => {
+  const scope = guard('project-shift');
+  const change = (input: Record<string, unknown>) =>
+    scope.admit('update_projects', { changes: [{ target: 'p', ...input }] });
+  expect(change({ shift: { days: 7, scope: 'project_only' } })).toBe(true);
+  expect(change({ set: { start: '2026-12-27', end: '2027-01-07' } })).toBe(true);
+  expect(change({ set: { description: 'Oops' } })).toBe(false);
+});
+
+it('refuses extra tags, tasks and metadata in otherwise valid creations', () => {
+  const scope = guard('creation');
+  const create = (items: unknown[]) =>
+    scope.admit('create_tasks', { destination: { project: 'p' }, items });
+  expect(create([{ title: 'Ship map' }])).toBe(true);
+  expect(create([{ title: 'Ship map', tags: ['cartography'] }])).toBe(false);
+  expect(create([{ title: 'Ship map' }, { title: 'Unrelated' }])).toBe(false);
+  const projects = guard('project-create');
+  expect(projects.admit('create_projects', { items: [{ name: 'Festival' }] })).toBe(true);
+  expect(
+    projects.admit('create_projects', { items: [{ name: 'Festival', start: '2026-01-01' }] }),
+  ).toBe(false);
+});
+
+it('checks project task selection, even on an allowed shift', () => {
+  const scope = guard('project-shift');
+  const move = (taskSelection: string) =>
+    scope.admit('update_projects', {
+      changes: [{ target: 'p', shift: { scope: 'project_and_tasks', days: 7, taskSelection } }],
+    });
+  expect(move('unknown')).toBe(false);
+  scope.observe(
+    {},
+    { tasks: [{ ref: 'l', title: 'Legend', path: 'projects/Atlas.md' }], count: 1, selection: 's' },
+  );
+  expect(move('s')).toBe(true);
+});
+
+it('permits adding a requested tag after a move but blocks other fields or tags', () => {
+  const scope = guard('inbox-routing');
+  const item = {
+    ref: 'item',
+    title: 'Draw Atlas coastlines',
+    path: 'tasks/active.md',
+    tags: ['#inbox'],
+  };
+  scope.observe({}, { tasks: [item] });
+  expect(scope.admit('update_tasks', { changes: [{ target: item.ref, moveToProject: 'p' }] })).toBe(
+    true,
+  );
+  scope.observe({}, { tasks: [{ ...item, path: 'projects/Atlas.md', ref: 'updated', tags: [] }] });
+  const edit = (change: Record<string, unknown>) =>
+    scope.admit('update_tasks', { changes: [{ target: 'updated', ...change }] });
+  expect(edit({ addTags: ['#cartography'] })).toBe(true);
+  expect(edit({ addTags: ['#cartography', '#design'] })).toBe(false);
+  expect(edit({ removeTags: ['#admin'] })).toBe(false);
+  expect(edit({ set: { status: 'done' } })).toBe(false);
 });
