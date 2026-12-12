@@ -927,3 +927,71 @@ it('points an unbound replacement to its source and a bad template to the missin
     view.host.remove();
   }
 });
+
+it('preserves line breaks when setting a description and reopening the action', () => {
+  const view = editor(0);
+  select(view.host, 'Action', 'setText');
+  select(view.host, 'Text field', 'description');
+  enter(view.host, 'New text', 'First line\nSecond line');
+  expect(view.read().then[0]).toMatchObject({
+    field: 'description',
+    value: 'First line\nSecond line',
+  });
+  const reopened = editor(view.read());
+  expect(ruleControl<HTMLTextAreaElement>(reopened.host, 'New text').value).toBe(
+    'First line\nSecond line',
+  );
+  select(reopened.host, 'Text field', 'title');
+  expect(validateRule(reopened.read())).toMatchObject([
+    { path: 'then[0]', message: expect.stringMatching(/title.*single line/iu) as unknown },
+  ]);
+  expect(ruleControl<HTMLTextAreaElement>(reopened.host, 'New text').value).toBe(
+    'First line\nSecond line',
+  );
+  enter(reopened.host, 'New text', 'One line');
+  expect(validateRule(reopened.read())).toEqual([]);
+});
+
+it.each([
+  { field: 'childCount', op: 'equals' },
+  { field: 'commentCount', op: 'greater' },
+  { field: 'due', op: 'withinNext' },
+] as const)(
+  'keeps an empty $field comparison invalid until an explicit zero is entered',
+  ({ field, op }) => {
+    const view = editor({
+      ...expectDefined(ruleExamples[0]),
+      when: {
+        id: 'when',
+        kind: 'group',
+        match: 'all',
+        children: [{ id: 'p', kind: 'predicate', field, op, value: 1 } as RuleCondition],
+      },
+    });
+    const fieldEl = enter(view.host, 'Condition value', '');
+    expect(fieldEl.getAttribute('aria-invalid')).toBe('true');
+    expect(validateRule(view.read())).toMatchObject([{ path: 'when.children[0]' }]);
+    const reopened = editor(view.read());
+    expect(ruleControl<HTMLInputElement>(reopened.host, 'Condition value').value).toBe('');
+    enter(reopened.host, 'Condition value', '0');
+    expect(validateRule(reopened.read())).toEqual([]);
+    expect(reopened.read().when.children[0]).toMatchObject({ value: 0 });
+  },
+);
+
+it('explains which actions a root task skips when archive is moved before them', () => {
+  const view = editor({
+    ...expectDefined(ruleExamples[0]),
+    then: [
+      { id: 'tag', kind: 'addTag', value: '#finished' },
+      { id: 'move', kind: 'archive' },
+    ],
+  });
+  const advice = () => node(view.host, 'move').querySelector('.abyss-rule-line')?.textContent;
+  expect(advice()).not.toMatch(/later actions/iu);
+  moveDown(node(view.host, 'tag'));
+  expect(advice()).toMatch(/root tasks.*later actions/iu);
+  expect(validateRule(view.read())).toEqual([]);
+  moveDown(node(view.host, 'move'));
+  expect(advice()).not.toMatch(/later actions/iu);
+});

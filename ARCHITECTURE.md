@@ -130,6 +130,10 @@ individual tag changes before issuing native commands. A later rule can read an 
 If a later rule enables an earlier one, the planner follows that field through subsequent passes
 before it selects the surviving native change. Rules that re-arm one another or keep changing a field
 produce an issue. A move invalidates plans made under the previous active order.
+For a cycle of conditional assignments within one pass, the planner marks each action in the cycle.
+When a rule moves both ends of a date range, it computes the dates in the author's order.
+If writing the first date would temporarily put the start after the due date, the writer receives
+the other date first.
 
 An accepted edit queues its hierarchy and both sides of its dependency links. Updating a parent’s
 due date can therefore change a child’s due date and the dates of tasks blocked by that child.
@@ -154,6 +158,8 @@ one occurred. A cascade within one parent uses the parent’s title and identifi
 results are shown.
 The runtime captures titles from indexed tasks before writing, including tasks removed by an archive.
 The notice works with the Rules panel closed.
+The panel keeps clause warnings for untouched tasks across incremental runs. Reviewing a task
+replaces its warnings, and removing the task clears them. The notice covers only the current run.
 [Runtime tests](test/rules-runtime.test.ts) · [Occurrence identity tests](test/rules-runtime-identity.test.ts)
 
 The [vault preview](src/rules/ruleVaultPreview.ts) takes its own snapshot and evaluates the draft
@@ -162,6 +168,8 @@ draft’s first turn and the targets its actions would change across the cascade
 count reflects subjects that still need attention after the forecast. The editor can subscribe with every rule
 disabled. Changes to the evidence or rule order invalidate a preview in progress. Opening a result
 checks the indexed occurrence and current note bytes before revealing its source line.
+The dry run excludes dates that would invert a task's range before forecasting dependent actions.
+It drops the date warning if a later pass can apply the change.
 
 [RulesStore](src/rules/RuleStore.ts) serializes writes to `rules.json` and checks the previous contents.
 On upgrade, the adapter normalizes an existing `rules.JSON` directory entry through the recovery

@@ -269,7 +269,10 @@ function actionValueIssue(
 ): string | undefined {
   if (kind === 'replace') return replacementIssue(input, ctx);
   const check = checks[kind];
-  return check === undefined || check(input, ctx) ? undefined : actionError(kind);
+  if (check === undefined || check(input, ctx)) return undefined;
+  if (kind === 'setText' && input['field'] === 'title')
+    return 'Enter a nonempty title on a single line.';
+  return actionError(kind);
 }
 function action(input: unknown, path: string, ctx: Validation): void {
   if (!node(input, path, ctx)) return;

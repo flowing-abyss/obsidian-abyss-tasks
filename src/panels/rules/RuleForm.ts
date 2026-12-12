@@ -324,6 +324,11 @@ class RuleForm {
           edit((current) => Object.assign({}, current, patch), structure);
         },
       });
+    if (a.kind === 'archive' && index < this.options_abyssPrivate.read().then.length - 1)
+      row.createSpan({
+        cls: 'abyss-rule-hint',
+        text: 'Archived root tasks skip later actions. Move this action last to apply them first.',
+      });
     this.feedback.register(`then[${String(index)}]`, line, 'Action issue', [
       ...row.querySelectorAll<HTMLElement>('[data-rule-control]'),
     ]);

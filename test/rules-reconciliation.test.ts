@@ -241,7 +241,10 @@ describe('reconciling enabled rules', () => {
     const cycle = [rename('Read', 'Draft'), rename('Draft', 'Read')];
     const held = reconcileRules(input(cycle));
     expect(held.intents).toEqual([]);
-    expect(held.issues.map((i) => i.message)).toEqual([expect.stringMatching(/conflict/u)]);
+    expect(held.issues).toMatchObject([
+      { ruleId: 'Read', nodeId: 'rename', message: expect.stringMatching(/conflict/u) as unknown },
+      { ruleId: 'Draft', nodeId: 'rename', message: expect.stringMatching(/conflict/u) as unknown },
+    ]);
   });
   it('holds a cycle that alternates conditions on two different fields while keeping an independent write', () => {
     const tagWhen = (op: 'has' | 'lacks') =>
@@ -459,4 +462,67 @@ describe('reconciling enabled rules', () => {
       { numRuns: 25 },
     );
   });
+});
+
+it('does not pass a rejected parent date to a child in a dry run', () => {
+  const parent = { ...task, start: '2026-03-04' };
+  const child = { ...task, id: 'child', parentId: task.id, title: 'Child' };
+  const set = rule('move', [
+    {
+      id: 'date',
+      kind: 'setDate',
+      field: 'due',
+      mode: 'set',
+      source: { source: 'fixed', day: '2026-03-01' },
+    },
+  ]);
+  const copy = rule('copy', [
+    {
+      id: 'inherit',
+      kind: 'setDate',
+      field: 'scheduled',
+      mode: 'set',
+      source: { source: 'parent', field: 'due' },
+    },
+  ]);
+  const inherited: RuleDefinition = {
+    ...copy,
+    when: {
+      ...copy.when,
+      children: [{ id: 'p', kind: 'predicate', field: 'title', op: 'equals', value: 'Child' }],
+    },
+  };
+  const result = reconcileRules({
+    ...input([set, inherited], [parent, child]),
+    inspectRule: 'copy',
+  });
+  expect(result.inspection).toEqual({ matches: ['child'], changes: [] });
+  expect(result.issues).toMatchObject([{ ruleId: 'move', nodeId: 'date' }]);
+});
+
+it('clears a temporary range refusal when another rule moves the start', () => {
+  const due = rule('due', [
+    {
+      id: 'set',
+      kind: 'setDate',
+      field: 'due',
+      mode: 'set',
+      source: { source: 'fixed', day: '2026-03-01' },
+    },
+  ]);
+  const start = rule('start', [
+    {
+      id: 'set',
+      kind: 'setDate',
+      field: 'start',
+      mode: 'set',
+      source: { source: 'fixed', day: '2026-02-28' },
+    },
+  ]);
+  const result = reconcileRules({
+    ...input([due, start], [{ ...task, start: '2026-03-04' }]),
+    inspectRule: 'due',
+  });
+  expect(result.inspection?.changes).toEqual(['a']);
+  expect(result.issues).toEqual([]);
 });

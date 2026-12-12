@@ -2145,3 +2145,124 @@ it('counts a checked write acknowledged just after unload, preserving other owne
   expect(f.bytes()).toContain('New group');
   expect(f.bytes()).toContain('"runCount": 1');
 });
+
+it('keeps both sides of a title cycle visible until the affected task changes', async () => {
+  const f = await fixture({ 'Tasks.md': '- [ ] Draft', 'Other.md': '- [ ] Nothing' }, false);
+  const rename = (from: string, to: string): RuleDefinition => ({
+    ...definition(
+      { id: 'check', kind: 'predicate', field: 'title', op: 'equals', value: from },
+      { id: 'rename', kind: 'setText', field: 'title', value: to },
+    ),
+    id: from,
+    name: from,
+  });
+  const draft = rename('Draft', 'Ready');
+  await f.enable(draft);
+  await f.enable(rename('Ready', 'Draft'));
+  await f.enable(
+    definition({
+      id: 'other',
+      kind: 'predicate',
+      field: 'title',
+      op: 'equals',
+      value: 'Elsewhere',
+    }),
+  );
+  f.makeReady();
+  await f.runtime.idle();
+  const result = await f.runtime.previewVault(draft, new AbortController().signal);
+  expect(result.changes).toEqual([]);
+  expect(result.diagnostics).toMatchObject([{ ruleId: 'Draft', nodeId: 'rename' }]);
+  expect(await f.h.read('Tasks.md')).toBe('- [ ] Draft');
+  const conflicts = () =>
+    f.runtime.status.report.issues.map((i) => i.ruleId).sort((a, b) => a.localeCompare(b));
+  expect(conflicts()).toEqual(['Draft', 'Ready']);
+  await f.h.external('Other.md', '- [ ] Elsewhere');
+  await f.runtime.idle();
+  expect(await f.h.read('Other.md')).toContain('#matched');
+  expect(expectDefined(f.applied.mock.calls[0]?.[0]).issue).toBeUndefined();
+  expect(conflicts()).toEqual(['Draft', 'Ready']);
+  await f.h.external('Tasks.md', '- [ ] Published');
+  await f.runtime.idle();
+  expect(conflicts()).toEqual([]);
+});
+
+it('removes a clause warning when its last affected task disappears', async () => {
+  const f = await fixture({ 'Tasks.md': '- [ ] Read 🔁 every day', 'Other.md': '- [ ] Book' });
+  await f.enable(
+    definition(
+      { id: 'read', kind: 'predicate', field: 'title', op: 'equals', value: 'Read' },
+      { id: 'done', kind: 'setStatus', target: 'self', value: 'x' },
+    ),
+  );
+  await f.runtime.idle();
+  expect(f.runtime.status.report.issues).toMatchObject([{ nodeId: 'done' }]);
+  await f.h.external('Other.md', '- [ ] New book');
+  await f.runtime.idle();
+  expect(f.runtime.status.report.issues).toMatchObject([{ nodeId: 'done' }]);
+  await f.h.external('Tasks.md', 'No tasks left');
+  await f.runtime.idle();
+  expect(f.runtime.status.report.issues).toEqual([]);
+});
+
+it.each([
+  { first: 'start', start: '2026-04-04', due: '2026-04-10' },
+  { first: 'due', start: '2026-02-04', due: '2026-02-10' },
+] as const)(
+  'moves both dates when a one-shot rule sets $first across the original range',
+  async ({ first, start, due }) => {
+    const f = await fixture({ 'Tasks.md': '- [ ] Move #move 🛫 2026-03-04 📅 2026-03-10' });
+    const dates = { start, due };
+    const assign = (field: 'start' | 'due') =>
+      ({
+        id: field,
+        kind: 'setDate',
+        field,
+        mode: 'set',
+        source: { source: 'fixed', day: dates[field] },
+      }) as const;
+    const rule = definition(
+      { id: 'check', kind: 'predicate', field: 'tags', op: 'has', value: '#move' },
+      { id: 'consume', kind: 'removeTag', value: '#move' },
+      assign(first),
+      assign(first === 'due' ? 'start' : 'due'),
+    );
+    const preview = await f.runtime.previewVault(rule, new AbortController().signal);
+    expect(preview.changes).toHaveLength(1);
+    expect(preview.issues).toEqual([]);
+    await f.enable(rule);
+    const report = await f.runtime.idle();
+    const markdown = await f.h.read('Tasks.md');
+    expect(markdown).toContain(`🛫 ${start}`);
+    expect(markdown).toContain(`📅 ${due}`);
+    expect(markdown).not.toContain('#move');
+    expect(report).toEqual({ changed: 1, issues: [] });
+  },
+);
+
+it('does not forecast a due date that the native writer must reject', async () => {
+  const f = await fixture({ 'Tasks.md': '- [ ] Work 🛫 2026-03-04', 'Other.md': '- [ ] Read' });
+  const rule = definition(
+    { id: 'check', kind: 'predicate', field: 'title', op: 'equals', value: 'Work' },
+    {
+      id: 'due',
+      kind: 'setDate',
+      field: 'due',
+      mode: 'set',
+      source: { source: 'fixed', day: '2026-03-01' },
+    },
+  );
+  const preview = await f.runtime.previewVault(rule, new AbortController().signal);
+  expect(preview.matches).toHaveLength(1);
+  expect(preview.changes).toEqual([]);
+  expect(preview.diagnostics).toMatchObject([{ ruleId: 'test', nodeId: 'due' }]);
+  await f.enable(rule);
+  await f.runtime.idle();
+  await f.h.external('Other.md', '- [ ] Another book');
+  await f.runtime.idle();
+  expect(f.runtime.status.report.issues).toMatchObject([{ nodeId: 'due' }]);
+  await f.h.external('Tasks.md', '- [ ] Work 🛫 2026-03-01');
+  await f.runtime.idle();
+  expect(await f.h.read('Tasks.md')).toContain('📅 2026-03-01');
+  expect(f.runtime.status.report.issues).toEqual([]);
+});

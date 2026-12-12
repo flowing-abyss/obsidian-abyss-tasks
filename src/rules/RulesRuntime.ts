@@ -49,7 +49,7 @@ type Wave = {
   recorded: Map<string, number>;
   writeCounts: (increments: ReadonlyMap<string, number>) => Promise<void>;
   issues: RuleRunIssues;
-  writeIssues: Map<string, RuleRunIssue>;
+  writeIssues: Map<string, { targetId: string; issue: RuleRunIssue }>;
   planIssues: Map<string, RuleRunIssue[]>;
   statusesChanged: boolean;
   revisions: RuleIssueRevisions;
@@ -110,7 +110,11 @@ function trackWriteIssue(
     intent.field === 'comment' ? intent.commentId : undefined,
   ]);
   if (outcome.message === undefined) wave.writeIssues.delete(key);
-  else wave.writeIssues.set(key, actionIssue(wave, intent, entry, outcome.message));
+  else
+    wave.writeIssues.set(key, {
+      targetId: intent.targetId,
+      issue: actionIssue(wave, intent, entry, outcome.message),
+    });
 }
 function canAttempt(
   wave: Wave,
@@ -236,6 +240,11 @@ function discardOutdatedIssues(wave: Wave): void {
   wave.planIssues.clear();
   wave.statusesChanged = false;
 }
+function rememberIssue(wave: Wave, id: string, issue: RuleRunIssue): void {
+  const current = wave.planIssues.get(id) ?? [];
+  current.push(issue);
+  wave.planIssues.set(id, current);
+}
 function updatePlanIssues(
   wave: Wave,
   plan: RulePlan,
@@ -249,19 +258,19 @@ function updatePlanIssues(
       wave.issues.add(bound);
       continue;
     }
-    for (const id of subjects) {
-      const current = wave.planIssues.get(id) ?? [];
-      current.push(bound);
-      wave.planIssues.set(id, current);
-    }
+    for (const id of subjects) rememberIssue(wave, id, bound);
   }
 }
 function finalizeIssues(wave: Wave, index: RuleFactIndex, rules: readonly StoredRule[]): void {
   discardOutdatedIssues(wave);
-  for (const [id, issues] of wave.planIssues)
-    if (index.get(id) !== undefined) for (const issue of issues) wave.issues.add(issue);
-  for (const issue of wave.revisions.refresh([...wave.writeIssues.values()], rules))
-    wave.issues.add(issue);
+  for (const { targetId, issue } of wave.writeIssues.values()) {
+    const [current] = wave.revisions.refresh([issue], rules);
+    if (current !== undefined) rememberIssue(wave, targetId, current);
+  }
+  for (const [id, issues] of wave.planIssues) {
+    if (index.get(id) === undefined) wave.planIssues.delete(id);
+    else for (const issue of issues) wave.issues.add(issue);
+  }
   reportInterrupted(wave);
 }
 function reportInterrupted(wave: Wave): void {
@@ -284,6 +293,7 @@ type RuntimeListener = (event: RuntimeEvent) => void;
 /** Coalesces accepted Markdown changes. No parsing, worker or traversal runs in an index callback. */
 export class RulesRuntime {
   private readonly issueRevisions_abyssPrivate = new RuleIssueRevisions();
+  private retainedIssues: Wave['planIssues'] = new Map();
   private readonly index_abyssPrivate: RuleFactIndex;
   private readonly archiveSources_abyssPrivate: RuleArchiveSources;
   private readonly dirty_abyssPrivate = new Map<string, boolean>();
@@ -402,6 +412,7 @@ export class RulesRuntime {
         .map((r) => [r.definition.id, r.definition.when, r.definition.then]),
     );
     if (signature !== this.signature_abyssPrivate) {
+      this.retainedIssues.clear();
       this.signature_abyssPrivate = signature;
       this.epoch++;
       this.controller_abyssPrivate?.abort();
@@ -660,10 +671,26 @@ export class RulesRuntime {
       changed: [...wave.counts.values()].reduce((s, t) => s + t.size, 0),
       issues: wave.revisions.refresh([...wave.issues.values()], rules),
     };
-    this.previous_abyssPrivate = report;
+    this.previous_abyssPrivate = this.panelReport(wave, report, rules);
     this.notify();
     this.presentChanges_abyssPrivate(wave, report);
     return report;
+  }
+  /** Keep diagnostics for untouched tasks in the panel, outside the current run's notice. */
+  private panelReport(
+    wave: Wave,
+    report: RuleRunReport,
+    rules: readonly StoredRule[],
+  ): RuleRunReport {
+    const previous = this.retainedIssues;
+    this.retainedIssues = wave.planIssues;
+    if (previous.size === 0) return report;
+    for (const [id, issues] of previous) {
+      if (this.index_abyssPrivate.get(id) === undefined) continue;
+      this.retainedIssues.set(id, issues);
+      for (const issue of issues) wave.issues.add(issue);
+    }
+    return { ...report, issues: wave.revisions.refresh([...wave.issues.values()], rules) };
   }
   private presentChanges_abyssPrivate(wave: Wave, report: RuleRunReport): void {
     if (this.disposed_abyssPrivate || this.ports.applied === undefined) return;
@@ -701,6 +728,7 @@ export class RulesRuntime {
       stamp = this.clock_abyssPrivate;
     this.full_abyssPrivate = false;
     const facts = await this.collect(full, signal);
+    if (full) this.retainedIssues.clear();
     if (facts.length === 0) return;
     if (stamp !== this.clock_abyssPrivate) {
       this.requeue_abyssPrivate(facts);
@@ -735,6 +763,8 @@ export class RulesRuntime {
       this.requeue_abyssPrivate(facts);
       return;
     }
+    if (this.retainedIssues.size > 0)
+      for (const id of input.subjects) this.retainedIssues.delete(id);
     updatePlanIssues(wave, plan, entries, input.subjects);
     await this.apply(plan, facts, wave, signal);
   }
@@ -1184,6 +1214,7 @@ export class RulesRuntime {
     this.listeners_abyssPrivate.clear();
     this.invalidatePreview();
     this.vaultListeners_abyssPrivate.clear();
+    this.retainedIssues.clear();
     this.index_abyssPrivate.clear();
     this.dirty_abyssPrivate.clear();
     this.versions_abyssPrivate.clear();

@@ -32,7 +32,25 @@ export function fieldChanges(intent: RuleIntent): FieldChange[] {
   return changes;
 }
 
-/** Preserve the first position of a field in an action list and use its final requested value. */
+export function invertedDates(start: string | null, due: string | null): boolean {
+  return start !== null && due !== null && start > due;
+}
+
+/** The native writer validates each endpoint separately, even for a single rule match. */
+function orderDateWrites(changes: RuleIntent[]): void {
+  const start = changes.findIndex((i) => i.field === 'start');
+  const due = changes.findIndex((i) => i.field === 'due');
+  const a = changes[start],
+    b = changes[due];
+  if (a?.field !== 'start' || b?.field !== 'due' || a.targetId !== b.targetId) return;
+  if (invertedDates(a.after, b.after)) return;
+  if (start < due ? invertedDates(a.after, b.before) : invertedDates(a.before, b.after)) {
+    changes[start] = b;
+    changes[due] = a;
+  }
+}
+
+/** Compute values in authored order before choosing a safe write order for the final changes. */
 export function netActions(intents: readonly RuleIntent[]): RuleIntent[] {
   const cells = new Map<string, RuleIntent>();
   for (const intent of intents) {
@@ -43,7 +61,11 @@ export function netActions(intents: readonly RuleIntent[]): RuleIntent[] {
       previous === undefined ? intent : ({ ...intent, before: previous.before } as RuleIntent),
     );
   }
-  return [...cells.values()].filter((i) => JSON.stringify(i.before) !== JSON.stringify(i.after));
+  const changes = [...cells.values()].filter(
+    (i) => JSON.stringify(i.before) !== JSON.stringify(i.after),
+  );
+  if (changes.length > 1) orderDateWrites(changes);
+  return changes;
 }
 
 function tagsAfter(before: readonly string[], changes: readonly FieldChange[]): string[] {

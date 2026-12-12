@@ -2,7 +2,13 @@ import { evaluateRule } from './ruleEvaluation';
 import { createRuleWorld, type RuleFact, type RuleWorld } from './ruleFacts';
 import type { RuleLinkResolver } from './ruleLinks';
 import { matchCondition, type RelatedMatches } from './ruleMatching';
-import { fieldChanges, netActions, selectChanges, type FieldChange } from './rulePlanChanges';
+import {
+  fieldChanges,
+  invertedDates,
+  netActions,
+  selectChanges,
+  type FieldChange,
+} from './rulePlanChanges';
 import { RuleRunIssues, type RuleRunIssue } from './ruleRunIssues';
 import type {
   RuleDefinition,
@@ -82,6 +88,7 @@ function orderedSubjects(world: RuleWorld, ids: readonly string[]): string[] {
 }
 
 interface InspectedMatches {
+  readonly refused: Map<string, RuleRunIssue>;
   readonly ruleId: string;
   readonly ids: string[];
   unknown: number;
@@ -241,11 +248,11 @@ function matchesIn(write: Write, world: RuleWorld): boolean {
   );
 }
 /** At a fixed point, writers with mutually switching conditions re-arm one another. */
-function conditionalCycle(cell: Cell): boolean {
-  if (cell.previous.length === 0) return false;
+function conditionalCycle(cell: Cell): Write[] | undefined {
+  if (cell.previous.length === 0) return undefined;
   const writes = [...cell.previous, cell.last],
-    seen = new Set<string>();
-  for (const write of writes) {
+    seen = new Map<string, number>();
+  for (const [index, write] of writes.entries()) {
     if (
       writes.every(
         (other) => matchesIn(write, other.stage.before) && matchesIn(write, other.stage.after),
@@ -254,10 +261,11 @@ function conditionalCycle(cell: Cell): boolean {
       seen.clear();
       continue;
     }
-    seen.add(write.change.before);
-    if (seen.has(write.change.after)) return true;
+    seen.set(write.change.before, index);
+    const start = seen.get(write.change.after);
+    if (start !== undefined) return writes.slice(start, index + 1);
   }
-  return false;
+  return undefined;
 }
 interface Observation {
   initial: string;
@@ -357,8 +365,10 @@ function holdUnstable(
   return true;
 }
 function holdConditionalCycles(round: Round, forecast: Forecast): void {
-  for (const [key, cell] of round.cells)
-    if (conditionalCycle(cell)) hold(forecast, key, cell.last.intent);
+  for (const [key, cell] of round.cells) {
+    const cycle = conditionalCycle(cell);
+    if (cycle !== undefined) for (const write of cycle) hold(forecast, key, write.intent);
+  }
 }
 /** Check the synthetic subject with the same convergence limits and ordering as a vault run. */
 export function ruleSampleConverges(
@@ -571,6 +581,36 @@ function foldIssues(
         issues.add({ ruleId, ...(path !== '' && { nodeId: path }), message }, ids ?? undefined);
   }
 }
+/** Exclude rejected dates before forecasting any rule that reads them, including related tasks. */
+function holdRejectedDates(
+  world: RuleWorld,
+  intents: readonly RuleIntent[],
+  held: Set<string>,
+  refused: Map<string, RuleRunIssue>,
+): void {
+  const spans = new Map<string, { start: string | null; due: string | null }>();
+  for (const intent of intents) {
+    if (intent.field !== 'start' && intent.field !== 'due') continue;
+    const id = intent.targetId;
+    const task = world.facts.get(id);
+    const [change] = fieldChanges(intent);
+    if (task === undefined || change === undefined) continue;
+    const span = spans.get(id) ?? { start: task.start ?? null, due: task.due ?? null };
+    const next = { ...span, [intent.field]: intent.after };
+    if (invertedDates(next.start, next.due)) {
+      held.add(change.key);
+      refused.set(change.key, {
+        ruleId: intent.ruleId,
+        nodeId: intent.actionId,
+        message: 'The start date must be on or before the due date.',
+      });
+    } else {
+      refused.delete(change.key);
+      spans.set(id, next);
+    }
+  }
+}
+
 /** Release guarded candidates only after the ordered projection reaches a stable result. */
 function nextPlan(initial: RuleWorld, context: PlanContext, inspect?: InspectedMatches): RulePlan {
   const held = new Set<string>(),
@@ -586,8 +626,11 @@ function nextPlan(initial: RuleWorld, context: PlanContext, inspect?: InspectedM
       if (missing !== undefined) return missing;
       continue;
     }
-    foldIssues(issues, options.skipped, context.inspection);
     const candidates = guardedCandidates(first, { context, held }, forecast);
+    if (context.inspection !== undefined)
+      holdRejectedDates(initial, candidates.intents, held, context.inspection.refused);
+    if (held.size !== previous) continue;
+    foldIssues(issues, options.skipped, context.inspection);
     return (
       neededLinks(context) ?? {
         ...candidates,
@@ -636,6 +679,9 @@ function inspectPlans(
     world = simulate(world, plan.intents, context.links?.resolve, observe);
     plan = nextPlan(world, context);
   }
+  inspect.refused.forEach((issue) => {
+    issues.add(issue);
+  });
   if (inspect.unknown > 0)
     issues.add({
       ruleId: '',
@@ -655,7 +701,7 @@ export function reconcileRules(input: RulePlanInput): RulePlan {
   const inspect: InspectedMatches | undefined =
     input.inspectRule === undefined
       ? undefined
-      : { ruleId: input.inspectRule, ids: [], unknown: 0 };
+      : { ruleId: input.inspectRule, ids: [], unknown: 0, refused: new Map() };
   const context = {
     subjects,
     links,

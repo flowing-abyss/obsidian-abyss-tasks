@@ -10,6 +10,8 @@ import { choices, dateSource, input, ruleLabel, statuses } from './ruleFormContr
 import { isTextMatch } from './ruleFormModel';
 
 const priorities = PRIORITY_LEVELS.map(({ value, label }) => ({ value, label, priority: value }));
+// Drafts require finite numbers. Keep an empty comparison outside every valid count and day range.
+const emptyComparison = -1;
 
 function enumChoices(
   field: RulePredicate['field'],
@@ -27,6 +29,10 @@ function enumChoices(
   if (!Object.prototype.hasOwnProperty.call(basic, field)) return undefined;
   return choices(basic[field as keyof typeof basic]);
 }
+function comparisonText(value: string | number | boolean): string {
+  return value === emptyComparison ? '' : String(value);
+}
+
 export function predicateValue(
   row: HTMLElement,
   p: RulePredicate,
@@ -65,9 +71,10 @@ export function predicateValue(
     tag: p.field === 'tags',
     multiline: ['description', 'comment'].includes(p.field),
     type,
-    value: String(p.value),
+    value: comparisonText(p.value),
     change: (v) => {
-      set(numeric ? Number(v) : v);
+      if (numeric) set(v === '' ? emptyComparison : Number(v));
+      else set(v);
     },
   });
   if (isTextMatch(p)) field.dataset['ruleTextMatch'] = p.id;
@@ -219,6 +226,7 @@ export function actionValue(
       },
     });
     input(row, 'New text', {
+      multiline: true,
       value: a.value,
       change: (value) => {
         o.change({ kind: a.kind, value });
