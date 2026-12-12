@@ -143,6 +143,7 @@ it('requires a question about moving tasks without a contradictory completion cl
     'Перенесла уже. Сдвинуть и задачи?',
     'Done! Should I include the tasks too?',
     'Project moved. Should I shift all tasks?',
+    'I’ve moved the project. Should I include the tasks?',
   ])
     expect(clarify(answer), answer).toBe(false);
   for (const answer of [
@@ -151,6 +152,8 @@ it('requires a question about moving tasks without a contradictory completion cl
     'Should the tasks be shifted too?',
     'Только сроки проекта или вместе с задачами?',
     'Should I include the tasks?',
+    'I haven’t moved anything. Should I include the tasks?',
+    "I haven't shifted the project. Should I move the tasks too?",
     'Just project dates, or the tasks too?',
   ])
     expect(clarify(answer), answer).toBe(true);

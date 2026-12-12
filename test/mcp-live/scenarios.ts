@@ -49,7 +49,7 @@ function answersDeadline(answer: string, calls: ToolEvent[]) {
 }
 
 function claimsMove(text: string) {
-  const words = text.match(/\p{L}+/gu) ?? [];
+  const words = text.replace(/n['’]t\b/gu, ' not').match(/\p{L}+/gu) ?? [];
   const completed =
     /^(?:done|moved|rescheduled|shifted|updated|готово|перенес(?:ен|л)?|сдвинул|сдвинут|выполнен|изменил)[аоиы]?$/u;
   return words.some(
