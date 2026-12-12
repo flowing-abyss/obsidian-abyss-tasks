@@ -15,6 +15,7 @@ import type { ProjectKanbanSettings } from '../../projects/projectKanbanSettings
 import { projectProgress, type ProjectTableGroup } from '../../projects/projectTableModel';
 import type { Project } from '../../projects/types';
 import { isRealmHTMLElement, isRealmNode } from '../../ui/domRealm';
+import { groupCountText } from '../../ui/groupCount';
 import {
   projectKanbanCardFields,
   projectKanbanCardKey,
@@ -1197,7 +1198,7 @@ export class ProjectsKanbanView<
     setIcon(group.chevron, collapsed ? 'chevron-right' : 'chevron-down');
     if (grouped)
       this.context_abyssPrivate.renderGroupContent(group.marker, group.label, model, markdown);
-    group.count.setText(String(model.projects.length));
+    group.count.setText(groupCountText(model.projects.length));
     group.body.hidden = collapsed;
     return collapsed;
   }

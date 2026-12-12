@@ -19,6 +19,17 @@ function sourceOrder(a: TimelineValue, b: TimelineValue): number {
   return path === 0 ? a.source.line - b.source.line : path;
 }
 
+export function taskTimelineVisibility(
+  settings: TaskTimelineSettings,
+  statuses: readonly TaskStatusDef[],
+): (value: TimelineValue) => boolean {
+  const hidden = new Set(
+    statuses.filter((s) => settings.hiddenStatuses.includes(s.id)).map((s) => s.symbol),
+  );
+  return (value) =>
+    !hidden.has(value.statusSymbol) && (settings.showUnscheduled || hasDate(value.planning));
+}
+
 /** Filter finite collection rows while retaining their canonical task occurrence identity. */
 export function buildTaskTimelineRows<T>(
   rows: TaskListRows<T>,
@@ -26,9 +37,7 @@ export function buildTaskTimelineRows<T>(
   statuses: readonly TaskStatusDef[],
   read: (task: T) => TimelineValue,
 ): TaskListRows<T> {
-  const hidden = new Set(
-    statuses.filter((s) => settings.hiddenStatuses.includes(s.id)).map((s) => s.symbol),
-  );
+  const visible = taskTimelineVisibility(settings, statuses);
   const result: Array<TaskListRow<T>> = [];
   let group: TaskListGroupRow | undefined;
   let tasks: Array<{ row: Extract<TaskListRow<T>, { kind: 'task' }>; value: TimelineValue }> = [];
@@ -61,8 +70,7 @@ export function buildTaskTimelineRows<T>(
       continue;
     }
     const value = read(row.task);
-    if (hidden.has(value.statusSymbol)) continue;
-    if (!settings.showUnscheduled && !hasDate(value.planning)) continue;
+    if (!visible(value)) continue;
     tasks.push({ row, value });
   }
   flush();

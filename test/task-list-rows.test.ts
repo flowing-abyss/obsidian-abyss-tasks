@@ -116,20 +116,57 @@ describe('buildTaskListRows', () => {
     ]);
   });
 
-  it('groups by first tag with No tag last', () => {
+  it('indexes tag occurrences independently but selects the underlying task only once', () => {
     const list = buildTaskListRows(
       [at(0, { tags: ['#work'] }), at(1), at(2, { tags: ['#art', '#work'] })],
       { by: 'tag' },
     );
 
-    expect(describeRows(list)).toEqual([
-      'group:tag:#art | #art | 1 | first',
+    expect(
+      Array.from(list.slice(0, list.rowCount), (row) =>
+        row.kind === 'group' ? [row.label, row.count] : row.taskKey,
+      ),
+    ).toEqual([
+      ['#art', 1],
       'list.md:2',
-      'group:tag:#work | #work | 1',
+      ['#work', 2],
       'list.md:0',
-      'group:tag:No tag | No tag | 1',
+      'list.md:2',
+      ['No tag', 1],
       'list.md:1',
     ]);
+    const keys = taskKeys(list);
+    expect(keys.map((key) => list.indexOf(key))).toEqual([0, 1, 2, 3]);
+    expect(keys.map((key) => list.rowIndexOf(key))).toEqual([1, 3, 4, 6]);
+    const ranges = list.captureSelection({
+      include: [expectDefined(keys[0]), expectDefined(keys[2])],
+      exclude: [],
+      spans: [],
+    });
+    expect(list.selectedCount(ranges)).toBe(2);
+    expect(list.selectedNodes(ranges).map((node) => node.taskKey)).toEqual(['list.md:2']);
+  });
+
+  it('keeps the same work row when navigating from a project to a tag', () => {
+    const shared = at(0, { tags: ['#idea', '#work'] });
+    const context = { today: TODAY, tomorrow: TOMORROW, statuses };
+    const project = buildTaskListRows(
+      [shared],
+      taskListGrouping('tag', {
+        ...context,
+        selection: { type: 'project', path: 'list.md' },
+      }),
+    );
+    const idea = buildTaskListRows(
+      [shared],
+      taskListGrouping('tag', {
+        ...context,
+        selection: { type: 'tag', tag: '#idea' },
+      }),
+    );
+    expect(project.taskCount).toBe(2);
+    expect(idea.rowAt(0)).toMatchObject({ kind: 'group', label: '#work' });
+    expect(taskKeys(idea)).toEqual([project.taskKeyAt(1)]);
   });
 
   it('answers lookups for task rows only', () => {

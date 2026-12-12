@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['test/perf/**/*.test.ts'],
-    setupFiles: ['obsidian-test-mocks/vitest-setup'],
+    setupFiles: ['test/setup/obsidianMocks.ts'],
     globals: true,
     environment: 'jsdom',
     alias: {

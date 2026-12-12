@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { TaskRowSelection } from '../src/panels/task-list/taskRowSelection';
 import { DEFAULT_SETTINGS, getListViewDefaults } from '../src/settings/defaults';
 import { StatusRegistry } from '../src/status/StatusRegistry';
+import { defaultTaskKanbanSettings } from '../src/task-lists/taskKanbanSettings';
+import { defaultTaskTimelineSettings } from '../src/task-lists/taskTimelineSettings';
 import { expectDefined, useRealMoment } from './helpers';
 import { mountCanonicalSearchUi } from './support/taskSearchUiHarness';
 
@@ -196,6 +198,75 @@ it.each(['list', 'kanban', 'timeline'] as const)(
   },
 );
 
+function tagBoard() {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  settings.inbox = { ...settings.inbox, mode: 'tag', tag: '#a' };
+  settings.listViewStates = {
+    inbox: {
+      ...getListViewDefaults('inbox'),
+      view: 'kanban',
+      groupBy: 'tag',
+      kanban: { ...defaultTaskKanbanSettings(), groupBy: 'tag' },
+      timeline: { ...defaultTaskTimelineSettings(), groupBy: 'tag' },
+    },
+  };
+  return mountCanonicalSearchUi({ 'tasks.md': '- [ ] one #a #z\n- [ ] two #a' }, settings, 'tasks');
+}
+
+it('keeps the selected tag copies and focus through layout changes', async () => {
+  const h = await tagBoard();
+  try {
+    await h.completed();
+    const cards = [...h.root.querySelectorAll<HTMLElement>('.abyss-task-card')];
+    expect(cards).toHaveLength(3);
+    const copies = cards.filter((card) => card.textContent.includes('one'));
+    expect(copies).toHaveLength(2);
+    for (const card of copies)
+      card.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+    const selection = selectedRows(h);
+    const focus = selection.focus;
+    for (const next of ['List', 'Timeline', 'Kanban']) {
+      expectDefined(h.root.querySelector<HTMLButtonElement>(`[aria-label="${next} view"]`)).click();
+      if (next !== 'List') await h.completed();
+      expect(selection.focus).toBe(focus);
+      expect(selection.size).toBe(2);
+      expect(h.root.querySelectorAll('.abyss-task-card.abyss-multi-selected')).toHaveLength(2);
+    }
+  } finally {
+    h.dispose();
+  }
+});
+
+it.each([false, true])(
+  'moves a selection only when the dragged tag occurrence is selected (%s)',
+  async (selected) => {
+    const h = await tagBoard();
+    try {
+      await h.completed();
+      const cards = [...h.root.querySelectorAll<HTMLElement>('.abyss-task-card')];
+      expect(cards).toHaveLength(3);
+      const dragged = expectDefined(cards[2]);
+      expect(dragged.textContent).toContain('one');
+      for (const card of [selected ? dragged : expectDefined(cards[0]), expectDefined(cards[1])])
+        card.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      expect(selectedRows(h).size).toBe(2);
+      dragged.dispatchEvent(new MouseEvent('dragstart', { bubbles: true }));
+      const doing = expectDefined(DEFAULT_SETTINGS.taskStatuses.find((s) => s.symbol === '/'));
+      const column = expectDefined(
+        h.root.querySelector<HTMLElement>(`[data-column-key="status:${doing.id}"]`),
+      );
+      column.dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true }));
+      await vi.waitFor(() => {
+        expect(h.index.listNodes({ filePath: 'tasks.md' }).map((t) => t.node.statusSymbol)).toEqual(
+          selected ? ['/', '/'] : ['/', ' '],
+        );
+      });
+    } finally {
+      h.dispose();
+    }
+  },
+);
+
 it.each([false, true])(
   'moves the captured selection (%s) to a column and only reveals single drops',
   async (bulk) => {
@@ -212,8 +283,7 @@ it.each([false, true])(
       if (bulk)
         for (const card of cards.slice(0, 2))
           card.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
-      const first = expectDefined(h.index.listNodes({ filePath: 'tasks.md' })[0]);
-      h.state.set('draggingTaskNode', { source: 'center-card', task: first });
+      expectDefined(cards[0]).dispatchEvent(new MouseEvent('dragstart', { bubbles: true }));
       const status = expectDefined(settings.taskStatuses.find((s) => s.symbol === '/'));
       const column = expectDefined(
         h.root.querySelector<HTMLElement>(`[data-column-key="status:${status.id}"]`),

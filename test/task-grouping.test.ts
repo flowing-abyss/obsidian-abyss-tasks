@@ -91,22 +91,51 @@ describe('groupTasksByPriority', () => {
 });
 
 describe('groupTasksByTag', () => {
-  it('groups by first tag; untagged go to "No tag"', () => {
-    const t1 = task({
-      tags: ['#work'],
-      source: { originalMarkdown: '- [ ] a #work', originalBlock: '- [ ] a #work' },
+  it('deduplicates tags and keeps the same header when the task order reverses', () => {
+    const shared = task({ tags: ['#Work', '#personal', '#work', '#personal'] });
+    const work = task({ tags: ['#WORK'] });
+    const untagged = task({});
+    expect(groupTasksByTag([shared, untagged, work])).toEqual([
+      { key: '#personal', label: '#personal', tasks: [shared] },
+      { key: '#work', label: '#WORK', tasks: [shared, work] },
+      { key: 'No tag', label: 'No tag', tasks: [untagged] },
+    ]);
+    expect(groupTasksByTag([work, shared])[1]).toEqual({
+      key: '#work',
+      label: '#WORK',
+      tasks: [work, shared],
     });
-    const t2 = task({
-      tags: ['#personal'],
-      source: { originalMarkdown: '- [ ] b #personal', originalBlock: '- [ ] b #personal' },
+  });
+
+  it('does not treat a child, a prefix or a similar tag as the selected tag', () => {
+    const mixed = task({
+      tags: ['#idea', '#idea/deep', '#ideas', '#Idea/DEEP', '#idea/deep/next'],
     });
-    const t3 = task({
-      source: { originalMarkdown: '- [ ] c no tag', originalBlock: '- [ ] c no tag' },
-    });
-    const groups = groupTasksByTag([t1, t2, t3]);
-    expect(groups.map((g) => g.label)).toContain('#work');
-    expect(groups.map((g) => g.label)).toContain('#personal');
-    expect(groups.map((g) => g.label)).toContain('No tag');
+    const single = task({ tags: ['#idea', '#Idea'] });
+    expect(
+      groupTasksByTag([mixed, single], '#IDEA').map((group) => [group.key, group.tasks]),
+    ).toEqual([
+      ['#idea', [single]],
+      ['#idea/deep', [mixed]],
+      ['#idea/deep/next', [mixed]],
+      ['#ideas', [mixed]],
+    ]);
+  });
+
+  it('only uses the selected tag for tasks without another tag', () => {
+    const cs = task({ tags: ['#task/idea', '#task/cs'] });
+    const work = task({ tags: ['#task/work', '#Task/Idea'] });
+    const idea = task({ tags: ['#task/idea', '#TASK/IDEA'] });
+    const otherGroups = [
+      { key: '#task/cs', label: '#task/cs', tasks: [cs] },
+      { key: '#task/work', label: '#task/work', tasks: [work] },
+    ];
+    expect(groupTasksByTag([cs, work], '#task/idea')).toEqual(otherGroups);
+    expect(groupTasksByTag([idea, cs, work], '#task/idea')).toEqual([
+      otherGroups[0],
+      { key: '#task/idea', label: '#task/idea', tasks: [idea] },
+      otherGroups[1],
+    ]);
   });
 });
 

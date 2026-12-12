@@ -1,5 +1,5 @@
 import { Platform } from 'obsidian';
-import { expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
 import { runTaskOrganization } from '../../src/panels/task-list/runTaskOrganization';
 import { taskDailyRowsAudit } from '../../src/panels/task-list/taskDailyRows';
 import { DEFAULT_SETTINGS } from '../../src/settings/defaults';
@@ -8,7 +8,7 @@ import { localDate, type TaskOrganizationRecord } from '../../src/tasks';
 import { expectDefined } from '../helpers';
 import { createCanonicalSearchHarness } from '../support/taskSearchHarness';
 
-it('records complete-domain and finite-node construction/slice costs without a wall-clock assertion', async () => {
+beforeAll(async () => {
   if (!Platform.isDesktop) throw new Error('Benchmark requires desktop runtime metadata');
   const { cpus, platform, release } = await import('node:os');
   console.debug('Task projection benchmark runtime', {
@@ -17,41 +17,62 @@ it('records complete-domain and finite-node construction/slice costs without a w
     release: release(),
     cpu: cpus()[0]?.model,
   });
-  for (const data of [
-    {
-      name: '10k point nodes',
-      nodes: 10000,
-      start: '2026-10-07',
-      due: '2026-10-07',
-      today: '2026-10-06',
-    },
-    {
-      name: '10k nodes dense cold second day',
-      nodes: 10000,
-      start: '2026-10-07',
-      due: '2026-10-08',
-      today: '2026-10-06',
-    },
-    {
-      name: '100 overlapping ten-year intervals',
-      nodes: 100,
-      start: '2026-10-07',
-      due: '2036-10-06',
-      today: '2026-10-06',
-    },
-    {
-      name: 'full canonical domain',
-      nodes: 1,
-      start: '0000-01-01',
-      due: '9999-12-31',
-      today: '0000-01-01',
-    },
-  ]) {
+});
+
+for (const data of [
+  {
+    name: '10k point nodes',
+    nodes: 10000,
+    start: '2026-10-07',
+    due: '2026-10-07',
+    today: '2026-10-06',
+  },
+  {
+    name: '10k nodes dense cold second day',
+    nodes: 10000,
+    start: '2026-10-07',
+    due: '2026-10-08',
+    today: '2026-10-06',
+  },
+  {
+    name: '100 overlapping ten-year intervals',
+    nodes: 100,
+    start: '2026-10-07',
+    due: '2036-10-06',
+    today: '2026-10-06',
+  },
+  {
+    name: 'full canonical domain',
+    nodes: 1,
+    start: '0000-01-01',
+    due: '9999-12-31',
+    today: '0000-01-01',
+  },
+  {
+    name: '10k nodes sorted by title in two additional tag groups',
+    nodes: 10000,
+    tags: '#task/idea #task/cs #task/work',
+    today: '2026-10-06',
+  },
+  {
+    name: '10k filtered parents and children sorted by tag with one shared group',
+    nodes: 10000,
+    tags: '#task/idea #task/cs #task/work',
+    childTags: '#task/idea #task/cs #task/play',
+    today: '2026-10-06',
+  },
+] as const) {
+  const tagged = 'tags' in data;
+  const nested = 'childTags' in data;
+  const fields = tagged ? data.tags : `🛫 ${data.start} 📅 ${data.due}`;
+  const expectedRows = nested ? (data.nodes / 2) * 3 + 3 : data.nodes * 2 + 2;
+  it(`measures construction, slicing and selection for ${data.name}`, async () => {
     const h = await createCanonicalSearchHarness(
       {
-        'bench.md': Array.from(
-          { length: data.nodes },
-          (_, i) => `- [ ] Task ${i} 🛫 ${data.start} 📅 ${data.due}`,
+        'bench.md': Array.from({ length: data.nodes }, (_, i) =>
+          nested && i % 2 === 1
+            ? `  - [ ] Task ${i} ${data.childTags}`
+            : `- [ ] Task ${i} ${fields}`,
         ).join('\n'),
       },
       DEFAULT_SETTINGS,
@@ -67,6 +88,7 @@ it('records complete-domain and finite-node construction/slice costs without a w
         signal,
       ))
         records.push(...batch.items);
+      const hits = nested ? records.map(({ address }) => ({ address, score: 1 })) : null;
       let previous = performance.now(),
         maxSliceMs = 0,
         checkpoints = 0,
@@ -76,11 +98,17 @@ it('records complete-domain and finite-node construction/slice costs without a w
         records,
         generation,
         scope: 'nodes',
-        hits: null,
-        selection: 'upcoming',
+        hits,
+        selection: tagged ? { type: 'tag', tag: '#task/idea' } : 'upcoming',
         view: {
           relevance: false,
-          list: { groupBy: 'date', sortBy: { field: 'date', dir: 'asc' }, filters: [] },
+          list: tagged
+            ? {
+                groupBy: 'tag',
+                sortBy: { field: nested ? 'tag' : 'title', dir: 'asc' },
+                filters: [],
+              }
+            : { groupBy: 'date', sortBy: { field: 'date', dir: 'asc' }, filters: [] },
         },
         settings: DEFAULT_SETTINGS,
         today: localDate(data.today),
@@ -113,6 +141,7 @@ it('records complete-domain and finite-node construction/slice costs without a w
       const rows = expectDefined(result).rows;
       maxSliceMs = Math.max(maxSliceMs, performance.now() - previous);
       const constructMs = performance.now() - start;
+      if (tagged) expect(rows.rowCount).toBe(expectedRows);
       const offset = Math.max(0, rows.rowCount - 40);
       const cachedBefore = taskDailyRowsAudit(rows)?.cachedDays;
       const coldAt = performance.now();
@@ -157,5 +186,5 @@ it('records complete-domain and finite-node construction/slice costs without a w
     } finally {
       h.close();
     }
-  }
-});
+  });
+}

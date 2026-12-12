@@ -1478,7 +1478,7 @@ export class CenterPanel {
       host: options.host,
       state: this.state_abyssPrivate,
       statuses: () => this.statusRegistry_abyssPrivate.all(),
-      capture: (task) => this.captureKanbanSelection_abyssPrivate(task, surface),
+      capture: (key) => this.captureKanbanSelection_abyssPrivate(key, surface),
       drop: (task, status, accept) => {
         const rows = surface.rows;
         const key = rows.firstOccurrenceOf(
@@ -1504,17 +1504,10 @@ export class CenterPanel {
   }
 
   private captureKanbanSelection_abyssPrivate(
-    task: TaskNodeSnapshot,
+    key: string,
     surface: TaskKanbanSurface<SurfaceTask>,
   ): ((status: TaskStatusDef, accept: () => boolean) => Promise<void>) | undefined {
-    const key = surface.rows.firstOccurrenceOf(
-      `${task.root.source.filePath}:${taskNodeSourceLine(task.target)}`,
-    );
-    if (
-      key === undefined ||
-      !this.rowSelection_abyssPrivate.has(key) ||
-      this.rowSelection_abyssPrivate.size < 2
-    )
+    if (!this.rowSelection_abyssPrivate.has(key) || this.rowSelection_abyssPrivate.size < 2)
       return undefined;
     const targets = this.taskMenuTargets_abyssPrivate();
     return async (status, accept) => {
@@ -1760,7 +1753,6 @@ export class CenterPanel {
       interactionRevision: taskSearchAddressKey(occurrence.address),
       projection: task,
       occurrence: occurrence.presentation,
-      selected: taskStackRowKey(this.state_abyssPrivate.get('taskStack')) === occurrence.taskKey,
       search: options?.presentation?.(task.root, occurrence.address),
       highlight: options?.highlight,
       onActivate:
@@ -3401,8 +3393,10 @@ export class CenterPanel {
   ): void {
     const vs = taskCollectionListState(this.taskCollectionState_abyssPrivate());
     const today = localDate(window.moment().format('YYYY-MM-DD'));
-    const todayList = this.taskCollectionSelection_abyssPrivate() === 'today';
+    const selection = this.taskCollectionSelection_abyssPrivate();
+    const todayList = selection === 'today';
     const grouping = taskListGrouping(vs.groupBy, {
+      selection,
       todayList,
       today,
       tomorrow: window.moment().add(1, 'day').format('YYYY-MM-DD'),
@@ -3776,9 +3770,7 @@ export class CenterPanel {
       fullDescription:
         this.taskCollectionView_abyssPrivate() !== 'list' && (lines === 2 || lines === 'full'),
       ...(occurrence === undefined ? {} : { occurrence }),
-      selected:
-        taskStackRowKey(this.state_abyssPrivate.get('taskStack')) ===
-        taskStackRowKey([task.root, ...task.path]),
+      selected: this.detailOccurrenceKey_abyssPrivate() === rowKey,
       showDelete: false,
       rowKey,
       get renderScope() {
@@ -4005,7 +3997,10 @@ export class CenterPanel {
         context.onActivate?.(currentTask());
       });
     }
-    this.mountTaskCardDrag_abyssPrivate(card, currentTask, component, currentProjection);
+    this.mountTaskCardDrag_abyssPrivate(card, currentTask, component, {
+      key: rowKey,
+      current: currentProjection,
+    });
     component.registerDomEvent(card, 'contextmenu', (event) => {
       this.handleTaskContextMenu_abyssPrivate(event, card, currentProjection(), rowKey);
     });
@@ -4053,17 +4048,12 @@ export class CenterPanel {
     card: HTMLElement,
     currentTask: () => TaskSnapshot,
     component: Component,
-    currentProjection = () => rootTaskNodeSnapshot(currentTask()),
+    source: { key: string; current: () => TaskNodeSnapshot },
   ): void {
     if (isForecastCalendarTask(currentTask())) return;
-    const rowKey = this.isTaskKanban_abyssPrivate()
-      ? this.eventTaskCardKey_abyssPrivate(card)
-      : undefined;
-    if (rowKey !== undefined)
-      this.statusPublication_abyssPrivate.captureDrag(card, {
-        key: rowKey,
-        current: currentProjection,
-      });
+    const { key: rowKey, current: currentProjection } = source;
+    const kanban = this.isTaskKanban_abyssPrivate();
+    if (kanban) this.statusPublication_abyssPrivate.captureDrag(card, source);
     card.setAttribute('draggable', 'true');
     component.register(() => {
       if (card.hasClass('abyss-dragging')) this.endTaskDrag_abyssPrivate?.();
@@ -4076,6 +4066,7 @@ export class CenterPanel {
       this.endTaskDrag_abyssPrivate = startTaskNodeDrag(this.state_abyssPrivate, this.el, card, {
         payload: {
           source: 'center-card',
+          ...(kanban && { rowKey }),
           task: currentProjection(),
         },
         onEnd: () => {

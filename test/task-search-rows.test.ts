@@ -69,6 +69,7 @@ async function rowsHarness(
     score: 1,
     group: null,
     menu: {
+      source: record.source,
       status: record.status,
       statusSymbol: record.statusSymbol,
       priority: record.priority,
@@ -1017,7 +1018,7 @@ it('updates retained group header position and source-note identity', async () =
     sourcePath: 'current.md',
   });
   expect(mount.element.hasClass('abyss-group-header--first')).toBe(false);
-  expect(mount.element.textContent).toBe('Current  2');
+  expect(mount.element.textContent).toBe('Current • 2');
   expect(mount.element.getAttribute('aria-label')).toBe('current.md');
   mount.destroy();
   h.dispose();

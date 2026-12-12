@@ -224,6 +224,7 @@ describe('ProjectsTimelineView', () => {
     const key = JSON.stringify(['status', `id:${item.statusId}`]);
     settings.collapsedGroups = [key];
     view.update([item], '');
+    expect(host.querySelector('.abyss-projects-group-count')?.textContent).toBe('• 1');
     expect(view.cells().identities).toHaveLength(0);
     view.update([item], 'absent');
     expect(settings.collapsedGroups).toEqual([key]);

@@ -1,6 +1,6 @@
 import type { ListSelection } from '../app/AppState';
 import { drainCollectionSteps, stableSortSteps, type CollectionSteps } from '../collectionSteps';
-import { sameTag } from '../markdown/tagSyntax';
+import { sameTag, tagComparisonKey } from '../markdown/tagSyntax';
 import type { CalendarSettings, ListViewState, PropertyFilter } from '../settings/types';
 import {
   localDate,
@@ -59,6 +59,7 @@ interface TaskOrder<T extends TaskListValue> {
   readonly input: TaskValueSelectionInput<T>;
   /** Distinct outgoing labels/identities in canonical order, derived before comparisons. */
   readonly linkOrder: ReadonlyMap<T, readonly TaskLinkValue[]>;
+  readonly tagOrder: ReadonlyMap<T, readonly string[]> | null;
   /** Tracked totals by task, so a sort walks each subtree once instead of on every comparison. */
   readonly trackedMs: ReadonlyMap<T, number>;
   readonly statusOrder: ReadonlyMap<string, number>;
@@ -160,6 +161,19 @@ function compareLinkSequence(
   return left.length - right.length;
 }
 
+function compareTags<T extends TaskListValue>(left: T, right: T, order: TaskOrder<T>): number {
+  if (order.tagOrder === null) return compareOptional(left.tags[0], right.tags[0]);
+  const a = order.tagOrder.get(left) ?? [];
+  const b = order.tagOrder.get(right) ?? [];
+  // The first tag present on only one side wins. Shared tags, including the group
+  // and the selected list, cancel out. A missing additional tag sorts last.
+  for (let index = 0; index < Math.min(a.length, b.length); index++) {
+    const result = compareOptional(a[index], b[index]);
+    if (result !== 0) return result;
+  }
+  return b.length - a.length;
+}
+
 function compareCreated(left: TaskListValue, right: TaskListValue): number {
   const a = left.planning.created;
   const b = right.planning.created;
@@ -191,7 +205,7 @@ function compare<T extends TaskListValue>(left: T, right: T, order: TaskOrder<T>
   if (field === 'source-note') return left.source.filePath.localeCompare(right.source.filePath);
   if (field === 'outgoing-link')
     return compareLinkSequence(order.linkOrder.get(left), order.linkOrder.get(right));
-  if (field === 'tag') return compareOptional(left.tags[0], right.tags[0]);
+  if (field === 'tag') return compareTags(left, right, order);
   if (field === 'tracked') {
     return (order.trackedMs.get(left) ?? 0) - (order.trackedMs.get(right) ?? 0);
   }
@@ -373,12 +387,35 @@ function* prepareStatuses(
   }
   return ranks;
 }
+function* prepareTagOrder<T extends TaskListValue>(
+  tasks: readonly T[],
+  view: ListViewState,
+): CollectionSteps<Map<T, readonly string[]> | null> {
+  if (view.groupBy !== 'tag' || view.sortBy.field !== 'tag') return null;
+  const result = new Map<T, readonly string[]>();
+  for (const task of tasks) {
+    const seen = new Set<string>();
+    const tags: string[] = [];
+    for (const tag of task.tags) {
+      const key = tagComparisonKey(tag);
+      if (key !== '' && !seen.has(key)) tags.push(key);
+      seen.add(key);
+      yield 'cheap';
+    }
+    const sorted = yield* stableSortSteps(tags, (a, b) => a.localeCompare(b));
+    if (sorted === undefined) throw new Error('Tag sort ended without a result');
+    result.set(task, sorted);
+    yield 'cheap';
+  }
+  return result;
+}
 function* prepareOrder<T extends TaskListValue>(
   tasks: readonly T[],
   input: TaskValueSelectionInput<T>,
   cooperative: boolean,
 ): CollectionSteps<TaskOrder<T>> {
   const field = input.viewState.sortBy.field;
+  const tagOrder = yield* prepareTagOrder(tasks, input.viewState);
   const linkOrder =
     field === 'outgoing-link'
       ? yield* prepareLinks(tasks, input.outgoingLinks, cooperative)
@@ -389,9 +426,14 @@ function* prepareOrder<T extends TaskListValue>(
     field === 'status'
       ? yield* prepareStatuses(input.settings, cooperative)
       : new Map<string, number>();
-  if (linkOrder === undefined || trackedMs === undefined || statusOrder === undefined)
+  if (
+    linkOrder === undefined ||
+    trackedMs === undefined ||
+    statusOrder === undefined ||
+    tagOrder === undefined
+  )
     throw new Error('Order preparation ended without a result');
-  return { input, linkOrder, trackedMs, statusOrder };
+  return { input, linkOrder, tagOrder, trackedMs, statusOrder };
 }
 export type TaskValueOrderContext = { readonly kind: 'authored' } | { readonly kind: 'same-day' };
 export function* taskValueComparatorSteps<T extends TaskListValue>(

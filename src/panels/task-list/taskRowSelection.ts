@@ -42,7 +42,6 @@ export class TaskRowSelection {
       return;
     }
     const ranges = this.ranges();
-    const regroup = proof?.regroup === true;
     const remap = (range: TaskOccurrenceRange): TaskOccurrenceRange[] => {
       const before = previous.firstOccurrenceOf(range.taskKey);
       const after = rows.firstOccurrenceOf(range.taskKey);
@@ -53,27 +52,31 @@ export class TaskRowSelection {
       const taskKey =
         proof?.physicalKeys.get(range.taskKey) ?? (unchanged ? range.taskKey : undefined);
       if (taskKey === undefined) return [];
-      if (regroup && range.kind === 'group') {
-        const target = rows.firstOccurrenceOf(taskKey);
-        return target === undefined
-          ? []
-          : [...rows.captureSelection({ spans: [], include: [target], exclude: [] })];
-      }
       return [{ ...range, taskKey }];
+    };
+    const rebase = (source: readonly TaskOccurrenceRange[]): readonly TaskOccurrenceRange[] => {
+      const mapped = source.flatMap(remap);
+      const kept = rows.captureSelection({ ranges: mapped, spans: [], include: [], exclude: [] });
+      if (proof?.regroup !== true || kept.length === mapped.length) return kept;
+      // Keep matching groups across layouts. Fall back only for tasks that lost all copies.
+      const found = new Set(kept.map((range) => range.taskKey));
+      const include: string[] = [];
+      for (const range of mapped) {
+        if (range.kind !== 'group' || found.has(range.taskKey)) continue;
+        const key = rows.firstOccurrenceOf(range.taskKey);
+        if (key !== undefined) include.push(key);
+        found.add(range.taskKey);
+      }
+      return rows.captureSelection({ ranges: kept, spans: [], include, exclude: [] });
     };
     const lead = (key: string | null): readonly TaskOccurrenceRange[] =>
       key === null
         ? []
-        : previous.captureSelection({ spans: [], include: [key], exclude: [] }).flatMap(remap);
+        : rebase(previous.captureSelection({ spans: [], include: [key], exclude: [] }));
     const anchor = lead(this.#anchor),
       focus = lead(this.#focus);
     this.#resetMembership();
-    this.#base = rows.captureSelection({
-      ranges: ranges.flatMap(remap),
-      spans: [],
-      include: [],
-      exclude: [],
-    });
+    this.#base = rebase(ranges);
     this.#rows = rows;
     this.#order = rows;
     const first = rows.firstSelectedKey(this.#base) ?? null;

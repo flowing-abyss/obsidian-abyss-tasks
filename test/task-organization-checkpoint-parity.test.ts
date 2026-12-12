@@ -1,6 +1,7 @@
 import { finiteGroupCounts, finiteOccurrences } from './support/taskOrganizationRows';
 /** Golden outputs generated from git archive 76c667a7697defa85529f2c2e2689fe8b659ab8e.
- * Task 2 intentionally updates only Upcoming start-only and own-tag destination membership.
+ * The checkpoint includes corrections for Upcoming start-only and own-tag destination membership.
+ * Tag rows now identify the group and the source so a task can appear in several groups.
  * The old implementation is an ignored, temporary oracle, never a production dependency.
  */
 import { expect, it } from 'vitest';

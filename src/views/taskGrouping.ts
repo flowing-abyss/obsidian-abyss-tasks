@@ -1,5 +1,6 @@
 import { drainCollectionSteps, stableSortSteps, type CollectionSteps } from '../collectionSteps';
 import { noteNameOfPath, withoutMarkdownExtension } from '../markdown/noteName';
+import { tagComparisonKey } from '../markdown/tagSyntax';
 import type { StatusRegistry } from '../status/StatusRegistry';
 import type { TaskLinkValue, TaskLinkValues } from '../task-lists/taskLinkValues';
 import { taskListDate } from '../task-lists/todayTaskCategory';
@@ -180,41 +181,77 @@ function* statusGroups<T extends TaskGroupValue>(
   }
 }
 function* orderTagGroups<T extends TaskGroupValue>(
-  values: Array<TaskGroup<T>>,
+  buckets: ReadonlyMap<string, TaskGroup<T>>,
   cooperative: boolean,
 ): CollectionSteps<Array<TaskGroup<T>>> {
+  const values: Array<TaskGroup<T>> = [];
+  for (const group of buckets.values()) {
+    if (group.key !== 'No tag') values.push(group);
+    if (cooperative) yield 'cheap';
+  }
   const compare = (a: TaskGroup<T>, b: TaskGroup<T>): number => a.label.localeCompare(b.label);
-  if (cooperative) return yield* stableSortSteps(values, compare);
-  values.sort(compare);
-  return values;
+  if (!cooperative) values.sort(compare);
+  const sorted = cooperative ? yield* stableSortSteps(values, compare) : values;
+  if (sorted === undefined) throw new Error('Group sort ended without a result');
+  const missing = buckets.get('No tag');
+  if (missing !== undefined) sorted.push(missing);
+  return sorted;
 }
-function firstTagGroup(task: TaskGroupValue): string {
-  const tag = task.tags[0] ?? '';
-  return tag.length > 0 ? tag : 'No tag';
+function addTagTask<T extends TaskGroupValue>(
+  buckets: Map<string, TaskGroup<T>>,
+  key: string,
+  label: string,
+  task: T,
+): void {
+  const group = buckets.get(key);
+  if (group === undefined) buckets.set(key, { key, label, tasks: [task] });
+  else {
+    // Match the tag catalog's spelling regardless of the active task sort.
+    if (label < group.label) buckets.set(key, { ...group, label });
+    // All tags of this task are visited together, so repeats can only be at the tail.
+    if (group.tasks[group.tasks.length - 1] !== task) group.tasks.push(task);
+  }
+}
+
+function* admitTaskTags<T extends TaskGroupValue>(
+  task: T,
+  buckets: Map<string, TaskGroup<T>>,
+  selectedKey: string | undefined,
+  cooperative: boolean,
+): CollectionSteps<boolean> {
+  let added = false;
+  let fallback: string | undefined;
+  for (const tag of task.tags) {
+    if (cooperative) yield 'cheap';
+    if (tag === '') continue;
+    const key = tagComparisonKey(tag);
+    if (key === selectedKey) fallback ??= tag;
+    else {
+      addTagTask(buckets, key, tag, task);
+      added = true;
+    }
+  }
+  if (!added && fallback !== undefined && selectedKey !== undefined)
+    addTagTask(buckets, selectedKey, fallback, task);
+  return added || fallback !== undefined;
 }
 function* tagGroups<T extends TaskGroupValue>(
   tasks: readonly T[],
   cooperative: boolean,
+  selectedTag?: string,
 ): CollectionSteps<Array<TaskGroup<T>>> {
-  const buckets = new Map<string, T[]>();
-  let groups: Array<TaskGroup<T>> = [];
+  const selectedKey = selectedTag === undefined ? undefined : tagComparisonKey(selectedTag);
+  const buckets = new Map<string, TaskGroup<T>>();
   try {
     for (const task of tasks) {
-      appendToBucket(buckets, firstTagGroup(task), task);
+      const added = yield* admitTaskTags(task, buckets, selectedKey, cooperative);
+      if (added === undefined) throw new Error('Tag admission ended without a result');
+      if (!added) addTagTask(buckets, 'No tag', 'No tag', task);
       if (cooperative) yield 'cheap';
     }
-    for (const [label, tasks] of buckets) {
-      if (label !== 'No tag') groups.push({ key: label, label, tasks });
-      if (cooperative) yield 'cheap';
-    }
-    const sorted = yield* orderTagGroups(groups, cooperative);
-    if (sorted === undefined) throw new Error('Group sort ended without a result');
-    const missing = buckets.get('No tag');
-    if (missing !== undefined) sorted.push({ key: 'No tag', label: 'No tag', tasks: missing });
-    return sorted;
+    return yield* orderTagGroups(buckets, cooperative);
   } finally {
     buckets.clear();
-    groups = [];
   }
 }
 type DateGroupLabel = 'Overdue' | 'Today' | 'Tomorrow' | 'Upcoming' | 'No date';
@@ -473,13 +510,15 @@ export function groupTasksByStatusSteps<T extends TaskGroupValue>(
 
 export function groupTasksByTag<T extends TaskGroupValue>(
   tasks: readonly T[],
+  selectedTag?: string,
 ): Array<TaskGroup<T>> {
-  return drainCollectionSteps(tagGroups(tasks, false));
+  return drainCollectionSteps(tagGroups(tasks, false, selectedTag));
 }
 export function groupTasksByTagSteps<T extends TaskGroupValue>(
   tasks: readonly T[],
+  selectedTag?: string,
 ): CollectionSteps<Array<TaskGroup<T>>> {
-  return tagGroups(tasks, true);
+  return tagGroups(tasks, true, selectedTag);
 }
 
 export function groupTasksByDate<T extends TaskGroupValue>(

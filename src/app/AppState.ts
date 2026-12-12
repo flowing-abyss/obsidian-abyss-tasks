@@ -32,6 +32,7 @@ export interface InspectorHistoryFrame {
 export type TaskNodeDragPayload = { readonly task: TaskNodeSnapshot } & (
   | {
       readonly source: 'center-card';
+      readonly rowKey?: string;
       readonly calendar?: {
         readonly nativePayload: string;
         readonly occupied:

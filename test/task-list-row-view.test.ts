@@ -130,6 +130,9 @@ it('mounts each outgoing occurrence with its own address and element', () => {
   const container = freshContainer();
   const mounted = mountTaskListRows(container, list, renderCard);
   const cards = [...mounted.cards()];
+  expect(
+    Array.from(container.querySelectorAll('.abyss-group-label'), (el) => el.textContent),
+  ).toEqual(['Alice • 1', 'Bob • 1']);
   expect(cards).toHaveLength(2);
   expect(new Set(cards.map(([key]) => key)).size).toBe(2);
   expect(new Set(cards.map(([, card]) => card)).size).toBe(2);
@@ -152,8 +155,23 @@ it('gives source-note headers their full physical path through the host tooltip'
     expect(header?.getAttribute('aria-label')).toBe(path);
   }
   expect(mounted.element('group:source-note:Work/Projects/Unique.md')?.textContent).toBe(
-    'Unique  1',
+    'Unique • 1',
   );
+});
+
+it('separates the count from a tag ending in digits, including after a row update', () => {
+  const header = {
+    kind: 'group',
+    key: 'group:tag:#phase/2',
+    label: '#phase/2',
+    count: 1,
+    first: true,
+  } as const;
+  const mount = mountGroupHeader(freshContainer(), header);
+  expect(mount.element.textContent).toBe('#phase/2 • 1');
+  mount.update({ ...header, count: 12 });
+  expect(mount.element.textContent).toBe('#phase/2 • 12');
+  mount.destroy();
 });
 
 it('waits for every owned text receipt and cancels the mount scope', async () => {

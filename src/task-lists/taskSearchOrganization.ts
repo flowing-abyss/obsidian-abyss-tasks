@@ -4,8 +4,10 @@ import type { SearchViewState } from '../panels/center/SearchViewState';
 import { buildTaskDailyRowsSteps } from '../panels/task-list/taskDailyRows';
 import {
   dateGroupMetadata,
+  groupedTaskKey,
   indexedRows,
   omitLoneTodayHeader,
+  selectedListTag,
   type TaskListRow,
   type TaskListRows,
 } from '../panels/task-list/taskListRows';
@@ -30,6 +32,8 @@ import {
   type TaskOrganizationSettings,
 } from './TaskListSelector';
 import type { TaskOccurrencePresentation } from './taskOccurrencePresentation';
+import { taskTimelineVisibility } from './taskTimelineRows';
+import { normalizeTaskTimelineSettings } from './taskTimelineSettings';
 import { todayTaskOccurrence } from './todayTaskCategory';
 export type TaskSearchMenuSummary = Pick<
   TaskOrganizationRecord,
@@ -39,7 +43,7 @@ export interface TaskSearchOccurrence {
   readonly depth: number;
   readonly presentation: TaskOccurrencePresentation;
   readonly taskKey: string;
-  readonly menu: TaskSearchMenuSummary;
+  readonly menu: TaskSearchMenuSummary & Pick<TaskOrganizationRecord, 'source'>;
   readonly key: string;
   readonly address: TaskSearchAddress;
   readonly score: number;
@@ -176,14 +180,16 @@ function* insertAddress(
 function* addressOwner(
   roots: ReadonlyMap<string, AncestryNode>,
   address: TaskSearchAddress,
+  accepts: (record: TaskOrganizationRecord) => boolean = () => true,
 ): CollectionSteps<TaskOrganizationRecord | null> {
   let node = roots.get(rootIdentity(address));
-  if (node?.record !== undefined) return node.record;
-  for (const line of address.childLines) {
-    node = node?.children.get(line);
+  let depth = 0;
+  while (node !== undefined) {
+    if (node.record !== undefined && accepts(node.record)) return node.record;
+    const line = address.childLines[depth++];
+    if (line === undefined) break;
+    node = node.children.get(line);
     yield 'cheap';
-    if (node?.record !== undefined) return node.record;
-    if (node === undefined) return null;
   }
   return null;
 }
@@ -227,19 +233,114 @@ function dailyOrganization(input: TaskSearchOrganizationInput): boolean {
     (input.view.list.view === undefined || input.view.list.view === 'list')
   );
 }
+interface OwnedRecords {
+  matching: readonly TaskOrganizationRecord[];
+  reveal: TaskOrganizationRecord | null;
+  tagGroups?: Array<TaskGroup<TaskOrganizationRecord>>;
+}
+
+/** An inline match can replace a card only where its ancestor is actually shown. */
+function tagCoverage(
+  input: TaskSearchOrganizationInput,
+): (parent: TaskOrganizationRecord, child: TaskOrganizationRecord) => boolean {
+  const { list } = input.view;
+  if (list.view === 'kanban') return (parent, child) => parent.statusSymbol === child.statusSymbol;
+  if (list.view === 'timeline') {
+    const visible = taskTimelineVisibility(
+      normalizeTaskTimelineSettings(list.timeline),
+      input.settings.taskStatuses,
+    );
+    return (parent) => visible(parent);
+  }
+  return () => true;
+}
+
+interface TagOwnership {
+  readonly roots: ReadonlyMap<string, AncestryNode>;
+  readonly covers: ReturnType<typeof tagCoverage>;
+  readonly owners: Map<TaskOrganizationRecord, TaskOrganizationRecord>;
+}
+
+function* visibleTagTasks(
+  records: readonly TaskOrganizationRecord[],
+  { roots, covers, owners }: TagOwnership,
+): CollectionSteps<TaskOrganizationRecord[]> {
+  const members = new Set<TaskOrganizationRecord>();
+  for (const record of records) {
+    members.add(record);
+    yield 'cheap';
+  }
+  const tasks: TaskOrganizationRecord[] = [];
+  for (const record of records) {
+    const owner =
+      record.depth === 0
+        ? record
+        : yield* addressOwner(
+            roots,
+            record.address,
+            (parent) => parent === record || (members.has(parent) && covers(parent, record)),
+          );
+    if (owner == null) throw new Error('Missing tag occurrence owner');
+    // Prefer a card of its own to a match inside another card when revealing a task.
+    if (owner === record || !owners.has(record)) owners.set(record, owner);
+    if (owner === record) tasks.push(record);
+    yield 'cheap';
+  }
+  return tasks;
+}
+
+function* ownedTagRecords(
+  input: TaskSearchOrganizationInput,
+  roots: ReadonlyMap<string, AncestryNode>,
+  selected: readonly TaskOrganizationRecord[],
+  reveal: TaskOrganizationRecord | null,
+): CollectionSteps<OwnedRecords> {
+  const groups = yield* groupTasksByTagSteps(selected, selectedListTag(input.selection));
+  if (groups === undefined) throw new Error('Tag grouping ended without a result');
+  const owners = new Map<TaskOrganizationRecord, TaskOrganizationRecord>();
+  const coverage = { roots, covers: tagCoverage(input), owners };
+  for (const [index, group] of groups.entries()) {
+    const tasks = yield* visibleTagTasks(group.tasks, coverage);
+    if (tasks === undefined) throw new Error('Tag ownership ended without a result');
+    groups[index] = { ...group, tasks };
+  }
+  const matching: TaskOrganizationRecord[] = [];
+  for (const record of selected) {
+    if (owners.get(record) === record) matching.push(record);
+    yield 'cheap';
+  }
+  const target =
+    reveal === null
+      ? null
+      : (owners.get(reveal) ?? (yield* addressOwner(roots, reveal.address)) ?? null);
+  return { matching, reveal: target, tagGroups: groups };
+}
+function* matchingAncestry(
+  matching: readonly TaskOrganizationRecord[],
+  reveal: TaskOrganizationRecord | null,
+): CollectionSteps<Map<string, AncestryNode> | null> {
+  const roots = new Map<string, AncestryNode>();
+  // Populate every candidate before querying: ordinary sorting may put children first.
+  let hasDescendants = false;
+  for (const record of matching) {
+    if (record.depth > 0) hasDescendants = true;
+    yield* insertAddress(roots, record);
+  }
+  if (!hasDescendants && reveal === null) return null;
+  if (reveal !== null) yield* insertAddress(roots, reveal);
+  return roots;
+}
 function* ownedRecords(
   input: TaskSearchOrganizationInput,
   matching: readonly TaskOrganizationRecord[],
-): CollectionSteps<{
-  matching: readonly TaskOrganizationRecord[];
-  reveal: TaskOrganizationRecord | null;
-}> {
+): CollectionSteps<OwnedRecords> {
   let reveal = (yield* revealRecord(input)) ?? null;
   if (input.scope !== 'nodes' || input.hits === null) return { matching, reveal };
-  const roots = new Map<string, AncestryNode>();
-  // Populate every candidate before querying: ordinary sorting may put children first.
-  for (const record of matching) yield* insertAddress(roots, record);
-  if (reveal !== null) yield* insertAddress(roots, reveal);
+  const roots = yield* matchingAncestry(matching, reveal);
+  if (roots === undefined) throw new Error('Ancestry traversal ended without a result');
+  if (roots === null) return { matching, reveal };
+  if (input.view.list.groupBy === 'tag')
+    return yield* ownedTagRecords(input, roots, matching, reveal);
   const retained = yield* outermostRecords(roots, matching);
   if (retained === undefined) throw new Error('Ancestry traversal ended without a result');
   if (reveal !== null) reveal = (yield* addressOwner(roots, reveal.address)) ?? null;
@@ -248,33 +349,35 @@ function* ownedRecords(
 function occurrence(
   record: TaskOrganizationRecord,
   group: TaskSearchOccurrence['group'],
-  outgoing: boolean,
-  context: { scores: ReadonlyMap<string, number>; menus: Map<string, TaskSearchMenuSummary> },
+  groupBy: string,
+  context: {
+    scores: ReadonlyMap<string, number>;
+    menus: Map<string, TaskSearchOccurrence['menu']>;
+  },
 ): TaskSearchOccurrence {
   const physical = `${record.source.filePath}:${record.source.line}`;
   const { scores, menus } = context;
-  let menu = menus.get(taskSearchAddressKey(record.address));
+  const addressKey = taskSearchAddressKey(record.address);
+  let menu = menus.get(addressKey);
   if (menu === undefined) {
     menu = {
+      source: record.source,
       status: record.status,
       statusSymbol: record.statusSymbol,
       priority: record.priority,
       planning: record.planning,
       tags: record.tags,
     };
-    menus.set(taskSearchAddressKey(record.address), menu);
+    menus.set(addressKey, menu);
   }
   return {
     depth: record.depth,
     presentation: { kind: 'node', completion: { kind: 'allowed' } },
     taskKey: physical,
     menu,
-    key:
-      outgoing && group !== null
-        ? JSON.stringify(['task-occurrence', 'outgoing-link', group.key, physical])
-        : physical,
+    key: groupedTaskKey(groupBy, group?.key, physical),
     address: record.address,
-    score: scores.get(taskSearchAddressKey(record.address)) ?? 0,
+    score: scores.get(addressKey) ?? 0,
     group,
   };
 }
@@ -301,6 +404,7 @@ function presentation(
 interface OrganizationContext {
   readonly input: TaskSearchOrganizationInput;
   readonly matching: readonly TaskOrganizationRecord[];
+  readonly tagGroups?: Array<TaskGroup<TaskOrganizationRecord>>;
   readonly revision: string;
   makeOccurrence(
     this: void,
@@ -369,7 +473,7 @@ function* finiteRows(
   const groups =
     input.view.list.groupBy === 'none'
       ? [{ key: '', label: '', tasks: matching }]
-      : yield* organizationGroups(matching, input);
+      : (context.tagGroups ?? (yield* organizationGroups(matching, input)));
   if (groups === undefined) throw new Error('Groups ended without a result');
   const nonempty = groups.filter((group) => group.tasks.length > 0);
   const omitTodayHeader = omitLoneTodayHeader(nonempty, {
@@ -428,10 +532,11 @@ export function* organizeTaskSearch(
   const owned = yield* ownedRecords(input, selected);
   if (owned === undefined) throw new Error('Ownership ended without a result');
   const { matching } = owned;
-  const menus = new Map<string, TaskSearchMenuSummary>();
+  const menus = new Map<string, TaskSearchOccurrence['menu']>();
   const context: OrganizationContext = {
     input,
     matching,
+    ...(owned.tagGroups === undefined ? {} : { tagGroups: owned.tagGroups }),
     revision:
       input.revision ??
       JSON.stringify([
@@ -444,7 +549,7 @@ export function* organizeTaskSearch(
         input.nowMs,
       ]),
     makeOccurrence: (record, group) => ({
-      ...occurrence(record, group, input.view.list.groupBy === 'outgoing-link', { scores, menus }),
+      ...occurrence(record, group, input.view.list.groupBy, { scores, menus }),
       presentation: presentation(record, input),
     }),
   };
@@ -489,7 +594,7 @@ function* organizationGroups(
         input.selection === 'today',
       );
     case 'tag':
-      return yield* groupTasksByTagSteps(records);
+      return yield* groupTasksByTagSteps(records, selectedListTag(input.selection));
     case 'status': {
       const registry = new StatusRegistry(input.settings.taskStatuses);
       yield 'atom';

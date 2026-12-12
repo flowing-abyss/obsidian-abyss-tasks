@@ -101,6 +101,31 @@ function harness(count = 2000) {
   };
 }
 describe('virtual task Kanban', () => {
+  it('counts the task once in the column even when two tag groups show it', () => {
+    const h = harness(0);
+    const settings = { ...h.settings, groupBy: 'tag' as const };
+    const task: Value = { statusSymbol: ' ', priority: 'D' };
+    const rows = indexedRows<Value>([
+      { kind: 'group', key: 'group:tag:#cs', label: '#cs', count: 1, first: true },
+      { kind: 'task', key: 'cs:1', taskKey: 'n:1', task },
+      { kind: 'group', key: 'group:tag:#work', label: '#work', count: 1, first: false },
+      { kind: 'task', key: 'work:1', taskKey: 'n:1', task },
+    ]);
+    const model = buildTaskKanbanModel(rows, statuses, settings, (v) => v);
+    h.surface.setModel(model, settings);
+    h.surface.update(model.rows, {
+      revision: 'tags',
+      preserveAnchor: true,
+      estimate: () => 64,
+      measurementRevision: () => 'tags',
+    });
+    expect(
+      Array.from(h.surface.rows.slice(0, 4), (r) => (r.kind === 'group' ? r.label : r.key)),
+    ).toEqual(['#cs', 'cs:1', '#work', 'work:1']);
+    expect(h.surface.rows.physicalKey('work:1')).toBe('n:1');
+    expect(h.host.querySelector('.abyss-task-kanban-column-count')?.textContent).toBe('1');
+  });
+
   it('covers a coalesced first swipe on a touch board before a scroll callback runs', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
     try {

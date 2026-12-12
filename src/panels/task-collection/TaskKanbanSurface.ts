@@ -243,7 +243,7 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
   #updateHeader(column: Column<T>): void {
     const { model } = column;
     column.label.setText(model.label);
-    column.count.setText(String(model.rows.taskCount));
+    column.count.setText(String(model.rows.physicalTaskCount));
     column.marker.dataset['statusType'] = model.status?.type ?? 'todo';
     column.marker.dataset['status'] = model.status?.type === 'done' ? 'done' : 'other';
     column.marker.empty();

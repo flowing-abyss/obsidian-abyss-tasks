@@ -11,7 +11,7 @@ interface Options {
   readonly host: HTMLElement;
   readonly state: AppState;
   statuses(): readonly TaskStatusDef[];
-  capture?(task: TaskNodeSnapshot): CapturedDrop | undefined;
+  capture?(rowKey: string): CapturedDrop | undefined;
   drop(task: TaskNodeSnapshot, status: TaskStatusDef, accept: () => boolean): Promise<void>;
 }
 /** Whole-column status destination. AppState remains the only native task payload authority. */
@@ -31,7 +31,10 @@ export class TaskKanbanDrag {
       this.#clearPreview();
       if (payload !== null) this.#commit = undefined;
       this.#payload = payload;
-      this.#captured = payload === null ? undefined : options.capture?.(payload.task);
+      this.#captured =
+        payload?.source === 'center-card' && payload.rowKey !== undefined
+          ? options.capture?.(payload.rowKey)
+          : undefined;
       this.#statuses = options.statuses().map((status) => ({ ...status }));
       this.#accepted = false;
     });

@@ -4778,7 +4778,7 @@ describe('project Kanban overview', () => {
     );
     const label = expectDefined(header.querySelector<HTMLElement>('.abyss-projects-group-label'));
     expect(label.querySelector('a.internal-link')?.textContent).toBe('Lead alias');
-    expect(header.querySelector('.abyss-projects-group-count')?.textContent).toBe('1');
+    expect(header.querySelector('.abyss-projects-group-count')?.textContent).toBe('• 1');
     expect(header.querySelectorAll('.abyss-status-dot')).toHaveLength(1);
     const start = expectDefined(
       host.querySelector<HTMLElement>('.abyss-project-kanban [data-column-id="start"]'),

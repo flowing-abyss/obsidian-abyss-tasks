@@ -14,6 +14,7 @@ import {
 import { effectiveProjectTableDateDisplay } from '../../projects/projectTableSettings';
 import type { Project } from '../../projects/types';
 import { isRealmNode } from '../../ui/domRealm';
+import { groupCountText } from '../../ui/groupCount';
 import {
   writeClass,
   writeIcon,
@@ -988,7 +989,7 @@ export class ProjectsTableSurface implements ProjectsOverviewSurface<RenderedCel
     const signature = JSON.stringify([label, value, sourcePath, color, presentation?.display]);
     if (signature !== rendered.contentSignature)
       this.#patchGroupContent(rendered, options, color, signature);
-    writeText(rendered.count, String(count));
+    writeText(rendered.count, groupCountText(count));
     return rendered.element;
   }
 

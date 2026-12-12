@@ -1,5 +1,6 @@
 import {
   indexedRows,
+  type IndexedTaskListRows,
   type TaskListGroupRow,
   type TaskListRow,
   type TaskListRows,
@@ -13,7 +14,7 @@ export interface TaskKanbanColumn<T> {
   readonly key: string;
   readonly label: string;
   readonly status?: TaskStatusDef;
-  readonly rows: TaskListRows<T>;
+  readonly rows: IndexedTaskListRows<T>;
 }
 export interface TaskKanbanModel<T> {
   readonly rows: TaskListRows<T>;
@@ -31,7 +32,7 @@ function columnRows<T>(
   key: string,
   tasks: ReadonlyArray<GroupedTask<T>>,
   settings: TaskKanbanSettings,
-): TaskListRows<T> {
+): IndexedTaskListRows<T> {
   if (settings.groupBy === 'none') return indexedRows(tasks.map((entry) => entry.row));
   const rows: Array<TaskListRow<T>> = [];
   let headerIndex = -1;
@@ -53,19 +54,24 @@ function columnRows<T>(
   }
   return indexedRows(rows);
 }
-function* groupedTasks<T>(rows: TaskListRows<T>): Iterable<GroupedTask<T>> {
+function* groupedTasks<T>(
+  rows: TaskListRows<T>,
+  groupBy: TaskKanbanSettings['groupBy'],
+): Iterable<GroupedTask<T>> {
   let group: TaskListGroupRow | undefined;
   const seen = new Set<string>();
   for (const row of rows.slice(0, rows.rowCount)) {
-    if (row.kind === 'group') group = row;
-    else if (!seen.has(row.taskKey)) {
+    if (row.kind === 'group') {
+      group = row;
+      if (groupBy === 'tag') seen.clear();
+    } else if (!seen.has(row.taskKey)) {
       seen.add(row.taskKey);
       yield { row, group };
     }
   }
 }
 function columnBuckets<T>(
-  rows: TaskListRows<T>,
+  tasks: Iterable<GroupedTask<T>>,
   statuses: readonly TaskStatusDef[],
   hidden: ReadonlySet<string>,
   metadata: (task: T) => TaskKanbanMetadata,
@@ -73,7 +79,7 @@ function columnBuckets<T>(
   const catalog = new Map(statuses.map((status) => [status.symbol, status]));
   const buckets = new Map<string, Array<GroupedTask<T>>>();
   const unknown = new Map<string, string>();
-  for (const { row, group } of groupedTasks(rows)) {
+  for (const { row, group } of tasks) {
     const symbol = metadata(row.task).statusSymbol;
     const status = catalog.get(symbol);
     if (status !== undefined && hidden.has(status.id)) continue;
@@ -94,7 +100,12 @@ export function buildTaskKanbanModel<T>(
   metadata: (task: T) => TaskKanbanMetadata,
 ): TaskKanbanModel<T> {
   const hidden = new Set(settings.hiddenStatuses);
-  const { buckets, unknown } = columnBuckets(rows, statuses, hidden, metadata);
+  const { buckets, unknown } = columnBuckets(
+    groupedTasks(rows, settings.groupBy),
+    statuses,
+    hidden,
+    metadata,
+  );
   const columns: Array<TaskKanbanColumn<T>> = statuses
     .filter((status) => !hidden.has(status.id))
     .map((status) => {

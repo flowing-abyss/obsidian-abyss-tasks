@@ -2710,6 +2710,7 @@ describe('ProjectsTableView', () => {
     expect(group.querySelectorAll('.abyss-status-dot')).toHaveLength(1);
     expect(group.querySelector('.is-dot')).toBeNull();
     expect(group.querySelector('.abyss-projects-group-label')?.textContent).toBe('Mina');
+    expect(group.querySelector('.abyss-projects-group-count')?.textContent).toBe('• 1');
   });
 
   it('uses an explicit preset display name for a grouped link value', async () => {

@@ -39,6 +39,7 @@ import {
 } from '../../projects/projectTimelineViewport';
 import type { Project } from '../../projects/types';
 import { isRealmHTMLElement, isRealmNode } from '../../ui/domRealm';
+import { groupCountText } from '../../ui/groupCount';
 import {
   createTimelineGrid,
   createTimelineNavigation,
@@ -1005,7 +1006,7 @@ export class ProjectsTimelineView<
         { ...group, projects: group.rows.map(({ project }) => project) },
         markdown,
       );
-      count.setText(String(group.rows.length));
+      count.setText(groupCountText(group.rows.length));
     };
     update();
     return {

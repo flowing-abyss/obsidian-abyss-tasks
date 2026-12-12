@@ -11,6 +11,8 @@ import {
   organizeTaskSearch as organizationSteps,
   type TaskSearchOrganizationInput,
 } from '../src/task-lists/taskSearchOrganization';
+import { buildTaskTimelineRows } from '../src/task-lists/taskTimelineRows';
+import { defaultTaskTimelineSettings } from '../src/task-lists/taskTimelineSettings';
 import {
   localDate,
   taskNodeSourceLine,
@@ -62,6 +64,61 @@ function checkCompact(compact: ReturnType<typeof organizeTaskSearch>, revision: 
 }
 
 describe('compact organization shares ordinary list semantics', () => {
+  it('sorts inside each additional tag while counting each selected node once', async () => {
+    const h = await createCanonicalSearchHarness(
+      {
+        'tags.md': [
+          '- [ ] Zulu #task/idea #task/cs #task/work',
+          '- [ ] Alpha #task/work #task/idea',
+          '- [ ] Beta #task/idea',
+          '- [ ] Outside #task/work',
+          '  - [ ] Gamma #task/idea #task/cs',
+        ].join('\n'),
+      },
+      settings,
+    );
+    try {
+      const subscription = h.index.searchSource().subscribe(() => {});
+      const generation = subscription.state.generation;
+      subscription.unsubscribe();
+      const records: TaskOrganizationRecord[] = [];
+      for await (const batch of h.index.organization(
+        { expectedGeneration: generation, scope: 'nodes' },
+        new AbortController().signal,
+      ))
+        records.push(...batch.items);
+      for (const dir of ['asc', 'desc'] as const) {
+        const result = organizeTaskSearch({
+          generation,
+          records,
+          hits: null,
+          scope: 'nodes',
+          selection: { type: 'tag', tag: '#task/IDEA' },
+          view: {
+            list: { sortBy: { field: 'title', dir }, groupBy: 'tag', filters: [] },
+            relevance: false,
+          },
+          settings,
+          today,
+          nowMs: 0,
+          outgoingLinks: new Map(),
+        });
+        expect(result).toMatchObject({ nodeTotal: 4 });
+        const occurrences = finiteOccurrences(result);
+        expect(occurrences.map((o) => [o.group?.key, o.taskKey])).toEqual([
+          ['#task/cs', dir === 'asc' ? 'tags.md:4' : 'tags.md:0'],
+          ['#task/cs', dir === 'asc' ? 'tags.md:0' : 'tags.md:4'],
+          ['#task/idea', 'tags.md:2'],
+          ['#task/work', dir === 'asc' ? 'tags.md:1' : 'tags.md:0'],
+          ['#task/work', dir === 'asc' ? 'tags.md:0' : 'tags.md:1'],
+        ]);
+        expect(new Set(occurrences.map((o) => o.key)).size).toBe(5);
+      }
+    } finally {
+      h.close();
+    }
+  });
+
   it('organizes every sort/group and direction before viewport mounting without relevance ties', async () => {
     const h = await createCanonicalSearchHarness(files, settings);
     try {
@@ -718,6 +775,167 @@ it.each([
     );
   },
 );
+
+it('distinguishes selecting one tag from opening a branch or filtering a project', async () => {
+  const input = await filteredTreeInput(
+    [
+      '- [ ] One #topic/idea #extra',
+      '- [ ] Two #topic/idea/deep #extra',
+      '- [ ] Three #topic/idea #exclude',
+      '- [ ] Four #topic/ideas',
+      '- [ ] Five `#topic/idea`',
+    ].join('\n'),
+  );
+  input.view.list.groupBy = 'tag';
+  input.view.list.filters = [{ type: 'tag-exclude', value: '#EXCLUDE' }];
+  const counts = (selection: TaskSearchOrganizationInput['selection']) =>
+    Object.fromEntries(finiteGroupCounts(organizeTaskSearch({ ...input, selection })));
+  expect(counts({ type: 'tag', tag: '#Topic/Idea' })).toEqual({ '#extra': 1 });
+  expect(counts({ type: 'group', groupId: 'discovered:prefix:topic' })).toEqual({
+    '#topic/idea': 1,
+    '#topic/idea/deep': 1,
+    '#topic/ideas': 1,
+    '#extra': 2,
+  });
+  input.view.list.filters.push({ type: 'tag', value: '#extra' });
+  expect(counts({ type: 'project', path: 'tree.md' })).toEqual({
+    '#topic/idea': 1,
+    '#topic/idea/deep': 1,
+    '#extra': 2,
+  });
+});
+
+it('breaks equal timeline dates by source line in each compact tag group', async () => {
+  const input = await filteredTreeInput(
+    '- [ ] Later #keep #cs #work 📅 2026-10-04 ⏰ 14:00\n- [ ] Earlier #keep #cs #work 📅 2026-10-04 ⏰ 09:00',
+  );
+  const list = input.view.list;
+  list.view = 'timeline';
+  list.groupBy = 'tag';
+  for (const dir of ['asc', 'desc'] as const) {
+    list.sortBy = { field: 'date', dir };
+    list.timeline = { ...defaultTaskTimelineSettings(), groupBy: 'tag', sortBy: list.sortBy };
+    const rows = buildTaskTimelineRows(
+      organizeTaskSearch(input).rows,
+      list.timeline,
+      settings.taskStatuses,
+      (task) => task.menu,
+    );
+    expect(
+      [...rows.slice(0, rows.rowCount)].map((row) =>
+        row.kind === 'group' ? row.label : row.taskKey,
+      ),
+    ).toEqual(['#cs', 'tree.md:0', 'tree.md:1', '#work', 'tree.md:0', 'tree.md:1']);
+  }
+});
+
+it('orders every priority inside overlapping tags and keeps equal priorities in source order', async () => {
+  const input = await filteredTreeInput(
+    [
+      '- [ ] Normal #keep #work #cs',
+      '- [ ] Low #work #keep 🔽',
+      '- [ ] Highest #cs #keep #work 🔺',
+      '- [ ] High #keep #work ⏫',
+      '- [ ] Lowest #keep #work #cs ⏬',
+      '- [ ] Medium #work #keep 🔼',
+      '- [ ] Another high #work #keep ⏫',
+      '- [ ] Fallback #keep 🔺',
+    ].join('\n'),
+  );
+  const list = input.view.list;
+  list.groupBy = 'tag';
+  for (const dir of ['asc', 'desc'] as const) {
+    list.sortBy = { field: 'priority', dir };
+    for (const hits of [null, input.hits]) {
+      const result = organizeTaskSearch({ ...input, hits });
+      const rows = finiteOccurrences(result);
+      const lines = (tag: string) =>
+        rows.filter((row) => row.group?.key === tag).map((row) => row.taskKey);
+      expect(lines('#cs')).toEqual(
+        (dir === 'asc' ? [2, 0, 4] : [4, 0, 2]).map((line) => `tree.md:${line}`),
+      );
+      expect(lines('#work')).toEqual(
+        (dir === 'asc' ? [2, 3, 6, 5, 0, 1, 4] : [4, 1, 0, 5, 3, 6, 2]).map(
+          (line) => `tree.md:${line}`,
+        ),
+      );
+      expect(lines('#keep')).toEqual(['tree.md:7']);
+      expect(result).toMatchObject({ nodeTotal: 8 });
+    }
+  }
+});
+
+it('sorts by the tags that differ inside each group, regardless of spelling and Markdown order', async () => {
+  const input = await filteredTreeInput(
+    [
+      '- [ ] Z #keep #common #z',
+      '- [ ] A #keep #common #a',
+      '- [ ] M #m #COMMON #keep #M',
+      '- [ ] Only #common #keep',
+      '- [ ] Both #a #common #keep #z',
+    ].join('\n'),
+  );
+  const list = input.view.list;
+  list.groupBy = 'tag';
+  for (const dir of ['asc', 'desc'] as const) {
+    list.sortBy = { field: 'tag', dir };
+    const rows = finiteOccurrences(organizeTaskSearch({ ...input, hits: null }));
+    const lines = (tag: string) =>
+      rows.filter((row) => row.group?.key === tag).map((row) => row.taskKey);
+    const expected = (ascending: number[]) => {
+      if (dir === 'desc') ascending.reverse();
+      return ascending.map((line) => `tree.md:${line}`);
+    };
+    expect(lines('#common')).toEqual(expected([4, 1, 2, 0, 3]));
+    expect(lines('#a')).toEqual(expected([4, 1]));
+    expect(lines('#z')).toEqual(expected([4, 0]));
+  }
+});
+
+it('retains filtered descendants in their own tag groups and shares only the common group with an ancestor', async () => {
+  const input = await filteredTreeInput(
+    [
+      '- [ ] Z parent #keep #common',
+      '  - [ ] A child #keep #Common #child #other',
+      '    - [ ] B grandchild #keep #nested',
+      '  - [ ] Covered #keep #common',
+      '  - [ ] Fallback #keep',
+    ].join('\n'),
+  );
+  input.view.list.groupBy = 'tag';
+  const child = expectDefined(input.records[1]);
+  const result = organizeTaskSearch({ ...input, reveal: child.address });
+  const rows = finiteOccurrences(result);
+  expect(rows.map((row) => [row.group?.key, row.taskKey])).toEqual([
+    ['#child', 'tree.md:1'],
+    ['#common', 'tree.md:0'],
+    ['#keep', 'tree.md:4'],
+    ['#nested', 'tree.md:2'],
+    ['#other', 'tree.md:1'],
+  ]);
+  expect(result).toMatchObject({ nodeTotal: 4, revealIndex: 0 });
+  const covered = organizeTaskSearch({ ...input, reveal: expectDefined(input.records[3]).address });
+  expect(covered.revealIndex).toBe(1);
+  expect(organizeTaskSearch({ ...input, hits: null }).rows.taskCount).toBe(7);
+});
+
+it('keeps a filtered child in its Kanban column and on a timeline with a hidden parent', async () => {
+  const input = await filteredTreeInput(
+    '- [x] Parent #keep #common\n  - [ ] A child #keep #common 📅 2026-10-04',
+  );
+  const list = input.view.list;
+  list.groupBy = 'tag';
+  list.view = 'kanban';
+  expect(finiteOccurrences(organizeTaskSearch(input)).map((row) => row.taskKey)).toEqual([
+    'tree.md:1',
+    'tree.md:0',
+  ]);
+  list.view = 'timeline';
+  list.timeline = { ...defaultTaskTimelineSettings(), groupBy: 'tag', showUnscheduled: false };
+  expect(finiteOccurrences(organizeTaskSearch(input)).map((row) => row.taskKey)).toContain(
+    'tree.md:1',
+  );
+});
 
 it.each(['status', 'property'] as const)(
   'does not grant ownership to an ancestor excluded by saved %s',

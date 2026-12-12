@@ -6811,13 +6811,15 @@ table.abyss-project-table {
 }
 
 .abyss-projects-group-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .abyss-projects-group-count {
-  margin-left: auto;
+  flex: none;
+  white-space: nowrap;
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -7772,6 +7774,7 @@ button.abyss-project-table-status-pill {
 
 .abyss-projects-table button.abyss-project-kanban-group-header {
   display: flex;
+  justify-content: flex-start;
   overflow: hidden;
   width: 100%;
   min-height: 24px;
@@ -7792,13 +7795,6 @@ button.abyss-project-table-status-pill {
 .abyss-projects-table button.abyss-project-kanban-group-header[hidden],
 .abyss-project-kanban-group-body[hidden] {
   display: none;
-}
-
-.abyss-project-kanban-group-header .abyss-projects-group-label {
-  overflow: hidden;
-  min-width: 0;
-  flex: 1 1 auto;
-  text-overflow: ellipsis;
 }
 
 .abyss-project-kanban-group-chevron {
@@ -8157,6 +8153,7 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
   z-index: 4;
   left: 0;
   display: flex;
+  justify-content: flex-start;
   width: var(--abyss-project-timeline-summary-width);
   min-height: 30px;
   align-items: center;
@@ -11578,6 +11575,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
   left: 0;
   width: var(--abyss-project-timeline-summary-width);
   box-sizing: border-box;
+  border-top: 0;
 }
 
 .abyss-task-timeline .abyss-project-timeline-state {

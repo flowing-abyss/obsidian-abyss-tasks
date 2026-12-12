@@ -279,7 +279,16 @@ Opening a menu on one task must still target that task if the inspector selectio
 [Menu tests](test/task-menus.test.ts) · [Inspector writer tests](test/right-panel-writers.test.ts) · [Inspector history tests](test/inspector-history-transitions.test.ts)
 
 **Collections and search.** List, Kanban, and Timeline share the task list surface and card
-interactions. Logical rows own order and selection. Each view mounts full cards around the
+interactions. Logical rows own order and selection. [Tag grouping](src/views/taskGrouping.ts)
+places a task in each distinct tag group in the selected sort order. Inside a single tag list,
+only tasks with no other tags appear under the selected tag. Sorting those groups by tag
+compares the tags that differ between tasks. In a text-filtered list, a parent card can
+show matching children inline for a shared tag. A child keeps its own card under other
+tags, in a different Kanban column or when the timeline hides the parent. Each occurrence has its own
+[row key](src/panels/task-list/taskListRows.ts) for scrolling and selection. Switching views
+preserves matching groups. A Kanban drag carries the row key so only a selected card can move
+the selection. Bulk actions and Kanban column totals count the underlying task once.
+The timeline breaks date ties by source path and line. Each view mounts full cards around the
 viewport. Timeline uses the same task cards and calendar tracks during scrolling and at rest.
 Vertical wheel steps of half a screen or more mount the destination window in the input handler.
 When the scrollbar jumps at least four screens, Timeline also mounts a compact destination window

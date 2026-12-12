@@ -1,3 +1,4 @@
+import type { ListSelection } from '../../app/AppState';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import type { TaskLinkValues } from '../../task-lists/taskLinkValues';
 import { taskNodeMembershipValue } from '../../task-lists/taskNodeMembership';
@@ -28,7 +29,7 @@ export type TaskListGrouping =
   | { readonly by: 'outgoing-link'; readonly values: TaskLinkValues }
   | { readonly by: 'none' }
   | { readonly by: 'priority' }
-  | { readonly by: 'tag' }
+  | { readonly by: 'tag'; readonly selectedTag?: string }
   | {
       readonly by: 'date';
       readonly today: string;
@@ -37,7 +38,7 @@ export type TaskListGrouping =
     }
   | { readonly by: 'status'; readonly statuses: StatusRegistry };
 
-/** A group header: `Label  count` above its tasks, `first` on the list's first header. */
+/** The header above a group of tasks. Only the first header has `first` set. */
 export interface TaskListGroupRow {
   readonly kind: 'group';
   readonly key: string;
@@ -98,6 +99,16 @@ export function taskRowKey(task: Pick<TaskGroupValue, 'source'>): string {
   return `${task.source.filePath}:${task.source.line}`;
 }
 
+export function groupedTaskKey(by: string, group: string | undefined, physical: string): string {
+  return group !== undefined && (by === 'outgoing-link' || by === 'tag')
+    ? JSON.stringify(['task-occurrence', by, group, physical])
+    : physical;
+}
+
+export function selectedListTag(selection: ListSelection | null | undefined): string | undefined {
+  return typeof selection === 'object' && selection?.type === 'tag' ? selection.tag : undefined;
+}
+
 /** The grouping for a stored `groupBy`; a value the list does not know groups by tag. */
 export function taskListGrouping(
   groupBy: string,
@@ -105,6 +116,7 @@ export function taskListGrouping(
     readonly today: string;
     readonly tomorrow: string;
     readonly todayList?: boolean;
+    readonly selection?: ListSelection;
     readonly statuses: StatusRegistry;
     readonly outgoingLinks?: TaskLinkValues;
   },
@@ -122,7 +134,8 @@ export function taskListGrouping(
     };
   if (groupBy === 'priority') return { by: 'priority' };
   if (groupBy === 'status') return { by: 'status', statuses: context.statuses };
-  return { by: 'tag' };
+  const selectedTag = selectedListTag(context.selection);
+  return selectedTag === undefined ? { by: 'tag' } : { by: 'tag', selectedTag };
 }
 
 function taskRow<T extends TaskGroupValue>(
@@ -155,7 +168,7 @@ function taskGroups<T extends TaskGroupValue>(
     case 'status':
       return groupTasksByStatus(tasks, grouping.statuses);
     case 'tag':
-      return groupTasksByTag(tasks);
+      return groupTasksByTag(tasks, grouping.selectedTag);
   }
 }
 
@@ -205,15 +218,7 @@ function groupedRows<T extends TaskGroupValue>(
         first: rows.length === 0,
       });
     for (const task of group.tasks)
-      rows.push(
-        taskRow(
-          task,
-          grouping.by === 'outgoing-link'
-            ? JSON.stringify(['task-occurrence', 'outgoing-link', group.key, taskRowKey(task)])
-            : taskRowKey(task),
-          groupKey,
-        ),
-      );
+      rows.push(taskRow(task, groupedTaskKey(grouping.by, group.key, taskRowKey(task)), groupKey));
   }
   return rows;
 }
@@ -276,9 +281,9 @@ function captureArraySelection<T>(
   }
   for (const key of selection.exclude) keys.delete(key);
   return normalizeOccurrenceRanges(
-    tasks.flatMap((row) => {
-      const occurrence = occurrences.get(row.key);
-      return keys.has(row.key) && occurrence !== undefined ? [occurrence] : [];
+    [...keys].flatMap((key) => {
+      const occurrence = occurrences.get(key);
+      return occurrence === undefined ? [] : [occurrence];
     }),
   );
 }
@@ -288,6 +293,7 @@ function selectedArrayRows<T>(
   occurrences: ReadonlyMap<string, TaskOccurrenceRange>,
   ranges: readonly TaskOccurrenceRange[],
 ): Array<TaskListTaskRow<T>> {
+  if (ranges.length === 0) return [];
   const byTask = new Map<string, TaskOccurrenceRange[]>();
   for (const range of ranges) {
     const entries = byTask.get(range.taskKey) ?? [];
@@ -321,11 +327,15 @@ function arrayAnchorOrder(
   };
 }
 
+export interface IndexedTaskListRows<T> extends TaskListRows<T> {
+  readonly physicalTaskCount: number;
+}
+
 /** Finite array adapter. Never expand authored date intervals to feed this adapter. */
 export function indexedRows<T>(
   rows: ReadonlyArray<TaskListRow<T>>,
   revision = `array:${++nextRowsRevision}`,
-): TaskListRows<T> {
+): IndexedTaskListRows<T> {
   const tasks: Array<TaskListTaskRow<T>> = [];
   const places = new Map<string, number>();
   const rowPlaces = new Map<string, number>();
@@ -349,12 +359,23 @@ export function indexedRows<T>(
     const index = places.get(key);
     return index === undefined ? undefined : tasks[index];
   };
+  // Mounted windows share the same immutable selection until the next interaction.
+  let selection: readonly TaskOccurrenceRange[] | undefined;
+  let selected: Set<string>;
+  const selectedKeys = (ranges: readonly TaskOccurrenceRange[]): Set<string> => {
+    if (ranges !== selection) {
+      selected = new Set(selectedArrayRows(tasks, occurrences, ranges).map((row) => row.key));
+      selection = ranges;
+    }
+    return selected;
+  };
 
   return {
     ...arrayAnchorOrder(rows.map(({ key }) => key)),
     revision,
     rowCount: rows.length,
     taskCount: tasks.length,
+    physicalTaskCount: first.size,
     rowAt: (index) => (Number.isSafeInteger(index) ? rows[index] : undefined),
     rowIndexOf: (key) => rowPlaces.get(key) ?? -1,
     taskKeyAt: (index) => (Number.isSafeInteger(index) ? tasks[index]?.key : undefined),
@@ -371,11 +392,8 @@ export function indexedRows<T>(
     },
     captureSelection: (selection) => captureArraySelection(tasks, occurrences, selection),
     firstSelectedKey: (ranges) => selectedArrayRows(tasks, occurrences, ranges)[0]?.key,
-    selectedCount: (ranges) => selectedArrayRows(tasks, occurrences, ranges).length,
-    isSelected: (key, ranges) => {
-      const occurrence = occurrences.get(key);
-      return occurrence !== undefined && includesOccurrence(occurrence, ranges);
-    },
+    selectedCount: (ranges) => selectedKeys(ranges).size,
+    isSelected: (key, ranges) => selectedKeys(ranges).has(key),
     selectedNodes: (ranges) => {
       const nodes = new Map<string, TaskSelectedValue<T>>();
       for (const row of selectedArrayRows(tasks, occurrences, ranges)) {
