@@ -1,19 +1,16 @@
 import { build } from 'esbuild';
 import { defineConfig } from 'vitest/config';
+import { embeddedWorkers, workerSourceModule } from './tooling/embeddedWorkers.mjs';
 
-const workerSources: Record<string, string> = {
-  'abyss-task-search-worker': 'src/tasks/infrastructure/search/taskSearch.worker.ts',
-  'abyss-rules-worker': 'src/rules/rules.worker.ts',
-};
 export default defineConfig({
   plugins: [
     {
-      name: 'embedded-search-worker-test',
+      name: 'embedded-workers-test',
       resolveId(id) {
-        return Object.prototype.hasOwnProperty.call(workerSources, id) ? `\0${id}` : undefined;
+        return embeddedWorkers.has(id) ? `\0${id}` : undefined;
       },
       async load(id) {
-        const entry = id.startsWith('\0') ? workerSources[id.slice(1)] : undefined;
+        const entry = id.startsWith('\0') ? embeddedWorkers.get(id.slice(1)) : undefined;
         if (entry === undefined) return undefined;
         const result = await build({
           entryPoints: [entry],
@@ -23,7 +20,9 @@ export default defineConfig({
           target: 'es2021',
           write: false,
         });
-        return `export default () => ${JSON.stringify(result.outputFiles[0]?.text)}`;
+        const [worker] = result.outputFiles;
+        if (worker === undefined) throw new Error(`Missing worker output for ${entry}`);
+        return workerSourceModule(worker.text);
       },
     },
   ],

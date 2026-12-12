@@ -318,6 +318,9 @@ describe('mobile inspector field visibility', () => {
   it('retires the previous window and follows the adopted inspector in its new window', async () => {
     const h = await fixture();
     const owner = taskViewportOwner();
+    const frame = expectDefined(owner.win.frameElement);
+    frame.setAttribute('width', '411');
+    frame.setAttribute('height', '914');
     try {
       h.bounds(578);
       h.field.focus();

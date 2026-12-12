@@ -39,7 +39,7 @@ it(
   'runs the shipped worker without Obsidian and returns the same plan as the inline evaluator for streamed facts',
   async () => {
     const worker = new Worker(
-      `const {parentPort}=require('node:worker_threads');global.self={postMessage:r=>parentPort.postMessage(r)};\n${source()}\nparentPort.on('message', data=>self.onmessage({data}));`,
+      `const {parentPort}=require('node:worker_threads');global.self={postMessage:r=>parentPort.postMessage(r)};\n${source()}\nparentPort.on('message', data=>self.onmessage(new MessageEvent('message', {data})));`,
       { eval: true },
     );
     try {

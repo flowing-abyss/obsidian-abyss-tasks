@@ -372,14 +372,14 @@ describe('production JavaScript artifact', () => {
       'node_modules/@ai-sdk/anthropic/LICENSE',
       'node_modules/@ai-sdk/groq/LICENSE',
       'node_modules/@ai-sdk/cerebras/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+openai-compatible@3.0.100_zod@4.6.7/node_modules/@ai-sdk/openai-compatible/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+openai-compatible@3.0.104_zod@4.6.7/node_modules/@ai-sdk/openai-compatible/LICENSE',
       'node_modules/@openrouter/ai-sdk-provider/LICENSE',
       'node_modules/zod/LICENSE',
       'node_modules/ai/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+gateway@4.0.163_zod@4.6.7/node_modules/@ai-sdk/gateway/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+gateway@4.0.166_zod@4.6.7/node_modules/@ai-sdk/gateway/LICENSE',
       'node_modules/.pnpm/@vercel+oidc@3.2.0/node_modules/@vercel/oidc/LICENSE',
       'node_modules/.pnpm/@ai-sdk+provider@4.0.40/node_modules/@ai-sdk/provider/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+openai@4.0.130_zod@4.6.7/node_modules/@ai-sdk/provider-utils/src/to-json-schema/zod3-to-json-schema/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+openai@4.0.133_zod@4.6.7/node_modules/@ai-sdk/provider-utils/src/to-json-schema/zod3-to-json-schema/LICENSE',
       'node_modules/.pnpm/eventsource-parser@3.1.1/node_modules/eventsource-parser/LICENSE',
       'node_modules/.pnpm/@workflow+serde@4.1.0/node_modules/@workflow/serde/LICENSE.md',
     ])
@@ -397,17 +397,17 @@ describe('production JavaScript artifact', () => {
       'minisearch@7.2.0',
       'fflate@0.8.4',
       'chrono-node@2.10.3',
-      'jose@6.2.19',
+      'jose@6.3.1',
       'rrule@2.8.1',
-      'ai@7.1.1',
-      '@ai-sdk/gateway@4.0.163',
-      '@ai-sdk/openai@4.0.130',
-      '@ai-sdk/anthropic@4.0.115',
-      '@ai-sdk/groq@4.0.91',
-      '@ai-sdk/cerebras@3.0.101',
-      '@ai-sdk/openai-compatible@3.0.100',
+      'ai@7.1.4',
+      '@ai-sdk/gateway@4.0.166',
+      '@ai-sdk/openai@4.0.133',
+      '@ai-sdk/anthropic@4.0.119',
+      '@ai-sdk/groq@4.0.94',
+      '@ai-sdk/cerebras@3.0.105',
+      '@ai-sdk/openai-compatible@3.0.104',
       '@ai-sdk/provider@4.0.40',
-      '@ai-sdk/provider-utils@5.0.88',
+      '@ai-sdk/provider-utils@5.0.91',
       '@vercel/oidc@3.2.0',
       '@openrouter/ai-sdk-provider@3.1.0',
       'zod@4.6.7',
@@ -432,6 +432,36 @@ describe('production JavaScript artifact', () => {
     ) as { minimumReleaseAge: number; minimumReleaseAgeExclude: readonly string[] };
     expect(policy.minimumReleaseAge).toBe(1440);
     expect(policy.minimumReleaseAgeExclude).toEqual([]);
+  });
+
+  function loadRulesWorker(scope: object): void {
+    const execute = compileFunction(embeddedPayload(code, 'abyss-rules-worker'), ['self']) as (
+      scope: object,
+    ) => void;
+    execute(scope);
+  }
+
+  it('leaves window message handlers untouched when the rules bundle runs outside a worker', () => {
+    const scope = { document, onmessage: null };
+    loadRulesWorker(scope);
+    expect(scope.onmessage).toBeNull();
+  });
+
+  it('rejects foreign messages before they can replace an in-progress rule evaluation', () => {
+    const replies: unknown[] = [];
+    const scope = {
+      onmessage: undefined as ((event: MessageEvent) => void) | undefined,
+      postMessage: (reply: unknown) => replies.push(reply),
+    };
+    loadRulesWorker(scope);
+    const receive = expectDefined(scope.onmessage);
+    const header = { type: 'begin', mode: 'plan', rules: [], today: '2026-12-10', statuses: [] };
+    receive(new MessageEvent('message', { data: header }));
+    const data = { ...header, mode: 'preview' };
+    receive(new MessageEvent('message', { origin: 'https://example.org', data }));
+    receive(new MessageEvent('message', { source: window, data }));
+    receive(new MessageEvent('message', { data: { type: 'finish' } }));
+    expect(replies).toEqual([{ mode: 'plan', plan: { intents: [], issues: [] } }]);
   });
 
   it('embeds a self-contained browser worker and executes its minified ready/add/query protocol', async () => {

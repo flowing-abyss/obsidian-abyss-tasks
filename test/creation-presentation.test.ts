@@ -159,6 +159,16 @@ function recordTimers(owner: Window) {
   return { callbacks, active, clear };
 }
 
+// Keep the controller's clocks separate from jsdom's shared rendering timer in the main window.
+function firstCreationTimers(h: ReturnType<typeof controllerHarness>) {
+  const first = creationTimerOwner();
+  first.doc.body.append(h.host, h.root);
+  onTestFinished(() => {
+    first.frame.remove();
+  });
+  return first.timers;
+}
+
 function creationTimerOwner() {
   const frame = document.body.createEl('iframe');
   const doc = expectDefined(frame.contentDocument);
@@ -318,6 +328,8 @@ describe('CreationPresentationController', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    // Let pending focus and iframe layout frames finish before returning to the real clock.
+    vi.runOnlyPendingTimers();
     vi.useRealTimers();
   });
 
@@ -325,7 +337,7 @@ describe('CreationPresentationController', () => {
     const created = task({ source: { filePath: 'capture.md', line: 2 } });
     const next = task({ source: { filePath: 'newest.md', line: 4 } });
     const h = controllerHarness(exact(created));
-    const firstTimers = recordTimers(expectDefined(h.host.ownerDocument.defaultView));
+    const firstTimers = firstCreationTimers(h);
     const second = creationTimerOwner();
     onTestFinished(() => {
       h.controller.destroy();
@@ -373,7 +385,7 @@ describe('CreationPresentationController', () => {
   it('retires the presentation deadline when a mounted highlight replaces it', () => {
     const created = task();
     const h = controllerHarness(exact(created));
-    const timers = recordTimers(expectDefined(h.host.ownerDocument.defaultView));
+    const timers = firstCreationTimers(h);
     const second = creationTimerOwner();
     onTestFinished(() => {
       h.controller.destroy();
@@ -401,7 +413,7 @@ describe('CreationPresentationController', () => {
   ])('ends remounted feedback once after adoption (reducedMotion=$reducedMotion)', (options) => {
     const created = task();
     const h = controllerHarness(exact(created), options);
-    const timers = recordTimers(expectDefined(h.host.ownerDocument.defaultView));
+    const timers = firstCreationTimers(h);
     const second = creationTimerOwner();
     onTestFinished(() => {
       h.controller.destroy();
@@ -439,7 +451,7 @@ describe('CreationPresentationController', () => {
     async (cause) => {
       const created = task();
       const h = controllerHarness(exact(created));
-      const timers = recordTimers(expectDefined(h.host.ownerDocument.defaultView));
+      const timers = firstCreationTimers(h);
       const second = creationTimerOwner();
       onTestFinished(() => {
         h.controller.destroy();

@@ -460,7 +460,9 @@ describe('dependency picker visible containment', () => {
 
   it('owns viewport and scroll listeners in the invoking control document', async () => {
     const h = await harness('- [ ] Current\n- [ ] Candidate\n');
-    const frame = activeDocument.body.createEl('iframe');
+    const frame = activeDocument.body.createEl('iframe', {
+      attr: { width: '1024', height: '768' },
+    });
     const doc = expectDefined(frame.contentDocument);
     const win = expectDefined(doc.defaultView);
     doc.body.append(h.el);
@@ -1126,22 +1128,17 @@ describe('inspector dependency navigation', () => {
         '[data-dependency-direction="blocked-by"] .abyss-status-marker',
       ),
     );
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      marker.focus();
-      marker.dispatchEvent(
-        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, detail: 0 }),
-      );
-      vi.runOnlyPendingTimers();
+    marker.focus();
+    marker.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, detail: 0 }),
+    );
+    await flushMicrotasks(0);
 
-      expect(activeDocument.body.querySelector('.abyss-status-popover')).not.toBeNull();
-      activeDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(activeDocument.body.querySelector('.abyss-status-popover')).not.toBeNull();
+    activeDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
-      expect(activeDocument.body.querySelector('.abyss-status-popover')).toBeNull();
-      expect(activeDocument.activeElement).toBe(marker);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(activeDocument.body.querySelector('.abyss-status-popover')).toBeNull();
+    expect(activeDocument.activeElement).toBe(marker);
   });
 
   it('retains the focused blocker title through a real unrelated-file update', async () => {
@@ -1186,13 +1183,8 @@ describe('inspector dependency navigation', () => {
       throw new Error('Missing fixtures');
     const beforeRefs = [h.node('Current').target, h.node('Blocker').target];
     const marker = button(h.el, '[data-dependency-direction="blocked-by"] .abyss-status-marker');
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      marker.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-      vi.runOnlyPendingTimers();
-    } finally {
-      vi.useRealTimers();
-    }
+    marker.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await flushMicrotasks(0);
     const menu = expectDefined(
       activeDocument.body.querySelector<HTMLElement>('.abyss-status-popover'),
     );
@@ -1371,39 +1363,33 @@ describe('inspector dependency navigation', () => {
         '[data-dependency-direction="blocked-by"] .abyss-status-marker',
       ),
     );
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      marker.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-      vi.runOnlyPendingTimers();
-      const firstMenu = expectDefined(
-        opened.mock.results[0]?.value as ReturnType<typeof surfaces.openStatusMenu> | undefined,
-      );
-      expect(firstMenu.element.isConnected).toBe(true);
+    marker.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await flushMicrotasks(0);
+    const firstMenu = expectDefined(
+      opened.mock.results[0]?.value as ReturnType<typeof surfaces.openStatusMenu> | undefined,
+    );
+    expect(firstMenu.element.isConnected).toBe(true);
 
-      activeDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      expect(firstMenu.element.isConnected).toBe(false);
+    activeDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(firstMenu.element.isConnected).toBe(false);
 
-      vi.useRealTimers();
-      marker.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-      const secondMenu = expectDefined(
-        opened.mock.results[1]?.value as ReturnType<typeof surfaces.openStatusMenu> | undefined,
-      );
-      expect(secondMenu).not.toBe(firstMenu);
-      const close = vi.spyOn(secondMenu, 'close');
-      await h.api.execute({
-        type: 'patch',
-        target: { type: 'task', ref: h.node('Related').root.ref },
-        patch: { priority: { type: 'set', value: 'A' } },
-      });
-      await flushMicrotasks(30);
+    marker.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const secondMenu = expectDefined(
+      opened.mock.results[1]?.value as ReturnType<typeof surfaces.openStatusMenu> | undefined,
+    );
+    expect(secondMenu).not.toBe(firstMenu);
+    const close = vi.spyOn(secondMenu, 'close');
+    await h.api.execute({
+      type: 'patch',
+      target: { type: 'task', ref: h.node('Related').root.ref },
+      patch: { priority: { type: 'set', value: 'A' } },
+    });
+    await flushMicrotasks(30);
 
-      expect(close).toHaveBeenCalledTimes(1);
-      surfaces.closeDependencyStatusMenu();
-      expect(close).toHaveBeenCalledTimes(1);
-      expect(secondMenu.element.isConnected).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(close).toHaveBeenCalledTimes(1);
+    surfaces.closeDependencyStatusMenu();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(secondMenu.element.isConnected).toBe(false);
   });
 
   it('edits a blocks relation custom status without changing the inspector selection or edge', async () => {

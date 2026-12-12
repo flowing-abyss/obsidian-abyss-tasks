@@ -745,17 +745,20 @@ it.each(
       const target = scenario === 'other-panel' ? outside : next;
       if (scenario === 'unfocused-input') next.focus();
       const pointer = calendarPointerEvent(scenario, press);
+      // jsdom can already have a focus frame pending before the intent timer starts.
+      const beforePress = vi.getTimerCount();
       target.dispatchEvent(pointer);
       if (scenario === 'consumed') {
         input().dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
         expect(execute).not.toHaveBeenCalled();
       } else if (scenario === 'expired') await vi.runAllTimersAsync();
       else if (scenario === 'unmounted') {
+        expect(vi.getTimerCount()).toBe(beforePress + 1);
         const oldInput = input();
         captures.unmountActiveCapture();
         next.dispatchEvent(new MouseEvent(press, { bubbles: true }));
         oldInput.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
-        expect(vi.getTimerCount()).toBe(0);
+        expect(vi.getTimerCount()).toBe(beforePress);
         expect(execute).not.toHaveBeenCalled();
         captures.remountActiveCapture();
       } else if (['outside-pointerdown', 'outside-mousedown'].includes(scenario))
@@ -780,6 +783,8 @@ it.each(
       );
     } finally {
       captures.cancelActiveCapture();
+      // Removing a focused field schedules a jsdom rendering frame.
+      await vi.advanceTimersByTimeAsync(1000 / 60);
       expect(vi.getTimerCount()).toBe(0);
       expect(removedListeners).toHaveBeenCalledWith('mousedown', expect.any(Function), true);
       expect(removedListeners).toHaveBeenCalledWith('mouseup', expect.any(Function), true);

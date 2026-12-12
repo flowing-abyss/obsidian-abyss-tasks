@@ -11,17 +11,20 @@ function answering(...answers: boolean[]) {
   return matchMedia;
 }
 
-function withMatchMedia(ownerWindow: Window, matchMedia: (query: string) => unknown): void {
+function withMatchMedia(
+  ownerWindow: Window,
+  matchMedia: ((query: string) => unknown) | undefined,
+): void {
   Object.defineProperty(ownerWindow, 'matchMedia', { configurable: true, value: matchMedia });
 }
 
 describe('prefersReducedMotion', () => {
-  it('answers no for a window without matchMedia, as jsdom main and iframe windows are', () => {
+  it('answers no when the main window and popout lack matchMedia', () => {
     const iframe = document.body.createEl('iframe');
     try {
       const popout = expectDefined(iframe.contentWindow);
-      expect(typeof window.matchMedia).toBe('undefined');
-      expect(typeof popout.matchMedia).toBe('undefined');
+      vi.stubGlobal('matchMedia', undefined);
+      withMatchMedia(popout, undefined);
 
       expect(prefersReducedMotion(window)).toBe(false);
       expect(prefersReducedMotion(popout)).toBe(false);

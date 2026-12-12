@@ -2705,8 +2705,8 @@ describe('PanelView', () => {
       vi.spyOn(scroll, 'cloneNode').mockImplementation((deep) =>
         destination.document.adoptNode(document.importNode(scroll, deep)),
       );
-      // The main window has no `matchMedia`; only the window the view moved to answers.
-      expect(typeof window.matchMedia).toBe('undefined');
+      // Only the window the view moved to can answer the motion query.
+      vi.stubGlobal('matchMedia', undefined);
       const ownerMotion = vi.fn(() => ({ matches: true }));
       Object.defineProperty(destination, 'matchMedia', { configurable: true, value: ownerMotion });
       let nextTimer = 1;

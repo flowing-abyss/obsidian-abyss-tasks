@@ -122,6 +122,13 @@ function mount(
     cls: 'abyss-project-timeline-handle is-end',
     attr: { 'data-timeline-part': 'end' },
   });
+  // jsdom only recognizes its mouse. These gestures also use a second synthetic pointer.
+  const capturedPointers = new Set<number>();
+  Object.assign(track, {
+    setPointerCapture: (id: number) => capturedPointers.add(id),
+    hasPointerCapture: (id: number) => capturedPointers.has(id),
+    releasePointerCapture: (id: number) => capturedPointers.delete(id),
+  });
   vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(geometry(10, 100));
   vi.spyOn(scroll, 'getBoundingClientRect').mockReturnValue(geometry(0, 120));
   const initialGeometry = projectTimelineBarGeometry(range, window);

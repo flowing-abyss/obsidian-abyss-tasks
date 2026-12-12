@@ -3,7 +3,10 @@ import { runRuleWork, type RuleWorkMessage, type RuleWorkResult } from './ruleWo
 let header: Extract<RuleWorkMessage, { type: 'begin' }> | undefined;
 let facts: RuleFact[] = [],
   subjects: string[] = [];
-self.onmessage = (event: MessageEvent<RuleWorkMessage>) => {
+
+// A dedicated worker receives messages on its implicit port, with no window origin or source.
+function receive(event: MessageEvent<RuleWorkMessage>): void {
+  if (event.origin !== '' || event.source !== null) return;
   const data = event.data;
   switch (data.type) {
     case 'begin':
@@ -31,4 +34,6 @@ self.onmessage = (event: MessageEvent<RuleWorkMessage>) => {
         subjects = [];
       }
   }
-};
+}
+
+if (!Reflect.has(self, 'document')) self.onmessage = receive;

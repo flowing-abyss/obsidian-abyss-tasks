@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import process from 'process';
+import { embeddedWorkers, workerSourceModule } from './tooling/embeddedWorkers.mjs';
 
 // Build and release verification share this measured artifact budget.
 const { mainJsBudgetBytes: MAIN_JS_BUDGET_BYTES } = JSON.parse(
@@ -127,18 +128,13 @@ function packedReader(name, text, decode) {
     const read = embeddedText(${JSON.stringify(packed)}, ${decode});`;
 }
 
-const embeddedWorkers = new Map([
-  ['abyss-task-search-worker', 'src/tasks/infrastructure/search/taskSearch.worker.ts'],
-  ['abyss-rules-worker', 'src/rules/rules.worker.ts'],
-]);
 /** @type {import('esbuild').Plugin} */
 const embeddedAssets = {
   name: 'embedded-assets',
   setup(build) {
-    build.onResolve({ filter: /^abyss-(?:task-search|rules)-worker$/ }, ({ path }) => ({
-      path,
-      namespace: 'task-search-worker',
-    }));
+    build.onResolve({ filter: /^abyss-/ }, ({ path }) =>
+      embeddedWorkers.has(path) ? { path, namespace: 'task-search-worker' } : undefined,
+    );
     build.onLoad({ filter: /.*/, namespace: 'task-search-worker' }, async ({ path: name }) => {
       const worker = await esbuild.build({
         entryPoints: [embeddedWorkers.get(name)],
@@ -156,7 +152,7 @@ const embeddedAssets = {
       return {
         contents: prod
           ? `${packedReader(name, source, '(text) => text')} export default read;`
-          : `export default () => ${JSON.stringify(source)}`,
+          : await workerSourceModule(source),
         resolveDir: process.cwd(),
         loader: 'js',
         watchFiles: Object.keys(worker.metafile.inputs).map((file) => path.resolve(file)),
@@ -278,15 +274,15 @@ function installedLicense(directory, file) {
   return license;
 }
 
-// @ai-sdk/provider-utils@5.0.88 omits a root LICENSE. The vercel/ai repository
-// at that tag uses the same Vercel Apache notice as the installed ai@7.1.1.
+// @ai-sdk/provider-utils@5.0.91 omits a root LICENSE. The vercel/ai repository
+// at that tag uses the same Vercel Apache notice as the installed ai@7.1.4.
 // Full Apache terms are included by OpenRouter's installed LICENSE above.
 function providerUtilsNotices() {
   const { directory, pkg } = installedPackage('@ai-sdk/provider-utils', providerUtilsEntry);
   const shared = installedPackage('ai', aiEntry);
   if (
-    pkg.version !== '5.0.88' ||
-    shared.pkg.version !== '7.1.1' ||
+    pkg.version !== '5.0.91' ||
+    shared.pkg.version !== '7.1.4' ||
     pkg.license !== 'Apache-2.0' ||
     shared.pkg.license !== 'Apache-2.0'
   )
