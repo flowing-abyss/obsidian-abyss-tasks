@@ -399,7 +399,7 @@ export class CaptureSurface {
       options.closeOnEmptyEnter === true &&
       !this.input.readOnly &&
       this.boundary_abyssPrivate?.hasOpenSurface !== true &&
-      this.input.value.trim() === ''
+      (this.input.value.trim() === '' || this.untouchedSeed_abyssPrivate() !== '')
     );
   }
   private submit_abyssPrivate(): void {

@@ -329,6 +329,36 @@ describe('QuickCaptureCoordinator', () => {
     },
   );
 
+  it('submits edited text and dismisses an untouched date hint on the next Enter', async () => {
+    const opener = document.body.createEl('button');
+    mounted.push(opener);
+    opener.focus();
+    const execute = vi.fn<TaskCreateSession['execute']>(async () => success());
+    const resolver = new CaptureTargetResolver(
+      { planCreate: async () => readySession(execute) },
+      DEFAULT_SETTINGS,
+      () => localDate('2026-10-14'),
+    );
+    const h = harness((context) => resolver.resolve(context));
+    h.setContext({ type: 'list', selection: 'today', date: localDate('2026-10-16') });
+    const input = await open(h);
+    expect(input.value).toBe(' 📅 2026-10-16');
+    input.value = `Review${input.value}`;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushMicrotasks(0);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ markdownBody: 'Review 📅 2026-10-16' }),
+    );
+    expect(input.value).toBe(' 📅 2026-10-16');
+    expect(input.isConnected).toBe(true);
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(input.isConnected).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
   it('returns to an editor adopted from the main window by a popout on empty Enter', async () => {
     const frame = document.body.createEl('iframe');
     mounted.push(frame);

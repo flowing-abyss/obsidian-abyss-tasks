@@ -694,7 +694,7 @@ describe('CaptureSurface', () => {
   });
 });
 
-it('treats an untouched date seed as empty under the surface blur policy', async () => {
+it('keeps inline capture open on Enter and blur with an untouched date seed', async () => {
   const base = harness();
   const controller = new TaskCaptureController({
     target: { ...base.controller.target, draftSeed: ' 📅 2026-10-10' },
@@ -702,8 +702,14 @@ it('treats an untouched date seed as empty under the surface blur policy', async
     onResult: () => {},
     onRequestClose: () => {},
   });
-  const surface = new CaptureSurface(host(), controller, { closeOnEmptyBlur: false });
+  const surface = new CaptureSurface(host(), controller, {
+    presentation: 'inline',
+    closeOnEmptyBlur: false,
+  });
   expect(surface.input.value).toBe(' 📅 2026-10-10');
+  key(surface, 'Enter');
+  await flushMicrotasks();
+  expect(controller.snapshot().phase).toBe('idle');
   surface.input.dispatchEvent(new Event('blur'));
   await flushMicrotasks();
   expect(controller.snapshot().phase).toBe('idle');
