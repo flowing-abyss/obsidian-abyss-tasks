@@ -25,7 +25,8 @@ flowchart LR
 ```
 
 [main.ts](src/main.ts) wires the concrete Obsidian adapters, supplies services to views and
-releases plugin-owned resources on unload. The Obsidian command palette exposes `Open view`.
+releases plugin-owned resources on unload. The Obsidian command palette exposes `Open view` and
+`Quick capture`.
 Manual timer controls live in the task UI and the [rail widget](src/ui/timeTracking/RailTrackingWidget.ts).
 New views import the [internal task contracts](src/tasks/index.ts).
 
@@ -164,6 +165,15 @@ A missing digest or unlocatable original blocks all automatic archives.
 
 ### Create a task or change completion behavior
 
+[GlobalQuickCapture](src/views/GlobalQuickCapture.ts) owns the palette command's draft in each
+window. It reads the same context as local Q from an open panel, including a hidden one. With
+no open panel it uses Inbox. The active Markdown selection seeds the ordinary draft once.
+The note gets priority in empty link suggestions, and links resolve from the task destination.
+
+[Both entry points](src/ui/taskCapture/createQuickCapture.ts) share metadata, date recognition,
+voice and Command mode. [QuickCaptureCoordinator](src/ui/taskCapture/QuickCaptureCoordinator.ts)
+keeps the chosen context until dismissal and cancels pending opens when its owner closes.
+Only local Q can reveal a new task automatically in the panel.
 [Task capture](src/ui/taskCapture/TaskCaptureController.ts) retains the planned destination,
 insertion policy and preview settings. Submission freezes the request independently of later
 typing. Ordinary voice capture uses the same creation session. Command mode queues speech

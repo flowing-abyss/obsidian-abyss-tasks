@@ -15,6 +15,7 @@ interface BoundaryCallbacks {
   readonly flushInput: () => 'ready' | 'blocked';
   readonly submit: (trigger: CaptureSubmitCause) => void;
   readonly depart?: () => boolean;
+  readonly preserveDraft?: (target: EventTarget | null) => boolean;
   readonly isLive: () => boolean;
 }
 
@@ -47,6 +48,10 @@ export class CaptureInteractionBoundary {
     return contains(this.host) || [...this.surfaces.keys()].some(contains);
   }
 
+  get hasOpenSurface(): boolean {
+    return this.surfaces.size > 0;
+  }
+
   register(surface: HTMLElement, settle: Settlement = {}): () => void {
     if (this.destroyed) {
       settle.cancel?.();
@@ -61,6 +66,10 @@ export class CaptureInteractionBoundary {
   requestExit(evidence: ExitEvidence): void {
     if (this.destroyed || this.settling || !this.callbacks.isLive()) return;
     const target = evidence.type === 'pointer' ? evidence.target : evidence.relatedTarget;
+    if (this.callbacks.preserveDraft?.(target) === true) {
+      this.cancelExit();
+      return;
+    }
     if (target === null || this.owns(target, evidence.type === 'pointer' ? evidence.path : []))
       return;
     this.pendingExit = true;

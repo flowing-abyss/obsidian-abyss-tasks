@@ -84,11 +84,13 @@ export class VaultFileSuggestionSource {
     query: string,
     signal: AbortSignal,
     ownerWindow: Window,
+    preferredFile?: TFile,
   ): Promise<VaultLinkSuggestion[]> {
     if (isCancelled(signal) || query.length > 1024) return [];
     const scan: LinkScan = {
       app: this.app_abyssPrivate,
       query,
+      preferredFile: query === '' ? preferredFile : undefined,
       search: prepareFuzzySearch(query),
       preferences: linkPreferences(this.app_abyssPrivate),
       found: [],
@@ -232,6 +234,7 @@ interface RankedLink {
 interface LinkScan {
   readonly app: App;
   readonly query: string;
+  readonly preferredFile: TFile | undefined;
   readonly search: ReturnType<typeof prepareFuzzySearch>;
   readonly preferences: ReturnType<typeof linkPreferences>;
   readonly found: RankedLink[];
@@ -251,7 +254,8 @@ function addLink(scan: LinkScan, file: TFile, alias: string | undefined, ignored
   if (scan.query.length !== 0 && match === null) return;
   const title = file.extension === 'md' ? file.basename : file.name;
   const penalty = ignored ? 10 : 0;
-  const score = scan.query.length === 0 ? file.stat.mtime : linkMatchScore(match) - penalty;
+  const score =
+    scan.query.length === 0 ? emptyQueryScore(scan, file) : linkMatchScore(match) - penalty;
   const ranked: RankedLink = {
     candidate: {
       file,
@@ -277,6 +281,10 @@ function insertRankedLink(found: RankedLink[], ranked: RankedLink): void {
   if (low >= 50) return;
   found.splice(low, 0, ranked);
   if (found.length > 50) found.pop();
+}
+
+function emptyQueryScore(scan: LinkScan, file: TFile): number {
+  return file === scan.preferredFile ? Infinity : file.stat.mtime;
 }
 
 function linkMatchScore(match: ReturnType<ReturnType<typeof prepareFuzzySearch>>): number {

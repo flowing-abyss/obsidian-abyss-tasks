@@ -10,13 +10,6 @@
 
   /* Space the host reserves under the panel for floating navigation; only the phone sets it. */
   --abyss-shell-bottom-inset: 0px;
-  --abyss-priority-a: var(--color-red);
-  --abyss-priority-b: var(--color-orange);
-  --abyss-priority-c: var(--color-yellow);
-  --abyss-priority-e: var(--color-blue);
-  --abyss-priority-f: var(--color-purple);
-  --abyss-date-overdue: var(--color-red);
-  --abyss-date-tomorrow: var(--color-orange);
   --abyss-calendar-item-font-size: 0.8em;
   --abyss-calendar-track-height: 1.65em;
   --abyss-calendar-item-radius: 6px;
@@ -64,6 +57,17 @@
      black/white so they don't look harsh next to the softer surrounding UI text. */
   --abyss-tag-text-light: #f5f5f5;
   --abyss-tag-text-dark: #161616;
+}
+
+.abyss-panel-view,
+.abyss-global-quick-capture {
+  --abyss-priority-a: var(--color-red);
+  --abyss-priority-b: var(--color-orange);
+  --abyss-priority-c: var(--color-yellow);
+  --abyss-priority-e: var(--color-blue);
+  --abyss-priority-f: var(--color-purple);
+  --abyss-date-overdue: var(--color-red);
+  --abyss-date-tomorrow: var(--color-orange);
 }
 
 .theme-dark .abyss-panel-view {
@@ -229,6 +233,17 @@
   max-inline-size: 36rem;
   margin-inline: auto;
   pointer-events: none;
+}
+
+.abyss-global-quick-capture {
+  --abyss-shell-top-inset: max(env(safe-area-inset-top), var(--size-4-9));
+  --abyss-quick-capture-edge: max(
+    var(--size-4-4),
+    env(safe-area-inset-left),
+    env(safe-area-inset-right)
+  );
+
+  position: fixed;
 }
 
 .abyss-quick-capture-host:not(:empty) {
@@ -11171,7 +11186,7 @@ button.abyss-statistics-row-button:focus-visible {
   font: inherit;
   line-height: inherit;
   min-width: 0;
-  min-height: 0;
+  min-block-size: var(--abyss-chip-target, 0);
   margin: 0;
   padding: 0;
   border: 0;
@@ -11194,18 +11209,12 @@ button.abyss-statistics-row-button:focus-visible {
   padding: 0;
 }
 
-.abyss-capture-chip-body .abyss-task-source-note-name {
+.abyss-capture-chip-body :is(.abyss-task-source-note-name, .abyss-task-date) {
   min-width: 0;
 }
 
-.abyss-capture-chip-body .abyss-task-date {
-  min-width: 0;
-}
-
-.abyss-capture-chip-body.is-removable:not(:disabled):is(:hover, :focus-visible) .abyss-task-tag,
 .abyss-capture-chip-body.is-removable:not(:disabled):is(:hover, :focus-visible)
-  .abyss-task-date
-  > span:not(.abyss-date-icon) {
+  :is(.abyss-task-tag, .abyss-task-date > span:not(.abyss-date-icon)) {
   text-decoration: line-through;
 }
 
@@ -11219,18 +11228,9 @@ button.abyss-statistics-row-button:focus-visible {
 
 @media (hover: none), (pointer: coarse) {
   .abyss-capture-surface .abyss-capture-metadata {
-    min-block-size: calc(24px + var(--size-4-2) - var(--size-2-1));
-  }
+    --abyss-chip-target: 24px;
 
-  .abyss-capture-surface
-    .abyss-capture-metadata
-    .abyss-capture-chip
-    > button.abyss-capture-chip-body,
-  .abyss-capture-surface
-    .abyss-capture-metadata
-    .abyss-capture-chip
-    > button.abyss-capture-chip-body:is(:hover, :focus, :focus-visible, :active, :disabled) {
-    min-block-size: 24px;
+    min-block-size: calc(var(--abyss-chip-target) + var(--size-4-2) - var(--size-2-1));
   }
 }
 

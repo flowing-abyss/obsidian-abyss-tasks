@@ -154,7 +154,8 @@ import { createRuleRunMessage } from './ui/ruleRunNotice';
 import { ReminderAudio } from './ui/timeTracking/ReminderAudio';
 import { TimeTrackingReminder } from './ui/timeTracking/TimeTrackingReminder';
 import { createTrackingReminderMessage } from './ui/timeTracking/trackingReminderNotice';
-import { PANEL_VIEW_TYPE, PanelView } from './views/PanelView';
+import { GlobalQuickCapture } from './views/GlobalQuickCapture';
+import { PANEL_VIEW_TYPE, PanelView, type PanelCommandServices } from './views/PanelView';
 
 function configuredTaskInsertion(settings: CalendarSettings): TaskInsertionPolicy {
   if (settings.taskInsertionMode === 'section' && settings.taskInsertionSection.trim().length > 0) {
@@ -217,6 +218,7 @@ export default class TaskCalendarPlugin extends Plugin {
   providerModels!: ProviderModelCatalog;
   commandResearch!: CommandResearchPort;
   commandTranscription!: CommandTranscriptionPort;
+  private globalCapture: GlobalQuickCapture | undefined;
   private readonly commandSurfaceMemory: CommandSurfaceMemory = {
     active: false,
     selectionStart: 0,
@@ -892,6 +894,18 @@ export default class TaskCalendarPlugin extends Plugin {
     return clock;
   }
 
+  private captureCommands(): PanelCommandServices {
+    return {
+      owner: () => this.getCommandSessionOwner(),
+      knownVoiceMode: () => this.commandSessionOwner?.snapshot().voiceMode,
+      availability: () => this.providerConnections.availability(this.settings.commandMode),
+      memory: this.commandSurfaceMemory,
+      transcription: this.commandTranscription,
+      commandTaskTarget: (ref) => this.taskApiProvider?.commandTaskTarget(ref),
+      nativeTarget: (target, revision) => this.taskApiProvider?.nativeTaskTarget(target, revision),
+    };
+  }
+
   private registerPanel(commentTimeContext: CommentTimeContextProvider): void {
     this.registerView(
       PANEL_VIEW_TYPE,
@@ -910,16 +924,7 @@ export default class TaskCalendarPlugin extends Plugin {
           this.search,
           this.taskStatistics,
           this.taskInputServices,
-          {
-            owner: () => this.getCommandSessionOwner(),
-            knownVoiceMode: () => this.commandSessionOwner?.snapshot().voiceMode,
-            availability: () => this.providerConnections.availability(this.settings.commandMode),
-            memory: this.commandSurfaceMemory,
-            transcription: this.commandTranscription,
-            commandTaskTarget: (ref) => this.taskApiProvider?.commandTaskTarget(ref),
-            nativeTarget: (target, revision) =>
-              this.taskApiProvider?.nativeTaskTarget(target, revision),
-          },
+          this.captureCommands(),
           this.rulePanels,
         ),
     );
@@ -935,6 +940,34 @@ export default class TaskCalendarPlugin extends Plugin {
         new Notice(`Could not open task view. ${message}`);
       }
     };
+    const globalCapture = new GlobalQuickCapture(
+      {
+        app: this.app,
+        settings: this.settings,
+        tasks: this.tasks,
+        registry: this.statusRegistry,
+        taskInputServices: this.taskInputServices,
+      },
+      this.captureCommands(),
+    );
+    this.globalCapture = globalCapture;
+    this.registerEvent(
+      this.app.workspace.on('active-leaf-change', (leaf) => {
+        globalCapture.remember(leaf);
+      }),
+    );
+    this.registerEvent(
+      this.app.workspace.on('window-close', (_, win) => {
+        globalCapture.close(win.document);
+      }),
+    );
+    this.addCommand({
+      id: 'quick-capture',
+      name: 'Quick capture',
+      callback: () => {
+        globalCapture.open();
+      },
+    });
     this.addRibbonIcon('list-checks', 'Open task view', openPanel);
     this.addCommand({
       id: 'open-panel',
@@ -998,6 +1031,8 @@ export default class TaskCalendarPlugin extends Plugin {
   override onunload(): void {
     // Retire Q acquisition before callbacks and runtimes; host unload owns view registrations.
     this.commandModeClosed = true;
+    this.globalCapture?.destroy();
+    this.globalCapture = undefined;
     this.commandModeRetired = true;
     this.commandSurfaceMemory.active = false;
     this.commandSessionOwner?.dispose();

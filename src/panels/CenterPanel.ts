@@ -73,6 +73,7 @@ import { mountAnchoredRecurrenceEditor } from '../ui/recurrence/RecurrenceEditor
 import { runAsyncAction } from '../ui/runAsyncAction';
 import { showStatusMenuAt } from '../ui/statusMenu';
 import type { CaptureRevealAuthority } from '../ui/taskCapture/CaptureRevealIntent';
+import { formatDateForCapture, getDateClassForCapture } from '../ui/taskCapture/captureDates';
 import { type CreationResultDescription } from '../ui/taskCommandResult';
 import type { TaskContextAction } from '../ui/taskContextMenu';
 import type { TaskDependencyLookup } from '../ui/taskDependencyPresentation';
@@ -4516,32 +4517,16 @@ export class CenterPanel {
     return this.formatDate_abyssPrivate(value, referenceDate);
   }
 
-  private formatDate_abyssPrivate(d: string, referenceDate?: string): string {
-    const reference = referenceDate === undefined ? moment() : moment(referenceDate, 'YYYY-MM-DD');
-    const today = reference.format('YYYY-MM-DD');
-    const tomorrow = reference.clone().add(1, 'day').format('YYYY-MM-DD');
-    if (d === today) return 'Today';
-    if (d === tomorrow) return 'Tomorrow';
-    const m = moment(d, 'YYYY-MM-DD');
-    const diff = m.diff(reference, 'days');
-    if (diff > -7 && diff < 7) return m.format('ddd D MMM');
-    return m.format('D MMM');
+  private formatDate_abyssPrivate(value: string, referenceDate?: string): string {
+    return formatDateForCapture(value, referenceDate);
   }
 
   getDateClassForCapture(value: string, referenceDate?: string): string {
     return this.getDateClass_abyssPrivate(value, referenceDate);
   }
 
-  private getDateClass_abyssPrivate(d: string, referenceDate?: string): string {
-    const reference = referenceDate === undefined ? moment() : moment(referenceDate, 'YYYY-MM-DD');
-    const today = reference.format('YYYY-MM-DD');
-    if (d < today) return 'is-overdue';
-    if (d === today) return 'is-today';
-    const tomorrow = reference.clone().add(1, 'day').format('YYYY-MM-DD');
-    if (d === tomorrow) return 'is-tomorrow';
-    const dayAfter = reference.clone().add(2, 'days').format('YYYY-MM-DD');
-    if (d === dayAfter) return 'is-soon';
-    return '';
+  private getDateClass_abyssPrivate(value: string, referenceDate?: string): string {
+    return getDateClassForCapture(value, referenceDate);
   }
 
   private getTagColor_abyssPrivate(

@@ -1,4 +1,4 @@
-import { Platform } from 'obsidian';
+import { Notice, Platform } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import type { ShortcutActionId } from '../src/settings/shortcuts';
@@ -305,6 +305,61 @@ describe('QuickCaptureCoordinator', () => {
     expect(document.activeElement).toBe(input);
     expect(h.resolveTarget).toHaveBeenCalledOnce();
     expect(h.host.querySelectorAll('.abyss-capture-surface')).toHaveLength(1);
+  });
+
+  it.each(['', '   '])(
+    'dismisses ordinary empty Enter (%j) and restores the opener',
+    async (value) => {
+      const opener = document.body.createEl('button');
+      mounted.push(opener);
+      opener.focus();
+      const execute = vi.fn<TaskCreateSession['execute']>(async () => success());
+      const h = harness(async (context) => target(context, 'Empty', execute));
+      const input = await open(h);
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));
+      expect(input.isConnected).toBe(true);
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+      expect(input.isConnected).toBe(false);
+      expect(document.activeElement).toBe(opener);
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it('returns to an editor adopted from the main window by a popout on empty Enter', async () => {
+    const frame = document.body.createEl('iframe');
+    mounted.push(frame);
+    const doc = expectDefined(frame.contentDocument);
+    const h = harness();
+    const opener = document.body.createEl('textarea');
+    opener.value = 'Selected text';
+    doc.body.append(opener, h.host);
+    opener.focus();
+    opener.setSelectionRange(2, 6);
+    const input = await open(h);
+    expect(doc.activeElement).toBe(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(doc.activeElement).toBe(opener);
+    expect([opener.selectionStart, opener.selectionEnd]).toEqual([2, 6]);
+  });
+
+  it('cancels a pending resolution with Escape and ignores a late failure', async () => {
+    const pending = deferred<void>();
+    const h = harness(async () => {
+      await pending.promise;
+      throw new Error('secret');
+    });
+    const errors = vi.spyOn(console, 'error');
+    h.coordinator.openOrFocus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    expect(phase(h)).toBe('closed');
+    pending.resolve();
+    await flushMicrotasks(0);
+    expect(errors).not.toHaveBeenCalled();
+    expect(h.release).toHaveBeenCalledOnce();
   });
 
   it('closes an empty capture only for an outside pointer and releases its owner once', async () => {
@@ -617,6 +672,11 @@ describe('QuickCaptureCoordinator', () => {
   });
 
   it('contains a rejected target resolution and returns to closed ownership', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const notices = vi.spyOn(
+      Notice.prototype as unknown as { constructor__(message: string): void },
+      'constructor__',
+    );
     const h = harness(async () => await Promise.reject(new Error('target failed')));
 
     h.coordinator.openOrFocus();
@@ -625,6 +685,11 @@ describe('QuickCaptureCoordinator', () => {
     expect(phase(h)).toBe('closed');
     expect(h.release).toHaveBeenCalledOnce();
     expect(h.host.children).toHaveLength(0);
+    expect(errors).toHaveBeenCalledOnce();
+    expect(notices).toHaveBeenCalledOnce();
+    expect(notices.mock.calls[0]?.[0]).toMatch(/quick capture/iu);
+    expect(String(errors.mock.calls)).not.toContain('target failed');
+    expect(String(notices.mock.calls)).not.toContain('target failed');
   });
 
   it('keeps Enter and Escape owned by the capture surface', async () => {

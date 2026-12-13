@@ -46,6 +46,7 @@ export interface CommandModeOptions extends Pick<
 > {
   readonly app: App;
   readonly availability?: () => { agent: boolean; voice: boolean };
+  readonly startWithSelection?: boolean;
   readonly knownVoiceMode?: () => 'manual' | 'continuous' | undefined;
   readonly availabilityRevision?: () => number;
   readonly transcription?: CommandTranscriptionPort;
@@ -207,11 +208,19 @@ export class CommandModeSurface implements CaptureExtension {
     );
     this.latest = capture_abyssPrivate.element.createDiv({ cls: 'abyss-command-latest' });
     this.question = capture_abyssPrivate.element.createDiv({ cls: 'abyss-command-question' });
-    this.bindControls_abyssPrivate();
-    this.bindInputSizing_abyssPrivate();
-    this.setActive(options_abyssPrivate.memory.active);
-    this.renderMicrophone_abyssPrivate();
+    this.initialize_abyssPrivate();
     this.initializing_abyssPrivate = false;
+  }
+  private initialize_abyssPrivate(): void {
+    try {
+      this.bindControls_abyssPrivate();
+      this.bindInputSizing_abyssPrivate();
+      this.setActive(this.options_abyssPrivate.memory.active);
+      this.renderMicrophone_abyssPrivate();
+    } catch (error) {
+      this.destroy();
+      throw error;
+    }
   }
   private bindControls_abyssPrivate(): void {
     this.component_abyssPrivate.registerDomEvent(this.microphone_abyssPrivate, 'click', () => {
@@ -362,12 +371,12 @@ export class CommandModeSurface implements CaptureExtension {
   }
   private setActive(requested: boolean, reason: 'open' | 'history' | 'preference' = 'open'): void {
     const availability = this.options_abyssPrivate.availability?.();
-    const active = requested && availability?.agent !== false;
+    const active = this.shouldActivate_abyssPrivate(requested, availability);
     this.retirePreviousInput_abyssPrivate(active);
     const generation = ++this.modeGeneration_abyssPrivate;
     this.commandActive_abyssPrivate = active;
     this.updateAvailability_abyssPrivate(availability);
-    this.options_abyssPrivate.memory.active = active;
+    if (!this.openingSelection_abyssPrivate()) this.options_abyssPrivate.memory.active = active;
     this.capture_abyssPrivate.element.classList.remove('abyss-capture-surface--voice');
     this.toggle.setAttribute('aria-pressed', String(active));
     this.phase.hidden = !active;
@@ -393,9 +402,19 @@ export class CommandModeSurface implements CaptureExtension {
     }
     if (!this.initializing_abyssPrivate) this.capture_abyssPrivate.refresh();
   }
+  private openingSelection_abyssPrivate(): boolean {
+    return this.initializing_abyssPrivate && this.options_abyssPrivate.startWithSelection === true;
+  }
+  private shouldActivate_abyssPrivate(
+    requested: boolean,
+    availability?: { agent: boolean },
+  ): boolean {
+    return requested && availability?.agent !== false && !this.openingSelection_abyssPrivate();
+  }
   private openOrdinaryVoice_abyssPrivate(generation: number): void {
     if (
       this.initializing_abyssPrivate &&
+      !this.openingSelection_abyssPrivate() &&
       this.microphone_abyssPrivate.hidden === false &&
       this.options_abyssPrivate.knownVoiceMode?.() !== 'manual'
     ) {

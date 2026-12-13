@@ -1,4 +1,4 @@
-import { Notice, prepareFuzzySearch, renderResults, type App } from 'obsidian';
+import { Notice, prepareFuzzySearch, renderResults, type App, type TFile } from 'obsidian';
 import { openAnchoredPopover, type AnchoredPopover } from './anchoredPopover';
 import { isImeOwnedEvent } from './ime';
 import type { InteractionOwnershipPort } from './interactionOwnership';
@@ -10,6 +10,7 @@ export interface WikiLinkSuggestOptions {
   readonly app: App;
   readonly input: HTMLInputElement | HTMLTextAreaElement;
   readonly sourcePath: () => string | undefined;
+  readonly preferredFile?: TFile;
   readonly viewportContainers?: readonly HTMLElement[];
   readonly interactionOwnership?: InteractionOwnershipPort;
   readonly registerSurface?: (surface: HTMLElement) => () => void;
@@ -206,7 +207,7 @@ export class WikiLinkSuggest {
     win: Window,
   ): Promise<VaultLinkSuggestion[]> {
     this.#source ??= new VaultFileSuggestionSource(this.#options.app);
-    return await this.#source.links(query, signal, win);
+    return await this.#source.links(query, signal, win, this.#options.preferredFile);
   }
 
   #failed(): void {

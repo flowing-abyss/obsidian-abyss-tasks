@@ -978,6 +978,19 @@ describe('TaskCalendarPlugin onload', () => {
     expect(plugin.commands__.has('toggle-time-tracking')).toBe(false);
   });
 
+  it('registers Quick capture without assigning a hotkey or opening a panel', async () => {
+    const plugin = makePlugin();
+    await plugin.onload();
+    try {
+      const cmd = plugin.commands__.get('quick-capture');
+      expect(cmd?.name).toBe('Quick capture');
+      expect(cmd).not.toHaveProperty('hotkeys');
+      expect(plugin.app.workspace.getLeavesOfType(PANEL_VIEW_TYPE)).toHaveLength(0);
+    } finally {
+      plugin.onunload();
+    }
+  });
+
   it('adds exactly one settings tab', async () => {
     const plugin = makePlugin();
     await plugin.onload();

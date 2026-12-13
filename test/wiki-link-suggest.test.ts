@@ -49,6 +49,28 @@ describe('vault link candidates', () => {
     h.ignore(['/HIDDEN/']);
     expect((await list('')).some((x) => x.file.path.startsWith('hidden/'))).toBe(false);
   });
+  it('ranks an eligible origin once before truncation for empty queries only', async () => {
+    const app = appWithFiles(
+      Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`Note ${100 + i}.md`, ''])),
+    );
+    const origin = expectDefined(app.vault.getFileByPath('Note 159.md'));
+    origin.stat.mtime = 0;
+    const source = new VaultFileSuggestionSource(app);
+    const list = async (q: string, preferred?: TFile) =>
+      (await source.links(q, new AbortController().signal, window, preferred)).map((x) => x.path);
+    const normal = await list('');
+    expect(normal).not.toContain(origin.path);
+    expect(await list('', origin)).toEqual([origin.path, ...normal.slice(0, 49)]);
+    expect(await list('', expectDefined(app.vault.getFileByPath(normal[2] ?? '')))).toEqual([
+      normal[2],
+      ...normal.filter((path) => path !== normal[2]),
+    ]);
+    expect(await list('Note', origin)).toEqual(await list('Note'));
+    Object.assign(app.vault, {
+      getConfig: (key: string) => (key === 'userIgnoreFilters' ? [origin.path] : false),
+    });
+    expect(await list('', origin)).toEqual(normal);
+  });
   it('uses aliases and file paths without exposing unsupported extensions by default', async () => {
     const h = fixture();
     vi.spyOn(h.app.metadataCache, 'getFileCache').mockImplementation((file) =>

@@ -1,7 +1,8 @@
-import type { App } from 'obsidian';
+import { Notice, type App, type TFile } from 'obsidian';
 import type { ShortcutActionId } from '../../settings/shortcuts';
 import type { TaskCommandResult } from '../../tasks';
 import type { CreationRevealAuthority } from '../creation/CreationPresentationController';
+import { isRealmHTMLElement } from '../domRealm';
 import { isImeOwnedEvent } from '../ime';
 import type { InteractionOwnershipPort } from '../interactionOwnership';
 import { runAsyncAction } from '../runAsyncAction';
@@ -18,11 +19,16 @@ import { TaskCaptureController, type CaptureSmartOptions } from './TaskCaptureCo
 
 export type QuickCapturePhase = 'closed' | 'resolving' | 'open';
 
-interface QuickCaptureCoordinatorOptions {
+export interface QuickCaptureCoordinatorOptions {
+  readonly initialDraft?: string;
+  readonly preferredFile?: TFile;
+  readonly preserveDraftOnBlur?: (target: EventTarget | null) => boolean;
+  readonly onClose?: () => void;
   readonly command?: {
     readonly mount: (
       host: CaptureExtensionHost,
       close: (restoreFocus?: boolean) => void,
+      context: CaptureContext,
     ) => CaptureExtension;
   };
   readonly app?: App;
@@ -32,7 +38,7 @@ interface QuickCaptureCoordinatorOptions {
   readonly shouldShowSourceNote?: (path: string) => boolean;
   readonly getDateClass?: (value: string, referenceDate?: string) => string;
   readonly host: HTMLElement;
-  readonly context: () => CaptureContext;
+  readonly context: () => CaptureContext | Promise<CaptureContext>;
   readonly resolveTarget: (context: CaptureContext) => Promise<CaptureTarget>;
   readonly interactionOwnership: InteractionOwnershipPort<ShortcutActionId>;
   readonly onSubmit?: () => void;
@@ -47,12 +53,17 @@ interface QuickCaptureCoordinatorOptions {
 function frozenContext(context: CaptureContext): CaptureContext {
   if (context.type === 'list') {
     return {
-      type: 'list',
+      ...context,
       selection:
         typeof context.selection === 'string' ? context.selection : { ...context.selection },
     };
   }
   return { ...context };
+}
+
+export function reportQuickCaptureFailure(): void {
+  console.error('[abyss-tasks] Could not open quick capture');
+  new Notice('Could not open quick capture. Try again.');
 }
 
 export class QuickCaptureCoordinator {
@@ -92,7 +103,6 @@ export class QuickCaptureCoordinator {
       return;
     }
 
-    const context = frozenContext(this.options.context());
     const generation = ++this.generation;
     this.focusOrigin = this.currentFocusOrigin();
     this.restoreFocusOnClose = false;
@@ -114,7 +124,7 @@ export class QuickCaptureCoordinator {
     });
     this.armOutsidePointerPolicy(generation);
 
-    runAsyncAction(this.resolveGeneration(generation, context), 'Could not open quick capture');
+    runAsyncAction(this.resolveGeneration(generation), 'Could not open quick capture');
   }
 
   close(): void {
@@ -128,12 +138,17 @@ export class QuickCaptureCoordinator {
     this.releaseCurrentGeneration();
   }
 
-  private async resolveGeneration(generation: number, context: CaptureContext): Promise<void> {
+  private async resolveGeneration(generation: number): Promise<void> {
     try {
-      const target = await this.options.resolveTarget(context);
+      const request = this.options.context();
+      const context = 'type' in request ? request : await request;
+      if (!this.ownsResolvingGeneration(generation)) return;
+      const target = await this.options.resolveTarget(frozenContext(context));
       this.openResolvedTarget(generation, target);
     } catch {
-      this.closeGeneration(generation);
+      if (this.destroyed || this.generation !== generation) return;
+      this.releaseCurrentGeneration();
+      reportQuickCaptureFailure();
     }
   }
 
@@ -167,11 +182,11 @@ export class QuickCaptureCoordinator {
 
     let surface: CaptureSurface;
     try {
+      if (this.options.initialDraft !== undefined) controller.setDraft(this.options.initialDraft);
       surface = this.mountSurface(controller, generation);
-    } catch {
+    } catch (error) {
       controller.destroy();
-      this.closeGeneration(generation);
-      return;
+      throw error;
     }
     if (!this.ownsResolvingGeneration(generation)) {
       surface.destroy();
@@ -208,13 +223,24 @@ export class QuickCaptureCoordinator {
     return new CaptureSurface(this.options.host, controller, {
       ...(this.options.app === undefined ? {} : { app: this.options.app }),
       closeOnEmptyBlur: false,
+      closeOnEmptyEnter: true,
+      ...(this.options.preferredFile !== undefined && {
+        preferredFile: this.options.preferredFile,
+      }),
+      ...(this.options.preserveDraftOnBlur !== undefined && {
+        preserveDraftOnBlur: this.options.preserveDraftOnBlur,
+      }),
       ...(command === undefined
         ? {}
         : {
             extend: (host: CaptureExtensionHost) =>
-              command.mount(host, (restoreFocus = true) => {
-                if (this.generation === generation) this.releaseCurrentGeneration(restoreFocus);
-              }),
+              command.mount(
+                host,
+                (restoreFocus = true) => {
+                  if (this.generation === generation) this.releaseCurrentGeneration(restoreFocus);
+                },
+                controller.target.context,
+              ),
           }),
       ...(this.options.getTagColor === undefined ? {} : { getTagColor: this.options.getTagColor }),
       ...(this.options.formatDate === undefined ? {} : { formatDate: this.options.formatDate }),
@@ -246,13 +272,14 @@ export class QuickCaptureCoordinator {
         this.generation !== generation ||
         event.defaultPrevented ||
         event.key !== 'Escape' ||
+        this.options.preserveDraftOnBlur?.(event.target) === true ||
         isImeOwnedEvent(event)
       )
         return;
-      if (this.surface?.escape() === true) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      }
+      if (this.currentPhase === 'resolving') this.releaseCurrentGeneration();
+      else if (this.surface?.escape() !== true) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
     };
     ownerDocument.addEventListener('keydown', onEscape);
     ownerDocument.addEventListener('pointerdown', onOutsidePointerDown, true);
@@ -291,6 +318,7 @@ export class QuickCaptureCoordinator {
       !this.destroyed &&
       this.generation === generation &&
       this.currentPhase !== 'closed' &&
+      this.options.preserveDraftOnBlur?.(event.target) !== true &&
       !event.composedPath().includes(this.options.host) &&
       this.surface?.ownsInteraction(event.target) !== true
     );
@@ -298,11 +326,6 @@ export class QuickCaptureCoordinator {
 
   private ownsResolvingGeneration(generation: number): boolean {
     return !this.destroyed && this.generation === generation && this.currentPhase === 'resolving';
-  }
-
-  private closeGeneration(generation: number): void {
-    if (this.generation !== generation || this.currentPhase !== 'resolving') return;
-    this.releaseCurrentGeneration(false);
   }
 
   private releaseCurrentGeneration(restoreFocus = false): void {
@@ -329,6 +352,7 @@ export class QuickCaptureCoordinator {
     surface?.destroy();
     controller?.destroy();
     ownershipToken?.release();
+    this.options.onClose?.();
     this.restoreReleasedFocus(restoreFocus, captureOwnedFocus, focusOrigin);
   }
 
@@ -342,14 +366,13 @@ export class QuickCaptureCoordinator {
   }
 
   private currentFocusOrigin(): HTMLElement | null {
-    const ownerDocument = this.options.host.ownerDocument;
-    const active = ownerDocument.activeElement;
-    const ownerWindow = ownerDocument.defaultView;
-    return ownerWindow != null && active instanceof ownerWindow.HTMLElement ? active : null;
+    const active = this.options.host.ownerDocument.activeElement;
+    return isRealmHTMLElement(active) ? active : null;
   }
 
   private canRestoreFocus(element: HTMLElement): boolean {
-    if (!element.isConnected) return false;
+    if (!element.isConnected || element.ownerDocument !== this.options.host.ownerDocument)
+      return false;
     const ownerWindow = element.ownerDocument.defaultView;
     if (ownerWindow == null) return false;
     const style = ownerWindow.getComputedStyle(element);

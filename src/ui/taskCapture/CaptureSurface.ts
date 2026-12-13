@@ -1,4 +1,4 @@
-import type { App } from 'obsidian';
+import type { App, TFile } from 'obsidian';
 import type { CommandTaskTarget as CaptureTaskTarget } from '../../ai/commandTypes';
 import { createControlName, writeText } from '../guardedDomWrites';
 import { isImeOwnedEvent } from '../ime';
@@ -39,6 +39,8 @@ export interface CaptureExtensionHost {
 export interface CaptureSurfaceOptions {
   readonly extend?: (host: CaptureExtensionHost) => CaptureExtension;
   readonly app?: App;
+  readonly preferredFile?: TFile;
+  readonly closeOnEmptyEnter?: boolean;
   readonly inputLabel?: string;
   readonly getTagColor?: (tag: string) => string | undefined;
   readonly formatDate?: (value: string, referenceDate?: string) => string;
@@ -100,50 +102,60 @@ export class CaptureSurface {
     const { shell, input, setInputLabel } = this.createInput_abyssPrivate(options);
     this.input = input;
 
-    this.destination_abyssPrivate = this.element.createSpan();
-    this.destination_abyssPrivate.className = 'abyss-capture-destination';
-    this.destination_abyssPrivate.id = `abyss-capture-destination-${id}`;
-    this.destination_abyssPrivate.textContent = controller_abyssPrivate.target.label;
-
-    this.pending_abyssPrivate = this.element.createSpan();
-    this.pending_abyssPrivate.className = 'abyss-capture-pending';
-    this.pending_abyssPrivate.textContent = 'Adding task…';
-
-    this.error_abyssPrivate = this.element.createDiv();
-    this.error_abyssPrivate.className = 'abyss-capture-error';
-    this.error_abyssPrivate.id = `abyss-capture-error-${id}`;
-
-    this.attachFeedback_abyssPrivate();
-    const smart = this.mountSmart_abyssPrivate(options);
-    this.boundary_abyssPrivate =
-      smart?.boundary ??
-      (options.extend === undefined ? undefined : this.createBoundary_abyssPrivate(options));
-    this.metadataRow_abyssPrivate = smart?.row;
-    this.extension_abyssPrivate = options.extend?.({
-      ...(options.interactionOwnership === undefined
-        ? {}
-        : { interactionOwnership: options.interactionOwnership }),
-      element: this.element,
-      shell,
-      input: this.input,
-      setInputLabel,
-      registerSurface: (surface) => this.boundary_abyssPrivate?.register(surface) ?? (() => {}),
-      refresh: () => {
-        this.render_abyssPrivate(this.controller_abyssPrivate.snapshot());
-      },
-      submitOrdinary: (cause) => this.boundary_abyssPrivate?.requestSubmit(cause),
-      ordinaryVoiceInput: () => (this.untouchedSeed_abyssPrivate() === '' ? this.input.value : ''),
-      replaceOrdinaryInput: (text) => {
-        const draft = text + this.untouchedSeed_abyssPrivate();
-        this.controller_abyssPrivate.setDraft(draft.replaceAll(/[\r\n]+/gu, ' '), {
-          editKind: 'paste',
-        });
-      },
+    this.destination_abyssPrivate = this.element.createSpan({
+      cls: 'abyss-capture-destination',
+      text: controller_abyssPrivate.target.label,
+      attr: { id: `abyss-capture-destination-${id}` },
     });
-    this.links_abyssPrivate = this.mountLinks_abyssPrivate(options);
-    this.bindInput_abyssPrivate(options);
+    this.pending_abyssPrivate = this.element.createSpan({
+      cls: 'abyss-capture-pending',
+      text: 'Adding task…',
+    });
+    this.error_abyssPrivate = this.element.createDiv({
+      cls: 'abyss-capture-error',
+      attr: { id: `abyss-capture-error-${id}` },
+    });
 
-    this.subscribe_abyssPrivate();
+    try {
+      this.attachFeedback_abyssPrivate();
+      const smart = controller_abyssPrivate.snapshot().metadata !== undefined;
+      if (smart || options.extend !== undefined)
+        this.boundary_abyssPrivate = this.createBoundary_abyssPrivate(options);
+      if (smart && this.boundary_abyssPrivate !== undefined)
+        this.metadataRow_abyssPrivate = this.mountSmart_abyssPrivate(
+          options,
+          this.boundary_abyssPrivate,
+        );
+      this.extension_abyssPrivate = options.extend?.({
+        ...(options.interactionOwnership === undefined
+          ? {}
+          : { interactionOwnership: options.interactionOwnership }),
+        element: this.element,
+        shell,
+        input: this.input,
+        setInputLabel,
+        registerSurface: (surface) => this.boundary_abyssPrivate?.register(surface) ?? (() => {}),
+        refresh: () => {
+          this.render_abyssPrivate(this.controller_abyssPrivate.snapshot());
+        },
+        submitOrdinary: (cause) => this.boundary_abyssPrivate?.requestSubmit(cause),
+        ordinaryVoiceInput: () =>
+          this.untouchedSeed_abyssPrivate() === '' ? this.input.value : '',
+        replaceOrdinaryInput: (text) => {
+          const draft = text + this.untouchedSeed_abyssPrivate();
+          this.controller_abyssPrivate.setDraft(draft.replaceAll(/[\r\n]+/gu, ' '), {
+            editKind: 'paste',
+          });
+        },
+      });
+      this.links_abyssPrivate = this.mountLinks_abyssPrivate(options);
+      this.bindInput_abyssPrivate(options);
+
+      this.subscribe_abyssPrivate();
+    } catch (error) {
+      this.destroy();
+      throw error;
+    }
   }
 
   private untouchedSeed_abyssPrivate(): string {
@@ -188,6 +200,7 @@ export class CaptureSurface {
     if (options.app === undefined) return undefined;
     return new WikiLinkSuggest({
       app: options.app,
+      ...(options.preferredFile !== undefined && { preferredFile: options.preferredFile }),
       input: this.input,
       sourcePath: () => {
         const session = this.controller_abyssPrivate.target.session;
@@ -202,29 +215,26 @@ export class CaptureSurface {
 
   private mountSmart_abyssPrivate(
     options: CaptureSurfaceOptions,
-  ): { boundary: CaptureInteractionBoundary; row: CaptureMetadataRow } | undefined {
-    const controller = this.controller_abyssPrivate;
-    if (controller.snapshot().metadata === undefined) return undefined;
-    {
-      const isLive = (): boolean => !this.destroyed_abyssPrivate && (options.isLive?.() ?? true);
-      const boundary = this.createBoundary_abyssPrivate(options);
-      const row = new CaptureMetadataRow(this.element, {
-        ...options,
-        boundary,
-        controller,
-        input: this.input,
-        flushInput: () => this.flushInput_abyssPrivate(),
-        isLive,
-      });
-      this.destination_abyssPrivate.hidden = true;
-      return { boundary, row };
-    }
+    boundary: CaptureInteractionBoundary,
+  ): CaptureMetadataRow {
+    this.destination_abyssPrivate.hidden = true;
+    return new CaptureMetadataRow(this.element, {
+      ...options,
+      boundary,
+      controller: this.controller_abyssPrivate,
+      input: this.input,
+      flushInput: () => this.flushInput_abyssPrivate(),
+      isLive: () => !this.destroyed_abyssPrivate && (options.isLive?.() ?? true),
+    });
   }
 
   private createBoundary_abyssPrivate(options: CaptureSurfaceOptions): CaptureInteractionBoundary {
     return new CaptureInteractionBoundary(this.element, {
       flushInput: () => this.flushInput_abyssPrivate(),
       depart: () => this.depart_abyssPrivate(),
+      ...(options.preserveDraftOnBlur !== undefined && {
+        preserveDraft: options.preserveDraftOnBlur,
+      }),
       isLive: () => !this.destroyed_abyssPrivate && (options.isLive?.() ?? true),
       submit: (trigger) => {
         if (this.prepareOrdinarySubmit_abyssPrivate())
@@ -276,7 +286,7 @@ export class CaptureSurface {
     };
     this.bindComposition_abyssPrivate();
     const onKeyDown = (event: Event): void => {
-      this.keyDown_abyssPrivate(event);
+      this.keyDown_abyssPrivate(event, options);
     };
     const onBlur = (raw: Event): void => {
       const event = raw as FocusEvent;
@@ -354,29 +364,46 @@ export class CaptureSurface {
     }
     return true;
   }
-  private keyDown_abyssPrivate(raw: Event): void {
+  private keyDown_abyssPrivate(raw: Event, options: CaptureSurfaceOptions): void {
     const event = raw as KeyboardEvent;
     if (event.defaultPrevented || isImeOwnedEvent(event) || this.composing_abyssPrivate) return;
     if (event.key === 'Enter') {
-      this.enter_abyssPrivate(event);
+      this.enter_abyssPrivate(event, options);
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       this.escape();
     }
   }
-  private enter_abyssPrivate(event: KeyboardEvent): void {
+  private enter_abyssPrivate(event: KeyboardEvent, options: CaptureSurfaceOptions): void {
     const command = this.commandActive_abyssPrivate();
     if (command && event.shiftKey) return;
     event.preventDefault();
     event.stopPropagation();
-    if ((command || this.extension_abyssPrivate?.pendingInput?.() === true) && event.repeat) return;
+    if (command || this.extension_abyssPrivate?.pendingInput?.() === true) {
+      if (!event.repeat) this.extension_abyssPrivate?.submit();
+      return;
+    }
+    if (this.canDismissEmpty_abyssPrivate(event, options)) {
+      this.escape();
+      return;
+    }
     this.submit_abyssPrivate();
   }
+  private canDismissEmpty_abyssPrivate(
+    event: KeyboardEvent,
+    options: CaptureSurfaceOptions,
+  ): boolean {
+    return (
+      !event.repeat &&
+      options.closeOnEmptyEnter === true &&
+      !this.input.readOnly &&
+      this.boundary_abyssPrivate?.hasOpenSurface !== true &&
+      this.input.value.trim() === ''
+    );
+  }
   private submit_abyssPrivate(): void {
-    if (this.commandActive_abyssPrivate() || this.extension_abyssPrivate?.pendingInput?.() === true)
-      this.extension_abyssPrivate?.submit();
-    else if (this.boundary_abyssPrivate !== undefined) this.boundary_abyssPrivate.requestSubmit();
+    if (this.boundary_abyssPrivate !== undefined) this.boundary_abyssPrivate.requestSubmit();
     else if (this.flushInput_abyssPrivate() === 'ready')
       runAsyncAction(this.controller_abyssPrivate.submit('enter'), 'Could not add task');
   }
