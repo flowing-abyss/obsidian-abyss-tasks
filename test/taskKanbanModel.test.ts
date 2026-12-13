@@ -105,6 +105,22 @@ describe('task Kanban organization', () => {
     expect(model.rows.taskCount).toBe(1);
     expect(rows.taskCount).toBe(2);
   });
+  it('separates unknown symbols from the last visible group without adding a leading gap', () => {
+    const rows = indexedRows([row('one', '?'), row('two', '!')]);
+    const catalog: TaskStatusDef[] = [
+      ...statuses,
+      { id: 'approved', symbol: 'v', name: 'Approved', type: 'done', icon: '', core: false },
+    ];
+    const unknownGroups = (configured: TaskStatusDef[], hiddenStatuses: string[] = []) => {
+      const settings = { ...defaultTaskKanbanSettings(), hiddenStatuses };
+      return buildTaskKanbanModel(rows, configured, settings, (v) => v)
+        .columns.filter((column) => column.status === undefined)
+        .map((column) => column.startsGroup);
+    };
+    expect(unknownGroups(catalog)).toEqual([true, false]);
+    expect(unknownGroups(catalog, ['todo', 'doing', 'done', 'approved'])).toEqual([false, false]);
+    expect(unknownGroups(statuses)).toEqual([false, false]);
+  });
   it('normalizes malformed board values independently and detaches mutable defaults', () => {
     const value = normalizeTaskKanbanSettings({
       sortBy: { field: 'bad', dir: 'wrong' },

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TaskKanbanSurface } from '../src/panels/task-collection/TaskKanbanSurface';
 import { indexedRows, type TaskListRow } from '../src/panels/task-list/taskListRows';
+import { buildDefaultTaskStatuses } from '../src/settings/defaults';
 import type { TaskStatusDef } from '../src/settings/types';
 import { buildTaskKanbanModel } from '../src/task-lists/taskKanbanModel';
 import { defaultTaskKanbanSettings } from '../src/task-lists/taskKanbanSettings';
@@ -76,9 +77,9 @@ function harness(count = 2000) {
     surface.destroy();
     host.remove();
   });
-  const update = () => {
-    surface.setModel(model, settings);
-    surface.update(model.rows, {
+  const update = (next = model) => {
+    surface.setModel(next, settings);
+    surface.update(next.rows, {
       revision: 'one',
       preserveAnchor: true,
       estimate: () => 64,
@@ -101,6 +102,39 @@ function harness(count = 2000) {
   };
 }
 describe('virtual task Kanban', () => {
+  it('spaces visible status groups only while a group has multiple configured statuses', () => {
+    const h = harness(2);
+    const catalog = buildDefaultTaskStatuses();
+    const groupStarts = (hiddenStatuses: string[] = []) => {
+      h.settings.hiddenStatuses = hiddenStatuses;
+      h.update(buildTaskKanbanModel(h.model.rows, catalog, h.settings, (v) => v));
+      return Array.from(
+        h.host.querySelectorAll<HTMLElement>('.abyss-task-kanban-column.is-group-start'),
+        (column) => column.dataset['columnKey'],
+      );
+    };
+    expect(groupStarts()).toEqual([]);
+    expect(h.host.hasClass('abyss-task-kanban--grouped')).toBe(false);
+    catalog.splice(2, 0, {
+      id: 'review',
+      symbol: 'r',
+      name: 'Review',
+      type: 'in-progress',
+      icon: '',
+      core: false,
+    });
+    h.settings.collapsedColumns = ['status:status-2'];
+    expect(groupStarts()).toEqual(['status:status-2', 'status:status-3', 'status:status-4']);
+    expect(h.host.hasClass('abyss-task-kanban--grouped')).toBe(true);
+    expect(groupStarts(['status-2', 'status-3'])).toEqual(['status:review', 'status:status-4']);
+    expect(groupStarts(['status-1', 'status-2', 'status-3'])).toEqual(['status:status-4']);
+    expect(groupStarts(['status-1', 'status-3', 'status-4'])).toEqual([]);
+    expect(h.host.hasClass('abyss-task-kanban--grouped')).toBe(true);
+    catalog.splice(2, 1);
+    expect(groupStarts()).toEqual([]);
+    expect(h.host.hasClass('abyss-task-kanban--grouped')).toBe(false);
+  });
+
   it('counts the task once in the column even when two tag groups show it', () => {
     const h = harness(0);
     const settings = { ...h.settings, groupBy: 'tag' as const };

@@ -51,7 +51,7 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
   readonly #owners = new Map<string, Column<T>>();
   readonly #expanded = new Set<string>();
   readonly #nativeObservers = new Set<NativeObserver>();
-  #model: TaskKanbanModel<T> = { rows: indexedRows([]), columns: [] };
+  #model: TaskKanbanModel<T> = { rows: indexedRows([]), columns: [], groupStatuses: false };
   #settings = defaultTaskKanbanSettings();
   #owner: Window | null = null;
   #resize: ResizeObserver | undefined;
@@ -112,11 +112,13 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     this.#owners.clear();
     this.options.host.dataset['descriptionLines'] = String(this.#settings.descriptionLines);
     this.options.host.toggleClass('abyss-task-kanban--hide-metadata', !this.#settings.showMetadata);
+    this.options.host.toggleClass('abyss-task-kanban--grouped', this.#model.groupStatuses);
     let previous: HTMLElement | undefined;
     for (const model of this.#model.columns) {
       const column = this.#columns.get(model.key) ?? this.#createColumn(model);
       this.#replaceModel(column, model);
       this.#columns.set(model.key, column);
+      column.element.toggleClass('is-group-start', model.startsGroup);
       this.#updateHeader(column);
       const before =
         previous === undefined ? this.options.host.firstElementChild : previous.nextElementSibling;
@@ -473,6 +475,7 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
       'abyss-task-kanban',
       'abyss-task-kanban-scroll',
       'abyss-task-kanban--hide-metadata',
+      'abyss-task-kanban--grouped',
     );
     delete this.options.host.dataset['descriptionLines'];
   }

@@ -14,11 +14,13 @@ export interface TaskKanbanColumn<T> {
   readonly key: string;
   readonly label: string;
   readonly status?: TaskStatusDef;
+  readonly startsGroup: boolean;
   readonly rows: IndexedTaskListRows<T>;
 }
 export interface TaskKanbanModel<T> {
   readonly rows: TaskListRows<T>;
   readonly columns: ReadonlyArray<TaskKanbanColumn<T>>;
+  readonly groupStatuses: boolean;
 }
 export interface TaskKanbanMetadata {
   readonly statusSymbol: string;
@@ -106,14 +108,16 @@ export function buildTaskKanbanModel<T>(
     hidden,
     metadata,
   );
+  const groupStatuses = new Set(statuses.map((status) => status.type)).size < statuses.length;
   const columns: Array<TaskKanbanColumn<T>> = statuses
     .filter((status) => !hidden.has(status.id))
-    .map((status) => {
+    .map((status, index, visible) => {
       const key = `status:${status.id}`;
       return {
         key,
         label: status.name,
         status,
+        startsGroup: groupStatuses && index > 0 && visible[index - 1]?.type !== status.type,
         rows: columnRows(key, buckets.get(key) ?? [], settings),
       };
     });
@@ -121,11 +125,13 @@ export function buildTaskKanbanModel<T>(
     columns.push({
       key,
       label: `Unknown [${symbol}]`,
+      startsGroup: groupStatuses && columns[columns.length - 1]?.status !== undefined,
       rows: columnRows(key, buckets.get(key) ?? [], settings),
     });
   }
   return {
     columns,
+    groupStatuses,
     rows: indexedRows(columns.flatMap((column) => [...column.rows.slice(0, column.rows.rowCount)])),
   };
 }

@@ -7602,16 +7602,12 @@ button.abyss-project-table-status-pill {
 }
 
 :is(.abyss-projects-table, .abyss-task-kanban)
-  button:is(.abyss-project-kanban-column-toggle, .abyss-task-kanban-column-toggle) {
-  width: 24px;
-  height: 24px;
-  flex: 0 0 auto;
-  padding: var(--size-4-1);
-  color: var(--text-muted);
-}
-
-:is(.abyss-projects-table, .abyss-task-kanban)
-  button:is(.abyss-project-kanban-column-create, .abyss-task-kanban-column-create) {
+  button:is(
+    .abyss-project-kanban-column-toggle,
+    .abyss-task-kanban-column-toggle,
+    .abyss-project-kanban-column-create,
+    .abyss-task-kanban-column-create
+  ) {
   width: 24px;
   height: 24px;
   flex: 0 0 auto;
@@ -11431,6 +11427,15 @@ button.abyss-calendar-date[aria-pressed='true'] {
 .abyss-center-scroll.abyss-task-kanban {
   overflow-y: hidden;
   padding: var(--size-4-2);
+}
+
+.abyss-task-kanban--grouped {
+  gap: 5px;
+}
+
+.abyss-task-kanban-column.is-group-start {
+  /* The 5px column gap and this margin leave 23px between groups. */
+  margin-inline-start: 18px;
 }
 
 .abyss-task-kanban .abyss-task-card {
