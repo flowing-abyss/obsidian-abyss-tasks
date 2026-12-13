@@ -25,7 +25,9 @@ flowchart LR
 ```
 
 [main.ts](src/main.ts) wires the concrete Obsidian adapters, supplies services to views and
-releases plugin-owned resources on unload. New views import the [internal task contracts](src/tasks/index.ts).
+releases plugin-owned resources on unload. The Obsidian command palette exposes `Open view`.
+Manual timer controls live in the task UI and the [rail widget](src/ui/timeTracking/RailTrackingWidget.ts).
+New views import the [internal task contracts](src/tasks/index.ts).
 
 - The [domain](src/tasks/domain/) defines task identity, commands, statuses, dates and recurrence.
 - The [application layer](src/tasks/application/) resolves targets, enforces those rules and

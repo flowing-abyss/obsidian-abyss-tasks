@@ -14,7 +14,6 @@ import { latestSettingsSaveRevision } from '../src/settings/settingsSaveRevision
 import { CalendarSettingsTab } from '../src/settings/SettingsTab';
 import type { TaskStorageSettings } from '../src/settings/taskStorageSettings';
 import type { CalendarSettings } from '../src/settings/types';
-import { taskNodeAddress, type TrackedEntry } from '../src/tasks';
 import * as browserSearch from '../src/tasks/infrastructure/search/BrowserTaskSearchBackend';
 import type { TaskIndex } from '../src/tasks/infrastructure/TaskIndex';
 import type { PanelNavigator } from '../src/views/panelNavigation';
@@ -969,13 +968,14 @@ describe('TaskCalendarPlugin onload', () => {
     expect(plugin.markdownCodeBlockProcessors__.size).toBe(0);
   });
 
-  it('adds the open-panel command', async () => {
+  it('registers Open view without a global time tracking toggle', async () => {
     const plugin = makePlugin();
     await plugin.onload();
     const cmd = plugin.commands__.get('open-panel');
     expect(cmd).toBeDefined();
     expect(cmd?.id).toBe('open-panel');
     expect(cmd?.name).toBe('Open view');
+    expect(plugin.commands__.has('toggle-time-tracking')).toBe(false);
   });
 
   it('adds exactly one settings tab', async () => {
@@ -1125,137 +1125,6 @@ describe('TaskCalendarPlugin onload', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe('TaskCalendarPlugin toggle-time-tracking command', () => {
-  const DAY_MS = 86_400_000;
-  const REF = { filePath: 'tasks.md', line: 0, revision: 'r1' } as const;
-
-  function trackedEntry(overrides: Partial<TrackedEntry> = {}): TrackedEntry {
-    return {
-      filePath: REF.filePath,
-      root: REF,
-      target: { type: 'task', ref: REF },
-      address: taskNodeAddress({ type: 'task', ref: REF }),
-      rootAddress: taskNodeAddress({ type: 'task', ref: REF }),
-      title: 'Alpha',
-      status: 'open',
-      entry: {
-        state: 'closed',
-        startMs: 1000,
-        endMs: 2000,
-        relativeLine: 1,
-        originalMarkdown: '  - session',
-      },
-      ...overrides,
-    };
-  }
-
-  async function trackingPlugin(tracking: {
-    readonly active?: readonly TrackedEntry[];
-    readonly recent?: readonly TrackedEntry[];
-  }) {
-    const plugin = makePlugin();
-    await plugin.onload();
-    const windows: Array<readonly [number, number]> = [];
-    const execute = vi.fn(async () => ({ type: 'ok', outcome: { type: 'stopped' } }) as never);
-    const typed = plugin as unknown as {
-      queries: Record<string, unknown>;
-      tasks: { execute: unknown; queries: unknown };
-    };
-    typed.queries = {
-      ...typed.queries,
-      activeEntries: () => tracking.active ?? [],
-      entriesOverlapping: (fromMs: number, toMs: number) => {
-        windows.push([fromMs, toMs]);
-        return tracking.recent ?? [];
-      },
-    };
-    typed.tasks = { ...typed.tasks, queries: typed.queries, execute };
-    const notices: unknown[] = [];
-    vi.spyOn(
-      Notice.prototype as unknown as { constructor__(message: unknown, duration?: number): void },
-      'constructor__',
-    ).mockImplementation((message: unknown) => {
-      notices.push(message);
-    });
-    const command = plugin.commands__.get('toggle-time-tracking');
-    return {
-      plugin,
-      execute,
-      notices,
-      windows,
-      command,
-      run: async () => {
-        await (command as unknown as { callback: () => Promise<void> }).callback();
-        await flushMicrotasks();
-      },
-    };
-  }
-
-  it('is registered with its palette name', async () => {
-    const harness = await trackingPlugin({});
-    expect(harness.command?.id).toBe('toggle-time-tracking');
-    expect(harness.command?.name).toBe('Pause or resume the most recently tracked task');
-  });
-
-  it('pauses the most recently started task when several are running', async () => {
-    const running = (startMs: number, line: number) =>
-      trackedEntry({
-        target: { type: 'task', ref: { ...REF, line } },
-        entry: { state: 'running', startMs, relativeLine: 1, originalMarkdown: '  - recorded →' },
-      });
-    const latest = running(2000, 3);
-    const harness = await trackingPlugin({ active: [running(1000, 0), latest, running(1500, 8)] });
-    await harness.run();
-    expect(harness.execute).toHaveBeenCalledWith({ type: 'stop-tracking', parent: latest.target });
-    expect(harness.notices).toEqual([]);
-  });
-
-  it('resumes the most recent task of the last seven days', async () => {
-    const harness = await trackingPlugin({ recent: [trackedEntry()] });
-
-    await harness.run();
-
-    expect(harness.execute).toHaveBeenCalledWith({
-      type: 'start-tracking',
-      parent: { type: 'task', ref: REF },
-    });
-    // The same window the rail widget groups, so the two never disagree about what is recent: seven
-    // whole local days, both ends on a local midnight rather than on the instant of the keystroke.
-    const [window] = harness.windows;
-    expect(window).toBeDefined();
-    const [fromMs, toMs] = window as [number, number];
-    expect(toMs - fromMs).toBe(7 * DAY_MS);
-    for (const edge of [fromMs, toMs]) {
-      const local = new Date(edge);
-      expect([
-        local.getHours(),
-        local.getMinutes(),
-        local.getSeconds(),
-        local.getMilliseconds(),
-      ]).toEqual([0, 0, 0, 0]);
-    }
-    expect(harness.notices).toEqual([]);
-  });
-
-  it('refuses to resume a finished task', async () => {
-    const harness = await trackingPlugin({ recent: [trackedEntry({ status: 'done' })] });
-
-    await harness.run();
-
-    expect(harness.execute).not.toHaveBeenCalled();
-    expect(harness.notices).toEqual(['There is no recent task to resume']);
-  });
-
-  it('says so when nothing was tracked recently', async () => {
-    const harness = await trackingPlugin({});
-
-    await harness.run();
-
-    expect(harness.execute).not.toHaveBeenCalled();
-    expect(harness.notices).toEqual(['There is no recent task to resume']);
   });
 });
 

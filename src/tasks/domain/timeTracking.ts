@@ -206,14 +206,9 @@ export function shiftLocalDayStartMs(dayStartMs: number, days: number, offsetAt:
   return resolveDayStartMs(shiftedWallMs, offsetMinutes, offsetAt);
 }
 
-/** How many local days back every tracked-time surface looks. */
 const RECENT_TRACKING_DAYS = 7;
 
-/**
- * The `[fromMs, toMs)` the tracked-time surfaces read, which is the last seven local days up to the
- * midnight that ends today. The rail widget and the palette command both resume from this window,
- * so both ask for it here rather than each rolling its own span back from the clock.
- */
+/** The rail widget covers seven local days, from midnight six days ago to midnight tomorrow. */
 export function recentTrackingWindow(
   nowMs: number,
   offsetAt: OffsetAt,

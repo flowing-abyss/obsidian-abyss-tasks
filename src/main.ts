@@ -94,8 +94,6 @@ import { TagManager } from './tags/TagManager';
 import type { TaskSearchApi } from './tasks';
 import {
   localDate,
-  recentTrackingWindow,
-  resumeTarget,
   taskInputReference,
   type TaskApplicationApi,
   type TaskCaptureApplicationApi,
@@ -153,10 +151,8 @@ import {
 import { TaskRefAuthority } from './tasks/infrastructure/TaskRefAuthority';
 import type { CommandSurfaceMemory } from './ui/commandMode/CommandModeSurface';
 import { createRuleRunMessage } from './ui/ruleRunNotice';
-import { presentTaskCommandResult } from './ui/taskCommandResult';
 import { ReminderAudio } from './ui/timeTracking/ReminderAudio';
 import { TimeTrackingReminder } from './ui/timeTracking/TimeTrackingReminder';
-import { createTrackingActions } from './ui/timeTracking/trackingActions';
 import { createTrackingReminderMessage } from './ui/timeTracking/trackingReminderNotice';
 import { PANEL_VIEW_TYPE, PanelView } from './views/PanelView';
 
@@ -170,7 +166,6 @@ function configuredTaskInsertion(settings: CalendarSettings): TaskInsertionPolic
   }
   return settings.taskInsertionMode === 'prepend' ? { type: 'prepend' } : { type: 'append' };
 }
-const NO_RESUME_TARGET = 'There is no recent task to resume';
 const DEVICE_OFFSET_AT = (epochMs: number): number => -new Date(epochMs).getTimezoneOffset();
 // The host reloads the bundle while native writes from the retired instance can still be pending.
 const COMMAND_HISTORY_OPENINGS = Symbol.for('abyss-tasks.command-history-openings');
@@ -946,31 +941,6 @@ export default class TaskCalendarPlugin extends Plugin {
       name: 'Open view',
       callback: openPanel,
     });
-    this.addCommand({
-      id: 'toggle-time-tracking',
-      name: 'Pause or resume the most recently tracked task',
-      callback: async () => {
-        await this.toggleTimeTracking();
-      },
-    });
-  }
-
-  /** The palette command and the rail toggle act on the same most recent task. */
-  private async toggleTimeTracking(): Promise<void> {
-    const actions = createTrackingActions(this.tasks, presentTaskCommandResult);
-    const running = resumeTarget(this.queries.activeEntries());
-    if (running !== undefined) {
-      await actions.pause(running.target);
-      return;
-    }
-    // The same window the rail widget groups, so the key and the widget always name one task.
-    const span = recentTrackingWindow(Date.now(), DEVICE_OFFSET_AT);
-    const recent = resumeTarget(this.queries.entriesOverlapping(span.fromMs, span.toMs));
-    if (recent === undefined || recent.status === 'done' || recent.status === 'cancelled') {
-      new Notice(NO_RESUME_TARGET);
-      return;
-    }
-    await actions.start(recent.target);
   }
 
   private initializeIndexWhenReady(): void {
