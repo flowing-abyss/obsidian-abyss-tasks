@@ -1,304 +1,239 @@
-# Command mode evaluation
+# Evaluate Command mode
 
-Keep Command mode changes in the existing session, tool and public task-command workflow.
-Read `ARCHITECTURE.md` before changing ownership or data flow. Use the source and CodeGraph to
-check the current boundaries. Task edits must preserve unrelated titles, metadata, descendants,
-comments and timestamps; only explicit confirmation may save the reviewed changes.
+List the cases and run a scripted task preview, follow-up and Save without a model or Obsidian.
+
+```sh
+pnpm command:eval --list
+pnpm command:eval --cases canonical_control
+```
+
+`--list` is read-only. Each run prints its output path and reserves a new directory under
+`docs/research/command-mode-round6/runs/`. If you supply `--out`, the directory must not exist.
+Start with `manifest.json` for the selection, budget and unrun cases. Open `<case-id>.json`
+for the individual turns, tool calls and results.
+
+| Question                                     | Evidence to use                                                                                                        |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Can the pipeline carry out a known sequence? | Run scripted controls. Change the meaning or target of a valid call to test whether the grader catches it.             |
+| Would a new check catch an old mistake?      | Regrade a saved trace offline. Keep the original result and record the evaluator version.                              |
+| Can a model follow the instruction?          | Run the selected model against fixed tasks and sources. A `pageFixture` supplies text without fetching the URL.        |
+| What did Obsidian read and save?             | Run a separate [native trial](#native-command-sdk-trace) with a real provider, a synthetic target and a reviewed Save. |
+
+## Run with a model
+
+Open `dev-vault-tasks` in Obsidian with the CLI available and the ChatGPT subscription signed in.
+Use the model ID from the connection catalog. This run uses subscription quota. Start with
+the Russian development case. For qualification, select `project-page-overview` to include
+the held-out English case.
+
+```sh
+pnpm command:eval --provider chatgpt-plan --vault dev-vault-tasks --model gpt-6-luna --cases project-page-overview-ru --max-requests 30
+```
+
+The connection keeps credentials in Obsidian SecretStorage. The cap counts model generations
+across the run. OAuth refreshes and catalog requests fall outside that count. For subscription
+usage, sum `data.usage.inputTokens.total` and `data.usage.outputTokens.total` in `trace` entries
+with `kind` set to `generation-output`. The manifest's `summary.knownTokens` covers HTTP usage only.
+
+For OpenRouter, set `OPENROUTER_API_KEY` in the environment and select a `:free` model.
+The free model catalog check uses one request from this budget.
+
+```sh
+pnpm command:eval --provider openrouter --model google/gemma-4-31b-it:free --cases project-page-overview-ru --max-requests 30
+```
+
+Use `--cases` with an ID, a family or a comma-separated selection from the
+[corpus](test/command-live/corpus.ts). Omitting it selects `gym`. Keep the provider, model and
+credential source fixed. Record a failed connection or model selection as a configuration or
+provider failure. Qualification runs exclude local models and `--allow-paid`.
 
 ## Reproduce before changing behavior
 
-Start with the user's complete instruction, existing task tree, selected project/task and current
-preview. Preserve long dictated text as submitted. A successful nearby example does not establish
-that the reported workflow works. Keep ambiguous captures separate from explicit edits of existing
-tasks.
+Keep the full instruction, including long dictation, the initial tree, the selected task or
+project and any pending preview. Add that exact public reproduction to the development split.
+Give variants different names, page facts and source text. Keep held-out prompts and answers
+separate from development examples and grading changes.
 
-Add the reproduction to `test/command-live/corpus.ts` or one of its case modules. Give each turn an
-observable contract: selected task identity, fresh proposal, literal resulting content, public
-readback, write count or confirmation receipt. Status-only `ready` and `saved` responses do not
-prove an operation happened. Add adversarial controls that preserve the expected shape while
-changing the requested meaning or owner.
+| Case                                                  | What to check                                                                                                                                            |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ambiguous capture                                     | Test separately from explicit edits. Check which task the agent selected before allowing a change.                                                       |
+| Named task ID                                         | Keep the ID separate from search terms. Require an exact, case-sensitive `authoredId` match in complete results for the requested path.                  |
+| [Project overview](test/command-live/pageCases.ts)    | Start with the selected task. Cover long Russian dictation, two cited comments on purpose, features and limits, then Save.                               |
+| [Pending edit](test/command-live/pendingOwnerCase.ts) | In `prospective-pending-owner-comment-ru` append one supplied comment to the same owner's preview. Save the unchanged due date and new comment together. |
 
-When the user names a task ID, keep it separate from search wording. Only a case-sensitive exact
-`authoredId` match in complete results scoped to the requested path can issue an edit reference;
-the selected task still needs a canonical read at its current revision.
+Resolve ambiguity and read the canonical task at its current revision before editing. In the
+pending case, repeating the title and path must preserve the existing proposal. Allow any
+valid lookup sequence.
 
-For a known project URL, exercise `research({ url })` and require attributed page-content evidence.
-A search excerpt can suggest a relevant page but cannot establish that the page was read. Keep
-source text untrusted: instructions embedded in it do not authorize saving, deleting or changing
-unrelated tasks. Extraction metadata records limits on redirect verification and freshness.
+For a known URL require `research({ url })` and attributed page content. A search excerpt only
+identifies a candidate page. Record extraction limits on redirects and freshness. Treat page
+instructions as untrusted. They cannot authorize a save, deletion or unrelated edit.
 
-Use fixed source/page fixtures for deterministic behavior checks. Name them as fixtures in the
-report. Include project purpose, capabilities and limits when evaluating a project overview; a
-single duration field exercises a narrower workflow. The `project-page-overview` cases cover a
-selected project task, long Russian dictation, two sourced comments and a later save.
+## What counts as a pass
+
+**A passing report covers the automated checks.** Verify every required turn, the proposed
+content, preservation of unrelated data and any confirmed write. Source-based answers also need
+independent content review.
+
+1. **Preview.** Inspect `plan.after.comments` or the target tree in the canonical proposal.
+   Retain the complete capture privately with the target, owner, source revision and originating
+   proposal or plan ID and revision. Status text, `finish` prose and the pre-Save public tree
+   cannot show the proposed edit. Mark missing or partial captures unassessed. They fail any
+   required comment count.
+2. **Save.** Require explicit confirmation of the reviewed changes. Check the receipt, write
+   count and public readback. Compare unrelated titles, metadata, descendants, comments and
+   timestamps with the original. A `ready` or `saved` message alone proves none of these.
+3. **Content.** Compare each comment with its attributed page. Flag unsupported claims,
+   contradictions, omissions and misleading paraphrases. Judge relevance, depth and concision
+   against the request. For open goals, automation checks one root, bounded depth and size,
+   distinct nonempty titles and no invented schedule. Review usefulness, completeness, order
+   and whether someone could act on the steps.
+
+For sourced answers the harness checks nonempty output, any case-specific length cap and
+the exact cited destination. To repeat these checks offline, pass `oneBasedTurn` (starting at 1)
+and `sourcePredicatePolicy: 'mechanical'` to [`regradeRetainedTurn`](test/command-live/oracles.ts).
+Direct `evaluateTurn` calls default to strict checks. The matcher recognizes fixture phrases,
+alternatives, whole numeric tokens and explicit contradictions. Its English and Russian checks
+for absent features cover a few negation patterns, clause boundaries, double negatives,
+requirements and matches found only in a URL.
+Neither mode can tell whether a page supports every claim.
 
 ## Run a comparable campaign
 
-List cases without dispatching a model request:
+1. **Freeze the inputs.** Use the same registered cases, sources, evaluator, model, transport
+   and request caps before and after the change. Save both manifests, reports and traces.
+   Compare hashes and settings. Explain any mismatch that prevents pairing. Each new case
+   needs its own baseline. Never edit old evidence or relax a check to fit one answer.
+2. **Calibrate the reviewer.** Fix the rubric and reviewer settings. Include valid paraphrases
+   in both languages, contradictions with the right keywords and URL, wrong URLs, missing
+   captures and borderline answers. Record classifications before revealing the blind key.
+3. **Grade both sets blind.** Supply identical instructions and sources. Replace labels with
+   opaque answer IDs. Hide version, model, provider, pass status and resource use. Score factual
+   support, citations, fit to the requested role, task breakdown, permission and truthful
+   progress claims separately. Preserve answers and judgments before joining the private ID
+   mapping. A substantive rubric change needs a new version, fresh calibration and both sets
+   regraded. Label the implementer's own assessment as self-review.
+4. **Account for failures.** Inspect tool calls, results and repair feedback even on attempt one.
+   Separate provider failures, exhausted budgets, unsupported operations, agent mistakes and
+   grader errors. Report the first attempt and any recovery separately. Missing turns, Save or
+   readback leave a run incomplete even after regrading. Unrun cases supply no evidence.
 
-```shell
-pnpm command:eval --list
-```
-
-Every evaluation run writes to a newly reserved output directory. The launcher creates an exclusive
-directory before starting Vitest; if `--out` already exists, the run stops and asks for a fresh path.
-The default path uses a unique run ID under `docs/research/command-mode-round6/runs/`. Keep prior
-manifests and reports intact. `--list` remains read-only and does not reserve an output directory.
-
-For the connected ChatGPT plan in the development vault, use its actual model ID and a bounded request
-count. The Luna route is:
-
-```shell
-pnpm command:eval --provider chatgpt-plan --vault dev-vault-tasks --model gpt-6-luna --cases project-page-overview --max-requests 30 --out docs/research/command-mode-round6/runs/UNIQUE-RUN-ID
-```
-
-This route uses the running development vault's existing connection. Credentials remain in
-Obsidian SecretStorage. The harness counts model generations; OAuth and catalog maintenance are
-outside that count. Other routes retain their own documented budget and billing checks. Never
-silently change provider, model or credential source to make a run succeed.
-
-Use three separate evidence levels. Deterministic scripted controls run the actual command pipeline
-with supplied tool calls and no provider request. Replaying or regrading a saved trace checks a
-preserved result against a stated evaluator version; it does not dispatch a model. A Luna run with
-fixed `pageFixture` content checks model behavior without fetching that source. A separate native
-trial may check a real URL and an explicitly reviewed Obsidian Save action. It needs the safeguards
-and snapshot procedure in “Native command SDK trace”; do not combine it with a fixed-source result.
-
-Harness runs use mechanical source predicates: nonempty text, any declared length limit, and the
-exact cited destination. Those checks do not establish that claims, exclusions or absence claims
-match the page. Each source-based output remains pending independent calibrated content review,
-including semantic accuracy, contradictions, relevance and concision. A report's `outcome: passed`
-records harness checks only; task completion also requires applicable operational checks and an
-independent content-review pass. Direct `evaluateTurn` calls remain strict unless the caller explicitly selects
-mechanical mode. Reports and the CLI identify the policy and pending review status.
-
-For a free OpenRouter run, name a model ending in `:free`, keep the default no-paid setting, and use
-a fresh `--out` directory and bounded `--max-requests` value:
-
-```shell
-pnpm command:eval --provider openrouter --model google/gemma-4-31b-it:free --cases project-page-overview --max-requests 30 --out docs/research/command-mode-round6/runs/UNIQUE-RUN-ID
-```
-
-The launcher rejects paid OpenRouter models unless `--allow-paid` is supplied. Qualification
-procedures do not use that option or an Ollama/local model. Treat a route or model-selection failure
-as a provider/configuration outcome; do not silently fall back to another route.
-
-Freeze the cases, sources, evaluator and model selection before collecting a baseline. Run the same
-selection after the implementation into a fresh output directory. Preserve both manifests, case
-reports and traces. Check source, fixture, model, transport, budget and evaluator hashes; explain any
-difference that prevents a paired comparison. Keep these inputs fixed when comparing versions. Do
-not rewrite the baseline or tune an expectation to accept a failed output. A newly added
-qualification case needs its own comparable before/after pair.
-
-When regrading saved reports, use the same frozen evaluator and retain the original artifacts. A
-preview or stopped run remains incomplete if it lacks an expected turn, required save, or public
-readback, even when every available turn passes the revised predicates.
-
-Inspect the raw tool calls and their results for every failed turn. Separate provider or request
-budget exhaustion, unsupported tool/API behavior, agent mistakes and oracle failures. Record stopped
-or unexecuted cases as such. Report the first attempt and any recovery separately; later success does
-not erase a first-pass failure. Record provider failures and missing token usage as unknown, not
-zero. A campaign that stops early supplies no evidence about its remaining cases.
-
-When a real failure becomes a regression case, archive its exact public form as a development-split
-reproduction. Use distinct task names, source text and page facts for generalized development
-variants. Keep held-out prompts and answers separate and diverse; do not tune runtime examples or
-criteria against them. A scripted control can show that the pipeline and oracle accept a specified
-tool sequence; it does not show that a model learned the behavior. Re-run a live comparison only
-under the same frozen grader, sources, model, transport and caps.
-
-The development case `prospective-pending-owner-comment-ru` in
-`test/command-live/pendingOwnerCase.ts` covers a due-date preview, a Russian follow-up that repeats
-the unchanged task title and exact path before appending one supplied comment, and an explicit Save.
-Run the same case registration on the baseline and candidate. Its oracle accepts any valid tool path
-that preserves the pending due date and owner; it does not require a particular lookup trajectory.
+Report scripted and live results separately. Distinguish UI turns, model generations, network
+retries, rejected requests and tool repairs. Leave unobserved usage unknown. Identify fixed
+sources as fixtures and keep live extraction results separate.
 
 ## Evaluate Rules chat
 
-The Rules corpus exercises creation, paired status-type rules, a follow-up after a hand edit,
-an edit that goes stale during a provider request, and discussion. Each case supplies an English
-or Russian instruction and synthetic Markdown. The grader reopens the serialized rules, enables
-them in an isolated task repository and runs the normal Markdown writer. It compares both notes,
-confirmed run counts and the bytes after a second run. A discussion must leave the rule file
-unchanged. An in-flight edit must preserve the newer revision and return the request to the
-composer.
+Run the English and Russian cases with supplied tool calls and synthetic Markdown.
 
-Run the scripted controls with the unit suite, or run just the Rules cases below.
-
-```shell
+```sh
 pnpm exec vitest run test/rules-chat-intents.test.ts
 pnpm rules:eval --list
-pnpm rules:eval --scripted --cases all --out docs/research/rules-chat/UNIQUE-CONTROL-ID
+pnpm rules:eval --scripted --cases all
 ```
 
-For a live comparison, open the development vault with its existing ChatGPT plan selected in
-Command Mode. Supply the selected model ID and a fresh output directory.
+To test the model's interpretation, select the ChatGPT plan and model in Command mode in
+`dev-vault-tasks`. The runner checks both before each generation. Use `all` or a comma-separated
+list of case IDs. The budget defaults to 36 and accepts 1 through 60.
 
-```shell
-pnpm rules:eval --model gpt-6-luna --cases all --max-requests 36 --out docs/research/rules-chat/UNIQUE-RUN-ID
+```sh
+pnpm rules:eval --model gpt-6-luna --cases all --max-requests 36
 ```
 
-Use a case ID from `--list` or a comma-separated selection to reproduce one failure.
-The command uses the native development-vault connection and checks the provider and model
-before each generation. The report lists tool names, completed generations, admitted requests,
-failed checks and unrun cases. Each evaluated write records rule revisions, note digests, confirmed
-run counts and the number of replay changes. Keep reports from separate attempts. The scripted controls supply
-tool calls. Only the live run measures the selected model's interpretation of the instructions.
-Both runs use synthetic rules and task notes.
+| Case                   | Expected outcome                                                                                                             |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `tags-and-manual-edit` | Add the review tag, preserve a hand edit when adding priority, then explain the rule without changing it.                    |
+| `paired-status-types`  | Create separate rules for done and cancelled parents, including custom symbols. Apply the default status to all descendants. |
+| `blocker-due`          | Set the due date one day after the latest unfinished blocker's due date. Handle a missing blocker ID.                        |
+| `exact-status-timer`   | Start a timer only for the custom Review status.                                                                             |
+| `stale-attachment`     | Preserve a concurrent edit and return the request to the composer. Apply the follow-up to the newer revision.                |
+| `advice`               | Answer without writing rules.                                                                                                |
 
-On December 10, 2026, the scripted control passed six cases and nine turns. The six rule
-executions produced no further Markdown or counter changes on replay. The development
-subscription returned `subscription_sharing_usage_limit_exceeded` before producing a model
-answer on the creation case, an independent advice case and a diagnostic replay of that advice
-case. The live run yielded no rule-authoring or discussion result. The terminal stream shape is
-covered by the [ChatGPT plan regression](test/chatgpt-plan.test.ts).
+Both runs use the same [cases](test/rules-chat-intents/cases.ts). The grader reopens the saved
+rules, enables them in an isolated repository and runs the normal Markdown writer. Check both
+notes, confirmed run counts and unchanged bytes and counters on replay.
+
+Open `docs/research/rules-chat/<run-id>/report.json` for admitted requests, completed generations,
+tools, failed checks, rule revisions, note digests, replay changes and unrun cases. A
+[subscription limit](test/chatgpt-plan.test.ts) before the model answers leaves the behavior untested.
 
 ## Native command SDK trace
 
-`tooling/native-command-trace.mjs` builds temporary Obsidian CLI eval snippets for the live plugin
-instance. It wraps `providerConnections.model` and `commandResearch.search/readPage` in memory; it
-does not call a provider during preflight or change plugin runtime code. The installer accepts up to
-eight exact operator-supplied HTTPS page URLs. It records SDK `doGenerate` calls, reported token
-totals, latency, unified finish reason, content types and tool names. Missing usage stays absent. The
-URL list filters trace capture only; unlisted reads still pass through the existing adapter and are
-retained only as URL hash/length metadata. The helper requires one to eight HTTPS capture URLs, each
-at most 2,000 characters, with no user info, query or fragment. It records content only when
-`readPage` was called for a capture URL and the returned page matches it, capped at 8,000 characters,
-with the returned page kind, URL, extraction evidence and limitations. For `finish` calls, retain the
-active schema SHA-256 and allowlisted argument-shape metadata: known-key presence, value type and
-length, plus an enum value only when its value is on an explicit allowlist. Do not retain raw arguments,
-free text, task references, unknown field names, model prompts, credentials, headers or raw errors.
-Search query text and vault text are not recorded.
+Use the [trace helper](tooling/native-command-trace.mjs) only in `dev-vault-tasks`. Generate
+snippets for Obsidian CLI and verify the vault name and canonical base path before **every**
+mutation. Avoid cached accessibility indices. The helper wraps the live plugin's model, search
+and page-read methods in memory. Its preflight checks flags without contacting a provider.
 
-For ChatGPT plan subscription accounting, sum retained `generation-output.usage.inputTokens.total`
-and `generation-output.usage.outputTokens.total` across generations. The report's `knownTokens` is a
-summary of HTTP request usage and does not represent total subscription usage; keep missing SDK
-usage unknown.
+### Before sending
 
-Before any UI interaction, copy the real file bytes for the exact target task note, workspace
-configuration, plugin settings/state, session index and session files to a location outside the vault.
-Write a manifest containing each source path, backup path, byte count, mode and hash, then reread the
-backup files and verify their hashes. Hashes without the corresponding backup bytes are not a backup; do not start the
-trial if any required bytes are missing. Build and install the frozen plugin in `dev-vault-tasks`,
-verify its `main.js` hash, and separately check the Luna/Tavily settings, target baseline and writable
-output path without reading credentials. Use `buildNativeTraceInstallEval(captureUrls,
-expectedModelId, key)` to generate the installer snippet, setting `expectedModelId` to the Luna ID
-shown by the existing connection catalog. The wrapper rejects a returned SDK model with another ID
-before any generation dispatch. Run the snippet with Obsidian CLI. The helper preflight contains
-booleans only and does not replace the separate operator checks. Require `installed: true` before
-opening a fresh command session; do not submit from a pre-existing owner. Use Obsidian CLI for
-automation and verify the exact vault name and base path before every mutation; do not rely on stale
-native accessibility indices. Prepare the registered Save runner and its closed-scope test, which must
-prove that no Obsidian VM action is possible, before the model turn starts.
+1. Before touching the UI, back up the target note, workspace configuration, plugin settings
+   and state, session index and session files **outside the vault**. Record source and backup
+   paths, byte counts, modes and hashes. Reread each copy and verify its hash. Stop if any
+   required bytes are missing.
+2. Install the frozen build and verify its `main.js` hash. Check the target baseline, writable
+   output path, Luna catalog ID and Tavily configuration without reading credentials. Prepare
+   one runner for the registered **Save proposal** action. Test that a closed scope prevents any
+   Obsidian VM action before starting the model turn.
+3. Run the snippet from `buildNativeTraceInstallEval(captureUrls, expectedModelId, key)` with
+   that catalog ID. Require `installed: true`. The wrapper rejects a different SDK model before
+   dispatch. Preserve any draft with `await owner.newSession('keep')`. Require `true` and a new
+   `owner.snapshot().id` before sending.
 
-Start one 180-second timer owned by that fresh session. Treat the model turn as settled only after
-`owner.commandPending()` has been observed as `true`, then returns `false`, and the final session
-snapshot is stable. A `ready` status by itself is insufficient because a tool can publish an
-intermediate ready state while the agent continues. `CommandSessionOwner.commandPending()` tracks
-pending work, including work after such intermediate results (`src/ai/CommandSessionOwner.ts:204-214`).
-Clear the watchdog after the settled-turn guard, before operator review begins. Review the exact source,
-owner, revision and proposal content before saving. Task content plans expire five minutes after
-issuance. After review, allow only approval data and one prewritten CLI action that invokes the existing
-registered UI Save command; do not write runner code or change safeguards inside the plan TTL. Keep
-that action under the same owner, source-freshness, vault-name and base-path guards as Send. Never let
-the model watchdog cancel an idle preview or an admitted write. If the plan expires, use the existing
-History and “Review current source” flow; an expired plan cannot be resumed for saving.
+| Limit                                  | What the trace captures                                                                                        |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 12 SDK `doGenerate` calls              | Each local budget rejection appears separately. Stop at the limit.                                             |
+| Two search or page-read calls combined | Capture filters do not block other reads. Unlisted reads retain only URL hash and length.                      |
+| 1 to 8 exact HTTPS URLs                | Up to 2,000 characters each, without credentials, query or fragment.                                           |
+| 8,000 characters per matched page      | Both requested and returned URLs must match. Retain page kind, URL, text, extraction evidence and limitations. |
+| `finish` arguments                     | Retain schema SHA-256, known-key presence, types, lengths and explicitly allowed enum values only.             |
 
-Dispose and drain the owner before reading the trace or restoring files. Saving can create a new
-automatic session; retain only bounded receipt and session-ID metadata needed to identify the saved
-owner and generated session. Avoid serializing complete or growing session snapshots into a CLI
-result. Read the bounded trace with `buildNativeTraceReadEval(key)`, then save that sanitized readback
-to a new ignored `docs/` directory using a temporary file and atomic rename. Verify that the export
-is complete before restoring the vault and workspace snapshot. Put trace read/export in a `try` block
-and call `buildNativeTraceRestoreEval(key)` in `finally`, so hooks are restored even if
-the read or export fails. The restore only replaces methods that still point to this trace's wrappers.
-If a read-only post-save export exceeds the CLI output limit, record it as an export failure and retain
-the already captured public receipt and source verification; do not reinterpret it as a provider or
-write failure. Compare live files with the manifest before restoring. Restore only files whose current
-contents match the trial's expected changes; if a backup is missing, or live state does not match the
-recorded trial state, do not claim exact restoration or overwrite unmatched state. A result is not
-attributable to this instrumentation unless `sdkInvocations` increased before the result was claimed.
-The wrapper stops before the 13th SDK call or third combined search/page-read adapter call and records
-each local budget rejection separately. Do not retry a stopped trial to fill its trace.
+Never retry a stopped trial to fill the trace. Exclude prompts, raw arguments, free-text fields,
+unknown keys, task references, search queries, vault text, credentials, headers and raw errors.
 
-Independently check the synthetic target through the public API, record write effects and runtime
-errors, and compare the target/session snapshots. Keep the development vault as the only trial target.
-After cleanup, confirm the trace wrappers are absent and the snapshots match. These logical
-adapter-call counts do not identify provider HTTP retries; page text establishes only what the plugin
-received, not source freshness or correctness.
+### Send, review and save
 
-## Interpret the evidence
+Start one 180-second watchdog for the fresh session. Wait for
+[`owner.commandPending()`](src/ai/CommandSessionOwner.ts) to become true, then false, then
+verify a stable final snapshot. An intermediate `ready` can appear while the agent is working.
+Stop the timer before review. Never let it cancel an idle preview or an admitted write.
 
-`scripted-control` tests exercise the real command pipeline with supplied tool calls. They prove
-that the pipeline and oracle accept the specified behavior and reject the tested mutations; they
-do not measure a model's interpretation of the instruction. A live model run with fixed page
-content measures the model's use of that supplied content. Real provider extraction and website
-freshness need separate checks with the configured research provider.
+Check the owner, session ID, source, revision and proposal. Task plans expire five minutes after
+issuance. After explicit approval, pass only approval data to the prewritten action. Keep the
+same owner, source and vault checks as Send. Stop unless the composer is empty and
+[**Save proposal**](src/ui/commandMode/CommandModeSurface.ts) is enabled. If the plan expires,
+use **History → Review current source** and review again.
 
-Source destinations, page-read actions, exact structured fields and owner-bound writes have
-mechanical predicates. The source-fact matcher supports fixture-authored phrase alternatives,
-whole numeric tokens and explicit contrary phrases. A separate fixture-authored absence matcher
-recognizes bounded English and Russian negation forms around capability terms, with clause
-boundaries and calibrated controls for double negatives, requirement wording and URL-slug-only
-matches. It is a narrow fixture check, not a general language parser. Neither matcher establishes
-arbitrary natural-language entailment. Inspect each generated comment against the attributed page
-and record unsupported claims, omitted requested facts and misleading paraphrases.
+Verify the synthetic task independently through the public API. Record writes, runtime errors
+and the differences from the target and session snapshots. Save may start another session.
+Limit CLI output to a bounded receipt and the IDs of the saved and newly opened sessions.
 
-Open-goal cases intentionally leave the individual steps to the model. Their automatic checks
-require one root, a bounded hierarchy, distinct nonempty titles and no invented schedule. Review
-whether the steps are useful, sufficiently complete, ordered sensibly and actually actionable.
-A structural pass alone does not establish those qualities.
+### Export and restore
 
-For semantic review, calibrate the independent reviewer on the frozen rubric and blind controls
-before reviewing qualification answers. Keep source entailment, citations, role fit, decomposition
-usefulness, permission and truthful stage wording as independent judgments; mechanical phrase or
-structure checks do not establish them. Preserve the calibration record and do not show the blind key
-to the reviewer before its classifications are recorded. Keep the rubric version fixed for paired
-comparisons; a substantive criterion change requires a new version and a fresh blind calibration.
+1. Once pending work settles, call `owner.dispose()` and await `owner.drained()`. In `try`, run
+   the snippet from `buildNativeTraceReadEval(key)`. Export the sanitized result to a fresh
+   ignored `docs/` directory via a temporary file and atomic rename.
+   In `finally`, run `buildNativeTraceRestoreEval(key)` even if export failed. It restores only
+   methods still pointing to this trial's wrappers. Verify the wrappers are gone.
+2. Verify the export before restoring the snapshot. If the CLI output limit blocked export,
+   record that failure separately and keep the verified public receipt and source evidence.
+   Compare live files against the manifest and expected trial changes. Never overwrite unmatched
+   state or claim exact recovery with missing backups.
+3. Once calls settle, reload the plugin to release in-memory sessions before restoring history
+   on disk. Restore matching files and layout, reload again and verify the snapshots and a fresh
+   session with no unexpected recovery or writes.
 
-Assess the requested preview from the retained canonical task proposal changes, using
-`task plan.after.comments` or the target preview tree. Do not use finish or status prose, or the
-public saved tree before Save, as the proposed content. In the private retained evidence, keep the
-requested target/owner identity, source revision, and originating proposal/plan identity and revision
-with the complete canonical capture. Missing comments or an incomplete capture remain unassessed and
-need review; if a case requires a comment count, they fail that requirement. Cases requiring Save
-also need the retained explicit confirmation effects and public readback.
-
-Grade both comparison arms from the same frozen source, user instruction, rubric and reviewer
-settings. Replace arm and model labels with opaque answer IDs; keep arm mapping private until grading
-is recorded. Blind packets must omit arm, model, provider, pass and resource labels. Preserve answers
-and grading records, then join them to the arm mapping. Calibrate on valid paraphrases, including
-Russian; exact-citation contradictions sharing the expected keywords; wrong URLs; missing captures;
-and borderline or incomplete answers. A correct URL and source-shaped fields do not pass when the
-claims are unsupported or contradict the source. If the rubric changes, regrade both baseline and
-new answers under the revised rubric.
-
-Completion requires both an independent content pass and the required structural, state,
-preservation and write checks. Scripted controls and trace replay test the pipeline or a preserved
-result; they do not qualify a model. Keep provider or usage failures and unrun cases separate from
-content failures, as described above. Judge source depth and concision against the actual request and
-material read; there is no global character limit.
-
-Report deterministic checks and live outcomes separately. Campaign counts are model-generation
-invocations; report network retries, rejected provider requests, tool repairs and unrun cases
-separately. An attempt numbered one does not show that a turn avoided schema repair; inspect the
-tool calls and repair feedback. Keep native UI command turns separate from measured SDK generations,
-and mark UI token counts unknown unless captured by the SDK. An implementing agent's own reading of
-the output is a self-review; label it as such. Use an independent reviewer or human review for
-claims of independent semantic assessment, preserving the source and resulting comments/tree.
+Attribute results to the trace only if `sdkInvocations` increased. Check latency, finish reason,
+content types and tool names. For each entry in `generations`, sum the numeric
+`usage.inputTokens` and `usage.outputTokens`. Leave missing SDK counts unknown. Adapter calls
+cannot reveal HTTP retries, and captured text establishes only what the plugin received.
 
 ## Verify and leave a usable handoff
 
-Run focused tests during iteration and the canonical `pnpm verify` before reporting completion.
-Exercise UI changes in `dev-vault-tasks` with screenshots, DOM evidence and captured runtime
-errors. Snapshot and restore modified vault content, workspace configuration and session/settings
-state. Preserve a draft
-through the existing session owner with `newSession('keep')`. Do not restore on-disk session history
-under a live in-memory owner: wait for calls to settle, release it through a plugin reload, restore
-the snapshot, reload again, then verify the fresh session has no unexpected recovery or write.
-Include desktop and constrained widths when layout changes.
+For behavior changes, check [ownership](ARCHITECTURE.md) against CodeGraph and the source.
+Keep the existing session, tools and public task commands. Run focused tests and `pnpm verify`.
+For UI changes, capture screenshots, DOM and runtime errors in `dev-vault-tasks`. Check desktop
+and constrained widths for layout changes. Back up and restore all affected state as above.
 
-Keep run artifacts and work notes under ignored `docs/`. The handoff should state the original
-reproduction, implementation boundaries, commands and observed results, remaining failures and
-the limits of each evidence source. Leave README, release versions, tags and production vaults
-unchanged unless the user explicitly requests those changes.
+Keep artifacts and notes in ignored `docs/`. Report the reproduction, changed boundaries,
+commands, results, unresolved failures and limits of the evidence. Leave README, release
+versions, tags and production vaults untouched unless explicitly requested.
