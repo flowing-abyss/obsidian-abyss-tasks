@@ -27,10 +27,11 @@ function authorized(header: string | undefined, secret: string): boolean {
 
 /** Raw headers are checked here, before the browser Request constructor can
  * coalesce duplicates or discard forbidden headers. No browser CORS access. */
-interface Endpoint {
+export interface Endpoint {
   secret(): string | undefined;
   handler(request: Request): Promise<Response>;
   onError(error: Error): void;
+  onLost?(error: Error): void;
 }
 function denied(
   request: IncomingMessage,
@@ -125,7 +126,8 @@ async function serve(
     return;
   }
   const result = await endpoint.handler(new Request(`http://${host}/mcp`, options));
-  if (!response.destroyed) await forwardResponse(result, response);
+  if (response.destroyed) await result.body?.cancel();
+  else await forwardResponse(result, response);
 }
 async function forwardResponse(result: Response, response: ServerResponse): Promise<void> {
   result.headers.forEach((value, key) => response.setHeader(key, value));
@@ -136,30 +138,46 @@ async function forwardResponse(result: Response, response: ServerResponse): Prom
     response.end();
     return;
   }
-  while (!response.destroyed) {
-    const part = await reader.read();
-    if (part.done) break;
-    if (!response.write(part.value))
-      await new Promise<void>((resolve) => {
-        const ready = (): void => {
-          response.off('close', ready);
-          response.off('drain', ready);
-          resolve();
-        };
-        response.once('close', ready).once('drain', ready);
-      });
+  const cancel = (): void => {
+    void reader.cancel().catch(() => {
+      console.debug('[abyss-tasks] MCP response stream was already unavailable on disconnect.');
+    });
+  };
+  response.once('close', cancel);
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done || response.destroyed) break;
+      if (!response.write(part.value)) await drain(response);
+    }
+    if (!response.destroyed) response.end();
+  } finally {
+    response.off('close', cancel);
+    reader.releaseLock();
   }
-  if (response.destroyed) await reader.cancel();
-  response.end();
+}
+function drain(response: ServerResponse): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const ready = (): void => {
+      response.off('close', ready);
+      response.off('drain', ready);
+      resolve();
+    };
+    response.once('close', ready).once('drain', ready);
+    if (response.destroyed) ready();
+  });
 }
 
 export function listenMcp(
   runtime: Runtime,
   port: number,
   endpoint: Endpoint,
+  signal?: AbortSignal,
 ): Promise<McpListener> {
   return new Promise((resolve, rejectStart) => {
+    signal?.throwIfAborted();
     let host = '';
+    let stopped = false;
     const server = runtime.createServer(
       { maxHeaderSize: 16384, headersTimeout: 10000, requestTimeout: 30000 },
       (request, response) => {
@@ -172,25 +190,56 @@ export function listenMcp(
       },
     );
     server.maxConnections = 64;
-    server.on('error', (error) => {
+    const abort = (): void => {
+      stop(new Error('MCP stopped.'));
+    };
+    const timeout = window.setTimeout(() => {
+      stop(new Error('MCP port timed out.'));
+    }, 10000);
+    const clearPending = (): void => {
+      window.clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
+    };
+    function stop(error?: Error): void {
+      if (stopped) return;
+      stopped = true;
+      clearPending();
+      server.close();
+      server.closeAllConnections();
+      if (error === undefined) return;
       if (host.length === 0) rejectStart(error);
+      else if (endpoint.onLost !== undefined) endpoint.onLost(error);
       else endpoint.onError(error);
+    }
+    signal?.addEventListener('abort', abort, { once: true });
+    server.on('error', stop);
+    server.once('close', () => {
+      stop(new Error('MCP listener closed unexpectedly.'));
     });
-    server.listen(port, '127.0.0.1', () => {
-      const address = server.address();
-      if (address === null || typeof address === 'string') {
+    const ready = (): void => {
+      if (stopped) {
         server.close();
-        rejectStart(new Error('Cannot bind the MCP port.'));
         return;
       }
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        stop(new Error('Cannot bind the MCP port.'));
+        return;
+      }
+      clearPending();
       host = `127.0.0.1:${String(address.port)}`;
       resolve({
         url: `http://${host}/mcp`,
         close: () => {
-          server.close();
-          server.closeAllConnections();
+          stop();
         },
       });
-    });
+    };
+    try {
+      server.once('listening', ready);
+      server.listen(port, '127.0.0.1');
+    } catch (error) {
+      stop(error instanceof Error ? error : new Error('Cannot bind the MCP port.'));
+    }
   });
 }

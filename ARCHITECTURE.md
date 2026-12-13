@@ -368,6 +368,18 @@ Bearer authorization stores a generated key in Obsidian SecretStorage. Config co
 and Claude Code include that key when enabled. Listener preferences and write fingerprints use
 vault-local device storage. Neither belongs to the synced settings or the API contract.
 
+While MCP is enabled, [the configured port](src/mcp/port.ts) owns one HTTP listener.
+An unexpected close, listener error or unavailable port at startup schedules a retry on
+the same loopback address. Each bind has a ten-second deadline. Retries start after one
+second and double up to a minute. A minute of stable operation resets the delay on the
+next failure. A healthy listener has no polling timer. Disabling MCP, switching ports
+or unloading the plugin cancels pending recovery. A failed manual port change keeps
+the existing listener. A disconnected request cancels its response stream.
+
+Recovery replaces only the socket. The existing handler keeps its authorization,
+references and write queue. Reconnecting never replays requests. A failure in a
+single request does not trigger a restart.
+
 [The official MCP server](src/mcp/server.ts) publishes seven tools and a task management skill.
 Each request gets a fresh protocol server. A shared client acquired through `getApi(1)` owns
 read references, including comment handles. Tasks and projects use the same public v1 capabilities

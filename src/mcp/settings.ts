@@ -1,9 +1,9 @@
 import type * as Http from 'node:http';
-import { Notice, Platform, Setting, type App } from 'obsidian';
+import { Notice, Platform, Setting, type App, type ButtonComponent } from 'obsidian';
 import * as z from 'zod/v4';
 import type { TasksApiV1 } from '../../api';
 
-import { listenMcp, type McpListener } from './http';
+import { McpPort } from './port';
 import { createAbyssMcp } from './server';
 
 const settingsKey = 'abyss-tasks-mcp';
@@ -62,7 +62,10 @@ function report(error: unknown): string {
  * Secrets never pass through plugin settings, sync, logs, or tool results. */
 export class McpService {
   settings: Config = defaults;
-  private listener: McpListener | undefined;
+  private listener: McpPort | undefined;
+  private opening: McpPort | undefined;
+  private portDescription: WeakRef<HTMLElement> | undefined;
+  private readonly copies: Array<WeakRef<HTMLButtonElement>> = [];
   private handler: Handler | undefined;
   private credential: string | undefined;
   private disposed = false;
@@ -106,18 +109,47 @@ export class McpService {
     if (JSON.stringify(this.app.loadLocalStorage(settingsKey)) !== JSON.stringify(value))
       throw new Error('Cannot save MCP settings.');
   }
-  private listen(port: number): Promise<McpListener> {
-    return listenMcp(this.runtime, port, {
-      secret: () => this.credential,
-      handler: (request) => {
-        if (this.handler === undefined || this.changing)
-          return Promise.resolve(new Response(null, { status: 503 }));
-        return this.handler.fetch(request);
+  private async listen(port: number): Promise<McpPort | undefined> {
+    if (this.disposed) return undefined;
+    if (this.listener !== undefined && this.settings.port === port) return this.listener;
+    const candidate = new McpPort(
+      this.runtime,
+      port,
+      {
+        secret: () => this.credential,
+        handler: (request) => {
+          if (this.handler === undefined || this.changing)
+            return Promise.resolve(new Response(null, { status: 503 }));
+          return this.handler.fetch(request);
+        },
+        onError: (error) => {
+          this.failed(error);
+        },
       },
-      onError: (error) => {
-        this.failed(error);
+      (error) => {
+        this.refreshStatus();
+        if (error === undefined) return;
+        console.warn('[abyss-tasks] MCP listener interrupted, retrying', port, report(error));
+        new Notice(`MCP disconnected. Retrying port ${String(port)} automatically.`);
       },
-    });
+    );
+    this.opening = candidate;
+    await candidate.start(this.settings.enabled && this.settings.port === port);
+    return candidate;
+  }
+  private refreshStatus(): void {
+    this.portDescription?.deref()?.setText(this.describePort());
+    for (const ref of this.copies) {
+      const button = ref.deref();
+      if (button !== undefined) button.disabled = this.listener?.url === undefined;
+    }
+  }
+  private describePort(): string {
+    const state =
+      this.listener === undefined
+        ? 'Server stopped.'
+        : (this.listener.url ?? 'Reconnecting automatically.');
+    return [state, this.failure].filter(Boolean).join(' ');
   }
   private newHandler(): Promise<Handler> {
     return createAbyssMcp(
@@ -131,18 +163,17 @@ export class McpService {
       this.version,
     );
   }
-  private activate(next: Config, rotate: boolean): void {
-    if (this.disposed) throw new Error('MCP stopped.');
+  private activate(next: Config, rotate: boolean): boolean {
+    if (this.disposed) return false;
     let credential: string | undefined;
     if (next.enabled && next.authorization) credential = rotate ? this.issue() : this.readToken();
     this.persist(next);
     this.credential = credential;
     this.settings = next;
+    return true;
   }
-  private async replace(
-    listener: McpListener | undefined,
-    handler: Handler | undefined,
-  ): Promise<void> {
+  private async replace(listener: McpPort | undefined, fresh: Handler | undefined): Promise<void> {
+    const handler = listener === undefined ? undefined : (fresh ?? this.handler);
     if (this.listener !== listener) this.listener?.close();
     this.listener = listener;
     const previous = this.handler;
@@ -155,34 +186,33 @@ export class McpService {
     const next = config.parse(value);
     this.changing = true;
     const changedAuth = rotate || next.authorization !== this.settings.authorization;
-    let candidate: McpListener | undefined;
-    let handler: Handler | undefined;
+    let candidate: McpPort | undefined;
+    let fresh: Handler | undefined;
     try {
       if (next.enabled) {
-        handler =
-          this.handler === undefined || changedAuth ? await this.newHandler() : this.handler;
-        candidate =
-          this.listener === undefined || this.settings.port !== next.port
-            ? await this.listen(next.port)
-            : this.listener;
+        if (this.handler === undefined || changedAuth) fresh = await this.newHandler();
+        candidate = await this.listen(next.port);
       }
-      this.activate(next, changedAuth);
-      await this.replace(candidate, handler);
+      if (!this.activate(next, changedAuth)) return;
+      const replacement = this.replace(candidate, fresh);
+      // The service now owns the new handler, even while the old one drains.
+      fresh = undefined;
+      await replacement;
       this.failure = '';
     } finally {
-      this.changing = false;
-      await this.discard(candidate, handler);
+      await this.discard(fresh);
     }
   }
-  private async discard(
-    candidate: McpListener | undefined,
-    handler: Handler | undefined,
-  ): Promise<void> {
-    if (candidate !== this.listener) candidate?.close();
-    if (handler !== this.handler) await handler?.close();
+  private async discard(fresh: Handler | undefined): Promise<void> {
+    const opening = this.opening;
+    this.opening = undefined;
+    this.changing = false;
+    if (opening !== this.listener) opening?.close();
+    await fresh?.close();
   }
   async close(): Promise<void> {
     this.disposed = true;
+    this.opening?.close();
     this.listener?.close();
     this.listener = undefined;
     this.credential = undefined;
@@ -199,6 +229,8 @@ export class McpService {
     const container = parent.createDiv();
     const draw = (): void => {
       container.empty();
+      this.copies.length = 0;
+      this.portDescription = undefined;
       const { enabled, port } = this.settings;
       const run = (action: () => Promise<void>): void => {
         void Promise.resolve()
@@ -229,10 +261,9 @@ export class McpService {
         );
       if (!enabled && !this.attempted) return;
       let draft = String(port);
-      const url = this.listener?.url;
-      new Setting(container)
+      const portSetting = new Setting(container)
         .setName('Port')
-        .setDesc([url ?? 'Server stopped.', this.failure].filter(Boolean).join(' '))
+        .setDesc(this.describePort())
         .addText((text) => {
           text.setValue(draft).onChange((v) => {
             draft = v;
@@ -245,16 +276,26 @@ export class McpService {
             run(() => this.configure({ ...this.settings, enabled: true, port: Number(draft) }));
           }),
         );
+      this.portDescription = new WeakRef(portSetting.descEl);
       if (enabled) this.renderAccess(container, run);
     };
     draw();
   }
   private renderAccess(container: HTMLElement, run: (action: () => Promise<void>) => void): void {
     const { authorization } = this.settings;
-    const url = this.listener?.url;
-    const copy = async (value: string): Promise<void> => {
-      await container.win.navigator.clipboard.writeText(value);
-      new Notice('Copied to clipboard.');
+    const copy = (button: ButtonComponent, label: string, value: (url: string) => string): void => {
+      this.copies.push(new WeakRef(button.buttonEl));
+      button
+        .setButtonText(label)
+        .setDisabled(this.listener?.url === undefined)
+        .onClick(() => {
+          run(async () => {
+            const url = this.listener?.url;
+            if (url === undefined) throw new Error('Wait for MCP to reconnect.');
+            await container.win.navigator.clipboard.writeText(value(url));
+            new Notice('Copied to clipboard.');
+          });
+        });
     };
     new Setting(container)
       .setName('Enable authorization')
@@ -272,21 +313,16 @@ export class McpService {
       new Setting(container)
         .setName('Access token')
         .setDesc('Regenerating disconnects clients using the old token.')
-        .addButton((b) =>
-          b
-            .setButtonText('Copy token')
-            .setDisabled(url === undefined)
-            .onClick(() => {
-              run(() => copy(this.token()));
-            }),
-        )
+        .addButton((b) => {
+          copy(b, 'Copy token', () => this.token());
+        })
         .addButton((b) =>
           b.setButtonText('Regenerate').onClick(() => {
             run(() => this.configure(this.settings, true));
           }),
         );
     }
-    if (url !== undefined) {
+    if (this.listener !== undefined) {
       const row = new Setting(container)
         .setName('Copy config')
         .setDesc(
@@ -295,11 +331,11 @@ export class McpService {
             : 'Choose your client to copy its connection settings.',
         );
       for (const client of ['Codex', 'Claude Code'] as const)
-        row.addButton((b) =>
-          b.setButtonText(client).onClick(() => {
-            run(() => copy(configFor(client, url, authorization ? this.token() : undefined)));
-          }),
-        );
+        row.addButton((b) => {
+          copy(b, client, (url) =>
+            configFor(client, url, authorization ? this.token() : undefined),
+          );
+        });
     }
   }
 }
