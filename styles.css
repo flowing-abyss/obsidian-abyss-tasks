@@ -8668,7 +8668,7 @@ body.is-mobile
 @media (width <= 900px) {
   .abyss-project-value-row,
   .abyss-project-value-row.has-left-panel {
-    grid-template-columns: 20px repeat(2, minmax(0, 1fr)) 44px;
+    grid-template-columns: 20px 1fr 1fr 44px;
   }
 
   .abyss-project-value-raw,
@@ -8678,6 +8678,10 @@ body.is-mobile
 
   .abyss-project-value-alias {
     grid-column: span 3;
+  }
+
+  .abyss-project-value-color {
+    grid-area: 1 / 4;
   }
 
   .abyss-project-value-remove {
