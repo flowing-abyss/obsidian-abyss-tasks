@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TasksApiV1 } from '../api';
+import { CommandSession } from '../src/ai/CommandSession';
+import type { CommandJournalPort } from '../src/ai/commandTypes';
 import { createFixture } from '../tooling/performance/fixture.mts';
 import { apiScenarios } from '../tooling/performance/native-api';
 import {
@@ -31,6 +33,19 @@ afterEach(() => {
   vi.restoreAllMocks();
   for (const h of harnesses.splice(0)) h.dispose();
 });
+function commandSession(h: PublicApiHarness, journal: CommandJournalPort): CommandSession {
+  return new CommandSession({
+    api: h.client('profile-review'),
+    journal,
+    id: () => 'review',
+    now: Date.now,
+    agent: {
+      run: async () => {
+        throw new Error('Review should not start a chat');
+      },
+    },
+  });
+}
 async function setup(nodes = 101, files?: Record<string, string>) {
   const tasks = Array.from({ length: nodes }, (_, i) => `- [ ] Task ${i}`).join('\n');
   const h = await publicApiHarness(
@@ -113,7 +128,16 @@ async function setup(nodes = 101, files?: Record<string, string>) {
   const host = {
     vault: h.app.vault,
     metadataCache: h.app.metadataCache,
-    plugins: { plugins: { 'abyss-tasks': { getApi, tasks: { execute }, queries: h.index } } },
+    plugins: {
+      plugins: {
+        'abyss-tasks': {
+          getApi,
+          tasks: { execute },
+          queries: h.index,
+          createCommandSession: (journal: CommandJournalPort) => commandSession(h, journal),
+        },
+      },
+    },
   } as unknown as Host;
   const options: NativeOptions = {
     vault: 'dev-vault-tasks',
@@ -372,6 +396,7 @@ describe('canonical public API performance spans', () => {
         plugins: {
           'abyss-tasks': {
             getApi: () => ({ ok: true, value: client }),
+            createCommandSession: (journal: CommandJournalPort) => commandSession(h, journal),
             tasks: h.service,
             queries: h.index,
           },
@@ -432,6 +457,7 @@ describe('canonical public API performance spans', () => {
         exactBytes: true,
         complete: true,
       });
+      expect(s.facts['content.review']).toEqual({ operations: 1, trees: 1, retainedChildren: 1 });
       expect(s.facts['notes.apply']).toMatchObject({
         writes: 1,
         roots: 4000,

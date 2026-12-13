@@ -228,7 +228,11 @@ command, accepted source readback, exact full-file comparison and unchanged popu
 
 The feature suite times task and prose preparation and application separately. Acquire the
 client and sources first. Preparation must preserve bytes and revisions. Apply must preserve
-sibling sources. Appending prose before the roots via a section handle must also preserve the
+sibling sources. Between task preparation and application, `content.review` stages the plan in
+a temporary Command session and checks the edited title and retained child. The session closes
+without opening history or saving. The original client applies the plan.
+
+Appending prose before the roots via a section handle must also preserve the
 public identities of both duplicate roots and children.
 
 | Note workload    | Required evidence                                                                                                                            |

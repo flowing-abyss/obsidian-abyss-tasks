@@ -222,6 +222,37 @@ function assertPreview(plan: ContentPlanV1, root: TaskSnapshot): void {
   )
     throw new Error('Incomplete or incorrect content preview');
 }
+// Review only. The original client retains authority to apply the sealed plan.
+async function reviewScenario(host: Host, plan: ContentPlanV1, measure: Measure): Promise<void> {
+  const session = plugin(host).createCommandSession({
+    async save() {
+      throw new Error('Review attempted a journal write');
+    },
+  });
+  try {
+    await measure('content.review', async () => {
+      session.stage({ kind: 'task', plan });
+      const { proposal, trees } = session.snapshot();
+      const view = required(trees[0], 'review tree');
+      const after = required(view.after ?? undefined, 'reviewed task');
+      if (
+        proposal.operations !== 1 ||
+        trees.length !== 1 ||
+        view.before?.markdownTitle !== plan.before?.markdownTitle ||
+        after.markdownTitle !== plan.after?.markdownTitle ||
+        JSON.stringify(after.children) !== JSON.stringify(plan.after.children)
+      )
+        throw new Error('Command review lost the edited task or its child');
+      return {
+        operations: proposal.operations,
+        trees: trees.length,
+        retainedChildren: after.children.length,
+      };
+    });
+  } finally {
+    session.dispose();
+  }
+}
 async function contentScenarios(
   source: DenseSource,
   features: Features,
@@ -264,8 +295,7 @@ async function contentScenarios(
     },
     async () => {
       captured = await source.capture();
-      const retained = await retainedTargets(features, captured);
-      features.retained.push(...retained);
+      features.retained.push(...(await retainedTargets(features, captured)));
       const resolved = value(
         await features.client.tasks.resolve(
           { source: { path: captured.path, line: first(captured).ref.line } },
@@ -276,6 +306,7 @@ async function contentScenarios(
       target = resolved.task;
     },
   );
+  await reviewScenario(source.host, required(prepared, 'plan'), measure);
   await measure('content.apply', async () => {
     const before = required(captured, 'source'),
       plan = required(prepared, 'plan'),

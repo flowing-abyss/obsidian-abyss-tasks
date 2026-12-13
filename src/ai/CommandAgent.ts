@@ -457,7 +457,7 @@ export class CommandAgent implements CommandAgentPort {
           const tools = !researchReviewCall
             ? commandEditTools(params.tools, ctx.references, () => commandReferences(state), {
                 workingRoot: soleWorkingCreation(state),
-                retryEvidence: ctx.evidence?.retryableFindEvidence() ?? [],
+                retryEvidence: ctx.evidence.retryableFindEvidence(),
               })
             : undefined;
           const request = tools === undefined ? params : { ...params, tools };

@@ -6,7 +6,6 @@ import { sameTag } from '../../markdown/tagSyntax';
 import type { AcceptedNoteSource } from '../../notes/NoteSourceApi';
 import type {
   CalendarProjectionSources,
-  CalendarTaskSource,
   TaskDependencyQueryApi,
   TaskIndexEvent,
   TaskQuery,
@@ -81,6 +80,7 @@ import type { OffsetAt } from '../domain/timeEntry';
 import type { TrackedEntry, TrackedTotal } from '../domain/timeTracking';
 import {
   sameTaskNodeRef,
+  stableTaskOrder,
   type LocalDate,
   type SubtaskSnapshot,
   type TaskNodeRef,
@@ -98,7 +98,7 @@ import {
 } from './markdown/TaskSnapshotProjector';
 import { hasTaskAncestor } from './markdown/taskSourceListItems';
 import { taskSearchDocument } from './search/taskSearchDocuments';
-import { calendarDatesForPlanning, calendarRangeForPlanning, TaskDateIndex } from './TaskDateIndex';
+import { TaskCalendarIndex } from './TaskCalendarIndex';
 import { taskIntegrationProjection } from './taskIntegrationProjection';
 import { TaskIntegrationReadState } from './TaskIntegrationReadState';
 import { editedOccurrenceWitnesses } from './taskOccurrenceEdits';
@@ -250,105 +250,6 @@ function cloneCandidate(task: TaskSnapshot): TaskResolutionCandidate {
     root,
     target: { type: 'task', ref: { ...root.ref } },
   };
-}
-
-function stableTaskOrder(left: TaskSnapshot, right: TaskSnapshot): number {
-  const pathOrder = left.source.filePath.localeCompare(right.source.filePath);
-  return pathOrder !== 0 ? pathOrder : left.source.line - right.source.line;
-}
-
-function targetPath(target: TaskNodeRef): readonly number[] {
-  const path: number[] = [];
-  let current = target;
-  while (current.type === 'subtask') {
-    path.push(current.ref.relativeLine);
-    current = current.ref.parent;
-  }
-  path.reverse();
-  return path;
-}
-
-function stableCalendarSourceOrder(left: CalendarTaskSource, right: CalendarTaskSource): number {
-  const rootOrder = stableTaskOrder(left.root, right.root);
-  if (rootOrder !== 0) return rootOrder;
-  const leftPath = targetPath(left.target);
-  const rightPath = targetPath(right.target);
-  const shared = Math.min(leftPath.length, rightPath.length);
-  for (let index = 0; index < shared; index++) {
-    const leftPart = leftPath[index];
-    const rightPart = rightPath[index];
-    if (leftPart === undefined || rightPart === undefined) continue;
-    const order = leftPart - rightPart;
-    if (order !== 0) return order;
-  }
-  return leftPath.length - rightPath.length;
-}
-
-function calendarSources(tasks: readonly TaskSnapshot[]): readonly CalendarTaskSource[] {
-  const sources: CalendarTaskSource[] = [];
-  const visit = (root: TaskSnapshot, subtasks: readonly SubtaskSnapshot[]): void => {
-    for (const node of subtasks) {
-      const target: TaskNodeRef = { type: 'subtask', ref: node.ref };
-      sources.push({ root, target, node });
-      visit(root, node.subtasks);
-    }
-  };
-  for (const root of tasks) {
-    sources.push({ root, target: { type: 'task', ref: root.ref }, node: root });
-    visit(root, root.subtasks);
-  }
-  return sources;
-}
-
-interface ClonedCalendarRoot {
-  readonly root: TaskSnapshot;
-  readonly nodes: ReadonlyMap<TaskSnapshot | SubtaskSnapshot, TaskSnapshot | SubtaskSnapshot>;
-}
-
-function cloneCalendarRoot(original: TaskSnapshot): ClonedCalendarRoot {
-  const root = cloneTaskSnapshot(original);
-  const nodes = new Map<TaskSnapshot | SubtaskSnapshot, TaskSnapshot | SubtaskSnapshot>([
-    [original, root],
-  ]);
-  const pending: Array<{
-    readonly originals: readonly SubtaskSnapshot[];
-    readonly clones: readonly SubtaskSnapshot[];
-  }> = [{ originals: original.subtasks, clones: root.subtasks }];
-  while (pending.length > 0) {
-    const pair = pending.pop();
-    if (pair === undefined) break;
-    if (pair.originals.length !== pair.clones.length) {
-      throw new Error('calendar-source-clone-shape-mismatch');
-    }
-    for (let index = 0; index < pair.originals.length; index++) {
-      const sourceNode = pair.originals[index];
-      const clonedNode = pair.clones[index];
-      if (sourceNode === undefined || clonedNode === undefined) {
-        throw new Error('calendar-source-clone-shape-mismatch');
-      }
-      nodes.set(sourceNode, clonedNode);
-      pending.push({ originals: sourceNode.subtasks, clones: clonedNode.subtasks });
-    }
-  }
-  return { root, nodes };
-}
-
-function cloneCalendarTaskSource(
-  source: CalendarTaskSource,
-  roots: Map<TaskSnapshot, ClonedCalendarRoot>,
-): CalendarTaskSource {
-  let graph = roots.get(source.root);
-  if (graph === undefined) {
-    graph = cloneCalendarRoot(source.root);
-    roots.set(source.root, graph);
-  }
-  const node = graph.nodes.get(source.node);
-  if (node === undefined) throw new Error('calendar-source-node-missing');
-  const target: TaskNodeRef =
-    source.target.type === 'task'
-      ? { type: 'task', ref: graph.root.ref }
-      : { type: 'subtask', ref: (node as SubtaskSnapshot).ref };
-  return { root: graph.root, target, node };
 }
 
 function immutableEvent(event: TaskIndexEvent): TaskIndexEvent {
@@ -914,15 +815,6 @@ function reconciliationSource(
   return observation === undefined ? undefined : { file: observation.file, content };
 }
 
-function activeRecurringSources(
-  sources: readonly CalendarTaskSource[],
-): readonly CalendarTaskSource[] {
-  return sources.filter(
-    ({ node }) =>
-      node.recurrence !== undefined && (node.status === 'open' || node.status === 'in-progress'),
-  );
-}
-
 type DependencyAssembly = Generator<void | 'boundary', TaskDependencyGraph | undefined>;
 function drainDependencyAssembly(iterator: DependencyAssembly): TaskDependencyGraph {
   let step = iterator.next();
@@ -996,14 +888,7 @@ export class TaskIndex
   private readonly taskMap_abyssPrivate = new Map<string, readonly TaskSnapshot[]>();
   private readonly currentRootLookups_abyssPrivate = new Map<string, CurrentRootLookup>();
   private readonly timeEntryIndex_abyssPrivate = new TimeEntryIndex();
-  private readonly calendarDateIndex_abyssPrivate = new TaskDateIndex<CalendarTaskSource>(
-    (source) => calendarDatesForPlanning(source.node.planning),
-    (source) => calendarRangeForPlanning(source.node.planning),
-  );
-  private readonly recurringSourcesByFile_abyssPrivate = new Map<
-    string,
-    readonly CalendarTaskSource[]
-  >();
+  private readonly calendar_abyssPrivate = new TaskCalendarIndex();
   private readonly fileGenerations_abyssPrivate = new Map<string, number>();
   private readonly committedContents_abyssPrivate = new Map<string, string>();
   private readonly reconciliationTransitions_abyssPrivate = new Map<
@@ -2467,20 +2352,7 @@ export class TaskIndex
   }
 
   forCalendarProjection(dates: readonly LocalDate[]): CalendarProjectionSources {
-    const seen = new Set<CalendarTaskSource>();
-    for (const date of dates) {
-      for (const source of this.calendarDateIndex_abyssPrivate.get(date)) seen.add(source);
-    }
-    const clonedRoots = new Map<TaskSnapshot, ClonedCalendarRoot>();
-    const cloneSource = (source: CalendarTaskSource): CalendarTaskSource =>
-      cloneCalendarTaskSource(source, clonedRoots);
-    return {
-      materialized: [...seen].sort(stableCalendarSourceOrder).map(cloneSource),
-      recurringSources: [...this.recurringSourcesByFile_abyssPrivate.values()]
-        .flat()
-        .sort(stableCalendarSourceOrder)
-        .map(cloneSource),
-    };
+    return this.calendar_abyssPrivate.project(dates);
   }
 
   resolve(ref: TaskRef): TaskResolution {
@@ -2571,9 +2443,8 @@ export class TaskIndex
     this.committedContents_abyssPrivate.clear();
     this.reconciliationTransitions_abyssPrivate.clear();
     this.options_abyssPrivate.refAuthority?.clear();
-    this.calendarDateIndex_abyssPrivate.clear();
+    this.calendar_abyssPrivate.clear();
     this.timeEntryIndex_abyssPrivate.clear();
-    this.recurringSourcesByFile_abyssPrivate.clear();
   }
 
   private disposeReadPreparation_abyssPrivate(): void {
@@ -3652,13 +3523,8 @@ export class TaskIndex
     else this.taskMap_abyssPrivate.delete(filePath);
     this.invalidateDependencies_abyssPrivate();
     this.updateSearchFile_abyssPrivate(filePath, tasks);
-    const sources = calendarSources(tasks);
-    this.calendarDateIndex_abyssPrivate.updateFile(filePath, sources);
+    this.calendar_abyssPrivate.updateFile(filePath, tasks);
     this.timeEntryIndex_abyssPrivate.updateFile(filePath, tasks);
-    const recurringSources = activeRecurringSources(sources);
-    if (recurringSources.length > 0)
-      this.recurringSourcesByFile_abyssPrivate.set(filePath, recurringSources);
-    else this.recurringSourcesByFile_abyssPrivate.delete(filePath);
   }
 
   private registerEvents_abyssPrivate(): void {
@@ -4071,9 +3937,8 @@ export class TaskIndex
     this.invalidateDependencies_abyssPrivate();
     if (this.searchFiles_abyssPrivate.has(filePath))
       this.updateSearchFile_abyssPrivate(filePath, []);
-    this.calendarDateIndex_abyssPrivate.updateFile(filePath, []);
+    this.calendar_abyssPrivate.updateFile(filePath, []);
     this.timeEntryIndex_abyssPrivate.removeFile(filePath);
-    this.recurringSourcesByFile_abyssPrivate.delete(filePath);
     this.fileGenerations_abyssPrivate.delete(filePath);
     this.committedContents_abyssPrivate.delete(filePath);
     this.reconciliationTransitions_abyssPrivate.delete(filePath);

@@ -25,39 +25,50 @@ function cloneComment(comment: TaskCommentSnapshot): TaskCommentSnapshot {
   };
 }
 
+type NodeCopies = Map<TaskSnapshot | SubtaskSnapshot, TaskSnapshot | SubtaskSnapshot>;
+
 function cloneSubtask(
   task: SubtaskSnapshot,
   statusForSymbol?: (symbol: string) => TaskStatus,
+  copies?: NodeCopies,
 ): SubtaskSnapshot {
-  return {
+  const copy = {
     ...task,
     status: statusForSymbol?.(task.statusSymbol) ?? task.status,
     ref: { ...task.ref, parent: cloneNodeRef(task.ref.parent) },
     planning: { ...task.planning },
     tags: [...task.tags],
     dependsOn: [...task.dependsOn],
-    subtasks: task.subtasks.map((child) => cloneSubtask(child, statusForSymbol)),
+    subtasks: task.subtasks.map((child) => cloneSubtask(child, statusForSymbol, copies)),
     comments: task.comments.map(cloneComment),
   };
+  copies?.set(task, copy);
+  return copy;
 }
 
-/** Reclassify a detached aggregate without changing its persisted identity or source bytes. */
+/**
+ * Reclassify a detached aggregate without changing persisted identity or source bytes.
+ * Callers that retain individual occurrences can collect their copies in the same pass.
+ */
 export function taskSnapshotWithStatuses(
   task: TaskSnapshot,
   statusForSymbol?: (symbol: string) => TaskStatus,
+  copies?: NodeCopies,
 ): TaskSnapshot {
-  return {
+  const copy = {
     ...task,
     status: statusForSymbol?.(task.statusSymbol) ?? task.status,
     ref: { ...task.ref },
     planning: { ...task.planning },
     tags: [...task.tags],
     dependsOn: [...task.dependsOn],
-    subtasks: task.subtasks.map((child) => cloneSubtask(child, statusForSymbol)),
+    subtasks: task.subtasks.map((child) => cloneSubtask(child, statusForSymbol, copies)),
     comments: task.comments.map(cloneComment),
     source: { ...task.source },
     presentation: { ...task.presentation },
   };
+  copies?.set(task, copy);
+  return copy;
 }
 
 export function cloneTaskSnapshot(task: TaskSnapshot): TaskSnapshot {

@@ -1,7 +1,6 @@
 import type {
   ApiResultV1,
   ListTasksV1,
-  ObservationV1,
   ProjectSummaryV1,
   TaskCreationPolicyV1,
   TaskDtoV1,
@@ -9,7 +8,7 @@ import type {
   TasksApiV1,
   TaskTreeV1,
 } from '../../api';
-import { canonicalCommandTree } from '../ai/commandReads';
+import { canonicalTree, observationKey } from '../apiClient/reads';
 import { normalizeTaskTagInput } from '../tasks';
 import { checked, fail, McpFailure, type McpContext } from './context';
 import type { FindInput, GetInput } from './taskSchemas';
@@ -60,15 +59,6 @@ export async function currentTask(
   return task;
 }
 
-function observation(o: ObservationV1): string {
-  return JSON.stringify([
-    o.providerEpoch,
-    o.generation,
-    o.scopeRevision,
-    o.semanticsRevision,
-    o.revision,
-  ]);
-}
 type ScanCursor = {
   input: FindInput;
   version: string;
@@ -181,7 +171,7 @@ async function readPages(
   if (resume !== undefined && native === undefined) return { matches, native, version };
   while (matches.length < limit) {
     const page = await nextPage(ctx, input, base, native);
-    if (observation(page) !== version)
+    if (observationKey(page) !== version)
       fail('STALE_CURSOR', 'The vault changed during this search. Search again.');
     matches.push(...page.items.filter((dto) => accepts(input, dto)));
     native = page.nextCursor;
@@ -199,7 +189,7 @@ async function scan(
   let latest = '';
   const stop = checked(
     api.subscribe((event) => {
-      latest = observation(event);
+      latest = observationKey(event);
     }),
   );
   try {
@@ -403,7 +393,7 @@ export async function readTree(ctx: McpContext, dto: TaskDtoV1): Promise<TaskTre
     ),
   );
   return (
-    await canonicalCommandTree(ctx.api, page, ctx.signal, {
+    await canonicalTree(ctx.api, page, ctx.signal, {
       now: Date.now,
       deadline: Date.now() + 5000,
     })

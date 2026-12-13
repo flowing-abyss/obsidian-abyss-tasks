@@ -1,26 +1,22 @@
 import { tool, type Tool, type ToolSet } from 'ai';
 import * as z from 'zod';
 import type {
-  ApiResultV1,
   ContentPlanV1,
   NotePlanV1,
   PrepareNoteV1,
   PrepareTaskContentV1,
   ProjectDtoV1,
   ProjectSchemaV1,
-  ReadTaskTreeV1,
-  SearchNotesV1,
-  SearchTasksV1,
-  TaskCommentV1,
   TaskContentOperationV1,
-  TaskDtoV1,
   TaskHierarchyOperationV1,
-  TaskSearchPageV1,
   TaskTreeV1,
-  TasksApiV1,
 } from '../../api';
+import { ClientFailure } from '../apiClient/failure';
+import { sameProjectSchema } from '../apiClient/projects';
+import { preserveAuthoredAnnotations } from '../apiClient/taskContent';
+import { findTaskNode } from '../apiClient/taskTree';
 import { buildLinkRaw } from '../markdown/links';
-import { CommandEvidence, type CommandFact } from './CommandEvidence';
+import { linkBinding, linkOperation, linkSchema, linkSourcePath } from './commandLinks';
 import {
   changedProposalMessage,
   commandDiagnostic,
@@ -33,12 +29,16 @@ import type { CommandPendingOperations } from './CommandPendingOperations';
 import {
   projectMoveWithDescendantFocus,
   projectTaskEdits,
-  sameCommandProjectSchema,
   validateCommandProject,
   validateProjectTaskStatuses,
 } from './commandProjects';
-import { sourceLineConstraint, sourceLineGuidance } from './commandPrompt';
-import { canonicalCommandPlan, canonicalCommandTree, commandRead } from './commandReads';
+import {
+  CommandQueries,
+  findSchema,
+  lookupFeedback,
+  type CommandQueryContext,
+} from './CommandQueries';
+import { canonicalCommandPlan, canonicalCommandTree } from './commandReads';
 import { CommentRemovalMismatch, type CommandReferenceBook } from './CommandReferenceBook';
 import { commandReferences } from './commandReferences';
 import { record } from './commandReferenceShapes';
@@ -55,7 +55,6 @@ import {
   notePrepareSchema,
   planToolOutput,
   prepareSchema,
-  preserveAuthoredAnnotations,
   projectStageSchema,
   readSchema,
   recoveryControlAvailable,
@@ -68,7 +67,6 @@ import {
   type batchSchema,
   type intentSchema,
 } from './commandSchemas';
-import type { CommandSession } from './CommandSession';
 import {
   CommandFailure,
   required,
@@ -86,23 +84,6 @@ import {
 } from './commandWriteAuthorization';
 import { hasFreshCommandWork, hasMaterialCommandWork } from './commandWriteSubjects';
 import { ProviderFailure } from './providers/providerFailure';
-const linkFields = {
-  notePlan: z.string(),
-  target: z.string(),
-  field: z.enum(['description', 'markdownTitle', 'comment']),
-  comment: z
-    .string()
-    .optional()
-    .describe(
-      'For field=comment only: omit to add a new comment; otherwise the exact current comment handle belonging to target, never text or a title.',
-    ),
-  template: z.string().max(16000),
-  alias: z.string().min(1).max(500),
-};
-const linkSchema = z.union([
-  z.strictObject({ ...linkFields, taskPlan: z.string(), taskRevision: z.string() }),
-  z.strictObject({ ...linkFields, expectedRevision: z.string() }),
-]);
 function mergedProjectFields(
   current: Extract<CommandChange, { kind: 'project-create' }>['fields'],
   next: Extract<CommandChange, { kind: 'project-create' }>['fields'],
@@ -110,11 +91,6 @@ function mergedProjectFields(
   const fields = new Map((current ?? []).map((field) => [field.fieldId, field]));
   for (const field of next ?? []) fields.set(field.fieldId, field);
   return fields.size === 0 ? {} : { fields: [...fields.values()] };
-}
-function omitKind<T extends { kind: string }>(input: T): Omit<T, 'kind'> {
-  const result = { ...input };
-  Reflect.deleteProperty(result, 'kind');
-  return result;
 }
 function assertCurrentScopeIndexes(
   input: z.infer<typeof intentSchema>,
@@ -128,7 +104,7 @@ function assertCurrentScopeIndexes(
     `Scope indexes must identify top-level changes in the captured proposal. Valid indexes: ${valid}. Comments nested in a task are not separate changes; correct the index or return to preview.`,
   );
 }
-export interface CommandToolContext {
+export interface CommandToolContext extends CommandQueryContext {
   readonly userMessage: string;
   reviewWrite?: WriteReviewer;
   reviewResearch?: () => Promise<{
@@ -138,14 +114,9 @@ export interface CommandToolContext {
   researchAvailable?: () => boolean;
   researchAdmission?: 'allowed' | 'allowed-prepare' | 'denied';
   readonly temporalContext: string;
-  readonly api: TasksApiV1;
-  readonly session: CommandSession;
   readonly basis: CommandSessionSnapshot;
-  readonly signal: AbortSignal;
-  readonly now: () => number;
   readonly turnStart?: number;
   readonly research?: CommandResearchPort;
-  deadline: number;
   researchMode: boolean;
   researchCalls: number;
   interpreted: boolean;
@@ -163,20 +134,10 @@ export interface CommandToolContext {
   readonly feedback: Map<string, string>;
   readonly references?: CommandReferenceBook;
   taskRefinement?: boolean;
-  evidence?: CommandEvidence;
   capabilities?: Set<string>;
   repairExhausted: boolean;
   repairReason?: { readonly first: string; readonly latest: string };
   repair(call: string, reason?: string): void;
-}
-function find(tree: TaskTreeV1 | null, target: string): TaskTreeV1 | undefined {
-  if (tree === null) return undefined;
-  if (tree.target === target) return tree;
-  for (const child of tree.children) {
-    const found = find(child, target);
-    if (found !== undefined) return found;
-  }
-  return undefined;
 }
 function adapter(inputSchema: z.ZodType, underlying: Tool, description: string): Tool {
   return tool({
@@ -196,152 +157,12 @@ function preparesTask(name: string, input: unknown): boolean {
     (name === 'project' && record(input)?.['kind'] === 'move-task')
   );
 }
-const findSchema = readSchema.options[0]
-  .omit({ kind: true })
-  .extend({
-    sourceLine: z.number().int().min(1).optional().describe('One-based line; exact path required.'),
-    purpose: z
-      .enum(['change', 'remove', 'show-only', 'locate-child'])
-      .optional()
-      .describe(
-        'Effect on this search subject. Use locate-child when the named parent only locates the requested subtask. Use change for the actual edit subject.',
-      ),
-    showExact: z.boolean().optional().describe('Inspect a unique exact title match and continue.'),
-    taskId: z
-      .string()
-      .min(1)
-      .max(256)
-      .optional()
-      .describe(
-        'Exact task ID supplied by the user; match authoredId case-sensitively, never by title.',
-      ),
-    retryOf: z
-      .string()
-      .min(1)
-      .max(512)
-      .optional()
-      .describe(
-        'Evidence for alternate wording of an empty change/removal search. For a change lookup that only located a parent or displayed a task, repeat its query and filters with locate-child or show-only and its evidence.',
-      ),
-  })
-  .refine(
-    (input) =>
-      input.sourceLine === undefined ||
-      (Boolean(input.path?.trim()) && input.taskId === undefined && input.showExact === undefined),
-    sourceLineConstraint,
-  );
-type FindRequest = z.infer<typeof findSchema>;
-type TaskSearchResult = TaskSearchPageV1 & { evidence: string };
-function lookupFeedback(
-  purpose: unknown,
-  preview: unknown,
-  inspections: Map<string, string>,
-): unknown {
-  const result = record(preview);
-  const candidate = record(result?.['candidate']);
-  if (typeof candidate?.['target'] === 'string' && typeof candidate['revision'] === 'string') {
-    const request = { target: candidate['target'], expectedRevision: candidate['revision'] };
-    const next = `One partial match. Call inspect(${JSON.stringify(request)}) to verify it. Then use its issued edit (b handle) for the requested change.`;
-    inspections.set(request.target, next);
-    return checkedOutput({ next, ...result });
-  }
-  const edit = record(result?.['match'])?.['edit'];
-  if (typeof edit !== 'string') return preview;
-  return checkedOutput({ next: verifiedMatchNext(edit, purpose), ...result });
-}
-function verifiedMatchNext(edit: string, purpose: unknown): string {
-  const general = `Match. change_task(edit:"${edit}",operation:requested). Finish never prepares content.`;
-  if (purpose === 'show-only')
-    return 'Select row; root shows tree. Reveal only if asked; child needs own revision.';
-  if (purpose === 'locate-child')
-    return 'Use child’s own edit and owner-bound comment edit. If prepared, continue or finish.';
-  if (purpose === 'remove')
-    return `Delete with change_task edit "${edit}", operation:{type:"remove"}, complete:true.`;
-  return general;
-}
-type TaskSearchSelector = Pick<
-  FindRequest,
-  'query' | 'path' | 'sourceLine' | 'showExact' | 'taskId'
->;
-function wholeSearchPage(result: TaskSearchPageV1, cursor: string | undefined): boolean {
-  return (
-    cursor === undefined && result.complete && !result.truncated && result.nextCursor === undefined
-  );
-}
-function sourceRows(
-  items: readonly TaskDtoV1[],
-  path: string | undefined,
-  line: number | undefined,
-): readonly TaskDtoV1[] {
-  return line === undefined
-    ? items
-    : items.filter((row) => row.source.path === path && row.source.line + 1 === line);
-}
-function soleTask(
-  result: TaskSearchResult,
-  cursor: string | undefined,
-  selector: TaskSearchSelector,
-): TaskDtoV1 | undefined {
-  if (!wholeSearchPage(result, cursor)) return undefined;
-  const matches = sourceRows(result.items, selector.path, selector.sourceLine).filter((row) => {
-    if (selector.sourceLine !== undefined) return true;
-    if (selector.taskId !== undefined) return exactTaskMatch(row, selector.taskId, 'id');
-    return (
-      result.items.length === 1 ||
-      (selector.showExact === true && exactTaskMatch(row, selector.query, 'title'))
-    );
-  });
-  return matches.length === 1 ? matches[0] : undefined;
-}
-function exactTaskMatch(row: TaskDtoV1, query: string, kind: 'title' | 'id'): boolean {
-  if (kind === 'id') return row.authoredId === query;
-  const exact = query.trim();
-  return exact !== '' && row.title.toLowerCase() === exact.toLowerCase();
-}
-function shouldRetryExactTitle(
-  result: TaskSearchResult,
-  cursor: string | undefined,
-  query: string,
-  taskId: string | undefined,
-): boolean {
-  return taskId === undefined && soleTask(result, cursor, { query, showExact: true }) !== undefined;
-}
-function isPartialTaskCandidate(
-  candidate: TaskDtoV1,
-  query: string,
-  showExact: boolean | undefined,
-  taskId: string | undefined,
-): boolean {
-  const title = query.trim().toLowerCase();
-  const exactMatch =
-    taskId !== undefined
-      ? exactTaskMatch(candidate, taskId, 'id')
-      : showExact === true && exactTaskMatch(candidate, query, 'title');
-  return title !== '' && candidate.title.toLowerCase() !== title && !exactMatch;
-}
 function reviewedSubject(basis: CommandSessionSnapshot): string {
   const changes = basis.proposal.changes;
   const single = changes.length === 1 ? changes[0] : undefined;
   return single?.kind === 'task' && single.plan.kind === 'create'
     ? 'The displayed proposal contains one new task. A request to save it, even if the user refers to it as the new task, approves this displayed creation.'
     : 'A prepared proposal is displayed.';
-}
-function checkSavedVersion(tree: TaskTreeV1, requested: ReadTaskTreeV1): void {
-  if (
-    requested.expectedRevision !== undefined &&
-    (tree.target !== requested.target || tree.revision !== requested.expectedRevision)
-  )
-    throw new CommandFailure(
-      'REVISION_CONFLICT',
-      'The task changed after the search. Repeat the lookup to inspect its current version.',
-    );
-}
-function assertTreeReadSide(input: Extract<z.infer<typeof readSchema>, { kind: 'tree' }>): void {
-  if (input.side !== undefined && input.plan === undefined)
-    throw new CommandFailure(
-      'INVALID_ARGUMENT',
-      'side requires plan and expectedPlanRevision. For saved tasks omit side and use target/expectedRevision; for pending tasks copy the current editBasis plan/revision.',
-    );
 }
 function isEmptyLiveProposal(state: CommandSessionSnapshot): boolean {
   return (
@@ -358,9 +179,11 @@ function completesTask(name: string, input: unknown): boolean {
 function commentOwner(tree: TaskTreeV1 | null, target: string): TaskTreeV1 | undefined {
   if (tree === null) return undefined;
   if (tree.comments.some((comment) => comment.target === target)) return tree;
-  return tree.children
-    .map((child) => commentOwner(child, target))
-    .find((value) => value !== undefined);
+  for (const child of tree.children) {
+    const owner = commentOwner(child, target);
+    if (owner !== undefined) return owner;
+  }
+  return undefined;
 }
 function operationOwner(
   trees: ReadonlyArray<TaskTreeV1 | null>,
@@ -368,7 +191,7 @@ function operationOwner(
   comment: boolean,
 ): TaskTreeV1 | undefined {
   for (const tree of trees) {
-    const task = find(tree, target) ?? (comment ? commentOwner(tree, target) : undefined);
+    const task = findTaskNode(tree, target) ?? (comment ? commentOwner(tree, target) : undefined);
     if (task !== undefined) return task;
   }
   return undefined;
@@ -377,39 +200,33 @@ function savedOwner(
   owner: TaskTreeV1 | undefined,
   trees: ReadonlyArray<TaskTreeV1 | null>,
 ): TaskTreeV1 | undefined {
-  return owner === undefined
-    ? undefined
-    : trees.map((tree) => find(tree, owner.target)).find((value) => value !== undefined);
-}
-function requestedRemoval(
-  evidence: CommandEvidence | undefined,
-  task: TaskTreeV1 | undefined,
-): boolean {
-  return task !== undefined && evidence?.requestedRemoval(task) === true;
+  return owner === undefined ? undefined : operationOwner(trees, owner.target, false);
 }
 export function commandTools(ctx: CommandToolContext): ToolSet {
   const owner = new CommandToolOwner(ctx);
+  const task = owner.task(),
+    read = owner.read();
   const tools: Record<string, Tool> = {
     interpret: owner.interpret(),
     expand: owner.expand(),
     create_task: adapter(
       createTaskSchema,
-      owner.task(),
+      task,
       `Prepare one new root per call. For separate activities call create_task for each; use children only for subtasks of that activity. Set complete only on the last call. Explicit create-and-save needs interpret(intent=immediate) first. Requested dates/times: tree.initial; omit unrequested fields. Example: ${creationGrammar}. Omit destination/intent unless specified; intent=inbox only for requested Inbox.`,
     ),
     change_task: adapter(
       changeTaskSchema,
-      owner.task(),
+      task,
       'Edit saved tasks or unsaved drafts with current row edit (b handle); does not write vault content. Use returned current edits for requested operations before finish. remove deletes a saved subtree or discards an unsaved root; remove-comment deletes a comment; update-comment rewrites it. set due YYYY-MM-DD or time HH:mm; null clears that field. Two-owner correction: restore first, then edit the other with current refs.',
     ),
     find: owner.findTasks(),
     inspect: adapter(
       readSchema.options[1].omit({ kind: true }),
-      owner.read(),
+      read,
       'Read the canonical tree by its issued task target.',
     ),
-    read: owner.read(),
-    task: owner.task(),
+    read,
+    task,
     status: owner.status(),
     note: owner.note(),
     project: owner.project(),
@@ -440,9 +257,9 @@ class CommandToolOwner {
   private writeDenied_abyssPrivate = false;
   private scopeLimit_abyssPrivate: 'fields' | 'subset' | undefined;
   private readonly declinedSelections_abyssPrivate = new Set<string>();
-  private readonly discovery_abyssPrivate = new Map<string, { cursor?: string; count: number }>();
+  private readonly queries_abyssPrivate: CommandQueries;
   constructor(private readonly ctx_abyssPrivate: CommandToolContext) {
-    ctx_abyssPrivate.evidence ??= new CommandEvidence();
+    this.queries_abyssPrivate = new CommandQueries(ctx_abyssPrivate);
   }
   bind(name: string, definition: Tool): Tool {
     const projected = { ...definition, inputSchema: modelToolSchema(definition.inputSchema, name) };
@@ -511,7 +328,7 @@ class CommandToolOwner {
       const state = this.ctx_abyssPrivate.session.snapshot();
       const reviewed = { id: state.id, revision: state.proposal.revision };
       try {
-        required(this.ctx_abyssPrivate.evidence).checkTaskChanges(
+        this.ctx_abyssPrivate.evidence.checkTaskChanges(
           [],
           this.ctx_abyssPrivate.references,
           commandReferences(this.ctx_abyssPrivate.session.snapshot()),
@@ -535,7 +352,7 @@ class CommandToolOwner {
     const handle = record(preview)?.['evidence'];
     if (typeof handle === 'string' && this.canFinishRead_abyssPrivate()) {
       const evidence = ctx.references?.identity(handle) ?? handle;
-      if (ctx.evidence?.missingTaskCoordinate(evidence) === true)
+      if (ctx.evidence.missingTaskCoordinate(evidence))
         await this.execute_abyssPrivate('finish', id, () =>
           this.finishResult_abyssPrivate({
             state: 'question',
@@ -578,7 +395,7 @@ class CommandToolOwner {
     if (this.ctx_abyssPrivate.deferred.has(id))
       throw new CommandFailure('CONTROL_REPAIR', required(this.ctx_abyssPrivate.feedback.get(id)));
     const ctx = this.ctx_abyssPrivate;
-    if (!ctx.done && ctx.evidence?.missingTaskCoordinate() === true && preparesTask(name, input)) {
+    if (!ctx.done && ctx.evidence.missingTaskCoordinate() && preparesTask(name, input)) {
       ctx.deferred.add(id);
       return 'Task preparation deferred. Retry the exact path and line with its original filters. If they cannot be verified, retain other unfinished work.';
     }
@@ -639,7 +456,7 @@ class CommandToolOwner {
             this.ctx_abyssPrivate.capabilities?.add(capability);
           const enabled = { capabilities: [...(this.ctx_abyssPrivate.capabilities ?? [])] };
           if (!capabilities.includes('status')) return enabled;
-          const catalog = await this.readPublic_abyssPrivate(() =>
+          const catalog = await this.queries_abyssPrivate.request(() =>
             this.ctx_abyssPrivate.api.tasks.statuses(),
           );
           return { ...enabled, statuses: catalog.items };
@@ -782,12 +599,6 @@ class CommandToolOwner {
       `${failure.message} ${name === 'task' ? 'Use the target’s own editBasis; independent saved roots require separate edits. ' : ''}Current references (exact kinds/bases; issuedEntities are discovery only): ${JSON.stringify(this.modelValue_abyssPrivate(references))}`,
     );
   }
-  private readPublic_abyssPrivate<T>(work: () => Promise<ApiResultV1<T>>): Promise<T> {
-    return commandRead(this.ctx_abyssPrivate.api, work, this.ctx_abyssPrivate.signal, {
-      deadline: this.ctx_abyssPrivate.deadline,
-      now: this.ctx_abyssPrivate.now,
-    });
-  }
   private writeInHistory_abyssPrivate(name: string): boolean {
     return (
       this.ctx_abyssPrivate.session.readOnly() &&
@@ -870,34 +681,8 @@ class CommandToolOwner {
       )
     )
       this.acceptPreparation_abyssPrivate();
-    for (const input of preparations)
-      this.taskEvidence_abyssPrivate(
-        canonical,
-        input,
-        previous.flatMap((tree) => [tree.after, tree.before]),
-      );
-  }
-  private entityEvidence_abyssPrivate(
-    action: CommandFact['action'],
-    entity: CommandFact['entity'],
-    value: unknown,
-    removal = false,
-  ): void {
-    const node = record(value);
-    if (node === undefined) return;
-    const target = typeof node['target'] === 'string' ? node['target'] : undefined;
-    this.ctx_abyssPrivate.evidence?.accept({
-      action,
-      entity,
-      removal,
-      ...(target === undefined ? {} : { target }),
-      ...(typeof node['revision'] === 'string' ? { revision: node['revision'] } : {}),
-      complete: node['complete'] !== false && node['truncated'] !== true,
-    });
-  }
-  private treeEvidence_abyssPrivate(action: 'inspect' | 'create', tree: TaskTreeV1): void {
-    this.entityEvidence_abyssPrivate(action, 'task', tree);
-    for (const child of tree.children) this.treeEvidence_abyssPrivate(action, child);
+    const priorTrees = previous.flatMap((tree) => [tree.after, tree.before]);
+    for (const input of preparations) this.taskEvidence_abyssPrivate(canonical, input, priorTrees);
   }
   private taskEvidence_abyssPrivate(
     plan: ContentPlanV1,
@@ -905,12 +690,12 @@ class CommandToolOwner {
     previous: ReadonlyArray<TaskTreeV1 | null> = [],
   ): void {
     if (input.kind === 'create') {
-      if (plan.after !== null) this.treeEvidence_abyssPrivate('create', plan.after);
+      if (plan.after !== null) this.ctx_abyssPrivate.evidence.acceptTree('create', plan.after);
       return;
     }
     if (input.kind === 'refresh') return;
     if (input.kind === 'edit' && input.operation === undefined) {
-      if (plan.after !== null) this.treeEvidence_abyssPrivate('inspect', plan.after);
+      if (plan.after !== null) this.ctx_abyssPrivate.evidence.acceptTree('inspect', plan.after);
       return;
     }
     const operation = input.operation;
@@ -934,18 +719,15 @@ class CommandToolOwner {
       target,
       ['update-comment', 'remove-comment'].includes(operation.type),
     );
-    const baseline = savedOwner(owner, saved);
-    const fact = baseline ?? owner;
-    if (operation.type === 'remove' && owner !== undefined) {
-      this.removeTreeEvidence_abyssPrivate(
-        owner,
-        saved,
-        requestedRemoval(this.ctx_abyssPrivate.evidence, fact),
-      );
-      this.entityEvidence_abyssPrivate('change', 'task', fact, true);
+    if (owner === undefined) return;
+    const fact = savedOwner(owner, saved) ?? owner;
+    const evidence = this.ctx_abyssPrivate.evidence;
+    if (operation.type === 'remove') {
+      this.removeTreeEvidence_abyssPrivate(owner, saved, evidence.requestedRemoval(fact));
+      evidence.acceptEntity('change', 'task', fact, true);
       return;
     }
-    if (owner !== undefined) this.entityEvidence_abyssPrivate('change', 'task', fact);
+    evidence.acceptEntity('change', 'task', fact);
   }
   private removeTreeEvidence_abyssPrivate(
     tree: TaskTreeV1,
@@ -954,18 +736,18 @@ class CommandToolOwner {
   ): void {
     const evidence = this.ctx_abyssPrivate.evidence;
     const baseline = savedOwner(tree, saved) ?? tree;
-    evidence?.remove(tree.target);
-    if (requested) evidence?.settleTaskEffect(baseline, 'remove');
+    evidence.remove(tree.target);
+    if (requested) evidence.settleTaskEffect(baseline, 'remove');
     for (const child of tree.children)
       this.removeTreeEvidence_abyssPrivate(child, saved, requested);
   }
   private async currentNode_abyssPrivate(target: string): Promise<TaskTreeV1> {
     for (const tree of this.ctx_abyssPrivate.session.snapshot().trees) {
-      const node = find(tree.after, target) ?? find(tree.before, target);
+      const node = findTaskNode(tree.after, target) ?? findTaskNode(tree.before, target);
       if (node !== undefined) return node;
     }
     return (
-      await this.readPublic_abyssPrivate(() =>
+      await this.queries_abyssPrivate.request(() =>
         required(this.ctx_abyssPrivate.api.tasks.tree)({ target, limit: 500 }),
       )
     ).tree;
@@ -1304,115 +1086,8 @@ class CommandToolOwner {
       description: 'Find saved tasks and follow cursors; notes and projects need their read tools.',
       inputSchema: findSchema,
       execute: (input, { toolCallId }) =>
-        this.execute_abyssPrivate('read', toolCallId, () => this.lookupTask_abyssPrivate(input)),
+        this.execute_abyssPrivate('read', toolCallId, () => this.queries_abyssPrivate.find(input)),
     });
-  }
-  private async lookupTask_abyssPrivate(input: FindRequest): Promise<unknown> {
-    const { purpose, retryOf, showExact, taskId, sourceLine, ...query } = input;
-    const ctx = this.ctx_abyssPrivate;
-    ctx.session.status('searching', commandMessage('Looking up the requested content…'));
-    const result = await this.readTasks_abyssPrivate({ ...query, kind: 'tasks' }, sourceLine);
-    const candidate = soleTask(result, query.cursor, input);
-    const evidence = required(ctx.evidence);
-    const owners = sourceRows(result.items, query.path, sourceLine);
-    if (retryOf !== undefined)
-      this.correctLookup_abyssPrivate({ ...result, items: owners }, retryOf, purpose);
-    if (purpose === 'change' || purpose === 'remove')
-      evidence.expectTaskChange(result.evidence, purpose, candidate, owners);
-    if (candidate === undefined) {
-      if (
-        sourceLine === undefined &&
-        shouldRetryExactTitle(result, query.cursor, query.query, taskId)
-      )
-        return {
-          next: 'One title exactly matches this query; the other titles matched approximately. If the user named that exact title, repeat this find with the same filters and purpose and showExact:true. Check the requested parent before editing.',
-          ...result,
-        };
-      return this.lookupCandidates_abyssPrivate(result, query.cursor, retryOf, sourceLine);
-    }
-    if (
-      sourceLine === undefined &&
-      isPartialTaskCandidate(candidate, query.query, showExact, taskId)
-    )
-      return {
-        candidate: { kind: 'task', target: candidate.target, revision: candidate.revision },
-        ...result,
-      };
-    return this.inspectMatch_abyssPrivate(candidate, result);
-  }
-  private correctLookup_abyssPrivate(
-    result: TaskSearchResult,
-    retryOf: string,
-    purpose: FindRequest['purpose'],
-  ): void {
-    const evidence = required(this.ctx_abyssPrivate.evidence);
-    if (purpose === 'show-only')
-      evidence.correctDisplayLookup(retryOf, result.evidence, result.items);
-    else if (purpose === 'locate-child')
-      evidence.correctParentLookup(retryOf, result.evidence, result.items);
-    else evidence.retryTaskLookup(retryOf, result.evidence, purpose);
-  }
-  private lookupCandidates_abyssPrivate(
-    result: TaskSearchResult,
-    cursor?: string,
-    retryOf?: string,
-    sourceLine?: number,
-  ): unknown {
-    if (sourceLine !== undefined)
-      return {
-        ...result,
-        next: wholeSearchPage(result, cursor)
-          ? 'No unique task at this path and line. Retry that coordinate or clarify it; earlier failed operations still need repair.'
-          : 'Page cannot verify a unique coordinate. Restart without cursor: keep the same path and line, original filters and query phrase; add a distinctive word or filter. Otherwise ask with incomplete evidence.',
-      };
-    if (!result.complete)
-      return {
-        next: 'More candidates remain. Follow nextCursor with the same filters and purpose.',
-        ...result,
-      };
-    if (result.items.length > 0)
-      return {
-        next: `Use an explicit tag or path clue from the user as a filter first; keep this query and preserve all existing filters. ${sourceLineGuidance} Otherwise ask with this evidence. Inspect a parent only when needed for an ordinal; its parentTarget can be inspected with expectedRevision omitted, but never use a child revision for the parent.`,
-        ...(cursor === undefined &&
-        result.items.length > 1 &&
-        !result.truncated &&
-        result.nextCursor === undefined
-          ? {
-              ifStillAmbiguous: {
-                tool: 'finish',
-                input: {
-                  state: 'question',
-                  blockingIssue: { kind: 'ambiguous', evidence: result.evidence },
-                },
-              },
-            }
-          : {}),
-        ...result,
-      };
-    const next =
-      retryOf === undefined
-        ? 'No match for this wording. Try a shorter distinctive phrase from the user. For a change or removal, set retryOf to this evidence and keep the same purpose and filters. If genuinely missing, ask with this evidence.'
-        : 'The alternative wording found no task. Ask with blockingIssue.kind=not-found and this evidence.';
-    return { next, ...result };
-  }
-  private async inspectMatch_abyssPrivate(
-    { target, revision }: TaskDtoV1,
-    result: TaskSearchResult,
-  ): Promise<unknown> {
-    // A search row alone has no edit authority. Read the exact saved version through the usual
-    // canonical reader; commandReferences also preserves any existing pending-plan basis.
-    await this.readTree_abyssPrivate({ kind: 'tree', target, expectedRevision: revision });
-    const rows = record(commandReferences(this.ctx_abyssPrivate.session.snapshot()))?.[
-      'taskReferences'
-    ];
-    const match: unknown = Array.isArray(rows)
-      ? rows.find((row: unknown) => record(row)?.['target'] === target)
-      : undefined;
-    return {
-      ...result,
-      selection: { kind: 'task', target, revision },
-      ...(match === undefined ? {} : { match }),
-    };
   }
   read(): Tool {
     return tool({
@@ -1420,244 +1095,8 @@ class CommandToolOwner {
         'Query tasks/notes; list projects; inspect tree/project/note. Catalogs: tags/statuses/project-schema. note selector: .md path, issued section, or link {from,expectedFromRevision,wikiLink} for [[Note#Heading]]. Keep request/cursors; scope only as requested. Never present partial text as complete.',
       inputSchema: z.strictObject({ input: modelSchema(readSchema) }),
       execute: ({ input }, { toolCallId }) =>
-        this.execute_abyssPrivate('read', toolCallId, async () => {
-          this.ctx_abyssPrivate.session.status(
-            'searching',
-            commandMessage('Looking up the requested content…'),
-          );
-          switch (input.kind) {
-            case 'tasks':
-              return this.readTasks_abyssPrivate(input);
-            case 'tree':
-              return this.readTree_abyssPrivate(input);
-            case 'tags':
-            case 'statuses':
-            case 'project-schema':
-              return this.readCatalog_abyssPrivate(input);
-            case 'projects':
-              return this.readProjects_abyssPrivate(input);
-            case 'project': {
-              const project = await this.readPublic_abyssPrivate(() =>
-                required(this.ctx_abyssPrivate.api.projects).get(input.target),
-              );
-              checkedOutput(project);
-              this.ctx_abyssPrivate.signal.throwIfAborted();
-              this.ctx_abyssPrivate.session.observeProject(project);
-              this.entityEvidence_abyssPrivate('inspect', 'project', project);
-              return project;
-            }
-            case 'note':
-            case 'notes':
-              return this.readNotes_abyssPrivate(input);
-          }
-        }),
+        this.execute_abyssPrivate('read', toolCallId, () => this.queries_abyssPrivate.read(input)),
     });
-  }
-  private async readCatalog_abyssPrivate(
-    input: Extract<z.infer<typeof readSchema>, { kind: 'tags' | 'statuses' | 'project-schema' }>,
-  ): Promise<unknown> {
-    const result = await this.readPublic_abyssPrivate<unknown>(() => {
-      if (input.kind === 'statuses') return this.ctx_abyssPrivate.api.tasks.statuses();
-      if (input.kind === 'project-schema')
-        return required(this.ctx_abyssPrivate.api.projects).schema();
-      return required(this.ctx_abyssPrivate.api.tasks.tags)({
-        ...(input.prefix === undefined ? {} : { prefix: input.prefix }),
-        ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
-      });
-    });
-    this.ctx_abyssPrivate.evidence?.accept({
-      action: 'inspect',
-      entity: 'catalog',
-      complete: record(result)?.['nextCursor'] === undefined,
-    });
-    const fields = record(result)?.['fields'];
-    const capabilities = Array.isArray(fields)
-      ? fields.flatMap((value: unknown) => {
-          const field = record(value);
-          if (field === undefined || typeof field['id'] !== 'string') return [];
-          return [
-            {
-              field: field['id'],
-              evidence: required(this.ctx_abyssPrivate.evidence).discovery({
-                entity: 'catalog',
-                query: field['id'],
-                scope: { catalog: input.kind },
-                complete: true,
-                count: 0,
-                unsupported: field['writable'] === false,
-              }),
-            },
-          ];
-        })
-      : [];
-    return { ...record(result), capabilities };
-  }
-  private async readProjects_abyssPrivate(
-    input: Extract<z.infer<typeof readSchema>, { kind: 'projects' }>,
-  ): Promise<unknown> {
-    const result = await this.readPublic_abyssPrivate(() =>
-      required(this.ctx_abyssPrivate.api.projects).list(
-        input.cursor === undefined ? {} : { cursor: input.cursor },
-      ),
-    );
-    return {
-      ...result,
-      evidence: this.discoveryEvidence_abyssPrivate('project', '', input, result),
-    };
-  }
-
-  private async readTree_abyssPrivate(
-    input: Extract<z.infer<typeof readSchema>, { kind: 'tree' }>,
-  ): Promise<unknown> {
-    assertTreeReadSide(input);
-    const query = this.ctx_abyssPrivate.session.resolveTreeRead({
-      ...omitKind(input),
-      limit: input.limit ?? 50,
-    } as ReadTaskTreeV1);
-    const page = await this.readPublic_abyssPrivate(() =>
-      required(this.ctx_abyssPrivate.api.tasks.tree)(query),
-    );
-    checkSavedVersion(page.tree, query);
-    const full =
-      input.cursor === undefined && input.limit === undefined && input.plan === undefined
-        ? await canonicalCommandTree(
-            this.ctx_abyssPrivate.api,
-            page,
-            this.ctx_abyssPrivate.signal,
-            {
-              now: this.ctx_abyssPrivate.now,
-              deadline: this.ctx_abyssPrivate.deadline,
-              readCharacters: 48000,
-              ...(query.plan === undefined
-                ? {}
-                : {
-                    plan: { target: query.plan, revision: required(query.expectedPlanRevision) },
-                    side: query.side ?? 'after',
-                  }),
-            },
-          )
-        : page;
-    const observed = JSON.stringify(full).length <= 48000 ? full : page;
-    checkedOutput(observed);
-    this.ctx_abyssPrivate.signal.throwIfAborted();
-    this.ctx_abyssPrivate.session.observeTree(observed);
-    this.treeEvidence_abyssPrivate('inspect', observed.tree);
-    if (query.plan === undefined) this.ctx_abyssPrivate.evidence?.observeSavedBranch(observed.tree);
-    return { ...observed, request: { kind: 'tree', ...query } };
-  }
-  private previousCount_abyssPrivate(
-    cursor: unknown,
-    previous: { count: number } | undefined,
-  ): number {
-    return cursor === undefined ? 0 : (previous?.count ?? 0);
-  }
-  private discoveryEvidence_abyssPrivate(
-    entity: 'task' | 'note' | 'project',
-    subject: string,
-    input: unknown,
-    result: { items: readonly unknown[]; nextCursor?: string },
-  ): string {
-    const query = record(input) ?? {};
-    const key = JSON.stringify([entity, subject, { ...query, cursor: undefined }]);
-    const previous = this.discovery_abyssPrivate.get(key);
-    const cursor = typeof query['cursor'] === 'string' ? query['cursor'] : undefined;
-    const connected = cursor === undefined || previous?.cursor === cursor;
-    const count = result.items.length + this.previousCount_abyssPrivate(query['cursor'], previous);
-    if (connected)
-      this.discovery_abyssPrivate.set(key, {
-        count,
-        ...(result.nextCursor === undefined ? {} : { cursor: result.nextCursor }),
-      });
-    for (const item of result.items) this.entityEvidence_abyssPrivate('find', entity, item);
-    const scope = { ...query };
-    Reflect.deleteProperty(scope, 'query');
-    Reflect.deleteProperty(scope, 'cursor');
-    return required(this.ctx_abyssPrivate.evidence).discovery({
-      entity,
-      query: subject,
-      scope,
-      complete: connected && result.nextCursor === undefined,
-      count,
-    });
-  }
-  private async readTasks_abyssPrivate(
-    input: Extract<z.infer<typeof readSchema>, { kind: 'tasks' }>,
-    sourceLine?: number,
-  ): Promise<TaskSearchResult> {
-    const query = { ...omitKind(input), limit: 50 } as SearchTasksV1;
-    const filters = { ...query };
-    for (const key of ['query', 'fields', 'matchScope']) Reflect.deleteProperty(filters, key);
-    let result: TaskSearchPageV1;
-    if (query.query.trim() === '') {
-      const page = await this.readPublic_abyssPrivate(() =>
-        this.ctx_abyssPrivate.api.tasks.list(filters),
-      );
-      result = {
-        ...page,
-        complete: page.nextCursor === undefined,
-        truncated: page.nextCursor !== undefined,
-      };
-    } else
-      result = await this.readPublic_abyssPrivate(() =>
-        required(this.ctx_abyssPrivate.api.tasks.search)(query),
-      );
-    if (sourceLine !== undefined) {
-      const { query: subject, cursor, ...scope } = query;
-      const matches = sourceRows(result.items, query.path, sourceLine);
-      return {
-        ...result,
-        evidence: required(this.ctx_abyssPrivate.evidence).discovery({
-          entity: 'task',
-          query: subject,
-          scope: { ...scope, sourceLine },
-          complete: wholeSearchPage(result, cursor),
-          count: matches.length,
-        }),
-      };
-    }
-    return {
-      ...result,
-      evidence: this.discoveryEvidence_abyssPrivate('task', query.query, query, result),
-    };
-  }
-  private async readNotes_abyssPrivate(
-    input: Extract<z.infer<typeof readSchema>, { kind: 'note' | 'notes' }>,
-  ): Promise<unknown> {
-    switch (input.kind) {
-      case 'notes': {
-        const result = await this.readPublic_abyssPrivate(() =>
-          required(this.ctx_abyssPrivate.api.notes).search({
-            ...omitKind(input),
-            limit: 20,
-          } as SearchNotesV1),
-        );
-        return {
-          ...result,
-          evidence: this.discoveryEvidence_abyssPrivate('note', input.query, input, result),
-        };
-      }
-      case 'note': {
-        const { cursor, ...request } = {
-          ...omitKind(input),
-          limitCharacters: input.limitCharacters ?? 12000,
-        };
-        const page = await this.readPublic_abyssPrivate(() =>
-          required(this.ctx_abyssPrivate.api.notes).read({
-            ...request,
-            ...(cursor === undefined ? {} : { cursor }),
-          }),
-        );
-        const observed = { ...page, request, ...(cursor === undefined ? {} : { continued: true }) };
-        checkedOutput(observed);
-        this.ctx_abyssPrivate.signal.throwIfAborted();
-        this.ctx_abyssPrivate.session.observeNote(observed);
-        this.entityEvidence_abyssPrivate('inspect', 'note', {
-          ...page.note,
-          complete: page.nextCursor === undefined,
-        });
-        return observed;
-      }
-    }
   }
   private cancelDraft_abyssPrivate(request: PrepareTaskContentV1): boolean {
     if (request.kind === 'append' && request.operation.type === 'remove') {
@@ -1675,7 +1114,7 @@ class CommandToolOwner {
           request.expectedPlanRevision,
         );
         this.removeTreeEvidence_abyssPrivate(candidate.plan.after);
-        this.entityEvidence_abyssPrivate('change', 'task', candidate.plan.after, true);
+        this.ctx_abyssPrivate.evidence.acceptEntity('change', 'task', candidate.plan.after, true);
         return true;
       }
     }
@@ -1686,7 +1125,7 @@ class CommandToolOwner {
   ): void {
     for (const operation of operations) {
       if (operation.type === 'remove' && operation.target !== undefined)
-        this.ctx_abyssPrivate.evidence?.allowRemoval(operation.target);
+        this.ctx_abyssPrivate.evidence.allowRemoval(operation.target);
     }
   }
   private async preserveRewrite_abyssPrivate(
@@ -1751,7 +1190,7 @@ class CommandToolOwner {
       if (this.cancelDraft_abyssPrivate(original)) return { cancelledDraft: true };
       if ('operation' in original) this.allowTaskRemovals_abyssPrivate([original.operation]);
       const request = await this.preserveRewrite_abyssPrivate(original, removeAnnotations);
-      const plan = await this.readPublic_abyssPrivate(() =>
+      const plan = await this.queries_abyssPrivate.request(() =>
         required(this.ctx_abyssPrivate.api.tasks.prepare)(request),
       );
       this.ctx_abyssPrivate.signal.throwIfAborted();
@@ -1767,7 +1206,8 @@ class CommandToolOwner {
   private checkEditBasis_abyssPrivate(input: PrepareTaskContentV1): void {
     if (input.kind !== 'edit') return;
     for (const change of this.ctx_abyssPrivate.session.snapshot().proposal.changes) {
-      if (change.kind !== 'task' || find(change.plan.after, input.target) === undefined) continue;
+      if (change.kind !== 'task' || findTaskNode(change.plan.after, input.target) === undefined)
+        continue;
       throw new CommandFailure(
         'DRAFT_BASIS',
         'Use append/batch with the current pending node’s plan and expectedPlanRevision from its editBasis.',
@@ -1781,7 +1221,7 @@ class CommandToolOwner {
     if (operation.type !== 'patch' || operation.patch.markdownTitle?.type !== 'set')
       return undefined;
     return (
-      await this.readPublic_abyssPrivate(() =>
+      await this.queries_abyssPrivate.request(() =>
         required(this.ctx_abyssPrivate.api.tasks.tree)({
           target: operation.target,
           plan: plan.target,
@@ -1829,7 +1269,7 @@ class CommandToolOwner {
       );
     const operations = input.operations as readonly TaskContentOperationV1[];
     for (const target of new Set(operations.map((operation) => operation.target))) {
-      await this.readPublic_abyssPrivate(() =>
+      await this.queries_abyssPrivate.request(() =>
         required(this.ctx_abyssPrivate.api.tasks.tree)({
           target,
           plan: input.plan,
@@ -1854,7 +1294,7 @@ class CommandToolOwner {
         removeAnnotations,
         observed,
       );
-      const next = await this.readPublic_abyssPrivate(() =>
+      const next = await this.queries_abyssPrivate.request(() =>
         required(this.ctx_abyssPrivate.api.tasks.prepare)(request),
       );
       prepared.push(next);
@@ -1882,7 +1322,7 @@ class CommandToolOwner {
               'REVISION_CONFLICT',
               'The selected task changed. Read it again.',
             );
-          const catalog = await this.readPublic_abyssPrivate(() =>
+          const catalog = await this.queries_abyssPrivate.request(() =>
             this.ctx_abyssPrivate.api.tasks.statuses(),
           );
           // Public setStatus accepts uppercase X as the checked Markdown spelling of x.
@@ -1896,7 +1336,7 @@ class CommandToolOwner {
           const attempt = this.attempts_abyssPrivate.get(input);
           if (attempt !== undefined) attempt.staged = true;
           this.acceptPreparation_abyssPrivate();
-          this.entityEvidence_abyssPrivate('change', 'task', node);
+          this.ctx_abyssPrivate.evidence.acceptEntity('change', 'task', node);
           return { pendingStatus: symbol, target: input.target };
         }),
     });
@@ -1909,7 +1349,7 @@ class CommandToolOwner {
       execute: ({ input }, { toolCallId }) =>
         this.execute_abyssPrivate('note', toolCallId, async () => {
           const request = this.noteRequest_abyssPrivate(input);
-          const plan = await this.readPublic_abyssPrivate(() =>
+          const plan = await this.queries_abyssPrivate.request(() =>
             required(this.ctx_abyssPrivate.api.notes).prepare(request),
           );
           checkedOutput(plan);
@@ -1920,7 +1360,7 @@ class CommandToolOwner {
             kind: 'note',
             input: notePrepareSchema.parse(request),
           });
-          this.entityEvidence_abyssPrivate(
+          this.ctx_abyssPrivate.evidence.acceptEntity(
             input.kind === 'create' ? 'create' : 'change',
             'note',
             input.kind === 'create'
@@ -2005,7 +1445,7 @@ class CommandToolOwner {
     const trees = [...state.actual, ...state.entities.tasks.map((page) => page.tree)];
     for (const tree of trees)
       for (const target of selected) {
-        const node = find(tree, target);
+        const node = findTaskNode(tree, target);
         if (node !== undefined) return node.source?.path ?? tree.source?.path;
       }
     return undefined;
@@ -2026,7 +1466,7 @@ class CommandToolOwner {
   ): Promise<unknown> {
     if (input.kind === 'create' || input.kind === 'refine-create')
       return this.createProject_abyssPrivate(input);
-    const before = await this.readPublic_abyssPrivate(() =>
+    const before = await this.queries_abyssPrivate.request(() =>
       required(this.ctx_abyssPrivate.api.projects).get(input.target),
     );
     if (before.revision !== input.expectedRevision)
@@ -2054,7 +1494,7 @@ class CommandToolOwner {
         'PROJECT_PROPOSAL',
         'Use the exact current project creation proposal handle.',
       );
-    if (!sameCommandProjectSchema(existing.schema, schema))
+    if (!sameProjectSchema(existing.schema, schema))
       throw new CommandFailure(
         'PROJECT_SCHEMA',
         'Project settings changed. The current proposal is retained for review.',
@@ -2070,11 +1510,11 @@ class CommandToolOwner {
     input: Extract<z.infer<typeof projectStageSchema>, { kind: 'create' | 'refine-create' }>,
   ): Promise<unknown> {
     const api = required(this.ctx_abyssPrivate.api.projects);
-    const schema = await this.readPublic_abyssPrivate(() => api.schema());
+    const schema = await this.queries_abyssPrivate.request(() => api.schema());
     const existing = this.pendingProjectCreation_abyssPrivate(input, schema);
     const tasks = this.creationTasks_abyssPrivate(input.tasks ?? existing?.tasks);
     await validateProjectTaskStatuses(tasks.tasks, () =>
-      this.readPublic_abyssPrivate(() => this.ctx_abyssPrivate.api.tasks.statuses()),
+      this.queries_abyssPrivate.request(() => this.ctx_abyssPrivate.api.tasks.statuses()),
     );
     const fields = mergedProjectFields(existing?.fields, input.fields);
     const change = {
@@ -2093,10 +1533,14 @@ class CommandToolOwner {
     this.ctx_abyssPrivate.signal.throwIfAborted();
     this.ctx_abyssPrivate.session.stage(change, 1 + projectTaskEdits(existing?.tasks, input.tasks));
     this.acceptPreparation_abyssPrivate();
-    this.entityEvidence_abyssPrivate(input.kind === 'create' ? 'create' : 'change', 'project', {
-      ...change,
-      target: change.id,
-    });
+    this.ctx_abyssPrivate.evidence.acceptEntity(
+      input.kind === 'create' ? 'create' : 'change',
+      'project',
+      {
+        ...change,
+        target: change.id,
+      },
+    );
     return {
       ...change,
       proposal: change.id,
@@ -2109,7 +1553,7 @@ class CommandToolOwner {
     input: Extract<z.infer<typeof projectStageSchema>, { kind: 'move-task' }>,
     before: ProjectDtoV1,
   ): Promise<unknown> {
-    const page = await this.readPublic_abyssPrivate(() =>
+    const page = await this.queries_abyssPrivate.request(() =>
       required(this.ctx_abyssPrivate.api.tasks.tree)({
         target: input.taskTarget,
         expectedRevision: input.expectedTaskRevision,
@@ -2143,7 +1587,7 @@ class CommandToolOwner {
       throw new CommandFailure('PROJECT_MOVE_FOCUS', projectMoveFocusMessage);
     this.ctx_abyssPrivate.session.stage(change);
     this.acceptPreparation_abyssPrivate();
-    this.entityEvidence_abyssPrivate('change', 'task', full.tree);
+    this.ctx_abyssPrivate.evidence.acceptEntity('change', 'task', full.tree);
     return change;
   }
   private async updateProject_abyssPrivate(
@@ -2154,7 +1598,7 @@ class CommandToolOwner {
     before: ProjectDtoV1,
   ): Promise<unknown> {
     const api = required(this.ctx_abyssPrivate.api.projects);
-    const schema = await this.readPublic_abyssPrivate(() => api.schema());
+    const schema = await this.queries_abyssPrivate.request(() => api.schema());
     const previous = this.ctx_abyssPrivate.session
       .snapshot()
       .proposal.changes.find(
@@ -2179,7 +1623,7 @@ class CommandToolOwner {
       ...(input.statusId === undefined ? {} : { statusId: input.statusId }),
     });
     this.acceptPreparation_abyssPrivate();
-    this.entityEvidence_abyssPrivate('change', 'project', before);
+    this.ctx_abyssPrivate.evidence.acceptEntity('change', 'project', before);
     return { before, ...input };
   }
 
@@ -2199,8 +1643,8 @@ class CommandToolOwner {
       .proposal.changes.some(
         (change) =>
           change.kind === 'task' &&
-          (find(change.plan.before, target) !== undefined ||
-            find(change.plan.after, target) !== undefined),
+          (findTaskNode(change.plan.before, target) !== undefined ||
+            findTaskNode(change.plan.after, target) !== undefined),
       );
     if (overlap)
       throw new CommandFailure(
@@ -2220,10 +1664,10 @@ class CommandToolOwner {
           'LINK_DEPENDENCY',
           'Choose the current task proposal and revision.',
         );
-      return required(find(task.plan.after, input.target));
+      return required(findTaskNode(task.plan.after, input.target));
     }
     this.requireUnplannedLink_abyssPrivate(input.target);
-    const page = await this.readPublic_abyssPrivate(() =>
+    const page = await this.queries_abyssPrivate.request(() =>
       required(this.ctx_abyssPrivate.api.tasks.tree)({ target: input.target, limit: 500 }),
     );
     if (page.tree.target !== input.target || page.tree.revision !== input.expectedRevision)
@@ -2264,17 +1708,17 @@ class CommandToolOwner {
                   expectedRevision: input.expectedRevision,
                   operation,
                 };
-          const plan = await this.readPublic_abyssPrivate(() =>
+          const plan = await this.queries_abyssPrivate.request(() =>
             required(this.ctx_abyssPrivate.api.tasks.prepare)(request),
           );
           const canonical = await this.canonicalPlan_abyssPrivate(plan);
-          const next = find(canonical.after, input.target);
+          const next = findTaskNode(canonical.after, input.target);
           if (next === undefined)
             throw new CommandFailure(
               'LINK_TARGET',
               'The prepared linked task lacks exact continuation.',
             );
-          const sourcePath = linkedTaskPath(canonical, next);
+          const sourcePath = linkSourcePath(canonical, next);
           if (sourcePath === undefined)
             throw new CommandFailure('LINK_SOURCE', 'The task destination is unavailable.');
           const binding = linkBinding(input, node, next, text);
@@ -2298,7 +1742,7 @@ class CommandToolOwner {
             alias: input.alias,
           });
           this.acceptPreparation_abyssPrivate();
-          this.entityEvidence_abyssPrivate('change', 'task', node);
+          this.ctx_abyssPrivate.evidence.acceptEntity('change', 'task', node);
           return { plan, plannedLink: { path: note.path, alias: input.alias } };
         }),
     });
@@ -2325,9 +1769,9 @@ class CommandToolOwner {
               'Source preservation is not proven. Keep the original.',
             );
           const source = change.plan.mergePreservation.sourceRoot;
-          this.ctx_abyssPrivate.evidence?.allowRemoval(source.target);
+          this.ctx_abyssPrivate.evidence.allowRemoval(source.target);
           const operation: TaskContentOperationV1 = { type: 'remove', target: source.target };
-          const plan = await this.readPublic_abyssPrivate(() =>
+          const plan = await this.queries_abyssPrivate.request(() =>
             required(this.ctx_abyssPrivate.api.tasks.prepare)({
               kind: 'edit',
               target: source.target,
@@ -2401,7 +1845,7 @@ class CommandToolOwner {
       result = researchResultSchema.parse(output);
       this.ctx_abyssPrivate.signal.throwIfAborted();
       if ('url' in input) this.pageReads_abyssPrivate.set(input.url, result);
-      this.ctx_abyssPrivate.evidence?.accept({
+      this.ctx_abyssPrivate.evidence.accept({
         action: 'research',
         entity: 'web',
         complete: !result.truncated,
@@ -2487,7 +1931,7 @@ class CommandToolOwner {
   ): string | undefined {
     if (input.state === 'question') return this.questionMessage_abyssPrivate(input);
     const ctx = this.ctx_abyssPrivate;
-    const evidence = required(ctx.evidence);
+    const evidence = ctx.evidence;
     const displayOnly = !ctx.immediate && this.currentConsentBasis_abyssPrivate();
     const selection = input.selection ?? [];
     const savedTasks = selection.flatMap((entry) =>
@@ -2518,7 +1962,7 @@ class CommandToolOwner {
   private readyResult_abyssPrivate(coverage?: 'page'): string {
     return this.reviewedImmediate_abyssPrivate()
       ? 'reviewed'
-      : required(this.ctx_abyssPrivate.evidence).ready(coverage);
+      : this.ctx_abyssPrivate.evidence.ready(coverage);
   }
   private acceptPreparation_abyssPrivate(): void {
     this.preparedRevision_abyssPrivate = this.ctx_abyssPrivate.session.snapshot().proposal.revision;
@@ -2610,7 +2054,7 @@ class CommandToolOwner {
   ): string {
     const issue = input.blockingIssue;
     if (!('evidence' in issue)) return required(input.message);
-    const fact = required(this.ctx_abyssPrivate.evidence).question(issue.kind, issue.evidence);
+    const fact = this.ctx_abyssPrivate.evidence.question(issue.kind, issue.evidence);
     const messages = {
       'not-found': 'No {entity} matches for “{query}” in the searched scope. Change the search?',
       ambiguous: 'Multiple {entity} matches for “{query}” in the searched scope. Which one?',
@@ -2640,7 +2084,7 @@ class CommandToolOwner {
       ...state.entities.tasks.map((page) => page.tree),
       ...state.trees.flatMap((tree) => [tree.before, tree.after]),
     ]
-      .map((tree) => find(tree, focus.target))
+      .map((tree) => findTaskNode(tree, focus.target))
       .find((node) => node !== undefined);
   }
   private async finishSelection_abyssPrivate(
@@ -2649,10 +2093,10 @@ class CommandToolOwner {
     if (selection === undefined) return true;
     if (await this.ctx_abyssPrivate.session.focus(selection, this.ctx_abyssPrivate.signal)) {
       const state = this.ctx_abyssPrivate.session.snapshot();
-      this.ctx_abyssPrivate.evidence?.clearFocus(selection.length === 0);
+      this.ctx_abyssPrivate.evidence.clearFocus(selection.length === 0);
       for (const focus of selection) {
         const value = this.focusValue_abyssPrivate(state, focus);
-        this.entityEvidence_abyssPrivate('focus', focus.kind, value);
+        this.ctx_abyssPrivate.evidence.acceptEntity('focus', focus.kind, value);
       }
       return true;
     }
@@ -2679,85 +2123,11 @@ class CommandToolOwner {
   }
 }
 
-function preparedLinkComment(
-  before: TaskTreeV1,
-  after: TaskTreeV1,
-  selected: string | undefined,
-  text: string,
-): TaskCommentV1 {
-  const index =
-    selected === undefined
-      ? before.comments.length
-      : before.comments.findIndex((comment) => comment.target === selected);
-  const comment = after.comments[index];
-  const unchanged = (node: TaskTreeV1): unknown =>
-    node.comments
-      .filter((_comment, at) => at !== index)
-      .map((entry) => [entry.text, entry.timestamp]);
-  if (
-    !completeCommentOwners(before, after) ||
-    index < 0 ||
-    comment?.parentTarget !== after.target ||
-    comment.text !== text ||
-    after.comments.length !== before.comments.length + (selected === undefined ? 1 : 0) ||
-    JSON.stringify(unchanged(before)) !== JSON.stringify(unchanged(after))
-  )
-    throw new CommandFailure(
-      'COMMENT_OWNER',
-      'The prepared comment lacks exact owner continuation.',
-    );
-  return comment;
-}
-
-function completeCommentOwners(before: TaskTreeV1, after: TaskTreeV1): boolean {
-  return before.complete && after.complete && before.target === after.target;
-}
 function toolFailure(cause: unknown): CommandFailure | ProviderFailure {
+  if (cause instanceof ClientFailure) return new CommandFailure(cause.code, cause.message);
   if (cause instanceof CommandFailure || cause instanceof ProviderFailure) return cause;
   return new CommandFailure(
     'TOOL_FAILED',
     'This operation failed. Review its input and current source.',
   );
-}
-function linkOperation(
-  input: z.infer<typeof linkSchema>,
-  node: TaskTreeV1,
-  text: string,
-): TaskContentOperationV1 {
-  if (
-    input.comment !== undefined &&
-    (input.field !== 'comment' ||
-      !node.comments.some(
-        (comment) => comment.target === input.comment && comment.parentTarget === node.target,
-      ))
-  )
-    throw new CommandFailure('COMMENT_OWNER', 'Select an exact current comment under this task.');
-  if (input.field === 'comment')
-    return {
-      type: input.comment === undefined ? 'add-comment' : 'update-comment',
-      target: input.comment ?? input.target,
-      text,
-    };
-  if (input.field === 'description') return { type: 'description', target: input.target, text };
-  return {
-    type: 'patch',
-    target: input.target,
-    patch: {
-      markdownTitle: { type: 'set', value: preserveAuthoredAnnotations(node.markdownTitle, text) },
-    },
-  };
-}
-function linkBinding(
-  input: z.infer<typeof linkSchema>,
-  before: TaskTreeV1,
-  after: TaskTreeV1,
-  text: string,
-): { template: string; comment?: string } {
-  if (input.field !== 'comment') return { template: required(after[input.field]) };
-  const comment = preparedLinkComment(before, after, input.comment, text);
-  return { template: comment.text, comment: comment.target };
-}
-
-function linkedTaskPath(plan: ContentPlanV1, node: TaskTreeV1): string | undefined {
-  return plan.destination?.path ?? plan.before?.source?.path ?? node.source?.path;
 }

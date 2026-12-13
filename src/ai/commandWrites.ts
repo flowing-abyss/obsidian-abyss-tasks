@@ -17,6 +17,10 @@ import type {
   TaskTreePageV1,
   TaskTreeV1,
 } from '../../api';
+import { sameProjectSchema } from '../apiClient/projects';
+import { sameReviewedContent } from '../apiClient/taskContent';
+import { treeTargets } from '../apiClient/taskTree';
+import { validateCommandLinks } from './commandLinks';
 import {
   changedNoteSectionReadbackMessage,
   changedProjectSettingsMessage,
@@ -33,18 +37,12 @@ import {
 } from './commandMessages';
 import {
   projectMoveWithDescendantFocus,
-  sameCommandProjectSchema,
   validateCommandProject,
   validateProjectTaskStatuses,
 } from './commandProjects';
 import { canonicalCommandPlan, canonicalCommandTree, commandRead } from './commandReads';
 import { hasUnknownCommandResourceEffects, unchangedProjectRejection } from './commandRecovery';
-import {
-  checkedWriteResult,
-  commandPlanViews,
-  sameReviewedContent,
-  validateCommandLinks,
-} from './commandSchemas';
+import { checkedWriteResult, commandPlanViews } from './commandSchemas';
 import {
   CommandFailure,
   required,
@@ -74,13 +72,6 @@ interface WriteContext {
   readonly observeProject: (project: ProjectDtoV1) => void;
   readonly createdProject: (project: ProjectDtoV1) => void;
   readonly observeNote: (note: CommandNoteRead) => void;
-}
-function treeTargets(tree: TaskTreeV1 | null, targets = new Set<string>()): Set<string> {
-  if (tree !== null) {
-    targets.add(tree.target);
-    for (const child of tree.children) treeTargets(child, targets);
-  }
-  return targets;
 }
 function planPath(plan: ContentPlanV1): string | undefined {
   return plan.destination?.path ?? plan.before?.source?.path;
@@ -881,7 +872,7 @@ class CommandWriteRun {
     if (change.kind === 'project-create') {
       try {
         const schema = await this.read(() => required(this.ctx.api.projects).schema());
-        if (!sameCommandProjectSchema(change.schema, schema))
+        if (!sameProjectSchema(change.schema, schema))
           throw new CommandFailure('PROJECT_SCHEMA', commandMessage(changedProjectSettingsMessage));
         validateCommandProject(schema, change);
         await validateProjectTaskStatuses(change.tasks, () =>

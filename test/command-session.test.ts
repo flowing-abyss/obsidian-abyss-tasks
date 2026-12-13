@@ -1,10 +1,10 @@
 import { afterEach, expect, it } from 'vitest';
 import type { ApiResultV1, TasksApiV1 } from '../api';
 import { canonicalCommandPlan, canonicalCommandTree } from '../src/ai/commandReads';
-import { sameReviewedContent } from '../src/ai/commandSchemas';
 import { CommandSession } from '../src/ai/CommandSession';
 import { CommandSessionStore } from '../src/ai/CommandSessionStore';
 import type { CommandAgentPort, CommandSessionSnapshot } from '../src/ai/commandTypes';
+import { sameReviewedContent } from '../src/apiClient/taskContent';
 import { deferred, expectDefined } from './helpers';
 import { commandSessionStorage } from './support/commandSessionStorage';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';

@@ -2,6 +2,19 @@
 module.exports = {
   forbidden: [
     {
+      name: 'independent-api-clients',
+      comment: 'MCP and Command mode share v1 client operations through apiClient.',
+      severity: 'error',
+      from: { path: '^src/(?:mcp|apiClient)/' },
+      to: { path: '^src/ai/' },
+    },
+    {
+      name: 'mcp-owns-transport',
+      severity: 'error',
+      from: { path: '^src/(?:ai|apiClient)/' },
+      to: { path: '^src/mcp/' },
+    },
+    {
       name: 'public-task-api-depends-inward',
       comment: 'The public facade acquires task capabilities only through the public inward entry.',
       severity: 'error',

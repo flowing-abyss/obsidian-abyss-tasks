@@ -8,12 +8,17 @@ import type {
   ProjectSchemaV1,
   TaskDtoV1,
 } from '../../api';
-import { sameCommandProjectSchema, validateCommandProject } from '../ai/commandProjects';
+import {
+  invalidProjectField,
+  sameProjectSchema,
+  validateProjectDates,
+  validateProjectName,
+  validProjectStatus,
+} from '../apiClient/projects';
 import {
   projectCalendarDayFromOrdinal,
   projectCalendarDayOrdinal,
 } from '../projects/projectDateValue';
-import { fieldCompatible } from '../projects/projectMetadataPolicy';
 import { checked, fail, McpFailure, randomKey, type McpContext } from './context';
 import { freshProject, projects, summary } from './projectReads';
 import { plannedFields } from './taskChanges';
@@ -89,16 +94,10 @@ function range(project: ProjectDtoV1, days: number): Meta {
 type Limits = NonNullable<ApiInfoV1['projectLimits']>;
 type MetadataChanges = { fields?: ProjectFieldAssignmentV1[]; statusId?: string | null };
 function checkStatus(schema: ProjectSchemaV1, meta: Meta): void {
-  const { statusId } = meta;
-  const { statuses } = schema;
-  if (
-    statusId !== undefined &&
-    (!schema.fields.some((f) => f.kind === 'status' && f.writable) ||
-      (statusId !== null && !statuses.some((s) => s.id === statusId)))
-  )
+  if (!validProjectStatus(schema, meta.statusId))
     fail('INVALID_STATUS', 'Choose a writable configured project status ID.', {
       field: 'statusId',
-      allowed: statuses,
+      allowed: schema.statuses,
     });
 }
 function invalidValue(value: unknown, limits: Limits): boolean {
@@ -117,27 +116,17 @@ function checkFields(
   fields: ProjectFieldAssignmentV1[],
   limits: Limits,
 ): void {
-  const seen = new Set<string>();
-  for (const { fieldId, value } of fields) {
-    const field = schema.fields.find((f) => f.id === fieldId);
-    if (
-      seen.has(fieldId) ||
-      field?.kind !== 'field' ||
-      !field.writable ||
-      (value !== null && !fieldCompatible(field, value)) ||
-      invalidValue(value, limits)
-    )
-      fail(
-        'INVALID_FIELD',
-        'Use each writable field once with a nonempty value of its configured type. Use null to clear a field.',
-        {
-          field: fieldId,
-          expected: field,
-          allowed: schema.fields.filter((f) => f.writable).map((f) => f.id),
-        },
-      );
-    seen.add(fieldId);
-  }
+  const fieldId = invalidProjectField(schema, fields, (value) => invalidValue(value, limits));
+  if (fieldId !== undefined)
+    fail(
+      'INVALID_FIELD',
+      'Use each writable field once with a nonempty value of its configured type. Use null to clear a field.',
+      {
+        field: fieldId,
+        expected: schema.fields.find((field) => field.id === fieldId),
+        allowed: schema.fields.filter((f) => f.writable).map((f) => f.id),
+      },
+    );
 }
 function assignments(meta: Meta): ProjectFieldAssignmentV1[] {
   const fields: ProjectFieldAssignmentV1[] = [...(meta.properties ?? [])];
@@ -168,7 +157,8 @@ function validated(
   };
   checkSize(name, fields, changes, limits);
   try {
-    validateCommandProject(schema, { ...(name !== undefined && { name }), ...changes }, before);
+    validateProjectName(name);
+    validateProjectDates(fields, before);
   } catch (error) {
     fail(
       'INVALID_PROJECT',
@@ -357,12 +347,7 @@ async function run(
   try {
     for (const plan of plans) {
       if (ctx.signal.aborted) fail('CANCELLED', 'Cancelled before sending the project change.');
-      if (
-        !sameCommandProjectSchema(
-          schema,
-          checked(await projects(ctx).schema({ signal: ctx.signal })),
-        )
-      )
+      if (!sameProjectSchema(schema, checked(await projects(ctx).schema({ signal: ctx.signal }))))
         fail('SCHEMA_CHANGED', 'Project settings changed. Read the schema again.');
       const row: Data = { name: plan.name ?? plan.before?.name };
       rows.push(row);

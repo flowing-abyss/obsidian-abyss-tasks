@@ -1,4 +1,6 @@
 import type { App } from 'obsidian';
+import type { CommandSession } from '../../src/ai/CommandSession';
+import type { CommandJournalPort } from '../../src/ai/commandTypes';
 import type {
   TaskApplicationApi,
   TaskCaptureApplicationApi,
@@ -11,6 +13,7 @@ import type {
 import type { CommandProfile, FixtureKind } from './types.ts';
 
 export interface ProfilePlugin {
+  createCommandSession(journal: CommandJournalPort): CommandSession;
   queries: TaskQueryApi & TaskDependencyQueryApi & TimeTrackingQueryApi;
   tasks: TaskApplicationApi & TaskCaptureApplicationApi;
   search: TaskSearchApi;

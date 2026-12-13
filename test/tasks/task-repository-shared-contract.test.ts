@@ -1051,6 +1051,16 @@ for (const adapter of ['in-memory', 'obsidian'] as const) {
         h.repository.edit({
           type: 'reorder-subtask',
           subtask: first.ref,
+          target: { ...second.ref, originalBlock: first.ref.originalBlock },
+          placement: 'after',
+        }),
+      ).resolves.toMatchObject({ type: 'conflict' });
+      expect(await h.read()).toBe(source);
+
+      await expect(
+        h.repository.edit({
+          type: 'reorder-subtask',
+          subtask: first.ref,
           target: nestedTarget.ref,
           placement: 'after',
         }),

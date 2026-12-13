@@ -80,7 +80,9 @@ independently, including migration and write failure.
    earlier callback may update the inspector or reveal a task only if it still owns the selection.
 
 For a new field, follow its [domain command](src/tasks/domain/commands.ts) through validation to
-the [block editor](src/tasks/infrastructure/markdown/TaskBlockEditor.ts). Check the exact Markdown,
+the [block editor](src/tasks/infrastructure/markdown/TaskBlockEditor.ts). For structural edits,
+[block commands](src/tasks/infrastructure/markdown/taskBlockCommands.ts) check ownership and
+translate the command into line and block coordinates. Check the exact Markdown,
 including untouched siblings. The [preparation API](src/tasks/application/TaskEditPreparationApi.ts)
 builds before and after trees in memory. Refresh a stale plan only if the reviewed change still applies.
 For Command mode, also check the [public patch validator](src/integrations/taskContentValidation.ts)
@@ -232,6 +234,10 @@ The dependency picker rechecks candidate identity and eligibility on selection.
 
 ### Calendar
 
+[TaskCalendarIndex](src/tasks/infrastructure/TaskCalendarIndex.ts) keeps dated tasks and
+active recurrence owners together. TaskIndex supplies each file's snapshots. A projection
+shares one detached copy of each occurrence across both lists.
+
 [Calendar occurrences](src/views/calendarOccurrences.ts) project saved tasks and recurrence
 forecasts onto dates. A forecast has no editable occurrence. Explicit series edits target
 the source task. [Calendar commands](src/panels/calendar/calendarCommands.ts) capture the task
@@ -264,6 +270,10 @@ External plugins, Command mode and MCP use [TaskApiProvider](src/integrations/Ta
 Open a versioned client with `getApi(1, { consumerId })`. Opaque targets expire and must be
 resolved again after a reload. Check revisions before writing. A partial read or unfinished
 page sequence cannot establish absence. Dispose clients to release subscriptions and pending reads.
+
+Command mode and MCP share [v1 client helpers](src/apiClient/) for bounded reads, task
+trees, reviewed content and project validation. Both check revisions as they follow pages.
+Each adapter owns its references, diagnostics and write policy.
 
 The [request registry](src/integrations/TaskRequestRegistry.ts) recognizes retries by consumer
 and request ID within the provider epoch. Follow the receipt's recovery instruction.
@@ -314,7 +324,8 @@ and bounded context to the [agent](src/ai/CommandAgent.ts). The host supplies th
 also identifies translated entries in earlier chat history.
 
 Start with a public operation. The [tool adapter](src/ai/commandTools.ts) maps model arguments
-to reads or preparations. [CommandReferenceBook](src/ai/CommandReferenceBook.ts) binds short
+to reads or preparations. [CommandQueries](src/ai/CommandQueries.ts) tracks cursor coverage
+and exact matches for one turn. [CommandReferenceBook](src/ai/CommandReferenceBook.ts) binds short
 references to the turn, owner and revision or pending plan. Keep them out of persisted state.
 [commandReads](src/ai/commandReads.ts) reads both sides of a plan to completion at its revision.
 Preserve explicit constraints such as file and line even if lookup fails.
@@ -326,7 +337,9 @@ Check the intended final state, owner and unrelated data, including partial comp
 
 ### Change confirmation or recovery
 
-Command mode stages edits for review. Approval binds to the displayed session and proposal
+[Proposal staging](src/ai/commandProposal.ts) checks conflicts and limits before the session
+publishes the change. [Link checks](src/ai/commandLinks.ts) keep note links bound to the reviewed
+task or comment across refinements. Approval binds to the displayed session and proposal
 revision. [Write authorization](src/ai/commandWriteAuthorization.ts) compares the instruction
 with the owner and both values of each proposed change. An explicit request to save
 immediately requires a separate check against the completed proposal.

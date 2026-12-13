@@ -18,12 +18,7 @@ import { canonicalCommandPlan, canonicalCommandTree } from '../src/ai/commandRea
 import { CommandReferenceBook } from '../src/ai/CommandReferenceBook';
 import { commandReferences } from '../src/ai/commandReferences';
 import { record } from '../src/ai/commandReferenceShapes';
-import {
-  createTaskSchema,
-  finishSchema,
-  planToolOutput,
-  preserveAuthoredAnnotations,
-} from '../src/ai/commandSchemas';
+import { createTaskSchema, finishSchema, planToolOutput } from '../src/ai/commandSchemas';
 import { CommandSession } from '../src/ai/CommandSession';
 import type { CommandSessionSnapshot } from '../src/ai/commandTypes';
 import type { WriteReviewer } from '../src/ai/commandWriteAuthorization';
@@ -33,6 +28,7 @@ import {
   hasMaterialCommandWork,
 } from '../src/ai/commandWriteSubjects';
 import { ProviderFailure } from '../src/ai/providers/providerFailure';
+import { preserveAuthoredAnnotations } from '../src/apiClient/taskContent';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import { toStatusRules } from '../src/settings/statusCatalogAdapter';
 import { StatusCatalog } from '../src/tasks/domain/StatusCatalog';

@@ -1,4 +1,5 @@
 import type { TaskTreeV1 } from '../../api';
+import { findTaskNode } from '../apiClient/taskTree';
 import type { HistoricalCommandSession, HistoricalCommandSnapshot } from './commandRecovery';
 import type { CommandChange, CommandFocus, CommandSessionSnapshot } from './commandTypes';
 
@@ -22,9 +23,6 @@ export function commandDisplayProposal(
 function meaningful(value: string | undefined): value is string {
   return value !== undefined && value.trim().length > 0;
 }
-function contains(tree: TaskTreeV1, target: string): boolean {
-  return tree.target === target || tree.children.some((child) => contains(child, target));
-}
 function focusedTitle(state: HistoricalCommandSnapshot, focus: CommandFocus): string | undefined {
   if (focus.kind === 'project')
     return state.entities.projects.find((entry) => entry.target === focus.target)?.name;
@@ -35,14 +33,16 @@ function focusedTitle(state: HistoricalCommandSnapshot, focus: CommandFocus): st
     ...state.trees.flatMap((tree) => (tree.after === null ? [] : [tree.after])),
     ...state.entities.tasks.map((page) => page.tree),
   ];
-  const candidates = roots.filter((tree) => contains(tree, focus.target));
+  const candidates = roots.filter((tree) => findTaskNode(tree, focus.target) !== undefined);
   return outermost(candidates)?.markdownTitle;
 }
 function outermost(candidates: readonly TaskTreeV1[]): TaskTreeV1 | undefined {
   return (
     candidates.find(
       (tree) =>
-        !candidates.some((other) => other.target !== tree.target && contains(other, tree.target)),
+        !candidates.some(
+          (other) => other.target !== tree.target && findTaskNode(other, tree.target) !== undefined,
+        ),
     ) ?? candidates[0]
   );
 }

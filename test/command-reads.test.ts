@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import type { ApiEventV1, ApiResultV1 } from '../api';
+import { configureCommandLocale } from '../src/ai/commandMessages';
 import { commandRead } from '../src/ai/commandReads';
+import { CommandFailure } from '../src/ai/commandTypes';
 import { publicApiHarness } from './support/publicApiHarness';
 const incomplete: ApiResultV1<number> = {
   ok: false,
@@ -135,5 +137,24 @@ it('bounds a pending readonly acquisition to five seconds', async () => {
   } finally {
     h.dispose();
     vi.useRealTimers();
+  }
+});
+
+it('keeps command diagnostics and their error codes when the read deadline expires', async () => {
+  const h = await publicApiHarness({ 'a.md': '- [ ] A' });
+  try {
+    configureCommandLocale('ru');
+    const read = commandRead(h.client(), async () => incomplete, new AbortController().signal, {
+      deadline: 100,
+      now: () => 100,
+    });
+    await expect(read).rejects.toBeInstanceOf(CommandFailure);
+    await expect(read).rejects.toMatchObject({
+      code: 'INCOMPLETE_READ',
+      message: 'Хранилище ещё обновляется. Попробуйте чуть позже.',
+    });
+  } finally {
+    configureCommandLocale('en');
+    h.dispose();
   }
 });

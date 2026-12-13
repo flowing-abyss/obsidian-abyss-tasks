@@ -1,19 +1,15 @@
 import type { TaskTreeV1 } from '../../api';
+import { treeTargets } from '../apiClient/taskTree';
 import { commandPlanViews } from './commandSchemas';
 import type { CommandSessionSnapshot } from './commandTypes';
 
 function plannedTargets(snapshot: CommandSessionSnapshot): Set<string> {
   const planned = new Set<string>();
-  const collect = (node: TaskTreeV1 | null): void => {
-    if (node === null) return;
-    planned.add(node.target);
-    node.children.forEach(collect);
-  };
   for (const change of snapshot.proposal.changes) {
     if (change.kind !== 'task') continue;
     for (const view of commandPlanViews(change.plan)) {
-      collect(view.before);
-      collect(view.after);
+      treeTargets(view.before, planned);
+      treeTargets(view.after, planned);
     }
   }
   return planned;

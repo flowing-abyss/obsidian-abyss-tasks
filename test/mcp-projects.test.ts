@@ -67,6 +67,25 @@ it('discovers the live vocabulary even before a project exists and validates the
     plugin.onunload();
   }
 });
+it('reports the first invalid project field before checking the resulting date range', async () => {
+  const { plugin, ctx } = await mcpHarness({});
+  try {
+    const item = { name: 'Atlas', start: '2026-02-01', end: '2026-01-01' };
+    await expect(
+      createProjects(ctx, {
+        key: 'duplicates',
+        items: [{ ...item, properties: [{ fieldId: 'start', value: '2026-01-01' }] }],
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_FIELD', details: { field: 'start' } });
+    await expect(createProjects(ctx, { key: 'dates', items: [item] })).rejects.toMatchObject({
+      code: 'INVALID_PROJECT',
+    });
+    expect(checked(await expectDefined(ctx.api.projects).list()).items).toHaveLength(0);
+  } finally {
+    plugin.onunload();
+  }
+});
+
 it('moves project boundaries and dated tasks together including children without changing undated tasks', async () => {
   const path = 'projects/Atlas.md';
   const { plugin, ctx, app } = await mcpHarness({

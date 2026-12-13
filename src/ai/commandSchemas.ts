@@ -9,16 +9,12 @@ import type {
   TaskCreateTreeV1,
   TaskTreeV1,
 } from '../../api';
-import { inlineCodeRanges } from '../markdown/inlineCode';
-import { buildLinkRaw, parseSourceReferences } from '../markdown/links';
-import { projectTaskNodes, validProjectTask } from './commandProjects';
+import { validProjectTask } from '../apiClient/projects';
+import { projectTaskNodes } from './commandProjects';
 import {
   CommandFailure,
-  type CommandChange,
   type CommandJournalEntry,
   type CommandNoteRead,
-  type CommandPreparation,
-  type CommandProposal,
   type CommandSaveScope,
   type CommandSessionSnapshot,
 } from './commandTypes';
@@ -737,39 +733,6 @@ export function checkedOutput(value: unknown): z.infer<ReturnType<typeof z.json>
     );
   return json;
 }
-/** Supported literal inline fields only; canonical task codecs retain ownership of all task syntax. */
-function authoredAnnotations(before: string): string[] {
-  const excluded = [
-    ...inlineCodeRanges(before),
-    ...parseSourceReferences(before).map((t) => ({ from: t.index, to: t.index + t.raw.length })),
-  ];
-  const literals: string[] = [];
-  let start = -1;
-  for (let i = 0; i < before.length; i++) {
-    if (before[i] === '[') start = i;
-    else if (before[i] === '\n' || before[i] === '\r') start = -1;
-    else if (before[i] === ']' && start >= 0) {
-      const literal = before.slice(start, i + 1);
-      if (literal.includes('::') && !excluded.some((r) => start >= r.from && start < r.to))
-        literals.push(literal);
-      start = -1;
-    }
-  }
-  return literals;
-}
-export function preserveAuthoredAnnotations(
-  before: string,
-  after: string,
-  remove: readonly string[] = [],
-): string {
-  const literals = authoredAnnotations(before);
-  if (remove.some((item) => !literals.includes(item)))
-    throw new CommandFailure('ANNOTATION', 'The annotation selected for removal is not present.');
-  const retained = authoredAnnotations(after);
-  const missing = literals.filter((item) => !remove.includes(item) && !retained.includes(item));
-  return missing.length === 0 ? after : `${after.trimEnd()} ${missing.join(' ')}`;
-}
-
 const effects = z.enum(['unchanged', 'committed', 'partial', 'unknown']);
 const reference = z.object({ target: z.string().min(1), revision: z.string().min(1) });
 const receiptBase = z.object({
@@ -927,29 +890,6 @@ function fullNoteSelector(
         selector.expectedRevision === page.note.revision;
 }
 /** Native refresh owns identity. This comparison refuses any changed reviewed value or order. */
-export function sameReviewedContent(before: ContentPlanV1, after: ContentPlanV1): boolean {
-  const values = (plan: ContentPlanV1): string =>
-    JSON.stringify([plan.before, plan.after, plan.destination], (key, value: unknown) => {
-      if (key === 'source' && typeof value === 'object' && value !== null && 'path' in value)
-        return { path: value.path };
-      if (
-        [
-          'target',
-          'revision',
-          'parentTarget',
-          'projectRevision',
-          'observedAtMs',
-          'runningMsAtObservation',
-        ].includes(key)
-      )
-        return undefined;
-      return typeof value === 'object' && value !== null && !Array.isArray(value)
-        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
-        : value;
-    });
-  return values(before) === values(after);
-}
-
 const treeOutput: z.ZodType = z.lazy(() =>
   z.looseObject({
     target: z.string().min(1),
@@ -1043,184 +983,6 @@ export function planToolOutput(
 /** Keep canonical union branches intact for validation and provider projection. */
 export function modelSchema<T>(schema: z.ZodType<T>): z.ZodType<T> {
   return schema;
-}
-
-type CommandLink = Extract<CommandChange, { kind: 'link' }>;
-function linkedNode(tree: TaskTreeV1 | null, target: string): TaskTreeV1 | undefined {
-  if (tree === null) return undefined;
-  if (tree.target === target) return tree;
-  for (const child of tree.children) {
-    const found = linkedNode(child, target);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
-function sameLinkPlan(link: CommandLink, plan: ContentPlanV1): boolean {
-  return (
-    plan.target === link.plan.target &&
-    plan.providerEpoch === link.plan.providerEpoch &&
-    plan.before?.target === link.plan.before?.target
-  );
-}
-function linkedText(link: CommandLink, plan: ContentPlanV1): string {
-  const node = linkedNode(plan.after, link.target);
-  const text = commandLinkText(link, node);
-  if (
-    node === undefined ||
-    typeof text !== 'string' ||
-    !sameLinkPlan(link, plan) ||
-    linkSourcePath(plan, node) !== link.sourcePath
-  )
-    throw new CommandFailure(
-      'LINK_DEPENDENCY',
-      'The linked task destination or identity changed. Review the note link before saving.',
-    );
-  return text;
-}
-/** Only carry the already reviewed fixed link through a proven same-plan refinement. */
-export function reconcileCommandLink(
-  link: CommandLink,
-  plan: ContentPlanV1,
-  preparations: ReadonlyArray<Extract<CommandPreparation, { kind: 'task' }>> = [],
-): CommandLink {
-  validateCommandLink(link, link.plan);
-  const continued =
-    link.field === 'comment' && link.plan.revision !== plan.revision
-      ? continueLinkedComment(link, plan, preparations)
-      : link;
-  const text = linkedText(continued, plan);
-  if (text.split(link.placeholder).length !== 2 || text.includes('{{link}}'))
-    throw new CommandFailure(
-      'LINK_DEPENDENCY',
-      'The linked field changed. Review its note link before preparing this refinement.',
-    );
-  return { ...continued, plan, template: text.replace(link.placeholder, '{{link}}') };
-}
-function validateCommandLink(link: CommandLink, plan: ContentPlanV1): void {
-  if (
-    link.plan.revision !== plan.revision ||
-    link.placeholder.length === 0 ||
-    link.template.split('{{link}}').length !== 2 ||
-    linkedText(link, plan) !== link.template.replace('{{link}}', link.placeholder)
-  )
-    throw new CommandFailure(
-      'LINK_DEPENDENCY',
-      'The note link no longer matches the reviewed task. Review it before saving.',
-    );
-}
-/** Deterministic proposal dependency checks run before the first effect is admitted. */
-export function validateCommandLinks(proposal: CommandProposal, now: number): void {
-  for (const link of proposal.changes) {
-    if (link.kind !== 'link') continue;
-    const task = proposal.changes.find(
-      (change) => change.kind === 'task' && change.plan.target === link.plan.target,
-    );
-    const note = proposal.changes.find(
-      (change) => change.kind === 'note' && change.plan.target === link.notePlan,
-    );
-    if (
-      task?.kind !== 'task' ||
-      note?.kind !== 'note' ||
-      task.plan.expiresAt <= now ||
-      note.plan.expiresAt <= now ||
-      link.placeholder !== buildLinkRaw('wiki', note.plan.path, link.alias, '|')
-    )
-      throw new CommandFailure(
-        'LINK_DEPENDENCY',
-        'The linked note and task previews need renewed review before saving.',
-      );
-    validateCommandLink(link, task.plan);
-  }
-}
-
-function continueLinkedComment(
-  link: CommandLink,
-  plan: ContentPlanV1,
-  preparations: ReadonlyArray<Extract<CommandPreparation, { kind: 'task' }>>,
-): CommandLink {
-  const before = linkedNode(link.plan.after, link.target),
-    after = linkedNode(plan.after, link.target);
-  const index = linkedCommentIndex(link, before);
-  const supported = commentSafePreparations(link, plan, preparations);
-  const sequence = (node: TaskTreeV1): string =>
-    JSON.stringify(node.comments.map((comment) => [comment.text, comment.timestamp]));
-  const comment = after?.comments[index];
-  if (
-    !supported ||
-    before?.complete !== true ||
-    after?.complete !== true ||
-    comment?.parentTarget !== link.target ||
-    sequence(before) !== sequence(after)
-  )
-    throw new CommandFailure(
-      'LINK_DEPENDENCY',
-      'The linked comment changed. Review its exact owner and note link before saving.',
-    );
-  return { ...link, comment: comment.target };
-}
-
-function commandLinkText(link: CommandLink, node: TaskTreeV1 | undefined): string | undefined {
-  if (node === undefined) return undefined;
-  if (link.field !== 'comment') return node[link.field];
-  return node.comments.find(
-    (comment) => comment.target === link.comment && comment.parentTarget === node.target,
-  )?.text;
-}
-function linkSourcePath(plan: ContentPlanV1, node: TaskTreeV1): string | undefined {
-  return plan.destination?.path ?? plan.before?.source?.path ?? node.source?.path;
-}
-function commentSafePreparations(
-  link: CommandLink,
-  plan: ContentPlanV1,
-  preparations: ReadonlyArray<Extract<CommandPreparation, { kind: 'task' }>>,
-): boolean {
-  const first = preparations[0]?.input;
-  return (
-    first?.kind === 'append' &&
-    first.expectedPlanRevision === link.plan.revision &&
-    preparations.every(
-      ({ input }) =>
-        input.kind === 'append' &&
-        input.plan === plan.target &&
-        (['patch', 'description', 'set-initial-status', 'add-child'].includes(
-          input.operation.type,
-        ) ||
-          (preparations.length === 1 && unrelatedCommentRemoval(link, input.operation))),
-    )
-  );
-}
-function unrelatedCommentRemoval(
-  link: CommandLink,
-  operation: z.infer<typeof operationVariants>,
-): boolean {
-  if (operation.type !== 'remove-comment' || link.plan.after === null) return false;
-  const owners = removalOwners(link.plan.after, operation.target);
-  return owners?.length === 1 && owners[0]?.target !== link.target;
-}
-function removalOwners(root: TaskTreeV1, target: string): TaskTreeV1[] | undefined {
-  const pending = [root],
-    owners: TaskTreeV1[] = [];
-  while (pending.length > 0) {
-    const node = pending.pop();
-    if (node === undefined) break;
-    const matches = node.comments.filter((comment) => comment.target === target);
-    if (
-      matches.some((comment) => comment.parentTarget !== node.target) ||
-      (matches.length > 0 && !node.complete)
-    )
-      return undefined;
-    owners.push(...matches.map(() => node));
-    pending.push(...node.children);
-  }
-  return owners;
-}
-
-function linkedCommentIndex(link: CommandLink, tree: TaskTreeV1 | undefined): number {
-  return (
-    tree?.comments.findIndex(
-      (comment) => comment.target === link.comment && comment.parentTarget === link.target,
-    ) ?? -1
-  );
 }
 
 /** Complete native root views, paired by issued identity rather than display title/order. */

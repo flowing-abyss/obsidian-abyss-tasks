@@ -4,7 +4,6 @@ import type {
 } from '../../src/tasks/application/TaskRepository';
 import {
   dependencyMetadataIssues,
-  subtaskRestorationGapIsCurrent,
   subtaskRestorationIssues,
   type CreateDependencySubtaskRequest,
   type RecurrenceCompletionRequest,
@@ -32,19 +31,16 @@ import {
   prepareRecurrenceIteration,
   recurrenceMarkerCountInOwnedSubtree,
 } from '../../src/tasks/domain/recurrenceIteration';
-import { isOwnedLineTarget } from '../../src/tasks/domain/taskCommandTargets';
+import { isOwnedLineTarget, taskNodeChain } from '../../src/tasks/domain/taskCommandTargets';
 import type { TaskOccurrenceWitness } from '../../src/tasks/domain/taskOccurrence';
 import type {
-  CommentRef,
   LocalDate,
-  SubtaskRef,
   SubtaskSnapshot,
   TaskDestination,
   TaskMutationTarget,
   TaskNodeRef,
   TaskRef,
   TaskSnapshot,
-  TimeEntryRef,
 } from '../../src/tasks/domain/types';
 import { sameTaskNodeRef } from '../../src/tasks/domain/types';
 import { localDate } from '../../src/tasks/domain/validation';
@@ -56,11 +52,16 @@ import {
 import { applyTaskCommand } from '../../src/tasks/infrastructure/markdown/applyTaskCommand';
 import { createTaskBlock } from '../../src/tasks/infrastructure/markdown/createTaskBlock';
 import { recoverSubtaskRemoval } from '../../src/tasks/infrastructure/markdown/subtaskRemovalRecovery';
-import type { TaskNodeLineMapping } from '../../src/tasks/infrastructure/markdown/TaskBlockEditor';
 import {
-  TaskBlockEditor,
-  type TaskBlockEdit,
-} from '../../src/tasks/infrastructure/markdown/TaskBlockEditor';
+  blockTarget,
+  confirmedTargetRelativeLine,
+  isStructuralCommand,
+  structuralEdit,
+  structuralOwnershipConflict,
+  type StructuralTaskEditCommand,
+} from '../../src/tasks/infrastructure/markdown/taskBlockCommands';
+import type { TaskNodeLineMapping } from '../../src/tasks/infrastructure/markdown/TaskBlockEditor';
+import { TaskBlockEditor } from '../../src/tasks/infrastructure/markdown/TaskBlockEditor';
 import { TaskLocator } from '../../src/tasks/infrastructure/markdown/TaskLocator';
 import { type TaskMarkdownCodec } from '../../src/tasks/infrastructure/markdown/TaskMarkdownCodec';
 import { recoverTimeEntryRemoval } from '../../src/tasks/infrastructure/markdown/timeEntryRemovalRecovery';
@@ -166,34 +167,6 @@ function commandRootRef(command: TaskEditCommand): TaskRef {
   throw new Error('Task edit command has no root reference');
 }
 
-function childChain(target: PlanningTarget): readonly SubtaskRef[] {
-  const chain: SubtaskRef[] = [];
-  let node: TaskNodeRef = target;
-  while (node.type === 'subtask') {
-    chain.unshift(node.ref);
-    node = node.ref.parent;
-  }
-  return chain;
-}
-
-function legacyLine(line: string): string {
-  return line.endsWith('\r') ? line.slice(0, -1) : line;
-}
-
-function confirmedLine(target: PlanningTarget, block: string): number | undefined {
-  if (target.type === 'task') return 0;
-  const rootLines = block.split(/\r?\n/u);
-  let line = 0;
-  for (const child of childChain(target)) {
-    line += child.relativeLine;
-    const expected = child.originalBlock.split(/\r?\n/u).map(legacyLine);
-    if (rootLines.slice(line, line + expected.length).join('\n') !== expected.join('\n')) {
-      return undefined;
-    }
-  }
-  return line;
-}
-
 function directMutationTarget(command: TaskEditCommand): TaskMutationTarget | undefined {
   const direct = directNodeTarget(command);
   return direct;
@@ -247,7 +220,7 @@ function snapshotNode(
 ): TaskSnapshot | SubtaskSnapshot | undefined {
   if (target.type === 'task') return root;
   let current: TaskSnapshot | SubtaskSnapshot = root;
-  for (const child of childChain(target)) {
+  for (const child of taskNodeChain(target)) {
     const next: SubtaskSnapshot | undefined = current.subtasks.find(
       (candidate) =>
         candidate.ref.relativeLine === child.relativeLine &&
@@ -257,171 +230,6 @@ function snapshotNode(
     current = next;
   }
   return current;
-}
-
-function blockTarget(
-  node: TaskSnapshot | SubtaskSnapshot,
-  rootBlockLength: number,
-  relativeLine: number,
-) {
-  const lineCount =
-    'source' in node ? rootBlockLength : node.ref.originalBlock.split(/\r?\n/u).length;
-  return {
-    relativeLine,
-    lineCount,
-    childRanges: node.subtasks.map((child) => ({
-      from: child.ref.relativeLine,
-      to: child.ref.relativeLine + child.ref.originalBlock.split(/\r?\n/u).length - 1,
-    })),
-    ...(node.description !== undefined && { description: node.description }),
-  };
-}
-
-type TimeEntryTaskEditCommand = Extract<
-  StructuralTaskEditCommand,
-  {
-    readonly type:
-      'add-time-entry' | 'close-time-entry' | 'delete-time-entry' | 'restore-time-entry';
-  }
->;
-
-const TIME_ENTRY_COMMAND_TYPES: ReadonlySet<string> = new Set(
-  Object.keys({
-    'add-time-entry': true,
-    'close-time-entry': true,
-    'delete-time-entry': true,
-    'restore-time-entry': true,
-  } satisfies Readonly<Record<TimeEntryTaskEditCommand['type'], true>>),
-);
-
-const STRUCTURAL_COMMAND_TYPES: ReadonlySet<string> = new Set(
-  Object.keys({
-    'set-description': true,
-    'add-subtask': true,
-    'restore-subtask': true,
-    'delete-subtask': true,
-    'reorder-subtask': true,
-    'add-comment': true,
-    'update-comment': true,
-    'delete-comment': true,
-    'add-time-entry': true,
-    'close-time-entry': true,
-    'delete-time-entry': true,
-    'restore-time-entry': true,
-  } satisfies Readonly<Record<StructuralTaskEditCommand['type'], true>>),
-);
-
-function isStructuralCommand(command: TaskEditCommand): command is StructuralTaskEditCommand {
-  return STRUCTURAL_COMMAND_TYPES.has(command.type);
-}
-
-function isTimeEntryCommand(
-  command: StructuralTaskEditCommand,
-): command is TimeEntryTaskEditCommand {
-  return TIME_ENTRY_COMMAND_TYPES.has(command.type);
-}
-
-function ownsComment(node: TaskSnapshot | SubtaskSnapshot, comment: CommentRef): boolean {
-  return node.comments.some(
-    (candidate) =>
-      candidate.ref.relativeLine === comment.relativeLine &&
-      legacyLine(candidate.ref.originalMarkdown) === legacyLine(comment.originalMarkdown),
-  );
-}
-
-function ownsTimeEntry(node: TaskSnapshot | SubtaskSnapshot, entry: TimeEntryRef): boolean {
-  return node.timeEntries.some(
-    (candidate) =>
-      candidate.relativeLine === entry.relativeLine &&
-      legacyLine(candidate.originalMarkdown) === legacyLine(entry.originalMarkdown),
-  );
-}
-
-function ownsSubtask(node: TaskSnapshot | SubtaskSnapshot, subtask: SubtaskRef): boolean {
-  return node.subtasks.some(
-    (candidate) =>
-      candidate.ref.relativeLine === subtask.relativeLine &&
-      candidate.ref.originalBlock === subtask.originalBlock,
-  );
-}
-
-function structuralEdit(command: StructuralTaskEditCommand): TaskBlockEdit {
-  return isTimeEntryCommand(command) ? timeEntryEdit(command) : taskContentEdit(command);
-}
-
-function timeEntryEdit(command: TimeEntryTaskEditCommand): TaskBlockEdit {
-  switch (command.type) {
-    case 'add-time-entry':
-      return { type: command.type, stamp: command.stamp };
-    case 'close-time-entry':
-      return {
-        type: command.type,
-        relativeLine: command.entry.relativeLine,
-        originalMarkdown: command.entry.originalMarkdown,
-        stamp: command.stamp,
-        endMs: command.endMs,
-        minimumMs: command.minimumMs,
-      };
-    case 'delete-time-entry':
-      return {
-        type: command.type,
-        relativeLine: command.entry.relativeLine,
-        originalMarkdown: command.entry.originalMarkdown,
-      };
-    case 'restore-time-entry':
-      return {
-        type: command.type,
-        markdown: command.markdown,
-        relativeLine: command.relativeLine,
-      };
-  }
-}
-
-function taskContentEdit(
-  command: Exclude<StructuralTaskEditCommand, TimeEntryTaskEditCommand>,
-): TaskBlockEdit {
-  switch (command.type) {
-    case 'set-description':
-      return { type: command.type, text: command.text };
-    case 'add-subtask':
-      return { type: command.type, text: command.text };
-    case 'restore-subtask':
-      return { type: command.type, markdown: command.markdown, placement: command.placement };
-    case 'delete-subtask':
-      return {
-        type: command.type,
-        relativeLine: command.subtask.relativeLine,
-        originalBlock: command.subtask.originalBlock,
-      };
-    case 'reorder-subtask':
-      return {
-        type: command.type,
-        source: {
-          relativeLine: command.subtask.relativeLine,
-          originalBlock: command.subtask.originalBlock,
-        },
-        target: {
-          relativeLine: command.target.relativeLine,
-          originalBlock: command.target.originalBlock,
-        },
-        placement: command.placement,
-      };
-    case 'add-comment':
-      return { type: command.type, text: command.text, stamp: command.stamp };
-    case 'update-comment':
-      return {
-        type: command.type,
-        relativeLine: command.comment.relativeLine,
-        originalMarkdown: command.comment.originalMarkdown,
-        text: command.text,
-      };
-    case 'delete-comment':
-      return {
-        type: command.type,
-        relativeLine: command.comment.relativeLine,
-        originalMarkdown: command.comment.originalMarkdown,
-      };
-  }
 }
 
 function rebaseNode(node: TaskNodeRef, root: TaskRef): TaskNodeRef {
@@ -596,25 +404,6 @@ interface RecurrenceOccurrences {
   readonly active: TaskOccurrenceResult;
   readonly completed: TaskOccurrenceResult | undefined;
 }
-
-type StructuralTaskEditCommand = Extract<
-  TaskEditCommand,
-  {
-    readonly type:
-      | 'set-description'
-      | 'add-subtask'
-      | 'restore-subtask'
-      | 'delete-subtask'
-      | 'reorder-subtask'
-      | 'add-comment'
-      | 'update-comment'
-      | 'delete-comment'
-      | 'add-time-entry'
-      | 'close-time-entry'
-      | 'delete-time-entry'
-      | 'restore-time-entry';
-  }
->;
 
 interface EditInput {
   readonly prepared: TaskEditRequest | undefined;
@@ -1033,7 +822,7 @@ export class InMemoryTaskRepository implements TaskRepository {
         result: this.resolutionResultForTarget(located, request.target, ref.filePath, content),
       };
     }
-    const relativeLine = confirmedLine(request.target, located.block.source);
+    const relativeLine = confirmedTargetRelativeLine(request.target, located.block);
     const current = this.snapshot(ref.filePath, content, located.block.line);
     if (relativeLine === undefined) return this.unresolvedRecurrence(current, request.target);
     if (current == null) return this.unresolvedRecurrence(current, request.target);
@@ -1605,7 +1394,8 @@ export class InMemoryTaskRepository implements TaskRepository {
   ): TaskRepositoryResult {
     if (input.command.type === 'delete') return this.deleteRootEdit(input, location);
     const target = nodeTarget(input.command);
-    const relativeLine = target !== undefined ? confirmedLine(target, location.block.source) : 0;
+    const relativeLine =
+      target !== undefined ? confirmedTargetRelativeLine(target, location.block) : 0;
     if (relativeLine === undefined) return this.relativeLineConflict(input, location);
     const located: LocatedEditInput = {
       process: input,
@@ -1659,39 +1449,20 @@ export class InMemoryTaskRepository implements TaskRepository {
         ? { type: 'conflict', current }
         : { type: 'not-found', target: targetOf(command) };
     }
-    if (this.structuralOwnershipConflict(command, targetSnapshot)) {
+    if (structuralOwnershipConflict(command, targetSnapshot)) {
       return { type: 'conflict', current };
     }
     const prepared = this.prepareStructuralCommand(command);
     if ('type' in prepared && prepared.type === 'invalid') return prepared;
-    const blockLength = input.block.toLine - input.block.line + 1;
     const edited = this.editor.edit(
       input.content,
       input.block,
-      blockTarget(targetSnapshot, blockLength, input.relativeLine),
+      blockTarget(targetSnapshot, input.block, input.relativeLine),
       structuralEdit(prepared),
       this.options.refAuthority?.collectsOccurrences(),
     );
     const result = this.structuralEditOutcome(input, current, edited);
     return recoverTimeEntryRemoval(command, edited, recoverSubtaskRemoval(command, edited, result));
-  }
-
-  private structuralOwnershipConflict(
-    command: StructuralTaskEditCommand,
-    target: TaskSnapshot | SubtaskSnapshot,
-  ): boolean {
-    if (command.type === 'restore-subtask') return !subtaskRestorationGapIsCurrent(command, target);
-    if (command.type === 'update-comment' || command.type === 'delete-comment') {
-      return !ownsComment(target, command.comment);
-    }
-    if (command.type === 'close-time-entry' || command.type === 'delete-time-entry') {
-      return !ownsTimeEntry(target, command.entry);
-    }
-    if (command.type === 'delete-subtask') return !ownsSubtask(target, command.subtask);
-    if (command.type === 'reorder-subtask') {
-      return !ownsSubtask(target, command.subtask) || !ownsSubtask(target, command.target);
-    }
-    return false;
   }
 
   private prepareStructuralCommand(
@@ -1760,11 +1531,7 @@ export class InMemoryTaskRepository implements TaskRepository {
     command: Extract<TaskEditCommand, { readonly type: 'edit-link' }>,
     target: TaskSnapshot | SubtaskSnapshot,
   ): TextEditLocation {
-    const block = blockTarget(
-      target,
-      input.block.toLine - input.block.line + 1,
-      input.relativeLine,
-    );
+    const block = blockTarget(target, input.block, input.relativeLine);
     const found =
       command.target.type === 'comment'
         ? this.editor.commentLink(

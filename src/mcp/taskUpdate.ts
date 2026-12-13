@@ -6,6 +6,7 @@ import type {
   TaskDtoV1,
   TasksApiV1,
 } from '../../api';
+import { findTaskNode, taskTreeIndex, treeTargets } from '../apiClient/taskTree';
 import { checked, fail, McpFailure, type McpContext } from './context';
 import { changesFor, type Edit, type Work } from './taskChanges';
 import { available, currentProject, currentTask, readOccurrence, readTree } from './taskReads';
@@ -14,7 +15,6 @@ import { changedRows, continueTree, startTree } from './taskTree';
 import {
   Batch,
   commitPlan,
-  nodes,
   prepare,
   refresh,
   unverified,
@@ -28,7 +28,7 @@ function appliedTarget(
   edit: Edit,
   op: TaskContentOperationV1,
 ): TaskContentOperationV1 {
-  const task = nodes(plan.after).find((node) => node.target === edit.row.task?.target);
+  const task = findTaskNode(plan.after, edit.row.task?.target);
   if (task == null) fail('STALE_REF', 'The prepared task is no longer available.');
   if (op.type !== 'update-comment') return op;
   const comment = task.comments[available(edit.comment).index];
@@ -65,9 +65,9 @@ async function append(
 }
 
 function preview(plan: ContentPlanV1, affected: Row[]): void {
-  const drafts = nodes(plan.after);
+  const drafts = taskTreeIndex(plan.after);
   for (const row of affected) {
-    const draft = drafts.find((t) => t.target === row.task?.target);
+    const draft = row.task === undefined ? undefined : drafts.get(row.task.target);
     if (draft === undefined) unverified();
     row.preview = { ...row.preview, dates: draft.dates, tags: draft.tags, title: draft.title };
   }
@@ -137,14 +137,15 @@ async function transition(batch: Batch, work: Work, edit: Edit): Promise<void> {
   const { row, status } = edit;
   if (status == null) return;
   const task = await currentTask(ctx.api, available(row.task));
-  let subtree: string[] = [];
+  const subtree = new Set<string>();
   if (status.status === 'done' && task.onCompletion === 'delete') {
-    subtree = nodes(await readTree(ctx, task)).map((n) => n.target);
-    if (subtree.some((target) => !work.completions.has(target)))
-      fail(
-        'WOULD_REMOVE_UNSELECTED_CHILDREN',
-        'Completing this task could remove a new descendant.',
-      );
+    treeTargets(await readTree(ctx, task), subtree);
+    for (const target of subtree)
+      if (!work.completions.has(target))
+        fail(
+          'WOULD_REMOVE_UNSELECTED_CHILDREN',
+          'Completing this task could remove a new descendant.',
+        );
   }
   const catalog = checked(await ctx.api.tasks.statuses({ signal: ctx.signal }));
   if (
@@ -170,8 +171,7 @@ async function transition(batch: Batch, work: Work, edit: Edit): Promise<void> {
   if (row.removed === true) markRemoval(batch, subtree);
 }
 
-function markRemoval(batch: Batch, subtree: string[]): void {
-  const removed = new Set(subtree);
+function markRemoval(batch: Batch, removed: ReadonlySet<string>): void {
   for (const row of batch.rows)
     if (row.task !== undefined && removed.has(row.task.target)) row.removed = true;
 }

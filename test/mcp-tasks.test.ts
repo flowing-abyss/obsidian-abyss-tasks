@@ -307,7 +307,7 @@ it('preflights conflicting shifts and unknown status symbols for the entire batc
 
 it('preserves links through edits of the child refs returned by get_tasks', async () => {
   const { ctx, h } = await setup(
-    '- [ ] Parent\n  - [ ] Old [[Topic]] [link](https://example.net)\n',
+    '- [ ] Parent\n  - [ ] Old [owner:: Ada] `[code:: sample]` [[Topic]] [link](https://example.net)\n',
   );
   const root = expectDefined((await findTasks(ctx, { scope: 'roots' })).tasks[0]).ref;
   const details = await getTasks(ctx, { refs: [root], include: ['children'] });
@@ -318,7 +318,7 @@ it('preserves links through edits of the child refs returned by get_tasks', asyn
       changes: [{ target, set: { title: 'New' }, addChildren: ['Inside'] }],
     }),
   ).toMatchObject({ changed: 1 });
-  expect(await h.read('a.md')).toContain('New [[Topic]] [link](https://example.net)');
+  expect(await h.read('a.md')).toContain('New [owner:: Ada] [[Topic]] [link](https://example.net)');
   expect(await h.read('a.md')).toContain('Inside');
 });
 

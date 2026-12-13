@@ -183,3 +183,8 @@ export interface TaskSnapshot extends TaskDependencyFields {
   readonly source: TaskSource;
   readonly presentation: TaskPresentationMetadata;
 }
+
+export function stableTaskOrder(left: TaskSnapshot, right: TaskSnapshot): number {
+  const pathOrder = left.source.filePath.localeCompare(right.source.filePath);
+  return pathOrder !== 0 ? pathOrder : left.source.line - right.source.line;
+}

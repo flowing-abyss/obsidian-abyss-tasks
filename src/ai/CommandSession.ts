@@ -7,30 +7,25 @@ import type {
   TaskTreePageV1,
   TaskTreeV1,
 } from '../../api';
+import { sameReviewedContent } from '../apiClient/taskContent';
+import { findTaskNode, treeTargets } from '../apiClient/taskTree';
 import {
   commandDiagnostic,
   commandMessage,
   draftDispositionMessage,
-  noteMoveConflictMessage,
-  pendingProjectConflictMessage,
   projectMoveFocusMessage,
   savedContentStatusMessage,
   writeJournalFailureMessage,
 } from './commandMessages';
-import { projectMoveWithDescendantFocus, projectTaskNodes } from './commandProjects';
+import { projectMoveWithDescendantFocus } from './commandProjects';
+import { changeOperations, changeViews, stageChange } from './commandProposal';
 import { canonicalCommandPlan, commandRead } from './commandReads';
 import {
   discardedCommandEvidence,
   hasUnresolvedCommandWrites,
   recoverDiscardedSnapshot,
 } from './commandRecovery';
-import {
-  commandPlanViews,
-  projectTasksSchema,
-  reconcileCommandLink,
-  sameReviewedContent,
-  validatePlanOutput,
-} from './commandSchemas';
+import { commandPlanViews } from './commandSchemas';
 import {
   rebaseCommandRemainder,
   selectCommandWrite,
@@ -62,9 +57,6 @@ import {
 import { executeCommandWrites, type CommandWriteRemainder } from './commandWrites';
 import { providerFailure } from './providers/providerFailure';
 
-function statusNodes(tree: TaskTreeV1 | null): TaskTreeV1[] {
-  return tree === null ? [] : [tree, ...tree.children.flatMap(statusNodes)];
-}
 function detached<T>(value: T): T {
   return structuredClone(value);
 }
@@ -72,218 +64,6 @@ function freeze(value: unknown): void {
   if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return;
   for (const child of Object.values(value)) freeze(child);
   Object.freeze(value);
-}
-function nodeValues(
-  tree: TaskTreeV1 | null,
-  result = new Map<string, string>(),
-): Map<string, string> {
-  if (tree === null) return result;
-  result.set(
-    tree.target,
-    JSON.stringify(tree, (key, value: unknown) =>
-      ['children', 'source', 'target', 'revision', 'parentTarget', 'activity'].includes(key)
-        ? undefined
-        : value,
-    ),
-  );
-  for (const child of tree.children) nodeValues(child, result);
-  return result;
-}
-function changeOperations(change: CommandChange): number {
-  return 1 + (change.kind === 'project-create' ? projectTaskNodes(change.tasks).length : 0);
-}
-function affectedNodes(changes: readonly CommandChange[]): number {
-  const keys = new Set<string>(),
-    plans = new Map<string, Extract<CommandChange, { kind: 'task' }>['plan']>();
-  for (const change of changes) {
-    if (change.kind === 'task' || change.kind === 'cleanup')
-      plans.set(change.plan.target, change.plan);
-    else collectSimpleChanges(change, keys);
-  }
-  for (const change of changes)
-    if (change.kind === 'link' && !plans.has(change.plan.target))
-      plans.set(change.plan.target, change.plan);
-  for (const plan of plans.values()) collectChangedNodes(plan, keys);
-  return keys.size;
-}
-function collectSimpleChanges(change: CommandChange, keys: Set<string>): void {
-  if (change.kind === 'status') keys.add(`task:${change.target}`);
-  if (change.kind === 'project') keys.add(`project:${change.before.target}`);
-  if (change.kind === 'project-create') {
-    keys.add(`project:${change.id}`);
-    projectTaskNodes(change.tasks).forEach((_, index) =>
-      keys.add(`project-task:${change.id}:${index}`),
-    );
-  }
-  if (change.kind === 'project-move')
-    for (const target of nodeValues(change.before).keys()) keys.add(`task:${target}`);
-}
-function changeViews(change: CommandChange): CommandSessionSnapshot['trees'] {
-  if (change.kind === 'task') return commandPlanViews(change.plan);
-  if (change.kind === 'project-move') return [{ before: change.before, after: change.before }];
-  return [];
-}
-function changePaths(change: CommandChange): ReadonlyArray<string | undefined> {
-  if ('plan' in change && change.kind !== 'status') {
-    if (change.kind === 'note') return [change.plan.path];
-    return [
-      change.plan.destination?.path,
-      ...commandPlanViews(change.plan).flatMap((v) => [
-        v.before?.source?.path,
-        v.after?.source?.path,
-      ]),
-    ];
-  }
-  if (change.kind === 'project-move') return [change.before.source?.path, change.destination.path];
-  if (change.kind === 'project') return [change.before.path];
-  return [];
-}
-function structuralConflict(structural: CommandChange, other: CommandChange): boolean {
-  if (
-    structural.kind !== 'project-move' &&
-    !(structural.kind === 'task' && structural.plan.kind === 'hierarchy')
-  )
-    return false;
-  const paths = new Set(changePaths(structural));
-  if (changePaths(other).some((path) => path !== undefined && paths.has(path))) return true;
-  return (
-    other.kind === 'status' &&
-    changeViews(structural).some(
-      (view) =>
-        nodeValues(view.before).has(other.target) || nodeValues(view.after).has(other.target),
-    )
-  );
-}
-function requireComposable(change: CommandChange, changes: readonly CommandChange[]): void {
-  if (
-    changes.some(
-      (pending) => structuralConflict(change, pending) || structuralConflict(pending, change),
-    )
-  )
-    throw new CommandFailure('STRUCTURAL_CONFLICT', commandMessage(noteMoveConflictMessage));
-}
-function planFocus(focus: readonly CommandFocus[], change: CommandChange): readonly CommandFocus[] {
-  if (change.kind !== 'task') return focus;
-  const before = new Set(changeViews(change).flatMap((v) => [...nodeValues(v.before).keys()]));
-  const after = new Set(changeViews(change).flatMap((v) => [...nodeValues(v.after).keys()]));
-  return focus.flatMap((entry): CommandFocus[] => {
-    if (entry.kind !== 'task') return [entry];
-    if (after.has(entry.target))
-      return [
-        {
-          kind: 'task',
-          target: entry.target,
-          plan: change.plan.target,
-          expectedPlanRevision: change.plan.revision,
-        },
-      ];
-    if (entry.plan !== change.plan.target) return [entry];
-    return before.has(entry.target) ? [{ kind: 'task', target: entry.target }] : [];
-  });
-}
-function collectChangedNodes(
-  plan: Extract<CommandChange, { kind: 'task' }>['plan'],
-  keys: Set<string>,
-): void {
-  const before = new Map<string, string>(),
-    after = new Map<string, string>();
-  for (const view of commandPlanViews(plan)) {
-    nodeValues(view.before, before);
-    nodeValues(view.after, after);
-  }
-  if (plan.kind === 'hierarchy' && plan.after !== null) keys.add(`task:${plan.after.target}`);
-  for (const target of new Set([...before.keys(), ...after.keys()]))
-    if (before.get(target) !== after.get(target)) keys.add(`task:${target}`);
-}
-function validateChange(change: CommandChange): void {
-  if (
-    change.kind === 'project-create' &&
-    change.tasks !== undefined &&
-    !projectTasksSchema.safeParse(change.tasks).success
-  )
-    throw new CommandFailure(
-      'PROJECT_TASKS',
-      commandMessage('Review the task fields and keep each project draft within 19 task nodes.'),
-    );
-  if (change.kind === 'task' || change.kind === 'cleanup' || change.kind === 'link') {
-    validatePlanOutput(change.plan);
-    if (
-      commandPlanViews(change.plan).some(
-        (view) => view.before?.complete === false || view.after?.complete === false,
-      )
-    )
-      throw new CommandFailure(
-        'INCOMPLETE_PLAN',
-        commandMessage('Read the complete task plan before staging it.'),
-      );
-  }
-}
-function validOperationBudget(total: number, increment: number): boolean {
-  return (
-    Number.isInteger(increment) && increment >= 1 && increment <= 20 && total + increment <= 100
-  );
-}
-function changeKey(c: CommandChange): string {
-  switch (c.kind) {
-    case 'project-create':
-      return c.id;
-    case 'project-move':
-      return `move:${c.before.target}`;
-    case 'project':
-      return `project:${c.before.target}`;
-    case 'status':
-      return `status:${c.target}`;
-    case 'note':
-      return noteChangeKey(c.plan);
-    case 'task':
-      return taskChangeKey(c.plan);
-    case 'link':
-    case 'cleanup':
-      return `${c.kind}:${c.plan.target}`;
-  }
-}
-function noteChangeKey(plan: Extract<CommandChange, { kind: 'note' }>['plan']): string {
-  return `note:${plan.note?.target ?? plan.target}`;
-}
-function taskChangeKey(plan: Extract<CommandChange, { kind: 'task' }>['plan']): string {
-  return plan.kind === 'hierarchy'
-    ? `hierarchy:${plan.target}`
-    : `task:${plan.before?.target ?? plan.target}`;
-}
-function composeChange(previous: CommandChange, next: CommandChange): CommandChange {
-  if (previous.kind === 'note' && next.kind === 'note' && previous.plan.target !== next.plan.target)
-    throw new CommandFailure(
-      'NOTE_REFINEMENT',
-      commandMessage('Refine the current note proposal to retain its pending sections.'),
-    );
-  return composeProjectChange(previous, next);
-}
-function composeProjectChange(previous: CommandChange, next: CommandChange): CommandChange {
-  if (previous.kind !== 'project' || next.kind !== 'project') return next;
-  if (
-    previous.before.revision !== next.before.revision ||
-    previous.before.target !== next.before.target
-  )
-    throw new CommandFailure('REVISION_CONFLICT', commandMessage(pendingProjectConflictMessage));
-  const fields = new Map((previous.fields ?? []).map((field) => [field.fieldId, field]));
-  for (const field of next.fields ?? []) fields.set(field.fieldId, field);
-  return {
-    ...previous,
-    ...next,
-    before: previous.before,
-    ...(previous.fields === undefined && next.fields === undefined
-      ? {}
-      : { fields: [...fields.values()] }),
-  };
-}
-function focusNode(tree: TaskTreeV1 | null, target: string): TaskTreeV1 | undefined {
-  if (tree === null) return undefined;
-  if (tree.target === target) return tree;
-  for (const child of tree.children) {
-    const found = focusNode(child, target);
-    if (found !== undefined) return found;
-  }
-  return undefined;
 }
 function matchesFocusRevision(
   target: Extract<CommandFocus, { kind: 'task' }>,
@@ -899,8 +679,8 @@ export class CommandSession {
         if (change.kind === 'status') return entry.target === change.target;
         return commandPlanViews(change.plan).some(
           (view) =>
-            focusNode(view.after, entry.target) !== undefined ||
-            focusNode(view.before, entry.target) !== undefined,
+            findTaskNode(view.after, entry.target) !== undefined ||
+            findTaskNode(view.before, entry.target) !== undefined,
         );
       }),
     );
@@ -1040,12 +820,12 @@ export class CommandSession {
       if (change.kind !== 'task' && change.kind !== 'cleanup') return [];
       const views = commandPlanViews(change.plan);
       const after = views
-        .map((view) => focusNode(view.after, target.target))
+        .map((view) => findTaskNode(view.after, target.target))
         .find((node) => node !== undefined);
       const node =
         after ??
         views
-          .map((view) => focusNode(view.before, target.target))
+          .map((view) => findTaskNode(view.before, target.target))
           .find((value) => value !== undefined);
       const side = after === undefined ? ('before' as const) : ('after' as const);
       return node === undefined ? [] : [{ plan: change.plan, node, side }];
@@ -1229,7 +1009,8 @@ export class CommandSession {
         changes,
       },
       focus: this.state_abyssPrivate.focus.filter(
-        (entry) => entry.kind !== 'task' || !nodeValues(draft.plan.after).has(entry.target),
+        (entry) =>
+          entry.kind !== 'task' || findTaskNode(draft.plan.after, entry.target) === undefined,
       ),
       trees: changes.flatMap(changeViews),
     });
@@ -1268,10 +1049,7 @@ export class CommandSession {
     );
   }
   private draftStatusMatches_abyssPrivate(plan: ContentPlanV1, input: CommandStatusInput): boolean {
-    return (
-      statusNodes(plan.after).find((node) => node.target === input.target)?.revision ===
-      input.revision
-    );
+    return findTaskNode(plan.after, input.target)?.revision === input.revision;
   }
   private async applyDraftStatus_abyssPrivate(
     current: ContentPlanV1,
@@ -1279,7 +1057,7 @@ export class CommandSession {
     basis: CommandSessionSnapshot,
   ): Promise<boolean> {
     const existing =
-      statusNodes(current.before).some((entry) => entry.target === input.target) ||
+      findTaskNode(current.before, input.target) !== undefined ||
       current.copies?.some((copy) =>
         copy.tasks.some((task) => task.destinationTarget === input.target),
       ) === true;
@@ -1340,40 +1118,9 @@ export class CommandSession {
     preparations: ReadonlyArray<Extract<CommandPreparation, { kind: 'task' }>> = [],
   ): void {
     this.requireStageable_abyssPrivate();
-    validateChange(change);
-    const changes = [...this.state_abyssPrivate.proposal.changes];
-    requireComposable(change, changes);
-    const index = changes.findIndex((c) => changeKey(c) === changeKey(change));
-    if (index < 0) changes.push(change);
-    else changes[index] = composeChange(required(changes[index]), change);
-    const retained = changes
-      .filter((c) => !(c.kind === 'task' && c.plan.before === null && c.plan.after === null))
-      .map((entry) =>
-        entry.kind === 'link' && change.kind === 'task' && entry.plan.target === change.plan.target
-          ? reconcileCommandLink(entry, change.plan, preparations)
-          : entry,
-      );
-    const count = affectedNodes(retained);
-    if (
-      count > 50 ||
-      !validOperationBudget(this.state_abyssPrivate.proposal.operations, operations)
-    )
-      throw new CommandFailure(
-        'BUDGET',
-        commandMessage('This proposal is too large. Save or split it first.'),
-      );
-    this.publish_abyssPrivate({
-      preparations: [...(this.state_abyssPrivate.preparations ?? []), ...preparations],
-      focus: planFocus(this.state_abyssPrivate.focus, change),
-      proposal: {
-        revision: this.state_abyssPrivate.proposal.revision + 1,
-        operations: this.state_abyssPrivate.proposal.operations + operations,
-        changes: retained,
-      },
-      trees: retained.flatMap(changeViews),
-      activeQuestion: null,
-      status: { kind: 'ready', message: commandMessage('Ready for review.') },
-    });
+    this.publish_abyssPrivate(
+      stageChange(this.state_abyssPrivate, change, operations, preparations),
+    );
   }
   private requireStageable_abyssPrivate(): void {
     if (
@@ -1702,8 +1449,8 @@ export class CommandSession {
     for (const change of this.state_abyssPrivate.proposal.changes) {
       if (change.kind !== 'task') continue;
       if ((change.plan.destination?.path ?? change.plan.before?.source?.path) !== path) continue;
-      for (const target of nodeValues(change.plan.after).keys()) draftTargets.add(target);
-      for (const target of nodeValues(change.plan.before).keys()) draftTargets.add(target);
+      treeTargets(change.plan.after, draftTargets);
+      treeTargets(change.plan.before, draftTargets);
     }
     this.publish_abyssPrivate({
       entities: {

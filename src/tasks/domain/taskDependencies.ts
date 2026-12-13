@@ -1,6 +1,7 @@
 import { taskSnapshotWithStatuses } from './cloneTaskSnapshot';
 import {
   sameTaskNodeRef,
+  stableTaskOrder,
   type SubtaskSnapshot,
   type TaskNodeRef,
   type TaskSnapshot,
@@ -92,10 +93,7 @@ export function enumerateTaskNodes(
       visit(root, node.subtasks, nextPath);
     }
   };
-  const roots = [...tasks].sort((a, b) => {
-    const fileOrder = a.source.filePath.localeCompare(b.source.filePath);
-    return fileOrder !== 0 ? fileOrder : a.source.line - b.source.line;
-  });
+  const roots = [...tasks].sort(stableTaskOrder);
   for (const source of roots) {
     const root = taskSnapshotWithStatuses(source, statusForSymbol);
     nodes.push({ root, path: [], target: { type: 'task', ref: root.ref }, node: root });

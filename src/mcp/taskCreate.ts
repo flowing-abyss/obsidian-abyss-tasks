@@ -6,7 +6,7 @@ import type {
   TaskPatchV1,
   TasksApiV1,
 } from '../../api';
-import { validProjectTask } from '../ai/commandProjects';
+import { validProjectTask } from '../apiClient/projects';
 import { checked, fail, type McpContext } from './context';
 import { available, currentProject } from './taskReads';
 import type { CreateInput, TaskChange } from './taskSchemas';

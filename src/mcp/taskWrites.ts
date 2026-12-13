@@ -12,8 +12,9 @@ import type {
   TasksApiV1,
   TaskTreeV1,
 } from '../../api';
-import { canonicalCommandPlan } from '../ai/commandReads';
-import { sameReviewedContent } from '../ai/commandSchemas';
+import { canonicalPlan } from '../apiClient/reads';
+import { sameReviewedContent } from '../apiClient/taskContent';
+import { taskTreeIndex } from '../apiClient/taskTree';
 import { checked, fail, McpFailure, randomKey, type McpContext } from './context';
 import { available, currentTask, readOccurrence } from './taskReads';
 
@@ -268,7 +269,7 @@ export async function prepare(
   input: PrepareTaskContentV1,
 ): Promise<ContentPlanV1> {
   const plan = checked(await available(api.tasks.prepare)(input, { signal: ctx.signal }));
-  return canonicalCommandPlan(api, plan, ctx.signal, {
+  return canonicalPlan(api, plan, ctx.signal, {
     now: Date.now,
     deadline: Date.now() + 5000,
   });
@@ -288,10 +289,6 @@ export async function refresh(
   if (!sameReviewedContent(plan, current)) fail('STALE_REF', 'The prepared task edit changed.');
   return current;
 }
-export function nodes(tree: TaskTreeV1 | null): TaskTreeV1[] {
-  return tree != null ? [tree, ...tree.children.flatMap(nodes)] : [];
-}
-
 function verifiedContent(receipt: TaskContentReceiptV1, plan: ContentPlanV1): void {
   const c = receipt.contentContinuity;
   if (
@@ -329,7 +326,7 @@ async function verifyContent(
   verifiedContent(receipt, plan);
   const map = receipt.contentContinuity.correspondence;
   if (map.state !== 'complete' || map.root === null || plan.after === null) unverified();
-  const after = new Map(nodes(plan.after).map((n) => [n.target, n]));
+  const after = taskTreeIndex(plan.after);
   for (const row of witnesses) {
     const id = row.task?.target ?? plan.after.target;
     const pair = map.tasks.find((t) => t.preparedTarget === id),

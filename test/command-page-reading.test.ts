@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { CommandEvidence } from '../src/ai/CommandEvidence';
 import { CommandPendingOperations } from '../src/ai/CommandPendingOperations';
 import { CommandSession } from '../src/ai/CommandSession';
 import { commandTools, type CommandToolContext } from '../src/ai/commandTools';
@@ -65,6 +66,7 @@ async function setup(researchAuthorized = true, requiresTaskPreparation = false)
     errors: new Set(),
     pendingOperations: new CommandPendingOperations((value) => value),
     feedback: new Map(),
+    evidence: new CommandEvidence(),
     capabilities: new Set(['research']),
     repairExhausted: false,
     repair: () => {},

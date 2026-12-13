@@ -5,7 +5,8 @@ import type {
   TaskDtoV1,
   TaskPatchV1,
 } from '../../api';
-import { preserveAuthoredAnnotations } from '../ai/commandSchemas';
+import { preserveAuthoredAnnotations } from '../apiClient/taskContent';
+import { taskNodes } from '../apiClient/taskTree';
 import { parseSourceReferences } from '../markdown/links';
 import {
   isValidTaskDescription,
@@ -27,7 +28,7 @@ import {
   type CommentRef,
 } from './taskReads';
 import type { TaskChange, UpdateInput } from './taskSchemas';
-import { nodes, type Batch, type Row } from './taskWrites';
+import type { Batch, Row } from './taskWrites';
 
 type Status = StatusCatalogV1['items'][number] & { complete: boolean };
 export interface Edit {
@@ -196,7 +197,8 @@ async function allowedCompletion(
 ): Promise<boolean> {
   if (dto.onCompletion !== 'delete') return true;
   const tree = await readTree(ctx, dto);
-  return nodes(tree).every((node) => completions.has(node.target));
+  for (const node of taskNodes(tree)) if (!completions.has(node.target)) return false;
+  return true;
 }
 
 export async function rootTarget(

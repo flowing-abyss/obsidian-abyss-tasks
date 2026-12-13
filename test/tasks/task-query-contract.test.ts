@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
+import { taskSnapshotWithStatuses } from '../../src/tasks/domain/cloneTaskSnapshot';
 import { StatusCatalog } from '../../src/tasks/domain/StatusCatalog';
+import type { SubtaskSnapshot, TaskSnapshot } from '../../src/tasks/domain/types';
 import { localDate } from '../../src/tasks/domain/validation';
 import { TaskIndex } from '../../src/tasks/infrastructure/TaskIndex';
 import {
   canonicalStatusCatalog,
   createAppWithFiles,
+  expectDefined,
   seedTaskCache,
   useRealMoment,
 } from '../helpers';
@@ -159,6 +162,39 @@ describe('TaskQueryApi contract', () => {
 
     expect(index.list({ tag: '#work' }).map((task) => task.title)).toEqual(['real']);
     index.destroy();
+  });
+
+  it('pairs each occurrence with its detached copy even under identical siblings', async () => {
+    const index = await queryIndex({
+      'owners.md': [
+        '- [ ] Root',
+        '  - [ ] Same',
+        '    - [ ] Child 🔁 every day 📅 2026-07-01',
+        '  - [ ] Same',
+        '    - [ ] Child 🔁 every day 📅 2026-07-01',
+      ].join('\n'),
+    });
+    try {
+      const root = expectDefined(index.list()[0]);
+      const copies = new Map<TaskSnapshot | SubtaskSnapshot, TaskSnapshot | SubtaskSnapshot>();
+      const copy = taskSnapshotWithStatuses(root, undefined, copies);
+      expect(copies.size).toBe(5);
+      const { materialized, recurringSources } = index.forCalendarProjection([
+        localDate('2026-07-01'),
+      ]);
+      expect(materialized).toHaveLength(2);
+      for (const [at, branch] of root.subtasks.entries()) {
+        const original = expectDefined(branch.subtasks[0]);
+        expect(copies.get(original)).toBe(copy.subtasks[at]?.subtasks[0]);
+        expect(copies.get(original)).not.toBe(original);
+        const source = expectDefined(materialized[at]);
+        expect(source.node).toBe(source.root.subtasks[at]?.subtasks[0]);
+        expect(recurringSources[at]?.node).toBe(source.node);
+        expect(source.target.ref).toBe(source.node.ref);
+      }
+    } finally {
+      index.destroy();
+    }
   });
 
   it('returns a distinct calendar union for spans, scheduled/due markers, and repeated dates', async () => {

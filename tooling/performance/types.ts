@@ -132,6 +132,7 @@ export function scenarioIds(
     return [
       'startup.index',
       'content.prepare',
+      'content.review',
       'content.apply',
       'notes.prepare',
       'notes.apply',
@@ -220,6 +221,7 @@ export function completedWorkProblem(sample: Sample): string | undefined {
 }
 function commandFacts(id: string): Sample['facts'] | undefined {
   const population = { roots: 4000, nodes: 6000, exactBytes: true };
+  if (id === 'content.review') return { operations: 1, trees: 1, retainedChildren: 1 };
   if (id === 'content.prepare' || id === 'notes.prepare')
     return { ...population, writes: 0, complete: true };
   if (

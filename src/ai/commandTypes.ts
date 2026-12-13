@@ -13,6 +13,7 @@ import type {
   TaskTreePageV1,
   TaskTreeV1,
 } from '../../api';
+import { ClientFailure } from '../apiClient/failure';
 import { commandDiagnostic } from './commandMessages';
 import type { notePrepareSchema, noteReadRequestSchema, prepareSchema } from './commandSchemas';
 
@@ -270,4 +271,9 @@ export function required<T>(value: T | undefined): T {
   if (value === undefined)
     throw new CommandFailure('UNSUPPORTED', 'This operation is unavailable.');
   return value;
+}
+
+export function rethrowClientFailure(error: unknown): never {
+  if (error instanceof ClientFailure) throw new CommandFailure(error.code, error.message);
+  throw error;
 }

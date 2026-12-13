@@ -1,4 +1,6 @@
+import type { TaskTreeV1 } from '../../api';
 import type { CommandReferenceBook } from './CommandReferenceBook';
+import { record } from './commandReferenceShapes';
 import { CommandFailure } from './commandTypes';
 export interface CommandFact {
   action: 'create' | 'change' | 'find' | 'focus' | 'inspect' | 'research';
@@ -96,6 +98,28 @@ export class CommandEvidence {
       const fact = this.facts_abyssPrivate[index];
       if (fact !== undefined && matches(fact)) this.facts_abyssPrivate.splice(index, 1);
     }
+  }
+  acceptEntity(
+    action: CommandFact['action'],
+    entity: CommandFact['entity'],
+    value: unknown,
+    removal = false,
+  ): void {
+    const node = record(value);
+    if (node === undefined) return;
+    const target = typeof node['target'] === 'string' ? node['target'] : undefined;
+    this.accept({
+      action,
+      entity,
+      removal,
+      ...(target === undefined ? {} : { target }),
+      ...(typeof node['revision'] === 'string' ? { revision: node['revision'] } : {}),
+      complete: node['complete'] !== false && node['truncated'] !== true,
+    });
+  }
+  acceptTree(action: 'inspect' | 'create', tree: TaskTreeV1): void {
+    this.acceptEntity(action, 'task', tree);
+    for (const child of tree.children) this.acceptTree(action, child);
   }
   accept(fact: CommandFact): void {
     if (
