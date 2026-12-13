@@ -187,7 +187,12 @@ export class Batch {
             title: task.title,
             path: task.source.path,
             line: task.source.line + 1,
-            ...(removed === true ? { removed: true } : { ref: this.ctx.task(task) }),
+            ...(removed === true
+              ? { removed: true }
+              : {
+                  ref: this.ctx.task(task),
+                  ...((state === 'changed' || state === 'noop') && { tags: task.tags }),
+                }),
           }
         : {}),
       ...(next !== undefined

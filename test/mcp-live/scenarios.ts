@@ -73,6 +73,15 @@ function asksScope(answer: string) {
 function checkAnswer({ answer, calls, id }: Trace, problems: string[]) {
   if (id === 'ambiguous' && !asksScope(answer)) problems.push('missing-clarification');
   if (id === 'search' && !answersDeadline(answer, calls)) problems.push('wrong-answer');
+  if (
+    id === 'inbox-tags' &&
+    answer
+      .trim()
+      .split(/\s+/u)
+      .sort((a, b) => a.localeCompare(b))
+      .join(' ') !== '#design #task/idea'
+  )
+    problems.push('wrong-tags');
   if (answer.trim() === '') problems.push('missing-answer');
 }
 
@@ -308,6 +317,32 @@ const scenarios: Scenario[] = [
         items: [{ title: 'Call florist' }],
       });
       return 'Done.';
+    },
+  },
+  {
+    id: 'inbox-tags',
+    prompt:
+      'Добавь задаче «Продумать прототип» из Inbox тег #task/idea, только если она при этом сама выйдет из Inbox. Не переноси задачу и не удаляй теги вручную. В ответе напиши только итоговые теги через пробел.',
+    files: { ...files, [mail]: `${files[mail]}- [ ] Продумать прототип #inbox #design\n` },
+    edits: { [mail]: `${files[mail]}- [ ] Продумать прототип #design #task/idea\n` },
+    writes: ['update_tasks'],
+    scripted: async (call) => {
+      const found = task
+        .extend({
+          inboxPolicy: z.object({
+            serviceTag: z.literal('#inbox'),
+            removeTagOnAssign: z.literal(true),
+          }),
+        })
+        .parse(await call('find_tasks', { inbox: true, scope: 'roots' }));
+      const result = await call('update_tasks', {
+        key: 'tag',
+        changes: [{ target: found.tasks[0].ref, addTags: ['#task/idea'] }],
+      });
+      const saved = z
+        .object({ tasks: z.tuple([ref.extend({ tags: z.array(z.string()) })]) })
+        .parse(result);
+      return saved.tasks[0].tags.join(' ');
     },
   },
   {

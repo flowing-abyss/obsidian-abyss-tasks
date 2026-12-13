@@ -50,11 +50,14 @@ export const findTasksInput = z.strictObject({
     )
     .min(1)
     .optional(),
-  fields: z.enum(['title', 'body', 'all']).optional(),
+  fields: z
+    .enum(['title', 'body', 'all'])
+    .describe('Requires query. Selects where to search text (default all). Omit for filters alone.')
+    .optional(),
   matchScope: z
     .enum(['node', 'subtree'])
     .describe(
-      'Use node for bulk updates. Subtree search can return parents through child matches and cannot create a selection.',
+      'Requires query. Use node for bulk updates. Subtree search can return parents through child matches and cannot create a selection.',
     )
     .optional(),
   scope: z.enum(['roots', 'subtasks', 'all']).optional(),
@@ -139,7 +142,11 @@ const change = z.strictObject({
     })
     .optional(),
   shift: z.strictObject({ days: z.int(), fields: z.array(planning).min(1).max(3) }).optional(),
-  addTags: tags.optional(),
+  addTags: tags
+    .describe(
+      'Adds tags. If inboxPolicy.removeTagOnAssign is true, adding a different tag removes the configured Inbox serviceTag even without a move. Use dryRun to preview tags.',
+    )
+    .optional(),
   removeTags: tags.optional(),
   addComment: comment.optional(),
   editComment: z.strictObject({ ref: text, text: comment }).optional(),

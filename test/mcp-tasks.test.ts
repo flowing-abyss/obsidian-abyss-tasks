@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { McpContext } from '../src/mcp/context';
 import { createTasks, findTasks, getTasks, taskItemSchema, updateTasks } from '../src/mcp/tasks';
+import type { TaskBehaviorSettings } from '../src/tasks/application/TaskBehaviorSettings';
 import { expectDefined, useRealMoment } from './helpers';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';
 
@@ -10,13 +11,16 @@ afterEach(() => {
   for (const owner of owners.splice(0)) owner.dispose();
 });
 
-async function setup(content: string | Record<string, string>) {
+async function setup(
+  content: string | Record<string, string>,
+  inbox: TaskBehaviorSettings['inbox'] = { mode: 'both', tag: '#inbox', removeTagOnAssign: true },
+) {
   const h = await publicApiHarness(typeof content === 'string' ? { 'a.md': content } : content, {
     provision: true,
     behaviorSettings: () => ({
       taskPrefix: '#general',
       applyTaskPrefixToSubtasks: false,
-      inbox: { mode: 'both', tag: '#inbox', removeTagOnAssign: true },
+      inbox,
       taskLifecycle: { addCreatedDate: false, addCompletionDate: false },
       recurrence: { newOccurrencePlacement: 'after', removeScheduledDate: false },
     }),
@@ -75,6 +79,46 @@ it('reads exact occurrences, pages and Inbox roots without widening a search', a
   expect(ambiguous.selection).toBeUndefined();
   expect((await findTasks(ctx, { query: 'Other', collect: true })).selection).toBeUndefined();
 });
+
+it('allows fields with a text query and still applies the Inbox filter', async () => {
+  const { ctx } = await setup('- [ ] Sort A #inbox\n- [ ] Sort B #outside\n- [ ] Other #inbox\n');
+  const result = await findTasks(ctx, { inbox: true, query: 'Sort', fields: 'all' });
+  expect(result.tasks).toMatchObject([{ title: 'Sort A' }]);
+  expect(await findTasks(ctx, { path: 'a.md' })).not.toHaveProperty('inboxPolicy');
+});
+
+it.each([
+  { mode: 'tag', removeTagOnAssign: true, tags: ['#keep', '#task/idea'], remaining: 0 },
+  {
+    mode: 'tag',
+    removeTagOnAssign: false,
+    tags: ['#task/inbox', '#keep', '#task/idea'],
+    remaining: 1,
+  },
+  { mode: 'both', removeTagOnAssign: true, tags: ['#keep', '#task/idea'], remaining: 0 },
+  { mode: 'untagged', removeTagOnAssign: false, tags: ['#task/idea'], remaining: 0 },
+] as const)(
+  'reports tags after adding a tag without moving ($mode, auto-remove $removeTagOnAssign)',
+  async ({ mode, removeTagOnAssign, tags, remaining }) => {
+    const original = mode === 'untagged' ? '- [ ] Sort\n' : '- [ ] Sort #task/inbox #keep\n';
+    const { ctx, h } = await setup(original, { mode, tag: '#task/inbox', removeTagOnAssign });
+    const inbox = await findTasks(ctx, { inbox: true, scope: 'roots' });
+    expect(inbox.inboxPolicy).toEqual({
+      mode,
+      removeTagOnAssign,
+      ...(mode !== 'untagged' && { serviceTag: '#task/inbox' }),
+    });
+    const target = expectDefined(inbox.tasks[0]).ref;
+    const request = { key: 'tag', changes: [{ target, addTags: ['#task/idea'] }] };
+    const preview = await updateTasks(ctx, { ...request, dryRun: true });
+    expect(preview['tasks']).toMatchObject([{ tags }]);
+    expect(await h.read('a.md')).toBe(original);
+    const saved = await updateTasks(ctx, request);
+    expect(await h.read('a.md')).toBe(`- [ ] Sort ${tags.join(' ')}\n`);
+    expect((await findTasks(ctx, { inbox: true })).tasks).toHaveLength(remaining);
+    expect(saved['tasks']).toMatchObject([{ state: 'changed', tags }]);
+  },
+);
 
 it('shifts 501 selected occurrences exactly once across a page boundary', async () => {
   const { h, ctx } = await setup(

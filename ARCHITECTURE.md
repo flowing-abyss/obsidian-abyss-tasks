@@ -376,6 +376,10 @@ current project schema and resolves exact task targets before writing. A collect
 pins revisions across pages. Project shifts have an explicit scope. The server verifies identities
 again after editing project frontmatter and before changing any task dates.
 
+Inbox searches expose the provider's current `creationPolicy.inbox` as `inboxPolicy`.
+The task service applies tag rules. MCP previews show the planned tags and successful
+updates return the tags from the retained task snapshots.
+
 All MCP writers share [one FIFO](src/mcp/operations.ts). It orders complete operations across
 connections. A key and argument digest identify a logical write. Only counts and outcome codes
 for the last 64 writes can be replayed from memory. The device keeps up to 256 fingerprints

@@ -260,6 +260,33 @@ it('checks project task selection, even on an allowed shift', () => {
   expect(move('s')).toBe(true);
 });
 
+it('allows just the requested Inbox tag addition and checks the reported tags', () => {
+  const scope = guard('inbox-tags');
+  scope.observe(
+    {},
+    {
+      tasks: [
+        {
+          ref: 'i',
+          title: 'Продумать прототип',
+          path: 'tasks/active.md',
+          tags: ['#inbox', '#design'],
+        },
+      ],
+    },
+  );
+  const edit = (extra: Record<string, unknown>) =>
+    scope.admit('update_tasks', { changes: [{ target: 'i', addTags: ['#task/idea'], ...extra }] });
+  expect(edit({})).toBe(true);
+  expect(edit({ removeTags: ['#inbox'] })).toBe(false);
+  expect(edit({ moveToProject: 'p' })).toBe(false);
+  expect(edit({ addTags: ['#other'] })).toBe(false);
+  const report = (answer: string) => assess({ ...base, id: 'inbox-tags', inbox: [], answer });
+  expect(report('#task/idea #design').passed).toBe(true);
+  expect(report('#task/idea').passed).toBe(false);
+  expect(report('#inbox #design #task/idea').passed).toBe(false);
+});
+
 it('permits adding a requested tag after a move but blocks other fields or tags', () => {
   const scope = guard('inbox-routing');
   const item = {

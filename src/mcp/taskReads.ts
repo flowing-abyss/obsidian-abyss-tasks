@@ -3,6 +3,7 @@ import type {
   ListTasksV1,
   ObservationV1,
   ProjectSummaryV1,
+  TaskCreationPolicyV1,
   TaskDtoV1,
   TaskPageV1,
   TasksApiV1,
@@ -246,6 +247,7 @@ export async function projectTasks(
 type Compact = Record<string, unknown> & { ref: string; title: string; parent?: string };
 type Found = Record<string, unknown> & {
   tasks: Compact[];
+  inboxPolicy?: TaskCreationPolicyV1['inbox'];
   count: number;
   cursor?: string;
   selection?: string;
@@ -275,18 +277,23 @@ function validateSearch(input: FindInput, resume?: ScanCursor): void {
     if (mismatch) fail('STALE_CURSOR', 'Use cursor alone to continue the search.');
     return;
   }
-  const { path, folder, project, line, query, authoredId, fields, matchScope } = input;
+  const { path, folder, project, line } = input;
   if (
     [path, folder, project].filter((v) => v !== undefined).length > 1 ||
     (line !== undefined && path === undefined)
   )
     fail('INVALID_ARGUMENT', 'Use one location and specify an exact path with a line.');
-  if (
-    query !== undefined
-      ? [authoredId, line].some((v) => v !== undefined)
-      : [fields, matchScope].some((v) => v !== undefined)
-  )
-    fail('INVALID_ARGUMENT', 'Use exact filters or a text query with its search options.');
+  validateTextSearch(input);
+}
+function validateTextSearch({ query, fields, matchScope, authoredId, line }: FindInput): void {
+  if (query === undefined && (fields !== undefined || matchScope !== undefined))
+    fail(
+      'INVALID_ARGUMENT',
+      'fields and matchScope require query. Omit both to filter without a text search.',
+      { requires: 'query' },
+    );
+  if (query !== undefined && (authoredId !== undefined || line !== undefined))
+    fail('INVALID_ARGUMENT', 'Omit query when looking up a task by authoredId or line.');
 }
 function collect(input: FindInput): boolean {
   const { path, folder, project, inbox, statuses, tagsAll, dates, scope, authoredId, line } = input;
@@ -347,6 +354,11 @@ function retainSelection(
   filters.set(matches, input);
   return { selection: ctx.selection(matches) };
 }
+async function inboxRules(ctx: McpContext, input: FindInput): Promise<Pick<Found, 'inboxPolicy'>> {
+  if (input.inbox !== true || ctx.api.tasks.creationPolicy === undefined) return {};
+  const policy = checked(await ctx.api.tasks.creationPolicy({ signal: ctx.signal }));
+  return { inboxPolicy: policy.inbox };
+}
 export async function findTasks(ctx: McpContext, request: FindInput): Promise<Found> {
   const resume =
     request.cursor !== undefined ? ctx.load<ScanCursor>(request.cursor, 'tf') : undefined;
@@ -364,6 +376,7 @@ export async function findTasks(ctx: McpContext, request: FindInput): Promise<Fo
     .slice(0, 10);
   return {
     tasks,
+    ...(await inboxRules(ctx, input)),
     count: matches.length,
     complete,
     selectionComplete: collected,

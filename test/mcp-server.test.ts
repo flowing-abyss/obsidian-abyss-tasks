@@ -52,6 +52,13 @@ it('discovers the seven tools and skill over HTTP and uses the public API throug
     expect(skill.contents[0]).toMatchObject({
       text: expect.stringContaining('schemaOnly') as unknown,
     });
+    for (const option of [{ fields: 'all' }, { matchScope: 'node' }]) {
+      const error = await a.callTool({ name: 'find_tasks', arguments: { inbox: true, ...option } });
+      expect(error).toMatchObject({
+        isError: true,
+        structuredContent: { code: 'INVALID_ARGUMENT', requires: 'query' },
+      });
+    }
     const result = await b.callTool({ name: 'find_tasks', arguments: { path: 'Tasks.md' } });
     expect(result.structuredContent).toMatchObject({
       tasks: [{ title: expect.stringContaining('Read') as unknown }],

@@ -102,6 +102,10 @@ const route = z.strictObject({
   addTags: z.array(z.string()).optional(),
   removeTags: z.array(z.enum(['inbox', '#inbox'])).optional(),
 });
+const tagOnly = z.strictObject({
+  target,
+  addTags: z.tuple([z.enum(['#task/idea', 'task/idea'])]),
+});
 const destinations = new Map([
   ['Draw Atlas coastlines', { path: 'projects/Atlas.md', tags: ['cartography'] }],
   ['Нарисовать логотип', { path: 'projects/Фирменный стиль.md', tags: ['design', 'branding'] }],
@@ -130,6 +134,8 @@ export function taskChange(
     case 'bulk-dates':
     case 'project-shift':
       return dateChange(id === 'bulk-dates', title, value);
+    case 'inbox-tags':
+      return title === 'Продумать прототип' && tagOnly.safeParse(value).success;
     case 'inbox-routing':
     case 'inbox-triage':
       return routing(title, value, projects);

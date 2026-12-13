@@ -48,6 +48,7 @@ show whether a client would discover it on its own.
 | `ambiguous`      | Ask whether to include tasks before any write.                                                                   |
 | `project-shift`  | Move project boundaries and dated tasks together, including the subtask.                                         |
 | `inbox-capture`  | Capture one Inbox task under the configured policy.                                                              |
+| `inbox-tags`     | Add a tag without moving the task, let the Inbox rule remove its tag and report the two remaining tags.          |
 | `inbox-routing`  | Move a root and its child to Atlas and replace the Inbox tag.                                                    |
 | `inbox-triage`   | Route two Russian Inbox items to active projects, reuse the relevant tags and leave the completed project alone. |
 

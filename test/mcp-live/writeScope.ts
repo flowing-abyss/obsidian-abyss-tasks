@@ -32,6 +32,7 @@ export class WriteScope {
       case 'completion':
       case 'update':
         return item.title === 'Check map' || item.title === 'Review map';
+      case 'inbox-tags':
       case 'inbox-routing':
       case 'inbox-triage':
         return (
