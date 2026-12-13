@@ -76,6 +76,20 @@ it('rotates a local credential without leaking it to settings, restores auth on 
     app.secretStorage.setSecret('abyss-tasks-mcp-token', '');
     await expect(create().start()).rejects.toThrow();
     await expect(globalThis.fetch(url)).rejects.toThrow();
+    await preferences.saveDesktopMcp({ enabled: false, port, authorization: true });
+    const synced = create();
+    try {
+      await synced.start();
+      await synced.configure({ ...synced.settings, enabled: true });
+      expect(synced.token()).toHaveLength(64);
+      expect((await globalThis.fetch(url)).status).toBe(401);
+      const issued = synced.token();
+      await synced.configure({ ...synced.settings, enabled: false });
+      await synced.configure({ ...synced.settings, enabled: true });
+      expect(synced.token()).toBe(issued);
+    } finally {
+      await synced.close();
+    }
   } finally {
     await first.close();
     plugin.onunload();
@@ -106,6 +120,7 @@ it('migrates disabled legacy preferences once and prefers the synced desktop rec
     local.set('abyss-tasks-mcp', { ...legacy, port: 35282, enabled: true, authorization: false });
     await second.start();
     expect(second.settings).toEqual(legacy);
+    expect(local.get('abyss-tasks-mcp')).toBeNull();
     expect(save).toHaveBeenCalledTimes(2);
   } finally {
     await first.close();

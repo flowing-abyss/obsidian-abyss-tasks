@@ -279,9 +279,10 @@ authorization, local processes can read and change tasks and projects.
 
 The [settings coordinator](src/settings/persistence.ts) stores [listener preferences](src/settings/mcpPreferences.ts)
 under `mcp.desktop` in `state.json`. These include `enabled`, `port` and the `authorization`
-flag. Desktop imports legacy vault-local preferences only when that record is absent.
-Mobile preserves it without hosting the server or showing its controls. Bearer tokens stay
-in device SecretStorage. A missing required token keeps the server off until regeneration.
+flag. Desktop imports legacy local settings only if this record is absent. View saves
+preserve the current on-disk policy. MCP saves keep synced views and reject stale edits.
+Mobile preserves the policy without hosting the server or showing its controls. Tokens stay
+in device SecretStorage. Explicit enable can issue a missing token. Automatic startup cannot.
 
 The [MCP adapter](src/mcp/server.ts) attaches the task skill and tools to a fresh server per request.
 A shared v1 client owns references and has the same static template limits as external plugins.
@@ -291,9 +292,9 @@ metadata changes. The task service supplies and applies Inbox policy.
 [Tools and workflows](MCP.md) · [Evaluation](MCP_EVALUATION.md)
 
 All MCP clients in a vault share [one FIFO write queue](src/mcp/operations.ts). Each job covers
-an entire operation. A key and argument digest identify a write. Device-local fingerprints outlive the in-memory results. After reload or
-an uncertain outcome, reconcile against current state before retrying. Earlier stages of
-a partial operation may have committed.
+an entire operation. A key and argument digest identify a write. Device-local fingerprints
+outlive the in-memory results. After reload or an uncertain outcome, check current state
+before retrying. Earlier stages of a partial operation may have committed.
 
 [Port recovery](src/mcp/port.ts) retries listener failures on the same address with bounded
 backoff. It preserves authorization, references and the queue without replaying requests.

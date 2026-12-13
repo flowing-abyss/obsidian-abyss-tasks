@@ -260,6 +260,66 @@ it('checks project task selection, even on an allowed shift', () => {
   expect(move('s')).toBe(true);
 });
 
+it('allows a date shift for a child returned by get_tasks within the requested project', () => {
+  const scope = guard('project-shift');
+  const path = 'projects/Atlas.md';
+  const other = 'projects/Studio.md';
+  const child = { ref: 'legend', title: 'Legend', path };
+  scope.observe(
+    { refs: ['t', 'other'], include: ['children'] },
+    {
+      tasks: [
+        { ref: 't', title: 'Check map', path, children: [child] },
+        {
+          ref: 'other',
+          title: 'Check map',
+          path: other,
+          children: [{ ...child, ref: 'outside', path: other }],
+        },
+      ],
+    },
+  );
+  const shift = (target: string) =>
+    scope.admit('update_tasks', {
+      changes: [{ target, shift: { days: 7, fields: ['scheduled'] } }],
+    });
+  expect(shift('legend')).toBe(true);
+  expect(shift('outside')).toBe(false);
+  expect(
+    scope.admit('update_tasks', { changes: [{ target: 'legend', set: { due: '2027-01-06' } }] }),
+  ).toBe(false);
+});
+
+it('keeps the deadline-only restriction on nested subtasks', () => {
+  const scope = guard('bulk-dates');
+  const parent = { ref: 't', path: 'projects/Atlas.md', title: 'Check map' };
+  const nested = { ...parent, ref: 'nested', title: 'Map 1' };
+  const child = { ...parent, ref: 'child', title: 'Legend', children: [nested] };
+  scope.observe(
+    { refs: ['t'], include: ['children'] },
+    { tasks: [{ ...parent, children: [child] }] },
+  );
+  const shift = (field: string) =>
+    scope.admit('update_tasks', {
+      changes: [{ target: 'nested', shift: { days: 7, fields: [field] } }],
+    });
+  expect(shift('due')).toBe(true);
+  expect(shift('scheduled')).toBe(false);
+});
+
+it('does not extend parent-only completion to a child with the same title', () => {
+  const scope = guard('completion');
+  const parent = { ref: 't', path: 'projects/Atlas.md', title: 'Check map' };
+  scope.observe(
+    { refs: ['t'], include: ['children'] },
+    { tasks: [{ ...parent, children: [{ ...parent, ref: 'child' }] }] },
+  );
+  const complete = (target: string) =>
+    scope.admit('update_tasks', { changes: [{ target, set: { status: 'done' } }] });
+  expect(complete('t')).toBe(true);
+  expect(complete('child')).toBe(false);
+});
+
 it('allows just the requested Inbox tag addition and checks the reported tags', () => {
   const scope = guard('inbox-tags');
   scope.observe(

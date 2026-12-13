@@ -226,9 +226,23 @@ function addStatus(edit: Edit, status: Status | undefined, dto: TaskDtoV1): void
     onCompletion: dto.onCompletion,
   };
 }
-async function addMove(batch: Batch, work: Work, edit: Edit, ref: string): Promise<void> {
+function checkRecurringMove(dto: TaskDtoV1, edit: Edit, set: TaskChange['set']): void {
+  const recurrence = set?.recurrence === undefined ? dto.recurrence : set.recurrence;
+  if (
+    edit.status?.status === 'done' &&
+    dto.status !== 'done' &&
+    recurrence != null &&
+    parseRecurrenceRule(recurrence).type === 'valid'
+  )
+    fail(
+      'RECURRING_MOVE',
+      'Completing before moving leaves the next occurrence in the original note. To keep the series together, move first and complete the returned task ref in a separate call.',
+    );
+}
+async function addMove(batch: Batch, work: Work, edit: Edit, change: TaskChange): Promise<void> {
   const { ctx } = batch;
   const dto = available(edit.row.task);
+  const ref = available(change.moveToProject);
   const project = ctx.getProject(ref);
   if (
     dto.parentTarget !== undefined ||
@@ -236,6 +250,7 @@ async function addMove(batch: Batch, work: Work, edit: Edit, ref: string): Promi
     (edit.status?.status === 'done' && dto.onCompletion === 'delete')
   )
     fail('INVALID_MOVE', 'Move a retained root task to a different project.');
+  checkRecurringMove(dto, edit, change.set);
   edit.move = project.target;
   edit.row.preview = { ...edit.row.preview, moveToProject: ref };
   work.projects.set(project.target, await currentProject(ctx.api, project));
@@ -263,7 +278,7 @@ async function actionable(
 ): Promise<boolean> {
   const { row } = edit;
   if (await blocked(batch, work, edit, change)) return false;
-  if (change.moveToProject !== undefined) await addMove(batch, work, edit, change.moveToProject);
+  if (change.moveToProject !== undefined) await addMove(batch, work, edit, change);
   if (edit.status !== undefined || edit.move !== undefined || edit.operations.length > 0)
     return true;
   row.state = change.shift !== undefined ? 'skipped' : 'noop';
@@ -273,6 +288,23 @@ async function actionable(
 
 function source(group: Edit[]): TaskDtoV1['source'] {
   return available(group[0]?.row.task).source;
+}
+function checkDescendantMove(
+  ctx: McpContext,
+  dto: TaskDtoV1,
+  root: string,
+  project?: string,
+): void {
+  // The move receipt identifies the new root only. Even an unchanged child loses its ref.
+  if (
+    root !== dto.target &&
+    project !== undefined &&
+    ctx.getProject(project).path !== dto.source.path
+  )
+    fail(
+      'MOVE_WITH_DESCENDANTS',
+      'Move the root first. Use get_tasks with children on its new ref, then edit the subtasks with their new refs.',
+    );
 }
 export async function changesFor(batch: Batch, input: UpdateInput): Promise<Work> {
   const ctx = batch.ctx;
@@ -295,9 +327,10 @@ export async function changesFor(batch: Batch, input: UpdateInput): Promise<Work
     await currentTask(ctx.api, dto);
     const edit = content(ctx, dto, change, batch.add(dto));
     addStatus(edit, status, dto);
-    if (!(await actionable(batch, work, edit, change))) continue;
     const root = await rootTarget(ctx, dto, parents);
     parents.set(dto.target, root);
+    checkDescendantMove(ctx, dto, root, targets.get(root)?.change.moveToProject);
+    if (!(await actionable(batch, work, edit, change))) continue;
     const group = groups.get(root) ?? [];
     group.push(edit);
     groups.set(root, group);

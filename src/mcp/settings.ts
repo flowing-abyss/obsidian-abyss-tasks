@@ -92,17 +92,24 @@ export class McpService {
         throw new Error('Invalid local MCP preferences. Check the MCP settings.');
       this.settings = parsed.data;
       await this.configure(this.settings);
-      if (!this.disposed) this.retireLegacy();
       return;
     }
     this.settings = stored;
+    if (this.app.loadLocalStorage(legacyKey) != null) this.retireLegacy();
     if (stored.enabled) await this.configure(stored);
   }
-  private readToken(): string {
+  private readToken(): string | undefined {
     const token = this.app.secretStorage.getSecret(secretKey);
-    if (token === null || !/^[a-f0-9]{64}$/u.test(token))
-      throw new Error('MCP token missing. Regenerate it to reconnect.');
-    return token;
+    return token !== null && /^[a-f0-9]{64}$/u.test(token) ? token : undefined;
+  }
+  private credentialFor(rotate: boolean): string {
+    if (rotate) return this.issue();
+    const saved = this.readToken();
+    if (saved !== undefined) return saved;
+    // Enabling a previously disabled, synced policy is an explicit local opt-in.
+    // Automatic startup must never replace a missing credential.
+    if (!this.settings.enabled) return this.issue();
+    throw new Error('MCP token missing. Regenerate it to reconnect.');
   }
   token(): string {
     if (!this.settings.authorization || this.credential === undefined)
@@ -180,7 +187,7 @@ export class McpService {
   private async prepareActivation(next: Config, rotate: boolean): Promise<string | undefined> {
     if (this.disposed) return undefined;
     let credential: string | undefined;
-    if (next.enabled && next.authorization) credential = rotate ? this.issue() : this.readToken();
+    if (next.enabled && next.authorization) credential = this.credentialFor(rotate);
     const { preferences } = this.options;
     const saved = preferences.readDesktopMcp();
     if (
@@ -189,6 +196,7 @@ export class McpService {
       saved.authorization !== next.authorization
     )
       await preferences.saveDesktopMcp(next);
+    if (saved === undefined && this.app.loadLocalStorage(legacyKey) != null) this.retireLegacy();
     return credential;
   }
   private async replace(listener: McpPort | undefined, fresh: Handler | undefined): Promise<void> {

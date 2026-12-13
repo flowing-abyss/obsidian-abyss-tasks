@@ -1429,6 +1429,47 @@ describe('portable desktop MCP preferences', () => {
   const enabled = { enabled: true, port: 27124, authorization: true };
   const disabled = { enabled: false, port: 29000, authorization: false };
 
+  it('keeps a synced desktop policy on a phone view save and rejects stale policy edits', async () => {
+    const port = memoryPort(markedStatic(), {
+      ...stateEnvelope(),
+      mcp: { desktop: { ...enabled, authorization: false }, extra: 2 },
+    });
+    const phone = new SettingsPersistenceCoordinator(port);
+    const desktop = new SettingsPersistenceCoordinator(port);
+    const { settings } = await phone.loadSettings(DEFAULT_SETTINGS);
+    await desktop.loadSettings(DEFAULT_SETTINGS);
+    await desktop.saveDesktopMcp(disabled);
+    settings.sectionCollapse.tags = true;
+    await phone.saveViewState(settings);
+    expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+      mcp: { desktop: disabled, extra: 2 },
+      views: { sectionCollapse: { tags: true } },
+    });
+    await expect(phone.saveDesktopMcp({ ...enabled, port: 31111 })).rejects.toThrow(/reload/iu);
+    await desktop.saveDesktopMcp(enabled);
+    expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+      mcp: { desktop: enabled },
+      views: { sectionCollapse: { tags: true } },
+    });
+  });
+
+  it('honors deletion of synced preferences and stops on a newly incompatible envelope', async () => {
+    const port = memoryPort(markedStatic(), { ...stateEnvelope(), mcp: { desktop: enabled } });
+    const local = new SettingsPersistenceCoordinator(port);
+    const { settings } = await local.loadSettings(DEFAULT_SETTINGS);
+    port.stateText = JSON.stringify({ ...stateEnvelope(), remote: 3 });
+    settings.sectionCollapse.tags = true;
+    await local.saveViewState(settings);
+    expect(JSON.parse(expectDefined(port.stateText))).not.toHaveProperty('mcp');
+    expect(JSON.parse(expectDefined(port.stateText))).toHaveProperty('remote', 3);
+    const newer = JSON.stringify({ schemaVersion: 99, views: {} });
+    port.stateText = newer;
+    settings.sectionCollapse.tags = false;
+    await expect(local.saveViewState(settings)).rejects.toThrow();
+    await expect(local.saveDesktopMcp(disabled)).rejects.toThrow();
+    expect(port.stateText).toBe(newer);
+  });
+
   it('keeps preferences in state.json and preserves other platforms, extensions and views', async () => {
     const stored = {
       ...stateEnvelope({ futureView: { keep: true } }),
@@ -1502,7 +1543,10 @@ describe('portable desktop MCP preferences', () => {
       const coordinator = new SettingsPersistenceCoordinator(port);
       const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
       if (mode === 'write') vi.mocked(port.state.write).mockRejectedValueOnce(new Error('disk'));
-      if (mode === 'verify') vi.mocked(port.state.read).mockResolvedValueOnce('unexpected');
+      if (mode === 'verify')
+        vi.mocked(port.state.read)
+          .mockResolvedValueOnce(expectDefined(port.stateText))
+          .mockResolvedValueOnce('unexpected');
       const saving = coordinator.saveDesktopMcp(enabled);
       settings.sectionCollapse.pinned = true;
       const view = coordinator.saveViewState(settings);
@@ -1538,7 +1582,9 @@ describe('portable desktop MCP preferences', () => {
     const port = memoryPort(markedStatic(), { ...stateEnvelope(), mcp: { desktop: disabled } });
     const coordinator = new SettingsPersistenceCoordinator(port);
     const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
-    vi.mocked(port.state.read).mockRejectedValueOnce(new Error('readback unavailable'));
+    vi.mocked(port.state.read)
+      .mockResolvedValueOnce(expectDefined(port.stateText))
+      .mockRejectedValueOnce(new Error('readback unavailable'));
     const saving = coordinator.saveDesktopMcp(enabled);
     const sameView = coordinator.saveViewState(settings);
     await expect(saving).rejects.toThrow('readback unavailable');
@@ -1646,9 +1692,9 @@ describe('SettingsPersistenceCoordinator write queue', () => {
     const first = coordinator.saveViewState(settings);
     settings.projects.table.groupBy = 'end';
     const second = coordinator.saveViewState(settings);
-    await Promise.resolve();
-
-    expect(written).toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(written).toHaveLength(1);
+    });
     releaseFirst?.();
     await Promise.all([first, second]);
     expect(
@@ -2368,6 +2414,7 @@ describe('saved filter compatibility', () => {
       if (failure === 'verify')
         port.state.read = vi
           .fn()
+          .mockImplementationOnce(read)
           .mockImplementationOnce(read)
           .mockResolvedValueOnce('mismatch')
           .mockImplementation(read);

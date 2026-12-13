@@ -5,6 +5,116 @@ import { expectDefined, useRealMoment } from './helpers';
 import { mcpHarness } from './support/mcpHarness';
 
 useRealMoment();
+it('preserves the same-note move error even when the child is listed first', async () => {
+  const path = 'projects/Atlas.md';
+  const original = '- [ ] Sort\n  - [ ] Child\n';
+  const { ctx, app, plugin } = await mcpHarness({ [path]: original });
+  try {
+    const project = ctx.project(
+      expectDefined(checked(await expectDefined(ctx.api.projects).list()).items[0]),
+    );
+    const [root, child] = (await findTasks(ctx, { path })).tasks;
+    const changes = [
+      { target: expectDefined(child).ref, addTags: ['work'] },
+      { target: expectDefined(root).ref, moveToProject: project },
+    ];
+    await expect(updateTasks(ctx, { key: 'same', changes })).rejects.toMatchObject({
+      code: 'INVALID_MOVE',
+    });
+    expect(await app.vault.adapter.read(path)).toBe(original);
+  } finally {
+    plugin.onunload();
+  }
+});
+
+it.each([true, false])(
+  'rejects a project move with a separate descendant edit before touching any note (dryRun %s)',
+  async (dryRun) => {
+    const path = 'projects/Atlas.md';
+    const original = '- [ ] Sort\n  - [ ] Child\n    - [ ] Nested\n- [ ] Other\n';
+    const { ctx, app, plugin } = await mcpHarness({ [path]: '', 'source.md': original });
+    try {
+      const project = ctx.project(
+        expectDefined(checked(await expectDefined(ctx.api.projects).list()).items[0]),
+      );
+      const [root, , nested, other] = (await findTasks(ctx, { path: 'source.md' })).tasks;
+      const move = { target: expectDefined(root).ref, moveToProject: project };
+      const edit = { target: expectDefined(nested).ref, addTags: ['work'] };
+      const changes = [
+        { target: expectDefined(other).ref, addComment: 'Independent' },
+        ...(dryRun ? [move, edit] : [edit, move]),
+      ];
+      await expect(updateTasks(ctx, { key: 'mixed', changes, dryRun })).rejects.toMatchObject({
+        code: 'MOVE_WITH_DESCENDANTS',
+        message: expect.stringContaining('get_tasks') as unknown,
+      });
+      expect(await app.vault.adapter.read('source.md')).toBe(original);
+      expect(await app.vault.adapter.read(path)).toBe('');
+    } finally {
+      plugin.onunload();
+    }
+  },
+);
+
+it.each([
+  { rule: ' 🔁 every day', set: { status: 'done' as const } },
+  { rule: '', set: { statusSymbol: 'x', recurrence: 'every day' } },
+])(
+  'does not split a recurring task between notes on completion with $set',
+  async ({ rule, set }) => {
+    const path = 'projects/Atlas.md';
+    const original = `- [ ] Repeat${rule} 📅 2026-12-30\n`;
+    const { ctx, app, plugin } = await mcpHarness({ [path]: '', 'source.md': original });
+    try {
+      const moveToProject = ctx.project(
+        expectDefined(checked(await expectDefined(ctx.api.projects).list()).items[0]),
+      );
+      const target = expectDefined((await findTasks(ctx, { path: 'source.md' })).tasks[0]).ref;
+      const changes = [{ target, set, moveToProject }];
+      for (const dryRun of [true, false]) {
+        await expect(updateTasks(ctx, { key: 'split', changes, dryRun })).rejects.toMatchObject({
+          code: 'RECURRING_MOVE',
+          message: expect.stringContaining('next occurrence') as unknown,
+        });
+        expect(await app.vault.adapter.read('source.md')).toBe(original);
+        expect(await app.vault.adapter.read(path)).toBe('');
+      }
+    } finally {
+      plugin.onunload();
+    }
+  },
+);
+
+it.each([
+  { set: { status: 'in-progress' as const }, expected: '- [/] Repeat 🔁 every day 📅 2026-12-30' },
+  { set: { status: 'done' as const, recurrence: null }, expected: '- [x] Repeat 📅 2026-12-30' },
+])(
+  'allows an independent child edit and a move without a new occurrence ($set)',
+  async ({ set, expected }) => {
+    const path = 'projects/Atlas.md';
+    const original = '- [ ] Repeat 🔁 every day 📅 2026-12-30\n- [ ] Other\n  - [ ] Child\n';
+    const { ctx, app, plugin } = await mcpHarness({ [path]: '', 'source.md': original });
+    try {
+      const moveToProject = ctx.project(
+        expectDefined(checked(await expectDefined(ctx.api.projects).list()).items[0]),
+      );
+      const [root, , child] = (await findTasks(ctx, { path: 'source.md' })).tasks;
+      const changes = [
+        { target: expectDefined(root).ref, set, moveToProject },
+        { target: expectDefined(child).ref, addTags: ['work'] },
+      ];
+      expect(await updateTasks(ctx, { key: 'independent', changes })).toMatchObject({
+        outcome: 'changed',
+        changed: 2,
+      });
+      expect(await app.vault.adapter.read('source.md')).toBe('- [ ] Other\n  - [ ] Child #work\n');
+      expect(await app.vault.adapter.read(path)).toContain(expected);
+    } finally {
+      plugin.onunload();
+    }
+  },
+);
+
 it('adds tasks to an exact project in order and moves an Inbox root with its tagged subtree', async () => {
   const path = 'projects/Atlas.md';
   const { ctx, app, plugin } = await mcpHarness({

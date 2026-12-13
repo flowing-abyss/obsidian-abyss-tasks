@@ -775,7 +775,7 @@ function isRecognizedViewSchema(version: unknown): boolean {
   return version === 1 || version === 2 || version === SAVED_VIEW_STATE_SCHEMA_VERSION;
 }
 
-function parseState(text: string, defaults: CalendarSettings): LoadedState {
+function parseEnvelope(text: string): Record<string, unknown> & { views: Record<string, unknown> } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
@@ -791,8 +791,21 @@ function parseState(text: string, defaults: CalendarSettings): LoadedState {
     throw new Error('Saved view state schema is missing or invalid.');
   }
   if (!isRecord(parsed['views'])) throw new Error('Saved view state views are missing or invalid.');
-  const decoded = decodeViews(parsed['views'], defaults);
-  return { envelope: parsed, decoded };
+  return { ...parsed, views: parsed['views'] };
+}
+
+function parseState(text: string, defaults: CalendarSettings): LoadedState {
+  const envelope = parseEnvelope(text);
+  return { envelope, decoded: decodeViews(envelope.views, defaults) };
+}
+
+function desktopPreferences(mcp: unknown): McpPreferences | undefined {
+  if (mcp === undefined) return undefined;
+  if (!isRecord(mcp)) throw new Error('Invalid MCP preferences in state.json.');
+  if (!hasOwn(mcp, 'desktop')) return undefined;
+  const parsed = mcpPreferencesSchema.safeParse(mcp['desktop']);
+  if (!parsed.success) throw new Error('Invalid desktop MCP preferences in state.json.');
+  return parsed.data;
 }
 
 function staticRecord(value: unknown): Record<string, unknown> {
@@ -882,19 +895,40 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
     const upgradeStatic =
       this.guardedLegacyStatic === undefined ? undefined : createStaticDocument(settings);
     return this.enqueue(async () => {
-      // Earlier writes may have confirmed new desktop preferences while this view waited.
-      const mcp = this.rawStateEnvelope?.['mcp'];
-      if (mcp !== undefined) payload['mcp'] = mcp;
-      await this.writeState(
-        serialize(payload),
-        upgradeStatic === undefined ? undefined : 'saved view state upgrade',
-      );
+      await this.writeViews(payload, upgradeStatic !== undefined);
       if (upgradeStatic !== undefined) {
         await this.port.saveStatic(upgradeStatic);
         this.lastStaticSerialized = serialize(upgradeStatic);
         this.guardedLegacyStatic = undefined;
       }
     });
+  }
+
+  private async currentState(): Promise<string | undefined> {
+    const { state } = this.port;
+    if (this.lastStateSerialized === undefined && !(await state.exists(state.path)))
+      return undefined;
+    const text = await state.read(state.path);
+    if (text !== this.lastStateSerialized) this.stateWriteUnconfirmed = true;
+    return text;
+  }
+
+  private async writeViews(payload: Record<string, unknown>, upgrade: boolean): Promise<void> {
+    let serialized = serialize(payload);
+    if (!this.stateWriteUnconfirmed && serialized === this.lastStateSerialized) return;
+    const current = await this.currentState();
+    // Sync and previous queued MCP jobs may have replaced the policy. Only the
+    // view fields belong to this save. Don't revive a removed desktop record.
+    if (current !== undefined) {
+      const envelope = parseEnvelope(current);
+      serialized = serialize({
+        ...envelope,
+        schemaVersion: payload['schemaVersion'],
+        views: payload['views'],
+        recovery: payload['recovery'] ?? envelope['recovery'],
+      });
+    }
+    await this.writeState(serialized, upgrade ? 'saved view state upgrade' : undefined);
   }
 
   private async writeState(serialized: string, verify?: string): Promise<void> {
@@ -911,13 +945,7 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
 
   readDesktopMcp(): McpPreferences | undefined {
     if (this.stateWritesSuspended) throw new ViewStateWritesSuspendedError();
-    const mcp = this.rawStateEnvelope?.['mcp'];
-    if (mcp === undefined) return undefined;
-    if (!isRecord(mcp)) throw new Error('Invalid MCP preferences in state.json.');
-    if (!hasOwn(mcp, 'desktop')) return undefined;
-    const parsed = mcpPreferencesSchema.safeParse(mcp['desktop']);
-    if (!parsed.success) throw new Error('Invalid desktop MCP preferences in state.json.');
-    return parsed.data;
+    return desktopPreferences(this.rawStateEnvelope?.['mcp']);
   }
 
   async saveDesktopMcp(value: McpPreferences): Promise<void> {
@@ -927,9 +955,16 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
       // A view change may be staged, failed or awaiting a schema upgrade. Patch only the
       // last committed document, preserving its schema, extensions and recovery data.
       const previous =
-        this.lastStateSerialized ??
+        (await this.currentState()) ??
         serialize({ schemaVersion: SAVED_VIEW_STATE_SCHEMA_VERSION, views: {} });
-      const envelope = JSON.parse(previous) as Record<string, unknown>;
+      const envelope = parseEnvelope(previous);
+      if (
+        JSON.stringify(desktopPreferences(envelope['mcp'])) !==
+        JSON.stringify(this.readDesktopMcp())
+      )
+        throw new Error(
+          'MCP settings changed on another device. Reload the plugin before editing them.',
+        );
       const mcp = isRecord(envelope['mcp']) ? envelope['mcp'] : {};
       const desktop = isRecord(mcp['desktop']) ? mcp['desktop'] : {};
       mcp['desktop'] = { ...desktop, ...snapshot };

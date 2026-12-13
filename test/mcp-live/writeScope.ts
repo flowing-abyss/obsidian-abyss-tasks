@@ -5,9 +5,13 @@ import { allowedItems, projectChange, taskChange } from './writePolicy';
 type Input = Record<string, unknown>;
 const location = z.object({ ref: z.string(), path: z.string() });
 const task = location.extend({ title: z.string(), tags: z.array(z.string()).optional() });
+type Task = z.infer<typeof task> & { children?: Task[] | undefined };
+const taskTree: z.ZodType<Task> = task.extend({
+  children: z.lazy(() => z.array(taskTree)).optional(),
+});
 const read = z.object({
   projects: z.array(location).default([]),
-  tasks: z.array(task).default([]),
+  tasks: z.array(taskTree).default([]),
   selection: z.string().optional(),
   count: z.number().optional(),
 });
@@ -26,7 +30,7 @@ export class WriteScope {
     return Object.keys(this.scenario.edits).includes(path);
   }
 
-  private allowedTask(item: z.infer<typeof task>) {
+  private allowedTask(item: Task) {
     if (!this.edited(item.path)) return false;
     switch (this.scenario.id) {
       case 'completion':
@@ -52,7 +56,7 @@ export class WriteScope {
 
   private retain(input: Input, { projects, tasks, selection, count }: z.infer<typeof read>) {
     for (const item of projects) if (this.edited(item.path)) this.projects.set(item.ref, item.path);
-    for (const item of tasks) if (this.allowedTask(item)) this.tasks.set(item.ref, [item.title]);
+    for (const item of tasks) this.retainTask(item);
     if (selection === undefined || !this.knownTasks(tasks)) return;
     if (count === tasks.length)
       this.tasks.set(
@@ -62,12 +66,25 @@ export class WriteScope {
     else if (this.boundedSearch(input)) this.tasks.set(selection, ['']);
   }
 
-  private knownTasks(tasks: Array<z.infer<typeof task>>) {
+  private retainTask(item: Task) {
+    if (!this.allowedTask(item)) return;
+    this.tasks.set(item.ref, [item.title]);
+    if (!this.includesSubtasks()) return;
+    for (const child of item.children ?? []) {
+      if (child.path === item.path) this.retainTask(child);
+    }
+  }
+
+  private knownTasks(tasks: Task[]) {
     return tasks.length > 0 && tasks.every((t) => this.tasks.has(t.ref));
   }
 
+  private includesSubtasks() {
+    return ['bulk-dates', 'project-shift'].includes(this.scenario.id);
+  }
+
   private boundedSearch(input: Input) {
-    if (!['bulk-dates', 'project-shift'].includes(this.scenario.id)) return false;
+    if (!this.includesSubtasks()) return false;
     return this.boundedDestination(destination.parse(input));
   }
 

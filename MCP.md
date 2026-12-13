@@ -17,8 +17,9 @@ Turn on **Enable authorization** to require a token. The copied configuration th
 includes the token. Keep it private.
 
 Syncing `state.json` carries the MCP switch, port and authorization requirement to
-other desktops. Each computer has its own token. On a new computer, click **Regenerate**
-if a required token is missing. After a port or token change, update your clients.
+other desktops. Each computer has its own token. Turning on a protected server
+creates a token if this computer has none. If the server was already enabled when it synced
+and the token is missing, click **Regenerate**. After a port or token change, update your clients.
 Obsidian on mobile does not run the server or show its controls.
 
 These examples use the default port with authorization off.
@@ -95,6 +96,10 @@ To choose projects and reuse existing tags, call `find_projects` with
 `moveToProject` (project ref) and `addTags` for each root. Subtasks move with their
 parent. Check the resulting tags in the returned rows.
 
+If you also need to edit a subtask, move the parent first. Pass the new parent ref to
+`get_tasks` with `include: ["children"]` for fresh subtask refs. Move a recurring task
+before completing it so the next occurrence appears in the destination project.
+
 ### Create or edit projects
 
 `find_projects` with `{ "schemaOnly": true }` returns configured status IDs and fields
@@ -117,8 +122,9 @@ in one call, even if the response shows only the first page.
 
 ### If a write fails
 
-For a stale reference, search again. If the connection drops, retry only the identical
-request with the same key. A batch can succeed in part. On `partial`, `unknown` or
-`RECONCILE`, check what changed before sending any remaining edits.
+For a stale reference, search again. If the connection drops, you can retry immediately
+on the same computer and vault with the same key and arguments. Retry history is limited.
+After a delay or restart, check the vault first. A batch can succeed in part. On `partial`,
+`unknown` or `RECONCILE`, check what changed before sending any remaining edits.
 
 See [MCP evaluation](MCP_EVALUATION.md) for reproducible examples with a test vault.
