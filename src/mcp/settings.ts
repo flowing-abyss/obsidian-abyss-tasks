@@ -95,7 +95,7 @@ export class McpService {
       return;
     }
     this.settings = stored;
-    if (this.app.loadLocalStorage(legacyKey) != null) this.retireLegacy();
+    this.retireLegacy();
     if (stored.enabled) await this.configure(stored);
   }
   private readToken(): string | undefined {
@@ -128,7 +128,18 @@ export class McpService {
     this.app.saveLocalStorage(journalKey, value);
   }
   private retireLegacy(): void {
-    this.app.saveLocalStorage(legacyKey, null);
+    try {
+      if (this.app.loadLocalStorage(legacyKey) != null) this.app.saveLocalStorage(legacyKey, null);
+    } catch (error) {
+      // The vault policy is already durable. Cleanup can be retried on next load.
+      console.warn(
+        '[abyss-tasks] Could not clear legacy MCP settings',
+        error instanceof Error ? error.name : 'unknown',
+      );
+      new Notice(
+        'MCP settings are saved. Could not clear the old device copy. Cleanup will retry on reload.',
+      );
+    }
   }
   private async listen(port: number): Promise<McpPort | undefined> {
     if (this.disposed) return undefined;
@@ -196,7 +207,7 @@ export class McpService {
       saved.authorization !== next.authorization
     )
       await preferences.saveDesktopMcp(next);
-    if (saved === undefined && this.app.loadLocalStorage(legacyKey) != null) this.retireLegacy();
+    if (saved === undefined) this.retireLegacy();
     return credential;
   }
   private async replace(listener: McpPort | undefined, fresh: Handler | undefined): Promise<void> {

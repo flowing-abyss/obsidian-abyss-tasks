@@ -129,6 +129,28 @@ it('migrates disabled legacy preferences once and prefers the synced desktop rec
   }
 });
 
+it('does not reject a confirmed policy when retiring the device copy fails', async () => {
+  const { plugin, app, open } = await mcpHarness({});
+  const preferences = mcpStore();
+  const legacy = { enabled: false, port: 35281, authorization: false };
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  vi.spyOn(app, 'loadLocalStorage').mockReturnValue(legacy);
+  vi.spyOn(app, 'saveLocalStorage').mockImplementationOnce(() => {
+    throw new Error('device storage unavailable');
+  });
+  const service = new McpService(app, http, open, { version: 'test', preferences });
+  try {
+    await service.start();
+    expect(preferences.readDesktopMcp()).toEqual(legacy);
+    expect(service.settings).toEqual(legacy);
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally {
+    warn.mockRestore();
+    await service.close();
+    plugin.onunload();
+  }
+});
+
 it('keeps the MCP controls when the provider changes and preserves the port draft on redraw', async () => {
   const { app, open, plugin } = await mcpHarness({});
   const service = new McpService(app, http, open, { version: 'test', preferences: mcpStore() });

@@ -833,6 +833,7 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
   private lastStaticSerialized: string | undefined;
   private lastStateSerialized: string | undefined;
   private stateWriteUnconfirmed = false;
+  private mcpRollback: { attempted: string; previous: string } | undefined;
   private rawStateEnvelope: Record<string, unknown> | undefined;
   private stateRecovery: SavedViewStateRecovery | undefined;
   private guardedLegacyStatic: Record<string, unknown> | undefined;
@@ -906,9 +907,20 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
 
   private async currentState(): Promise<string | undefined> {
     const { state } = this.port;
-    if (this.lastStateSerialized === undefined && !(await state.exists(state.path)))
+    if (this.lastStateSerialized === undefined && !(await state.exists(state.path))) {
+      this.mcpRollback = undefined;
       return undefined;
+    }
     const text = await state.read(state.path);
+    // Keep an uncertain policy out of later view saves, even if the first
+    // rollback read also failed. Never restore over different bytes from sync.
+    const rollback = this.mcpRollback;
+    if (rollback?.attempted === text) {
+      await this.writeState(rollback.previous, 'restored MCP preferences in state.json');
+      this.mcpRollback = undefined;
+      return rollback.previous;
+    }
+    this.mcpRollback = undefined;
     if (text !== this.lastStateSerialized) this.stateWriteUnconfirmed = true;
     return text;
   }
@@ -973,11 +985,8 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
       try {
         await this.writeState(attempted, 'desktop MCP preferences in state.json');
       } catch (cause) {
-        // A failed acknowledgement must not silently enable a listener on restart.
-        // Only roll back our own bytes, never a different document from sync.
-        const { state } = this.port;
-        if ((await state.exists(state.path)) && (await state.read(state.path)) === attempted)
-          await this.writeState(previous, 'restored MCP preferences in state.json');
+        this.mcpRollback = { attempted, previous };
+        await this.currentState();
         throw cause;
       }
       this.rawStateEnvelope ??= envelope;

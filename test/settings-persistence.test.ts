@@ -1594,6 +1594,30 @@ describe('portable desktop MCP preferences', () => {
     expect(reloaded.readDesktopMcp()).toEqual(disabled);
   });
 
+  it.each([true, false])(
+    'recovers after both verification reads fail, respecting sync (%s)',
+    async (sync) => {
+      const port = memoryPort(markedStatic(), { ...stateEnvelope(), mcp: { desktop: disabled } });
+      const coordinator = new SettingsPersistenceCoordinator(port);
+      const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+      vi.mocked(port.state.read)
+        .mockResolvedValueOnce(expectDefined(port.stateText))
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockRejectedValueOnce(new Error('offline'));
+      await expect(
+        coordinator.saveDesktopMcp({ ...enabled, authorization: false }),
+      ).rejects.toThrow('offline');
+      expect(coordinator.readDesktopMcp()).toEqual(disabled);
+      if (sync) port.stateText = JSON.stringify({ ...stateEnvelope(), mcp: { desktop: enabled } });
+      settings.sectionCollapse.tags = true;
+      await coordinator.saveViewState(settings);
+      expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+        mcp: { desktop: sync ? enabled : disabled },
+        views: { sectionCollapse: { tags: true } },
+      });
+    },
+  );
+
   it('restores the prior authorization policy after a lost write acknowledgement', async () => {
     const port = memoryPort(markedStatic(), { ...stateEnvelope(), mcp: { desktop: enabled } });
     const coordinator = new SettingsPersistenceCoordinator(port);
