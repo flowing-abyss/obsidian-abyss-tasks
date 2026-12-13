@@ -464,9 +464,11 @@ export class CaptureMetadataRow {
     const handle = showDatePickerPopover({
       owner: this.element,
       boundary:
-        this.element.closest<HTMLElement>('.abyss-panel-view') ??
-        this.element.parentElement ??
-        this.element,
+        this.element.closest('.abyss-global-quick-capture') !== null
+          ? 'viewport'
+          : (this.element.closest<HTMLElement>('.abyss-panel-view') ??
+            this.element.parentElement ??
+            this.element),
       anchor,
       ...(initialValue === undefined ? {} : { initialValue }),
       ...(this.options.interactionOwnership === undefined

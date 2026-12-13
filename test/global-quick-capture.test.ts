@@ -33,6 +33,19 @@ function edit(input: HTMLTextAreaElement, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+async function openDuePicker(field: HTMLElement) {
+  const surface = expectDefined(field.closest<HTMLElement>('.abyss-capture-surface'));
+  const due = expectDefined(
+    surface.querySelector<HTMLButtonElement>(
+      '.abyss-capture-chip-body[aria-label^="Remove due date"]',
+    ),
+  );
+  due.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const picker = expectDefined(surface.querySelector<HTMLInputElement>('input[type="date"]'));
+  await flushMicrotasks();
+  return { surface, due, picker };
+}
+
 async function setup() {
   const app = appWithFiles({
     [inbox]: '',
@@ -277,14 +290,7 @@ describe('global Quick capture', () => {
     expect(field.isConnected).toBe(true);
     field.dispatchEvent(new CompositionEvent('compositionend'));
     await flushMicrotasks();
-    const due = expectDefined(
-      document.querySelector<HTMLElement>(
-        '.abyss-capture-chip-body[aria-label^="Remove due date"]',
-      ),
-    );
-    due.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    const picker = expectDefined(document.querySelector<HTMLInputElement>('input[type="date"]'));
-    await flushMicrotasks();
+    const { picker } = await openDuePicker(field);
     picker.value = '0202-01-01';
     key(field, 'Enter');
     expect(document.activeElement).toBe(picker);
@@ -294,6 +300,60 @@ describe('global Quick capture', () => {
     expect(field.isConnected).toBe(true);
     expect(await h.read()).toBe('');
   });
+
+  it('restores the opener on Escape from the date chip after dismissing its picker', async () => {
+    const h = await setup();
+    const { navigation } = await h.panel();
+    navigation.openList('today');
+    const opener = document.body.createEl('button');
+    opener.focus();
+    const field = await h.open();
+    const { due, picker } = await openDuePicker(field);
+    expect(document.activeElement).toBe(picker);
+    key(picker, 'Escape');
+    expect(picker.isConnected).toBe(false);
+    expect(document.activeElement).toBe(due);
+    key(due, 'Escape');
+    expect(field.isConnected).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    expect(await h.read()).toBe('');
+  });
+
+  it.each([
+    { width: 1710, left: 567, menuWidth: 576, pickerLeft: '252px' },
+    { width: 390, left: 16, menuWidth: 358, pickerLeft: '194px' },
+  ])(
+    'places the date picker below the chip in a $width px viewport',
+    async ({ width, left, menuWidth, pickerLeft }) => {
+      const h = await setup();
+      const { navigation } = await h.panel();
+      navigation.openList('today');
+      vi.stubGlobal(
+        'visualViewport',
+        Object.assign(new EventTarget(), {
+          width,
+          height: 800,
+          offsetLeft: 0,
+          offsetTop: 0,
+        }),
+      );
+      const { surface, due, picker } = await openDuePicker(await h.open());
+      const row = expectDefined(due.closest<HTMLElement>('.abyss-capture-metadata'));
+      const popover = expectDefined(picker.closest<HTMLElement>('.abyss-date-picker-popover'));
+      vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(left, 48, menuWidth, 80),
+      );
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(left + 12, 96, menuWidth - 24, 24),
+      );
+      vi.spyOn(due, 'getBoundingClientRect').mockReturnValue(new DOMRect(left + 264, 96, 74, 24));
+      vi.spyOn(popover, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 160, 44));
+      window.dispatchEvent(new Event('resize'));
+      expect(popover.dataset['side']).toBe('below');
+      expect(popover.style.getPropertyValue('--abyss-pop-top')).toBe('28px');
+      expect(popover.style.getPropertyValue('--abyss-pop-left')).toBe(pickerLeft);
+    },
+  );
 
   it('cleans up a pending target and leaves no popovers after window close', async () => {
     const h = await setup();

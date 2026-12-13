@@ -209,8 +209,7 @@ export class QuickCaptureCoordinator {
     this.armOutsidePointerPolicy(this.generation);
     const controller = this.controller;
     if (controller === null) return;
-    const ownedFocus =
-      this.surface?.element.contains(this.surface.input.ownerDocument.activeElement) === true;
+    const ownedFocus = this.ownsFocus();
     this.surface?.destroy();
     this.surface = this.mountSurface(controller, this.generation);
     this.revealIntent?.mount(this.surface.input);
@@ -328,6 +327,11 @@ export class QuickCaptureCoordinator {
     return !this.destroyed && this.generation === generation && this.currentPhase === 'resolving';
   }
 
+  private ownsFocus(): boolean {
+    const element = this.surface?.element;
+    return element?.contains(element.ownerDocument.activeElement) === true;
+  }
+
   private releaseCurrentGeneration(restoreFocus = false): void {
     ++this.generation;
     ++this.surfaceGeneration;
@@ -338,8 +342,7 @@ export class QuickCaptureCoordinator {
     const ownershipToken = this.ownershipToken;
     const outsidePointerCleanup = this.outsidePointerCleanup;
     const focusOrigin = this.focusOrigin;
-    const captureOwnedFocus =
-      surface !== null && surface.input.ownerDocument.activeElement === surface.input;
+    const captureOwnedFocus = this.ownsFocus();
     this.surface = null;
     this.controller = null;
     this.ownershipToken = null;
