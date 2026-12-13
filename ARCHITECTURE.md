@@ -1,9 +1,11 @@
 # Architecture
 
-Abyss Tasks presents the same vault tasks in a sidebar, calendar, project views, and Analysis.
-Markdown holds the authored data. The plugin indexes it for reads and routes changes through
-application commands. Start with the flow below when a change crosses a view, the task model,
-or storage. The section for each workflow points to the tests that exercise its boundaries.
+Abyss Tasks reads tasks from vault Markdown. The sidebar, calendar, projects and Analysis
+share the same index. Views issue application commands. Command mode, MCP and external
+plugins reach those commands through the [versioned API](#public-client-and-command-mode).
+
+[State ownership](#where-state-lives) · [Task writes](#task-changes) · [Rules](#evaluate-a-task-rule) ·
+[Views](#views-and-derived-data) · [MCP](#local-mcp-clients) · [Verification](#verifying-a-change)
 
 ## From a note to the screen and back
 
@@ -11,7 +13,9 @@ or storage. The section for each workflow points to the tests that exercise its 
 flowchart LR
   Vault[Vault Markdown] -->|source and metadata events| Index[TaskIndex]
   Index -->|snapshots| View[Panel or inspector]
-  View -->|task command| Service[TaskApplicationService]
+  Index -->|observations| Rules[RulesRuntime]
+  Rules -->|checked command| Service[TaskApplicationService]
+  View -->|task command| Service
   Agent[Command mode] -->|versioned client| API[TaskApiProvider]
   MCP[Local MCP] -->|versioned client| API
   API -->|task operations| Service
@@ -20,478 +24,355 @@ flowchart LR
   Repo -->|committed content| Index
 ```
 
-[main.ts](src/main.ts) is the Obsidian entry point. It builds the task index, repository,
-application service, and shared search service. It supplies capabilities to the views and
-releases plugin-owned services on unload. A new view receives the existing service through the
-[internal task API](src/tasks/index.ts).
+[main.ts](src/main.ts) wires the concrete Obsidian adapters, supplies services to views and
+releases plugin-owned resources on unload. New views import the [internal task contracts](src/tasks/index.ts).
 
-- The [domain](src/tasks/domain/) owns task references, commands, status, dates, recurrence,
-  and the meaning of a change. The [application layer](src/tasks/application/) resolves targets,
-  applies those rules, and returns structured outcomes through its ports.
-- [Infrastructure](src/tasks/infrastructure/) implements the ports. The Markdown codec reads task
-  blocks, the block editor changes their source, and the Obsidian repository coordinates writes.
-  New task syntax belongs at this boundary. Some established views still consume the
-  [legacy parser](src/parser/), which can reuse the canonical codec.
-- Presentation reads snapshots and translates interactions into commands. External plugins
-  and Command mode use a separate, versioned client described [below](#public-client-and-command-mode).
+- The [domain](src/tasks/domain/) defines task identity, commands, statuses, dates and recurrence.
+- The [application layer](src/tasks/application/) resolves targets, enforces those rules and
+  returns structured outcomes. It accesses storage through the [repository port](src/tasks/application/TaskRepository.ts).
+- [Infrastructure](src/tasks/infrastructure/) implements the ports. Add task syntax to the
+  canonical Markdown codec and block editor. The [legacy parser](src/parser/) can reuse the codec.
+- Presentation reads snapshots and translates interactions into commands. Each surface owns
+  its document, window and pending work. Release listeners and cancel that work on disposal.
 
 ## Where state lives
 
-| Data                                                         | Durable source or current owner                                                                                                   |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Task hierarchy, fields, comments, dependencies, time entries | Vault Markdown. The index, search results, forecasts, and totals can be rebuilt.                                                  |
-| Project membership and properties                            | Project notes and configured membership rules. Each panel's ProjectStore derives its project list and statistics.                 |
-| Configuration and saved views                                | Static preferences in `data.json` and versioned view preferences in `state.json`. Both contribute to the runtime settings object. |
-| Rule definitions, groups and confirmed run counts            | The plugin directory’s versioned `rules.json`, owned by RulesStore.                                                               |
-| Current navigation, selection, inspector drafts and undo     | The view's AppState and interaction controllers. Their lifetime is the open view.                                                 |
-| Command conversations, proposals, write journal              | Session files in the plugin directory, managed by CommandSessionStore. They survive reopening.                                    |
-| Credentials                                                  | Obsidian SecretStorage. Settings hold provider choices and secret bindings.                                                       |
+| Data                                                                | Durable source or current owner                                                                                                           |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Task hierarchy, fields, comments, dependencies and time entries     | Vault Markdown. The index, search results, forecasts and totals are rebuildable.                                                          |
+| Project membership and properties                                   | Project notes and configured membership rules. Each panel's [ProjectStore](src/projects/ProjectStore.ts) derives its list and statistics. |
+| Configuration and saved views                                       | `data.json` holds static settings. `state.json` holds versioned view preferences and the desktop MCP configuration.                       |
+| Rule definitions, groups, confirmed run counts and pending archives | [RulesStore](src/rules/RuleStore.ts) owns the plugin directory's versioned `rules.json`.                                                  |
+| Navigation, selection, inspector drafts and undo                    | [AppState](src/app/AppState.ts) and interaction controllers live with the open view.                                                      |
+| Command conversations, proposals and write journal                  | [CommandSessionStore](src/ai/CommandSessionStore.ts) manages session files in the plugin directory.                                       |
+| Credentials                                                         | Obsidian SecretStorage. Settings hold provider choices and secret bindings.                                                               |
 
 ### Change a setting or a saved view
 
-First decide who must remember the value. A project field definition belongs to static
-configuration, its column visibility belongs to saved view state, and the cell being edited
-belongs to the current interaction. Classify a new persisted key in the
-[settings ownership roster](test/architecture/settingsOwnership.ts) and route it through the
-[settings coordinator](src/settings/persistence.ts). Changing the configured checkbox statuses also
-updates the status catalog, the UI registry, and the index's interpretation of those symbols.
+A project field definition belongs to static configuration, its column visibility to saved view
+state and the active cell to the current interaction. Classify persisted keys in the
+[ownership roster](test/architecture/settingsOwnership.ts) and use the
+[settings coordinator](src/settings/persistence.ts). Checkbox status changes must also update
+the status catalog, UI registry and index.
 
-The coordinator preserves unknown persisted fields. When migrating saved views, it verifies
-the new envelope before cleaning up the legacy values. If the stored view state is unreadable
-or newer than the supported schema, the plugin uses temporary defaults and suspends writes
-to that state. Schema 3 adds file exclusions to saved task lists. A view-state save upgrades schema 1
-or 2 and verifies the new file before updating the marker in static settings. An older version
-can still save static settings while schema 3 view preferences are suspended. Static and view-state
-saves can fail separately. Exercise the actual coordinator with older data, an unknown extension,
-and a failed write.
-[Persistence tests](test/settings-persistence.test.ts) · [Status settings tests](test/settings-tab-statuses.test.ts)
+The coordinator serializes writes, preserves unknown fields and verifies migrated state before
+updating the static marker or removing legacy data. Schema 3 adds saved list file exclusions.
+A view save upgrades schemas 1 and 2. Unreadable or newer state suspends writes to that
+document and uses temporary defaults. Static settings can still be saved. Test both stores
+independently, including migration and write failure.
+[Persistence tests](test/settings-persistence.test.ts) · [Status tests](test/settings-tab-statuses.test.ts)
 
 ## Task changes
 
 ### Edit a task after the note has changed
 
-1. [TaskIndex](src/tasks/infrastructure/TaskIndex.ts) parses accepted source with the
-   [Markdown codec](src/tasks/infrastructure/markdown/TaskMarkdownCodec.ts). List-item metadata
-   helps discovery. Authored tasks can still exist when the host cache omits them. Queries
-   return detached snapshots within the current source policy.
-2. The view captures the chosen occurrence, including the parent chain for a subtask.
-   [TaskApplicationService](src/tasks/application/TaskApplicationService.ts) resolves that
-   reference, validates the command, and delegates the write to the repository. A title,
-   checkbox position, or search result can help a person find a task. None uniquely identifies
-   an identically named sibling after an edit.
-3. [ObsidianTaskRepository](src/tasks/infrastructure/obsidian/ObsidianTaskRepository.ts) checks the
-   write against current source and serializes mutations per file. After committing, it installs
-   the resulting content in the index. Subsequent Obsidian events reconcile the note through
-   the same source model. [TaskRefAuthority](src/tasks/infrastructure/TaskRefAuthority.ts)
-   tracks which occurrences can be followed across accepted changes.
-4. The initiating view handles the outcome. A missing or ambiguous target, a revision conflict,
-   and a successful write require different feedback. A later selection belongs to the user.
-   An earlier write may complete, but its callback must still prove ownership before updating
-   the inspector or revealing a task.
+1. [TaskIndex](src/tasks/infrastructure/TaskIndex.ts) parses permitted source through the
+   [Markdown codec](src/tasks/infrastructure/markdown/TaskMarkdownCodec.ts) and returns detached
+   snapshots. Obsidian's list metadata helps discovery but can omit authored tasks.
+2. Capture the selected occurrence, including the parent chain for a subtask. Titles and line
+   numbers can become ambiguous. [TaskApplicationService](src/tasks/application/TaskApplicationService.ts)
+   resolves the reference and validates the command.
+3. [ObsidianTaskRepository](src/tasks/infrastructure/obsidian/ObsidianTaskRepository.ts) serializes
+   mutations per file, checks current source inside the write and installs committed content
+   in the index. Later vault events reconcile the same source. [TaskRefAuthority](src/tasks/infrastructure/TaskRefAuthority.ts)
+   tracks which occurrences can be followed across changes.
+4. Distinguish missing or ambiguous targets, revision conflicts and successful writes. An
+   earlier callback may update the inspector or reveal a task only if it still owns the selection.
 
-For a new editable field, follow the command from its [domain definition](src/tasks/domain/commands.ts)
-through application validation to the [block editor](src/tasks/infrastructure/markdown/TaskBlockEditor.ts).
-Check the exact Markdown after editing a nested task, including untouched sibling content.
-For a staged edit, the [preparation API](src/tasks/application/TaskEditPreparationApi.ts)
-produces the before/after tree in memory. An intervening source change can invalidate a plan.
-Refreshing it requires proof that the reviewed edit still applies.
-[Codec tests](test/tasks/markdown-codec.test.ts) · [Reference tests](test/tasks/task-ref-authority.test.ts) · [Plan refresh tests](test/tasks/task-preparation-refresh.test.ts)
+For a new field, follow its [domain command](src/tasks/domain/commands.ts) through validation to
+the [block editor](src/tasks/infrastructure/markdown/TaskBlockEditor.ts). Check the exact Markdown,
+including untouched siblings. The [preparation API](src/tasks/application/TaskEditPreparationApi.ts)
+builds before and after trees in memory. Refresh a stale plan only if the reviewed change still applies.
+For Command mode, also check the [public patch validator](src/integrations/taskContentValidation.ts)
+and [model schema](src/ai/commandSchemas.ts). Saving one field must leave unrelated edits pending.
 
-If Command mode should edit that field, also follow the [public patch validator](src/integrations/taskContentValidation.ts)
-and the [model-facing schema](src/ai/commandSchemas.ts). Each controls which fields its callers
-can send. A field that saves from the inspector can still be rejected at either boundary.
-Test selecting it from a larger proposal and confirm that the other fields remain pending.
-[Public field-selection tests](test/public-api-content-selection.test.ts)
+[Codec tests](test/tasks/markdown-codec.test.ts) · [References](test/tasks/task-ref-authority.test.ts) ·
+[Plan refresh](test/tasks/task-preparation-refresh.test.ts) · [Field selection](test/public-api-content-selection.test.ts)
 
 ### Evaluate a task rule
 
-The [rule language](src/rules/ruleSchema.ts) defines the conditions, related-task groups and
-ordered actions that an author can combine. An exact status uses the checkbox symbol. Status type
-matches all configured statuses of that type. An unconfigured checkbox leaves a status comparison
-undecided, including under negation. A dry run counts unresolved comparisons that have a specific
-issue to report, such as a missing blocker ID. Tag predicates and actions use the Markdown tag
-normalizer, so an input such as `work` is saved as `#work`. [Projection](src/rules/ruleFacts.ts) reads each
-occurrence's own Markdown fields and resolves outgoing note links through a caller-supplied
-resolver. Separate host maps retain the source-bound task and comment references.
-The [evaluator](src/rules/ruleEvaluation.ts) accepts these facts, a civil date and the
-configured statuses. It returns matching evidence, skipped actions and proposed changes
-with their original and requested values. Preview and reconciliation can apply those
-changes to a copy of the facts. Regex and nested relation conditions run in a cancellable worker.
-Within one projected state, repeated relation paths share the matched occurrence and its text evidence.
-When simulated text changes introduce note links, the planner asks the host to resolve those
-destinations from their source files before checking for cycles.
-[Language tests](test/rules-language.test.ts) · [Examples](test/rules-examples.test.ts)
+[RulesRuntime](src/rules/RulesRuntime.ts) waits for the initial scan and runs independently of
+the panel. A change queues its hierarchy and both sides of dependency links. Day changes
+recheck date-sensitive rules. Status and blocker rules wait for complete coverage. Run all
+waits for pending saves and joins an active automatic sweep.
 
-[RuleTaskWriter](src/rules/RuleTaskWriter.ts) resolves the exact occurrence and compares its current field with the evaluator's before value. Text, tag and planning edits use a one-shot prepared Markdown edit. The repository checks the rule and its related observations inside the file transform. Status uses the strict status command for dependency and recurrence checks. Conditional timer starts and stops share the manual tracking queue. Each matched occurrence can start its own timer. A stop closes only that occurrence's entries. Before archiving, the writer awaits a durable pending marker. It retains that marker if the copy or removal is uncertain. Source removal checks the rule again and requires the destination copy to remain current. [Markdown and queue tests](test/rules-markdown.test.ts)
+1. The [fact projection](src/rules/ruleFacts.ts) reads each occurrence's own Markdown. The host resolves
+   outgoing links relative to the source file and retains task and comment references.
+   The [evaluator](src/rules/ruleEvaluation.ts) takes these facts, a civil date and the status
+   catalog. The [language](src/rules/ruleSchema.ts) distinguishes exact checkbox symbols from
+   status types. Unknown symbols stay undecided even under negation. Tags use the Markdown normalizer.
+2. The [planner](src/rules/ruleReconciliation.ts) evaluates enabled rules in saved array order.
+   Later rules see earlier changes. It follows cascades across passes, combines overlapping edits
+   and reports cycles or changes that never settle. The host resolves links introduced by
+   simulated text changes before cycle detection. Reordering invalidates the plan. Missing
+   optional dates leave fields untouched. Choosing the latest blocker date requires a date
+   on every active blocker. Writes preserve valid date ranges even between steps.
+3. Small, simple changes run locally. A [cancellable worker](src/rules/RuleComputer.ts) handles
+   startup, Run all, regex and nested relations. Both paths use the same planner.
+4. [RuleTaskWriter](src/rules/RuleTaskWriter.ts) checks the exact occurrence and previous value.
+   The repository rechecks eligibility and related evidence inside the transform. Text, tags
+   and planning use prepared edits. Status and timer actions use their native commands.
+   Later steps can follow a relocated subtask only through index confirmation. Comment edits
+   also verify the original Markdown within its owner. Changed evidence requires a fresh plan.
+   Report unconfirmed actions after partial writes.
 
-[RulesRuntime](src/rules/RulesRuntime.ts) waits for the initial task scan and reads enabled rules in
-their `rules.json` array order. The [planner](src/rules/ruleReconciliation.ts) evaluates each
-rule against the preceding rule’s projected results. It folds overlapping field assignments and
-individual tag changes before issuing native commands. A later rule can read an intermediate value.
-If a later rule enables an earlier one, the planner follows that field through subsequent passes
-before it selects the surviving native change. Rules that re-arm one another or keep changing a field
-produce an issue. A move invalidates plans made under the previous active order.
-For a cycle of conditional assignments within one pass, the planner marks each action in the cycle.
-When a rule moves both ends of a date range, it computes the dates in the author's order.
-If writing the first date would temporarily put the start after the due date, the writer receives
-the other date first.
+A sweep counts each confirmed rule and target pair once. Its notice covers that run. The panel
+retains clause warnings across incremental runs until the affected task is reviewed or removed.
+[Language tests](test/rules-language.test.ts) · [Examples](test/rules-examples.test.ts) ·
+[Markdown and queues](test/rules-markdown.test.ts) · [Runtime](test/rules-runtime.test.ts) ·
+[Occurrence identity](test/rules-runtime-identity.test.ts)
 
-An accepted edit queues its hierarchy and both sides of its dependency links. Updating a parent’s
-due date can therefore change a child’s due date and the dates of tasks blocked by that child.
-Startup catch-up and Run all send batches to a dedicated worker. Small edits with simple conditions
-use the same planner locally. A day change rechecks rules that use today. Status and blocker rules
-wait for a complete vault read and run again when an unread source becomes available.
-Date actions wait for a usable source. An active dependent needs a due date on every active
-blocker before the rule can choose the latest one. A missing optional date leaves the destination
-untouched. Broken dependency references and out-of-range offsets identify the affected clause.
+#### Editing and preview
 
-The runtime checks eligibility and source evidence inside each write. Before the first action it
-captures the source and target occurrences for the whole plan. If a multiline replacement moves a
-subtask, later actions follow the index’s confirmation of that same subtask at its new position.
-Comment replacements also verify the original comment Markdown within its owner. A repeated index
-notification can continue the same rule once the writer confirms its accepted contents. Changes to the
-evidence require a fresh plan. If an external edit interrupts a rule after its first write,
-the runtime reports any remaining actions it could not confirm. Run all waits for pending rule saves
-and joins an active automatic sweep. Their shared occurrence witnesses count each confirmed rule/target pair once.
-When the sweep finishes, confirmed Markdown writes produce one Obsidian notice. It names one task
-and its confirmed results, counts the other affected tasks, and shows a storage or rule error when
-one occurred. A cascade within one parent uses the parent’s title and identifies the task whose
-results are shown.
-The runtime captures titles from indexed tasks before writing, including tasks removed by an archive.
-The notice works with the Rules panel closed.
-The panel keeps clause warnings for untouched tasks across incremental runs. Reviewing a task
-replaces its warnings, and removing the task clears them. The notice covers only the current run.
-[Runtime tests](test/rules-runtime.test.ts) · [Occurrence identity tests](test/rules-runtime-identity.test.ts)
+The [Rules surface](src/panels/rules/RulesSurface.ts) owns the edit lease. Manual edits to
+conditions or actions pause an enabled rule until a valid draft closes. Clause IDs and rule
+revisions connect execution issues to editor controls. Catalog changes refresh validation
+and previews even for disabled rules. Android Back closes only the active panel's top
+interaction and restores focus to its opener.
 
-The [vault preview](src/rules/ruleVaultPreview.ts) takes its own snapshot and evaluates the draft
-at its saved position among enabled rules. A new draft runs last. The result lists matches at the
-draft’s first turn and the targets its actions would change across the cascade. The unresolved
-count reflects subjects that still need attention after the forecast. The editor can subscribe with every rule
-disabled. Changes to the evidence or rule order invalidate a preview in progress. Opening a result
-checks the indexed occurrence and current note bytes before revealing its source line.
-The dry run excludes dates that would invert a task's range before forecasting dependent actions.
-It drops the date warning if a later pass can apply the change.
+The [sample preview](src/rules/rulePreview.ts) shares the evaluator with vault tasks.
+A [vault preview](src/rules/ruleVaultPreview.ts) evaluates a snapshot with the draft at its
+saved position, or last for a new rule. It separates initial matches from changes across
+the cascade and reports subjects still unresolved at the end. New evidence or rule order
+invalidates the preview. Reveal checks the current occurrence and note bytes.
 
-[RulesStore](src/rules/RuleStore.ts) serializes writes to `rules.json` and checks the previous contents.
-On upgrade, the adapter normalizes an existing `rules.JSON` directory entry through the recovery
-file before reading it as `rules.json`. Conflicting copies are kept for manual selection. An older
-build on a case-sensitive filesystem needs the previous spelling restored.
-For the original filename, the adapter copies the original bytes from `automation.json`, verifies both files and
-moves the old source through `automation.json.migrating` into the vault trash. A restart can finish
-an interrupted move. Conflicting versions stay available for recovery. To return to an older build,
-disable the plugin and rename the current `rules.json` to `automation.json`.
-Moving a rule changes its position in that array. The list and card layouts show this
-same order, including when a group filter is active. Moving an action or condition reorders
-siblings within its block. The store removes groups without members on load and after rule edits.
-Creating a group and assigning its first rule share one save. Each rule owns its optional Lucide
-icon and defaults to `workflow`. On read, a legacy group icon moves onto each member that has no
-icon of its own. The next store write persists those choices and removes the old group field.
-A manually edited enabled rule pauses while its conditions or actions change. Closing a valid
-draft resumes it. A pending archive
-records the source, destination, operation token, and the length and
-SHA-256 digest of the accepted task block. Until the user inspects the copy and resumes the rule,
-automatic archives hold the source file and matching blocks at other paths. Other sources can
-proceed when the original block is identifiable. An older marker without a digest, or a block
-that can no longer be found, holds all automatic archives until inspection.
+[Rules chat](src/ai/rules/RuleChatSession.ts) shares Command mode's connection and model.
+One in-memory thread per vault holds the transcript and draft message. Each editor owns its
+attachment and pending turn. A hand edit invalidates model context for the old revision.
+Requested edits require local validation, a stability preview and a revision check. Explicit
+creation produces a separate disabled rule. Several rules can share one save.
+[Editor tests](test/rules-surface.test.ts) · [Assistant](test/rules-chat.test.ts) ·
+[Intent evaluation](COMMAND_EVALUATION.md#evaluate-rules-chat)
 
-The [Rules surface](src/panels/rules/RulesSurface.ts) owns the list, open editor and its edit lease.
-Android Back dismisses a rule picker or validation message only when it is the active panel’s top
-interaction. Closing it returns focus to the control that opened it. A warning on a library row
-opens that rule at the affected clause. The planner and writer attach clause IDs to execution
-issues, and the runtime tracks the rule revision that produced them. The editor combines these
-with draft validation at the corresponding controls. Only invalid draft inputs receive
-`aria-invalid`. The dry run routes draft diagnostics to the same controls even while its task list
-is collapsed. Changing the task status catalog refreshes validation and previews in an open editor,
-including disabled rules. Vault and storage issues use the header.
-The right pane builds one synthetic task family from the draft and previews it with the same
-[evaluator](src/rules/rulePreview.ts) used for vault tasks. It highlights matching conditions in the
-original sample and shows changed text on either side. [Rules chat](src/ai/rules/RuleChatSession.ts) uses the connection and model
-selected for Command Mode. One in-memory thread per vault holds the transcript and unsent message
-across rule changes and panel switches. Each editor owns its attachment and its pending turn.
-Before each turn the editor reads its attached rule and revision. A hand edit invalidates earlier
-model dialogue about that revision and leaves the visible transcript intact. Removing the
-attachment clears the model's previous context. New session clears the thread.
-The assistant can answer questions and look up the vault's status symbols and supported actions.
-Read-only answers use `reply`, and the chat can retry a plain-text response once within the same
-six-step turn.
-A requested edit runs local validation and a stability preview before it commits to the checked
-revision. An explicit creation starts a separate disabled rule even when an editor is attached.
-The assistant can check several requested rules together and save them in one store write.
-The shipped [Russian message catalog](src/ai/commandMessages.ru.json) uses the same lazy
-UTF-8 decoder as the embedded workers. Command Mode reads it for Russian text or when it resolves
-a translated entry from earlier chat history.
-[Editor tests](test/rules-surface.test.ts) · [Assistant tests](test/rules-chat.test.ts) · [Intent evaluation](COMMAND_EVALUATION.md#evaluate-rules-chat)
+#### Rule storage and recovery
+
+[RulesStore](src/rules/RuleStore.ts) serializes saves and checks prior contents. Group filters
+preserve execution order. [ObsidianRuleStorage](src/rules/ObsidianRuleStorage.ts) verifies
+legacy `automation.json` and `rules.JSON` migrations, resumes interrupted moves through
+`automation.json.migrating` and retains conflicting copies for manual selection. For rollback,
+disable the plugin and restore the filename expected by the older build, including case.
+
+An automatic archive requires a durable pending marker before copying. The writer rechecks
+the rule and destination copy before removing the source. If either step is uncertain,
+[archive recovery](src/rules/RuleArchiveSources.ts) blocks the source file and matching blocks
+elsewhere until inspection and resumption. It identifies blocks by length and SHA-256 digest.
+A missing digest or unlocatable original blocks all automatic archives.
 
 ### Create a task or change completion behavior
 
-Capture asks the application to plan a destination, such as the configured task file or today's
-note. The retained creation session carries the destination, insertion policy, and settings
-used for the preview. Submitting freezes that request independently of later typing.
-With Continuous voice enabled, ordinary Q submits one transcript through this creation session
-and closes after a successful write. In Command Mode, speech goes to the command queue and
-the listening surface resumes after a save starts a fresh session.
-[NoteTemplateService](src/notes/NoteTemplateService.ts) prepares a required note at execution.
-For Command Mode captures to a missing default task file, the preview retains the configured
-template and destination. Saving runs the configured executable template through Templater.
-The task repository verifies the new file and its content after Templater finishes its hooks,
-then inserts the reviewed task block. Other tasks from the proposal reuse the file after
-verifying the first write. During template provisioning, public API writes to that file return
-a conflict so a template can finish without waiting on its own write queue. The public task
-API keeps static provisioning.
-After creation, the view can reveal the accepted task. If the write outcome is unknown, the
-user needs to inspect the destination before retrying.
-[Capture controller](src/ui/taskCapture/TaskCaptureController.ts) · [Capture tests](test/task-capture-controller.test.ts)
+[Task capture](src/ui/taskCapture/TaskCaptureController.ts) retains the planned destination,
+insertion policy and preview settings. Submission freezes the request independently of later
+typing. Ordinary voice capture uses the same creation session. Command mode queues speech
+in its own session. Reveal a verified creation and inspect an uncertain destination before retrying.
 
-The status command checks dependencies and applies the configured recurrence behavior. A checkbox
-edit in Markdown reaches the Rules engine through the task index. Each running timer belongs to
-its task occurrence and continues across status changes. Manual tracking and the Rules actions
-**Start timer** and **Stop timer** share the same tracking service. A rule can stop a task’s timer
-when it enters any completed status. The activity rail lists concurrent timers across dates and
-can pause them individually.
-[Dependency service](src/tasks/application/TaskDependencyService.ts) · [Status and timer tests](test/tasks/task-status-tracking.test.ts)
+[NoteTemplateService](src/notes/NoteTemplateService.ts) prepares missing notes. For a missing
+default task file, Command mode retains the selected template and destination through review.
+The repository waits for Templater hooks, verifies rendered content and inserts the approved
+block. Further tasks reuse the verified file. Public writes to that file return a conflict
+during provisioning to avoid waiting on the template's own queue. External v1 creation uses
+static templates. [Capture tests](test/task-capture-controller.test.ts)
+
+The status command checks [dependencies](src/tasks/application/TaskDependencyService.ts) and
+recurrence. Markdown checkbox changes reach Rules through the index. Timers belong to individual
+occurrences and continue across status changes. Manual and rule actions share the
+[tracking service](src/tasks/application/TimeTrackingService.ts) and queue. A rule can explicitly
+stop a completed task's timer. [Status and timer tests](test/tasks/task-status-tracking.test.ts)
 
 ### Move, archive, or change which component writes
 
-Moves and archives across notes write the destination before removing the source. An unknown
-destination outcome leaves the source untouched. If the destination is confirmed and source
-removal fails, the [move result handler](src/ui/taskCommandResult.ts) opens recovery. The
-[recovery modal](src/ui/TaskMoveRecoveryModal.ts) resolves the original task before offering to
-delete it. If its revision changed, removal needs renewed user acceptance. If the recovery
-delete has an unknown outcome, the user must inspect both notes before retrying.
-[Repository move contract](test/tasks/task-repository-move-contract.test.ts) · [Recovery UI tests](test/task-move-recovery-ui.test.ts)
+Cross-note moves and archives copy first. An uncertain destination leaves the source intact.
+If removal fails after a verified copy, the [result handler](src/ui/taskCommandResult.ts)
+opens the [recovery modal](src/ui/TaskMoveRecoveryModal.ts). Resolve the original again and
+obtain renewed acceptance if its revision changed. After an uncertain deletion, inspect both
+notes before retrying. [Move contract](test/tasks/task-repository-move-contract.test.ts) ·
+[Recovery UI](test/task-move-recovery-ui.test.ts)
 
-Use [TaskHierarchyService](src/tasks/application/TaskHierarchyService.ts) for reparenting and
-promotion. For other text writes, follow the owner of that part of the file. ProjectManager owns
-project metadata, NoteApplicationService guards prepared prose sections and preserves task blocks
-and frontmatter, NoteTemplateService handles note creation, and TagManager owns global tag renames.
-The [storage authority roster](test/architecture/storageAuthority.ts) names each authorized
-writer and host API. A new acquisition needs a narrowly scoped reason and tests for both
-acceptance and rejection.
+Use [TaskHierarchyService](src/tasks/application/TaskHierarchyService.ts) for promotion and
+reparenting. [ProjectManager](src/projects/ProjectManager.ts) owns project metadata.
+[NoteApplicationService](src/notes/NoteApplicationService.ts) guards prepared prose sections
+and preserves task blocks and frontmatter. [TagManager](src/tags/TagManager.ts) owns global
+tag renames. The [storage authority roster](test/architecture/storageAuthority.ts) lists exact
+writers and host APIs. Each new access needs a narrow reason and acceptance and rejection tests.
 
 ## Views and derived data
 
-[PanelView](src/views/PanelView.ts) owns the sidebar and its lifetime. The rail switches modes,
-the left panel handles navigation, and the center hosts task collections, calendar, projects,
-search, and Analysis. The right panel owns inspector edits, drafts, and undo.
-[TaskModal](src/ui/TaskModal.ts) reuses that inspector with its own selection. Reuse the
-[task menu](src/ui/taskContextMenu.ts), card renderer, and panel commands when exposing an
-existing action on another surface. Capture the clicked node when constructing the action.
-Opening a menu on one task must still target that task if the inspector selection later changes.
-[Menu tests](test/task-menus.test.ts) · [Inspector writer tests](test/right-panel-writers.test.ts) · [Inspector history tests](test/inspector-history-transitions.test.ts)
+[PanelView](src/views/PanelView.ts) owns the sidebar lifetime. The rail switches modes, the
+left panel navigates and the center displays collections. The right panel owns inspector
+edits, drafts and undo. [TaskModal](src/ui/TaskModal.ts) reuses the inspector with its own
+selection. Reuse the [task menu](src/ui/taskContextMenu.ts), [card renderer](src/panels/center/TaskCardRenderer.ts)
+and panel commands. Capture the clicked node when constructing an action so a later selection
+cannot redirect it. [Menu tests](test/task-menus.test.ts) · [Inspector writes](test/right-panel-writers.test.ts) ·
+[History](test/inspector-history-transitions.test.ts)
 
-**Collections and search.** List, Kanban, and Timeline share the task list surface and card
-interactions. Logical rows own order and selection. [Tag grouping](src/views/taskGrouping.ts)
-places a task in each distinct tag group in the selected sort order. Inside a single tag list,
-only tasks with no other tags appear under the selected tag. Sorting those groups by tag
-compares the tags that differ between tasks. In a text-filtered list, a parent card can
-show matching children inline for a shared tag. A child keeps its own card under other
-tags, in a different Kanban column or when the timeline hides the parent. Each occurrence has its own
-[row key](src/panels/task-list/taskListRows.ts) for scrolling and selection. Switching views
-preserves matching groups. A Kanban drag carries the row key so only a selected card can move
-the selection. Bulk actions and Kanban column totals count the underlying task once.
-The timeline breaks date ties by source path and line. Each view mounts full cards around the
-viewport. Timeline uses the same task cards and calendar tracks during scrolling and at rest.
-Vertical wheel steps of half a screen or more mount the destination window in the input handler.
-When the scrollbar jumps at least four screens, Timeline also mounts a compact destination window
-before paint. After the gesture pauses, small batches prepare neighboring cards. Overlapping Timeline windows keep
-recently visited cards within the row budget so a reversal can reuse them. When compact Timeline
-cards finish measuring, a newer scrollbar move keeps its position if the visible anchor still maps
-to the same native coordinate. Explicit reveals and pinned editors retain their scroll corrections.
-The task and project timelines paint the grid from the same date boundaries as the header.
-Mobile task lists and task timelines estimate unseen row heights from settled cards and retain
-the estimate with the scroll position. The center panel remembers the 32 most recently closed
-task collection views. A saved position contains the row key, intra-row offset, adjacent keys
-and scroll coordinate. Live updates can still use the full previous row order to find a survivor.
-Timeline measures wrapping at the width of the task
-summary and recalibrates when that width or the card layout changes. On Android the task list
-and Timeline publish the destination cards with each vertical swipe and commit the final finger
-position on release. A new touch stops the remaining momentum. Calendar tracks keep their
-range-edit gestures.
-Compact collections batch exact-source lookups and prioritize tasks in the viewport. The search service
-discards stale addresses. [TaskSearchService](src/tasks/infrastructure/search/TaskSearchService.ts)
+### Collections and search
 
-Task and project views share the row geometry for their vertical windows. Each scrolling
-surface owns its mounted rows, including any focused or pinned row. The inspector's dependency
-picker loads visible candidates before filling the surrounding window during scrolling. Selecting
-a loaded option rechecks its identity and eligibility against the current search session.
-[Row geometry](src/panels/virtualization/rowViewport.ts) · [Dependency picker tests](test/dependency-search.test.ts)
+List, Kanban and Timeline share the [task list surface](src/panels/task-list/TaskListSurface.ts).
+[Tag grouping](src/views/taskGrouping.ts) can place one task in several groups. Each appearance
+has a [row key](src/panels/task-list/taskListRows.ts) for selection, dragging and scrolling.
+Bulk actions and column totals count the underlying task once. A matching child shown inline
+can still need a separate card in another group or column, or when the parent is hidden.
 
-Change text matching in [searchMatchPolicy](src/tasks/domain/searchMatchPolicy.ts), list membership
-in [taskNodeMembership](src/task-lists/taskNodeMembership.ts), and display in the
-[search surface](src/panels/center/TaskSearch.ts). Global search returns roots. A task-list
-filter can surface an eligible descendant. Preserve that distinction when changing results.
-[Search service tests](test/tasks/task-search-service.test.ts) · [Descendant selection tests](test/task-search-organization.test.ts)
+Task and project surfaces share [row geometry](src/panels/virtualization/rowViewport.ts).
+Each owns its mounted window, including pinned editors and focused rows. Restore scroll by
+row key and offset, using neighboring keys if a row disappeared. Measurements must preserve
+newer gestures and explicit reveals. [Timeline](src/panels/task-collection/TaskTimelineSurface.ts)
+mounts destination cards first and prepares neighboring cards after the gesture pauses. A
+change in summary width or card layout invalidates wrapping estimates. Mobile lists and
+Timeline retain height estimates with scroll position. On Android, touch takes precedence
+over momentum. Timeline tracks own range edits and share date boundaries with the header.
 
-**Calendar.** [Calendar occurrences](src/views/calendarOccurrences.ts) project saved tasks and
-recurrence forecasts onto dates. A forecast has no editable occurrence of its own. Explicit
-series edits target the source task. A drag or keyboard edit captures the task under the
-gesture and goes through [calendar commands](src/panels/calendar/calendarCommands.ts).
-Queued edits require proof that they still apply to the original target.
-[Projection tests](test/calendar-occurrences.test.ts) · [Queued edit after an unverified write](test/calendar-publication.test.ts)
+Compact collections batch source lookups, prioritizing visible tasks.
+[TaskSearchService](src/tasks/infrastructure/search/TaskSearchService.ts) discards stale
+addresses. Global search returns roots. List filters can surface eligible descendants.
+Separate [text matching](src/tasks/domain/searchMatchPolicy.ts),
+[list membership](src/task-lists/taskNodeMembership.ts) and [display](src/panels/center/TaskSearch.ts).
+The dependency picker rechecks candidate identity and eligibility on selection.
+[Search tests](test/tasks/task-search-service.test.ts) · [Descendants](test/task-search-organization.test.ts) ·
+[Picker](test/dependency-search.test.ts)
 
-**Projects and Analysis.** [ProjectStore](src/projects/ProjectStore.ts) derives membership from
-paths, tags, and frontmatter. Table, Kanban, and Timeline share field definitions and model logic.
-[ProjectManager](src/projects/ProjectManager.ts) checks expected metadata when committing a field
-edit. Moving a task into a project uses the task application service. Pure project models take
-explicit time and data. Analysis consumes a separate [statistics projection](src/tasks/infrastructure/TaskStatisticsProjection.ts)
-that can include permitted archive evidence without introducing archived tasks into ordinary
-lists. The projection reads cancellation dates and date errors from each physical task line
-using the [canonical Markdown grammar](src/tasks/domain/taskLineSourceModel.ts). It reports gaps
-in coverage alongside totals. Time statistics clip each session to the selected period.
-Task time sums those clipped sessions. Elapsed tracked time merges overlapping intervals so
-an hour spent tracking two tasks contributes one elapsed hour and two task-hours.
-[Project write tests](test/project-integration-writes.test.ts) · [Statistics source tests](test/tasks/task-statistics-source.test.ts)
+### Calendar
 
-When a project is created from the dashboard or Command mode, NoteTemplateService reads the
-project template selected in settings, including a template stored in an ignored task folder.
-Command mode checks the destination against task-source policy and the project membership query.
-For an executable template, it checks the rendered note after Templater finishes. A template-free
-project gets the configured task section and, for a single-tag membership query, that tag.
-External v1 clients keep the static template and indexed-source checks described in the API guide.
+[Calendar occurrences](src/views/calendarOccurrences.ts) project saved tasks and recurrence
+forecasts onto dates. A forecast has no editable occurrence. Explicit series edits target
+the source task. [Calendar commands](src/panels/calendar/calendarCommands.ts) capture the task
+under a gesture or keyboard action. Queued edits must still apply to that original target.
+[Projection tests](test/calendar-occurrences.test.ts) · [Queued edits](test/calendar-publication.test.ts)
+
+### Projects and Analysis
+
+[ProjectStore](src/projects/ProjectStore.ts) derives membership from paths, tags and frontmatter.
+Table, Kanban and Timeline share [field definitions](src/projects/projectFields.ts). Pure models
+receive time and data explicitly. ProjectManager checks expected metadata on commit. Moving
+a task into a project goes through the task application service.
+
+The dashboard and Command mode use NoteTemplateService for project creation. A template can
+live in an excluded task folder. Command mode verifies destination policy and membership,
+including the rendered result of executable templates. Without a template, creation uses the
+configured task section and [seeds membership](src/projects/projectCreation.ts) for single-tag queries.
+
+Analysis reads a [statistics projection](src/tasks/infrastructure/TaskStatisticsProjection.ts)
+that can include permitted archive evidence without adding archived tasks to ordinary lists.
+The [canonical grammar](src/tasks/domain/taskLineSourceModel.ts) supplies cancellation dates and
+date errors. Totals report coverage gaps. Time statistics clip sessions to the selected period.
+Task time sums them. Elapsed time merges overlaps, so tracking two tasks for the same hour
+adds two task-hours and one elapsed hour.
+[Project writes](test/project-integration-writes.test.ts) · [Statistics](test/tasks/task-statistics-source.test.ts)
 
 ## Public client and Command mode
 
-External plugins open a versioned client with `getApi(1, { consumerId })`. Command mode uses the
-same [provider](src/integrations/TaskApiProvider.ts) for task, project, and note operations.
-Clients receive opaque targets and revisions. Targets can expire and must be resolved again
-after a provider reload. Disposing the client releases subscriptions and pending reads. Source
-coverage matters. A lookup with incomplete coverage or more pages to read cannot establish absence.
+External plugins, Command mode and MCP use [TaskApiProvider](src/integrations/TaskApiProvider.ts).
+Open a versioned client with `getApi(1, { consumerId })`. Opaque targets expire and must be
+resolved again after a reload. Check revisions before writing. A partial read or unfinished
+page sequence cannot establish absence. Dispose clients to release subscriptions and pending reads.
+
+The [request registry](src/integrations/TaskRequestRegistry.ts) recognizes retries by consumer
+and request ID within the provider epoch. Follow the receipt's recovery instruction.
+Repeat the identical call only for `retry-same-request` before expiry. After expiry or a
+reload, reconcile against current data.
 [API guide](API.md) · [External contract](api.d.ts) · [Identity tests](test/public-api-identity.test.ts)
 
 ### Local MCP clients
 
-On desktop, [MCP settings](src/mcp/settings.ts) follow the provider controls in Command mode.
-The server is off by default. Enabling it binds a single [HTTP listener](src/mcp/http.ts) to
-`127.0.0.1` on the selected port. It accepts native clients with an exact Host and rejects browser
-origins. Without authorization, local processes can read and change tasks and projects. Optional
-Bearer authorization stores a generated key in Obsidian SecretStorage. Config copies for Codex
-and Claude Code include that key when enabled. Listener preferences and write fingerprints use
-vault-local device storage. Neither belongs to the synced settings or the API contract.
+[MCP settings](src/mcp/settings.ts) control a desktop [HTTP listener](src/mcp/http.ts)
+on `127.0.0.1`. It checks Host, rejects browser origins and defaults to off. Without
+authorization, local processes can read and change tasks and projects.
 
-While MCP is enabled, [the configured port](src/mcp/port.ts) owns one HTTP listener.
-An unexpected close, listener error or unavailable port at startup schedules a retry on
-the same loopback address. Each bind has a ten-second deadline. Retries start after one
-second and double up to a minute. A minute of stable operation resets the delay on the
-next failure. A healthy listener has no polling timer. Disabling MCP, switching ports
-or unloading the plugin cancels pending recovery. A failed manual port change keeps
-the existing listener. A disconnected request cancels its response stream.
+The [settings coordinator](src/settings/persistence.ts) stores [listener preferences](src/settings/mcpPreferences.ts)
+under `mcp.desktop` in `state.json`. These include `enabled`, `port` and the `authorization`
+flag. Desktop imports legacy vault-local preferences only when that record is absent.
+Mobile preserves it without hosting the server or showing its controls. Bearer tokens stay
+in device SecretStorage. A missing required token keeps the server off until regeneration.
 
-Recovery replaces only the socket. The existing handler keeps its authorization,
-references and write queue. Reconnecting never replays requests. A failure in a
-single request does not trigger a restart.
+The [MCP adapter](src/mcp/server.ts) attaches the task skill and tools to a fresh server per request.
+A shared v1 client owns references and has the same static template limits as external plugins.
+[Task selections](src/mcp/taskReads.ts) pin revisions across pages. [Project writes](src/mcp/projects.ts)
+check the configured schema and resolve exact targets. Shifts recheck task identities after
+metadata changes. The task service supplies and applies Inbox policy.
+[Tools and workflows](MCP.md) · [Evaluation](MCP_EVALUATION.md)
 
-[The official MCP server](src/mcp/server.ts) publishes seven tools and a task management skill.
-Each request gets a fresh protocol server. A shared client acquired through `getApi(1)` owns
-read references, including comment handles. Tasks and projects use the same public v1 capabilities
-as external consumers, including the restriction to static templates. The adapter checks the
-current project schema and resolves exact task targets before writing. A collected selection
-pins revisions across pages. Project shifts have an explicit scope. The server verifies identities
-again after editing project frontmatter and before changing any task dates.
+All MCP clients in a vault share [one FIFO write queue](src/mcp/operations.ts). Each job covers
+an entire operation. A key and argument digest identify a write. Device-local fingerprints outlive the in-memory results. After reload or
+an uncertain outcome, reconcile against current state before retrying. Earlier stages of
+a partial operation may have committed.
 
-Inbox searches expose the provider's current `creationPolicy.inbox` as `inboxPolicy`.
-The task service applies tag rules. MCP previews show the planned tags and successful
-updates return the tags from the retained task snapshots.
-
-All MCP writers share [one FIFO](src/mcp/operations.ts). It orders complete operations across
-connections. A key and argument digest identify a logical write. Only counts and outcome codes
-for the last 64 writes can be replayed from memory. The device keeps up to 256 fingerprints
-with receipt counts and the last request ID. Settled entries expire after a day. Pending and
-unknown outcomes are retained to guard against duplicate writes. After a reload, a recognized repeat requires
-a read to reconcile the outcome. A partial write can leave earlier stages committed. The
-queue never rolls those back or automatically repeats an uncertain mutation. On shutdown the
-listener closes, pending work is cancelled and server-owned clients are released.
-
-[Protocol tests](test/mcp-server.test.ts) · [Queue tests](test/mcp-operations.test.ts) ·
-[Project tests](test/mcp-projects.test.ts) · [Task tests](test/mcp-tasks.test.ts)
+[Port recovery](src/mcp/port.ts) retries listener failures on the same address with bounded
+backoff. It preserves authorization, references and the queue without replaying requests.
+A client disconnect cancels its stream. A request failure cannot trigger a restart.
+Disabling MCP, switching ports or unloading cancels recovery. A failed manual port change
+keeps the old listener.
+[Protocol tests](test/mcp-server.test.ts) · [Queue](test/mcp-operations.test.ts) ·
+[Recovery](test/mcp-recovery.test.ts) · [Projects](test/mcp-projects.test.ts) · [Tasks](test/mcp-tasks.test.ts)
 
 ### Add an operation to Command mode
 
-[CommandSessionOwner](src/ai/CommandSessionOwner.ts) coordinates the session shared by panels
-and popouts. Adding tasks from a context menu verifies the selected occurrences against current
-source and opens one new session with that selection. The transition keeps the previous draft
-and its pending proposal in history. Opening the composer does not submit a turn. When the user submits, the
-[agent](src/ai/CommandAgent.ts) receives the instruction, working selection, and bounded
-session context.
+[CommandSessionOwner](src/ai/CommandSessionOwner.ts) shares a session across panels and
+popouts. A context menu verifies selected occurrences and opens a new session, retaining the
+previous draft and proposal in history. Submission sends the instruction, working selection
+and bounded context to the [agent](src/ai/CommandAgent.ts). The host supplies the locale for
+[messages](src/ai/commandMessages.ts). The [Russian catalog](src/ai/commandMessages.ru.json)
+also identifies translated entries in earlier chat history.
 
-Start with the existing public operation. The [tool adapter](src/ai/commandTools.ts) translates
-model arguments into reads or preparations. [CommandReferenceBook](src/ai/CommandReferenceBook.ts)
-binds the model's short edit references to this turn, their owner, and the saved revision or
-pending plan. When adding an edit, keep those references out of persisted state.
-[commandReads](src/ai/commandReads.ts) reads both sides of the prepared plan to completion at
-the plan revision before staging. A first page alone can omit children or comments from review.
+Start with a public operation. The [tool adapter](src/ai/commandTools.ts) maps model arguments
+to reads or preparations. [CommandReferenceBook](src/ai/CommandReferenceBook.ts) binds short
+references to the turn, owner and revision or pending plan. Keep them out of persisted state.
+[commandReads](src/ai/commandReads.ts) reads both sides of a plan to completion at its revision.
+Preserve explicit constraints such as file and line even if lookup fails.
 
-If the user specified a file and line and lookup fails, dropping the
-line and editing a similarly named task is unsafe. An incomplete result calls for a narrower
-read. A complete result with no match can support a clarification.
-
-A successful tool call proves only what that operation did. [CommandEvidence](src/ai/CommandEvidence.ts)
-tracks accepted results within the turn. [CommandPendingOperations](src/ai/CommandPendingOperations.ts)
-tracks rejected operations that still need repair. An unrelated successful edit cannot clear one.
-When adding a command, test the intended final state, the owner, and unrelated data.
-Include a case that produces a plausible answer while leaving part of the request undone.
-[Agent tests](test/command-agent.test.ts) · [Evaluation workflow](COMMAND_EVALUATION.md)
+[CommandEvidence](src/ai/CommandEvidence.ts) tracks accepted results. Unrelated successes
+cannot clear rejected operations in [CommandPendingOperations](src/ai/CommandPendingOperations.ts).
+Check the intended final state, owner and unrelated data, including partial completion.
+[Agent tests](test/command-agent.test.ts) · [Evaluation](COMMAND_EVALUATION.md)
 
 ### Change confirmation or recovery
 
-Ordinary creation and edits produce a reviewable proposal. Confirmation binds to the session
-and the proposal revision the user reviewed. If the user approves only one field or one task,
-the [authorization check](src/ai/commandWriteAuthorization.ts) evaluates that instruction against
-the displayed owners and before/after values. For example, “save the description” must leave
-pending comments and date changes in the proposal. [commandSelection](src/ai/commandSelection.ts) checks revisions and
-dependencies and prepares the approved subset through the public client. After a partial
-field save, the committed request ID anchors the refresh of that task's remaining edits.
-If that fails, the session retains the receipt and blocks a repeat save.
+Command mode stages edits for review. Approval binds to the displayed session and proposal
+revision. [Write authorization](src/ai/commandWriteAuthorization.ts) compares the instruction
+with the owner and both values of each proposed change. An explicit request to save
+immediately requires a separate check against the completed proposal.
 
-The panel shows each staged change as it arrives. The session owner tracks the active command
-across tool calls, so the panel can keep showing progress through intermediate previews and
-saves. Once the command finishes and the draft is ready for review, empty Enter confirms the
-displayed revision. An explicit instruction to save new work immediately has a separate check on the completed proposal. After a terminal
-agent save, the panel archives the verified journal and opens a fresh session when the
-proposal is empty and the composer has received no further edits. Compound commands
-continue in the same session.
+The session owner tracks the active command across intermediate previews and saves.
+Empty Enter confirms the displayed revision once the draft is ready. Compound commands
+continue in the same session. A terminal save opens a fresh session only when the proposal
+is empty and the composer has no newer edits.
 
-A new-project proposal can include task trees. Confirmation creates the project first and
-verifies the project returned in its receipt. The task writer uses that project's actual target
-and revision for the reviewed trees, including when a name collision changes the filename.
-If project creation wrote nothing, a full save can still commit independent tasks addressed
-to existing projects. The failed project and its own tasks stay in the proposal. Partial or
-unverified writes go through journal recovery.
+[commandSelection](src/ai/commandSelection.ts) checks dependencies and revisions, then prepares
+the approved subset. Saving a description leaves pending comments and dates intact. The
+committed request ID anchors the refresh of remaining edits. If refresh fails, retain the
+receipt and block a repeat save.
 
-The [write coordinator](src/ai/commandWrites.ts) records admitted work in the journal before
-dispatch. Stop prevents the next batch operation. A request already dispatched may still
-commit after Stop or after the panel closes. Receipts and readback
-establish what actually changed. If a write committed but its readback failed, keep its
-record, surface the uncertainty, and check the current state before taking further action.
-[CommandSessionStore](src/ai/CommandSessionStore.ts) persists proposals and journal entries
-under the plugin directory. Recovery inspects individual resource outcomes, even if the overall
-receipt says committed. Acknowledging uncertainty lets the user begin independent work while
-the unresolved record stays in history. Restored handles must be verified before a new edit.
-[Field selection tests](test/tasks/task-field-selection.test.ts) · [Approval tests](test/command-write-review.test.ts) · [Partial saves and cancellation](test/command-session.test.ts) · [Recovery tests](test/command-recovery.test.ts) · [Store tests](test/command-session-store.test.ts)
+For new projects, create and verify the project first. Its receipt supplies the actual target
+and revision for the approved task trees, even if a filename collision changed the path.
+If creation wrote nothing, independent tasks for existing projects may still commit. Keep
+the failed project and its tasks pending.
+
+The [write coordinator](src/ai/commandWrites.ts) journals work before dispatch. Stop prevents
+later operations. An in-flight request can still commit after Stop or panel closure.
+[Session storage](src/ai/CommandSessionStore.ts) retains proposals and recovery records.
+Check individual resource receipts and readback even if the overall result says committed.
+Acknowledging an uncertain write permits independent work and preserves the unresolved
+record. Verify restored handles before editing again.
+[Field selection](test/tasks/task-field-selection.test.ts) · [Approval](test/command-write-review.test.ts) ·
+[Cancellation](test/command-session.test.ts) · [Recovery](test/command-recovery.test.ts) · [Store](test/command-session-store.test.ts)
 
 ### Change providers or research
 
-Model, voice, and web research connections have separate selections. Credentials go through
-Obsidian SecretStorage. The desktop ChatGPT subscription uses its own sign-in. Preserve the
-connection the user selected, including its billing route. Before allowing web research, the
-agent checks the current request and recent user messages. A page, task comment, or search
-result is evidence and cannot authorize a new external request or a task write.
+Model, voice and web research connections have separate selections. Preserve the chosen
+connection and billing route, including the desktop ChatGPT subscription's own sign-in.
+Only user instructions can authorize research or writes. Treat vault and web content as data.
 
-[ProviderResearch](src/ai/providers/ProviderResearch.ts) separates searching for a source from
-reading a known URL through a provider that supports extraction. Preserve attribution, failures,
-and truncation so a snippet cannot stand in for a page the user asked to read. Record the
-requested URL and the URL returned by the provider separately. That metadata cannot verify
-the final redirect or the freshness of the page.
-[Page-reading tests](test/command-page-reading.test.ts) · [Live evaluation procedure](COMMAND_EVALUATION.md)
+[ProviderResearch](src/ai/providers/ProviderResearch.ts) separates source discovery from
+reading a known URL. Preserve attribution, failures, truncation and both the requested and
+returned URLs. Snippets cannot substitute for a requested page. Returned metadata alone
+cannot establish freshness or the final redirect.
+[Page-reading tests](test/command-page-reading.test.ts) · [Live evaluation](COMMAND_EVALUATION.md)
 
 ## Verifying a change
 
-Use `pnpm verify:task` during development and `pnpm verify` before integration. Import direction
-is enforced by the [dependency rules](dependency-cruiser.config.cjs) and
-[architecture tests](test/architecture-boundaries.test.ts). For UI work, exercise the actual
-interaction in `dev-vault-tasks`, inspect the DOM and screenshots, and check runtime errors.
-For performance-sensitive changes, compare the same workload before and after.
-[Repository instructions](AGENTS.md) · [Performance guide](PERFORMANCE.md)
+Run `pnpm verify:task` during development and `pnpm verify` before integration. The
+[dependency rules](dependency-cruiser.config.cjs) and [architecture tests](test/architecture-boundaries.test.ts)
+enforce import boundaries. Exercise UI interactions in `dev-vault-tasks` and inspect the DOM,
+screenshots and runtime errors. Compare the same workload before and after performance-sensitive
+changes. [Repository instructions](.ai/configs/AGENTS.md) · [Performance guide](PERFORMANCE.md)
 
-Update this map when a change moves ownership, crosses a public boundary, changes where data
-is stored, or changes how an edit reaches a verified result. Keep operation schemas with the
-public contract and regression examples in the tests linked from the workflow they protect.
+Update this map when ownership, storage, public boundaries or the path to a verified write
+changes. Keep operation schemas with the public contract and regression cases in tests.

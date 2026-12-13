@@ -158,6 +158,8 @@ describe('renderProjectTableSettings', () => {
       '.abyss-project-property-details > .abyss-project-property-single-line-setting > .setting-item-control',
     );
 
+    expect(declarationsFor('.abyss-project-column-label')).toContain('grid-column: 1 / -1');
+    expect(declarationsFor('.abyss-project-column-source')).toContain('white-space: normal');
     expect(details).toContain('flex-direction: column');
     expect(controls).toContain('min-width: 0');
     expect(controls).toContain('width: 100%');

@@ -1,6 +1,18 @@
 import TaskCalendarPlugin from '../../src/main';
 import { checked, McpContext } from '../../src/mcp/context';
+import type { McpPreferences, McpPreferencesStore } from '../../src/settings/mcpPreferences';
 import { createAppWithFiles } from '../helpers';
+
+export function mcpStore(): McpPreferencesStore {
+  let saved: McpPreferences | undefined;
+  return {
+    readDesktopMcp: () => saved,
+    saveDesktopMcp: (value) => {
+      saved = structuredClone(value);
+      return Promise.resolve();
+    },
+  };
+}
 
 export async function mcpHarness(files: Record<string, string>) {
   const app = await createAppWithFiles(files);

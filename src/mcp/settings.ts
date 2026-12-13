@@ -2,19 +2,22 @@ import type * as Http from 'node:http';
 import { Notice, Platform, Setting, type App, type ButtonComponent } from 'obsidian';
 import * as z from 'zod/v4';
 import type { TasksApiV1 } from '../../api';
+import {
+  mcpPreferencesSchema as config,
+  type McpPreferences as Config,
+  type McpPreferencesStore,
+} from '../settings/mcpPreferences';
+import {
+  captureSettingsRenderContext,
+  restoreSettingsRenderContext,
+} from '../settings/settingsRenderState';
 
 import { McpPort } from './port';
 import { createAbyssMcp } from './server';
 
-const settingsKey = 'abyss-tasks-mcp';
+const legacyKey = 'abyss-tasks-mcp';
 const journalKey = 'abyss-tasks-mcp-writes';
 const secretKey = 'abyss-tasks-mcp-token';
-const config = z.object({
-  enabled: z.boolean(),
-  port: z.int().min(1024).max(65535),
-  authorization: z.boolean(),
-});
-type Config = z.infer<typeof config>;
 type Client = 'Codex' | 'Claude Code';
 type Handler = Awaited<ReturnType<typeof createAbyssMcp>>;
 type Runtime = Pick<typeof Http, 'createServer'>;
@@ -44,12 +47,13 @@ export function desktopMcp(
   app: App,
   open: () => TasksApiV1,
   version: string,
+  preferences: McpPreferencesStore,
 ): McpService | undefined {
   if (!Platform.isDesktop || typeof window === 'undefined') return undefined;
   const host: Window & { process?: { getBuiltinModule?: (name: 'http') => Runtime } } = window;
   const runtime = host.process?.getBuiltinModule?.('http');
   if (runtime === undefined) return undefined;
-  return new McpService(app, runtime, open, version);
+  return new McpService(app, runtime, open, { version, preferences });
 }
 function report(error: unknown): string {
   if (error instanceof Error && 'code' in error && error.code === 'EADDRINUSE')
@@ -58,8 +62,8 @@ function report(error: unknown): string {
   return error instanceof Error ? error.message : 'Check local storage and the selected port.';
 }
 
-/** Settings and recovery fingerprints are local to the vault on this device.
- * Secrets never pass through plugin settings, sync, logs, or tool results. */
+/** The desktop listener policy travels with the vault. Its secret and write
+ * fingerprints stay on the device. Mobile never acquires the HTTP runtime. */
 export class McpService {
   settings: Config = defaults;
   private listener: McpPort | undefined;
@@ -76,11 +80,23 @@ export class McpService {
     private readonly app: App,
     private readonly runtime: Runtime,
     private readonly open: () => TasksApiV1,
-    private readonly version: string,
+    private readonly options: { version: string; preferences: McpPreferencesStore },
   ) {}
   async start(): Promise<void> {
-    this.settings = config.parse(this.app.loadLocalStorage(settingsKey) ?? defaults);
-    if (this.settings.enabled) await this.configure(this.settings);
+    const stored = this.options.preferences.readDesktopMcp();
+    if (stored === undefined) {
+      const legacy: unknown = this.app.loadLocalStorage(legacyKey);
+      if (legacy == null) return;
+      const parsed = config.safeParse(legacy);
+      if (!parsed.success)
+        throw new Error('Invalid local MCP preferences. Check the MCP settings.');
+      this.settings = parsed.data;
+      await this.configure(this.settings);
+      if (!this.disposed) this.retireLegacy();
+      return;
+    }
+    this.settings = stored;
+    if (stored.enabled) await this.configure(stored);
   }
   private readToken(): string {
     const token = this.app.secretStorage.getSecret(secretKey);
@@ -104,10 +120,8 @@ export class McpService {
   private storeHistory(value: unknown): void {
     this.app.saveLocalStorage(journalKey, value);
   }
-  private persist(value: Config): void {
-    this.app.saveLocalStorage(settingsKey, value);
-    if (JSON.stringify(this.app.loadLocalStorage(settingsKey)) !== JSON.stringify(value))
-      throw new Error('Cannot save MCP settings.');
+  private retireLegacy(): void {
+    this.app.saveLocalStorage(legacyKey, null);
   }
   private async listen(port: number): Promise<McpPort | undefined> {
     if (this.disposed) return undefined;
@@ -160,17 +174,22 @@ export class McpService {
           this.storeHistory(data);
         },
       },
-      this.version,
+      this.options.version,
     );
   }
-  private activate(next: Config, rotate: boolean): boolean {
-    if (this.disposed) return false;
+  private async prepareActivation(next: Config, rotate: boolean): Promise<string | undefined> {
+    if (this.disposed) return undefined;
     let credential: string | undefined;
     if (next.enabled && next.authorization) credential = rotate ? this.issue() : this.readToken();
-    this.persist(next);
-    this.credential = credential;
-    this.settings = next;
-    return true;
+    const { preferences } = this.options;
+    const saved = preferences.readDesktopMcp();
+    if (
+      saved?.enabled !== next.enabled ||
+      saved.port !== next.port ||
+      saved.authorization !== next.authorization
+    )
+      await preferences.saveDesktopMcp(next);
+    return credential;
   }
   private async replace(listener: McpPort | undefined, fresh: Handler | undefined): Promise<void> {
     const handler = listener === undefined ? undefined : (fresh ?? this.handler);
@@ -180,8 +199,11 @@ export class McpService {
     this.handler = handler;
     if (previous !== handler) await previous?.close();
   }
-  async configure(value: Config, rotate = false): Promise<void> {
+  private checkAvailable(): void {
     if (this.changing || this.disposed) throw new Error('MCP is restarting or stopped.');
+  }
+  async configure(value: Config, rotate = false): Promise<void> {
+    this.checkAvailable();
     this.attempted = value.enabled;
     const next = config.parse(value);
     this.changing = true;
@@ -193,7 +215,10 @@ export class McpService {
         if (this.handler === undefined || changedAuth) fresh = await this.newHandler();
         candidate = await this.listen(next.port);
       }
-      if (!this.activate(next, changedAuth)) return;
+      const credential = await this.prepareActivation(next, changedAuth);
+      if (this.disposed) return;
+      this.credential = credential;
+      this.settings = next;
       const replacement = this.replace(candidate, fresh);
       // The service now owns the new handler, even while the old one drains.
       fresh = undefined;
@@ -226,12 +251,14 @@ export class McpService {
     new Notice(`MCP server error. ${this.failure}`);
   }
   render(parent: HTMLElement): void {
-    const container = parent.createDiv();
+    const container = parent.createDiv({ cls: 'abyss-mcp-settings' });
+    let draft = String(this.settings.port);
     const draw = (): void => {
+      const context = captureSettingsRenderContext(container);
       container.empty();
       this.copies.length = 0;
       this.portDescription = undefined;
-      const { enabled, port } = this.settings;
+      const { enabled } = this.settings;
       const run = (action: () => Promise<void>): void => {
         void Promise.resolve()
           .then(action)
@@ -249,18 +276,21 @@ export class McpService {
           });
       };
 
+      new Setting(container).setName('MCP').setHeading();
       new Setting(container)
         .setName('Enable MCP')
         .setDesc(
-          'Allow local apps to read and change tasks and projects in this vault. Applies to this device only.',
+          'Allow local apps to read and change tasks and projects. This setting follows the vault on desktop.',
         )
         .addToggle((toggle) =>
           toggle.setValue(enabled).onChange((on) => {
             run(() => this.configure({ ...this.settings, enabled: on }));
           }),
         );
-      if (!enabled && !this.attempted) return;
-      let draft = String(port);
+      if (!enabled && !this.attempted) {
+        restoreSettingsRenderContext(container, context);
+        return;
+      }
       const portSetting = new Setting(container)
         .setName('Port')
         .setDesc(this.describePort())
@@ -278,6 +308,7 @@ export class McpService {
         );
       this.portDescription = new WeakRef(portSetting.descEl);
       if (enabled) this.renderAccess(container, run);
+      restoreSettingsRenderContext(container, context);
     };
     draw();
   }

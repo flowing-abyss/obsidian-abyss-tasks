@@ -301,6 +301,7 @@ export default class TaskCalendarPlugin extends Plugin {
       this.app,
       () => checked(this.getApi(1, { consumerId: 'abyss-mcp' })),
       this.manifest.version,
+      this.settingsPersistence,
     );
     this.mcp = mcp;
     if (mcp !== undefined)

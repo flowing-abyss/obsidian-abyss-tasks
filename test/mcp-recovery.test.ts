@@ -3,7 +3,7 @@ import { setImmediate } from 'node:timers/promises';
 import { afterEach, expect, it, vi } from 'vitest';
 import { McpService } from '../src/mcp/settings';
 import { expectDefined, useRealMoment } from './helpers';
-import { mcpHarness } from './support/mcpHarness';
+import { mcpHarness, mcpStore } from './support/mcpHarness';
 
 useRealMoment();
 afterEach(() => {
@@ -53,11 +53,12 @@ async function setup() {
     servers.push(server);
     return server;
   };
+  const preferences = mcpStore();
   const service = new McpService(
     app,
     { createServer: createServer as typeof http.createServer },
     acquire,
-    'test',
+    { version: 'test', preferences },
   );
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const { socket, port } = await reserve();
@@ -68,7 +69,7 @@ async function setup() {
     plugin.onunload();
   };
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  return { service, servers, local, acquire, disposed, config, socket, cleanup, warn };
+  return { service, servers, preferences, acquire, disposed, config, socket, cleanup, warn };
 }
 async function advance(ms: number) {
   await vi.advanceTimersByTimeAsync(ms);
@@ -103,8 +104,8 @@ it('rebinds after a listener error and close, retaining the same authenticated h
 });
 
 it('backs off on an occupied startup port and recovers when the port becomes free', async () => {
-  const { service, servers, local, config, socket, cleanup, warn, acquire } = await setup();
-  local.set('abyss-tasks-mcp', config);
+  const { service, servers, preferences, config, socket, cleanup, warn, acquire } = await setup();
+  await preferences.saveDesktopMcp(config);
   try {
     await service.start();
     const section = document.createElement('div');
@@ -157,9 +158,9 @@ it('keeps only one active socket and no background timer after repeated losses',
 });
 
 it('allows unload in the middle of startup without opening a late socket or reporting a failure', async () => {
-  const { service, servers, local, config, socket, cleanup, acquire } = await setup();
+  const { service, servers, preferences, config, socket, cleanup, acquire } = await setup();
   socket.close();
-  local.set('abyss-tasks-mcp', config);
+  await preferences.saveDesktopMcp(config);
   try {
     const startup = service.start();
     await service.close();
@@ -209,6 +210,40 @@ it.each(['disable', 'unload', 'change port'])('cancels a pending restart on %s',
     await advance(180000);
     expect(servers).toHaveLength(action === 'change port' ? 3 : 2);
     expect(servers.filter((s) => s.listening)).toHaveLength(action === 'change port' ? 1 : 0);
+  } finally {
+    await cleanup();
+  }
+});
+
+it('keeps the active endpoint and settings on a failed portable save', async () => {
+  const { service, socket, config, cleanup, preferences, servers } = await setup();
+  const other = await reserve();
+  socket.close();
+  other.socket.close();
+  try {
+    await service.configure(config);
+    vi.spyOn(preferences, 'saveDesktopMcp').mockRejectedValueOnce(new Error('Read only'));
+    await expect(service.configure({ ...config, port: other.port })).rejects.toThrow('Read only');
+    expect(service.settings).toEqual(config);
+    expect(servers.map((s) => s.listening)).toEqual([true, false]);
+    expect(preferences.readDesktopMcp()).toEqual(config);
+  } finally {
+    await cleanup();
+  }
+});
+
+it('does not reattach the candidate when unloaded while saving the new port', async () => {
+  const { service, socket, config, cleanup, preferences, servers, disposed } = await setup();
+  socket.close();
+  try {
+    vi.spyOn(preferences, 'saveDesktopMcp').mockImplementation(async () => {
+      await service.close();
+    });
+    await service.configure(config);
+    await advance(120000);
+    expect(servers.map((s) => s.listening)).toEqual([false]);
+    expect(disposed).toHaveBeenCalledTimes(1);
+    expect(service.settings.enabled).toBe(false);
   } finally {
     await cleanup();
   }

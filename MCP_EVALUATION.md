@@ -22,10 +22,10 @@ There is no API key fallback.
 
 ```sh
 pnpm mcp:eval --provider chatgpt-plan --vault dev-vault-tasks --model gpt-6-luna --cases search,update,completion,creation,project-create,metadata --max-requests 30
-pnpm mcp:eval --provider chatgpt-plan --vault dev-vault-tasks --model gpt-6-luna --cases bulk-dates,ambiguous,project-shift,inbox-capture,inbox-routing,inbox-triage --max-requests 30
+pnpm mcp:eval --provider chatgpt-plan --vault dev-vault-tasks --model gpt-6-luna --cases bulk-dates,ambiguous,project-shift,inbox-capture,inbox-tags,inbox-routing,inbox-triage --max-requests 30
 ```
 
-Omit `--cases` to select all twelve. The request cap applies across the whole run and defaults to 30. It accepts 1 through 60. Each case allows up to eight model steps with automatic retries
+Omit `--cases` to run the full suite. The request cap applies across the whole run and defaults to 30. It accepts 1 through 60. Each case allows up to eight model steps with automatic retries
 disabled. A provider failure or exhausted budget stops the run. Check the report before rerunning
 a failed case.
 

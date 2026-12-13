@@ -22,6 +22,11 @@ import {
 } from '../task-lists/taskTimelineSettings';
 import type { TaskStatusType } from '../tasks/domain/types';
 import { getListViewDefaults } from './defaults';
+import {
+  mcpPreferencesSchema,
+  type McpPreferences,
+  type McpPreferencesStore,
+} from './mcpPreferences';
 import { migrateSettings } from './migration';
 import { normalizeTagFilters } from './tagFilters';
 import { prepareTagViewStateRename } from './tagViewState';
@@ -810,10 +815,11 @@ export function isViewStateWritesSuspended(error: unknown): error is ViewStateWr
 }
 
 /** Owns the two settings documents and serializes every durable write. */
-export class SettingsPersistenceCoordinator {
+export class SettingsPersistenceCoordinator implements McpPreferencesStore {
   private queue: Promise<void> = Promise.resolve();
   private lastStaticSerialized: string | undefined;
   private lastStateSerialized: string | undefined;
+  private stateWriteUnconfirmed = false;
   private rawStateEnvelope: Record<string, unknown> | undefined;
   private stateRecovery: SavedViewStateRecovery | undefined;
   private guardedLegacyStatic: Record<string, unknown> | undefined;
@@ -870,27 +876,77 @@ export class SettingsPersistenceCoordinator {
   saveViewState(settings: CalendarSettings): Promise<void> {
     if (this.stateWritesSuspended) return Promise.reject(new ViewStateWritesSuspendedError());
     const payload = createStateEnvelope(settings, this.rawStateEnvelope, this.stateRecovery);
-    const serialized = serialize(payload);
     // Later snapshots merge against the latest queued intent, including deletions. Completion
     // must never replace newer staged extensions; a failed write remains retryable from this draft.
     this.rawStateEnvelope = payload;
     const upgradeStatic =
       this.guardedLegacyStatic === undefined ? undefined : createStaticDocument(settings);
     return this.enqueue(async () => {
-      if (serialized !== this.lastStateSerialized) {
-        await this.port.state.write(this.port.state.path, serialized);
-        if (upgradeStatic !== undefined) {
-          const verified = await this.port.state.read(this.port.state.path);
-          if (verified !== serialized)
-            throw new Error('Could not verify saved view state upgrade.');
-        }
-        this.lastStateSerialized = serialized;
-      }
+      // Earlier writes may have confirmed new desktop preferences while this view waited.
+      const mcp = this.rawStateEnvelope?.['mcp'];
+      if (mcp !== undefined) payload['mcp'] = mcp;
+      await this.writeState(
+        serialize(payload),
+        upgradeStatic === undefined ? undefined : 'saved view state upgrade',
+      );
       if (upgradeStatic !== undefined) {
         await this.port.saveStatic(upgradeStatic);
         this.lastStaticSerialized = serialize(upgradeStatic);
         this.guardedLegacyStatic = undefined;
       }
+    });
+  }
+
+  private async writeState(serialized: string, verify?: string): Promise<void> {
+    if (!this.stateWriteUnconfirmed && serialized === this.lastStateSerialized) return;
+    // A failed write or readback may still have changed the file. The next queued save
+    // must write even if its desired bytes match the last confirmed state.
+    this.stateWriteUnconfirmed = true;
+    await this.port.state.write(this.port.state.path, serialized);
+    if (verify !== undefined && (await this.port.state.read(this.port.state.path)) !== serialized)
+      throw new Error(`Could not verify ${verify}.`);
+    this.lastStateSerialized = serialized;
+    this.stateWriteUnconfirmed = false;
+  }
+
+  readDesktopMcp(): McpPreferences | undefined {
+    if (this.stateWritesSuspended) throw new ViewStateWritesSuspendedError();
+    const mcp = this.rawStateEnvelope?.['mcp'];
+    if (mcp === undefined) return undefined;
+    if (!isRecord(mcp)) throw new Error('Invalid MCP preferences in state.json.');
+    if (!hasOwn(mcp, 'desktop')) return undefined;
+    const parsed = mcpPreferencesSchema.safeParse(mcp['desktop']);
+    if (!parsed.success) throw new Error('Invalid desktop MCP preferences in state.json.');
+    return parsed.data;
+  }
+
+  async saveDesktopMcp(value: McpPreferences): Promise<void> {
+    this.readDesktopMcp();
+    const snapshot = mcpPreferencesSchema.parse(value);
+    await this.enqueue(async () => {
+      // A view change may be staged, failed or awaiting a schema upgrade. Patch only the
+      // last committed document, preserving its schema, extensions and recovery data.
+      const previous =
+        this.lastStateSerialized ??
+        serialize({ schemaVersion: SAVED_VIEW_STATE_SCHEMA_VERSION, views: {} });
+      const envelope = JSON.parse(previous) as Record<string, unknown>;
+      const mcp = isRecord(envelope['mcp']) ? envelope['mcp'] : {};
+      const desktop = isRecord(mcp['desktop']) ? mcp['desktop'] : {};
+      mcp['desktop'] = { ...desktop, ...snapshot };
+      envelope['mcp'] = mcp;
+      const attempted = serialize(envelope);
+      try {
+        await this.writeState(attempted, 'desktop MCP preferences in state.json');
+      } catch (cause) {
+        // A failed acknowledgement must not silently enable a listener on restart.
+        // Only roll back our own bytes, never a different document from sync.
+        const { state } = this.port;
+        if ((await state.exists(state.path)) && (await state.read(state.path)) === attempted)
+          await this.writeState(previous, 'restored MCP preferences in state.json');
+        throw cause;
+      }
+      this.rawStateEnvelope ??= envelope;
+      this.rawStateEnvelope['mcp'] = mcp;
     });
   }
 

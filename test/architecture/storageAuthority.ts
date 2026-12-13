@@ -22,9 +22,10 @@ export interface StorageAuthorization {
 export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
   {
     file: 'src/mcp/settings.ts',
-    owner: 'McpService.persist',
+    owner: 'McpService.retireLegacy',
     api: 'App.saveLocalStorage',
-    reason: 'Saves only the per-vault, device-local MCP listener preferences without credentials.',
+    reason:
+      'Clears the legacy device preference only after the desktop record is saved in state.json.',
   },
   {
     file: 'src/mcp/settings.ts',

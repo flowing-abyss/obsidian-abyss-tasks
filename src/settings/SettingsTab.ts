@@ -361,7 +361,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
       this.#taskStatuses.render(body);
     });
     this.addSection_abyssPrivate(nextContainer, 'Command mode', 'sparkles', (body) => {
-      this.#providers?.render(body);
+      this.#providers?.render(body.createDiv());
       this.plugin_abyssPrivate.mcp?.render(body);
     });
     this.addSection_abyssPrivate(nextContainer, 'Hotkeys', 'keyboard', (body) => {

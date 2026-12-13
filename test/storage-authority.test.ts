@@ -99,7 +99,7 @@ void ordinaryObject;
 // These source-shaped fixtures independently enumerate the audited operation owners.
 const allowed = [
   ['src/mcp/settings.ts', 'McpService', 'storeHistory', 'App.saveLocalStorage'],
-  ['src/mcp/settings.ts', 'McpService', 'persist', 'App.saveLocalStorage'],
+  ['src/mcp/settings.ts', 'McpService', 'retireLegacy', 'App.saveLocalStorage'],
   ['src/mcp/settings.ts', 'McpService', 'issue', 'SecretStorage.setSecret'],
   ['src/mcp/settings.ts', 'McpService', 'readToken', 'SecretStorage.getSecret'],
   ['src/ai/providers/ChatGptPlan.ts', 'ChatGptPlan', 'write', 'SecretStorage.setSecret'],
