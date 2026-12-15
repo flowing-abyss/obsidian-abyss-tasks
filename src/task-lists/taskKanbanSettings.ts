@@ -1,6 +1,7 @@
-import type { ListViewState } from '../settings/types';
+import type { DependencyFilter, ListViewState } from '../settings/types';
 
 export interface TaskKanbanSettings {
+  dependencyFilter?: DependencyFilter;
   groupBy: Exclude<ListViewState['groupBy'], 'status'>;
   sortBy: ListViewState['sortBy'];
   hiddenStatuses: string[];
@@ -28,6 +29,16 @@ const sortFields: ReadonlyArray<ListViewState['sortBy']['field']> = [
   'source-note',
   'outgoing-link',
 ];
+export function dependencyPreference(value: unknown): Pick<ListViewState, 'dependencyFilter'> {
+  return value === 'blocked' || value === 'unblocked' ? { dependencyFilter: value } : {};
+}
+export function invalidDependencyFilter(value: unknown): boolean {
+  return (
+    value !== undefined &&
+    value !== 'all' &&
+    dependencyPreference(value).dependencyFilter === undefined
+  );
+}
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -66,6 +77,7 @@ export function normalizeTaskKanbanSettings(
         : sortFallback,
       dir: sort['dir'] === 'desc' ? 'desc' : 'asc',
     },
+    ...dependencyPreference(raw['dependencyFilter']),
     hiddenStatuses: strings(raw['hiddenStatuses']),
     collapsedColumns: strings(raw['collapsedColumns']),
     emptyColumns: raw['emptyColumns'] === 'expanded' ? 'expanded' : 'compact',
@@ -77,7 +89,7 @@ export function normalizeTaskKanbanSettings(
 export function isMalformedTaskKanbanSettings(value: unknown): boolean {
   if (value === undefined) return false;
   const raw = record(value);
-  if (raw !== value) return true;
+  if (raw !== value || invalidDependencyFilter(raw['dependencyFilter'])) return true;
   const normalized = normalizeTaskKanbanSettings(raw);
   return Object.entries(normalized).some(([key, expected]) => {
     const actual = raw[key];

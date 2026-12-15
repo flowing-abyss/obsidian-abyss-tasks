@@ -6,7 +6,7 @@ import type {
   TaskStatus,
 } from './types';
 
-function cloneNodeRef(ref: TaskNodeRef): TaskNodeRef {
+export function cloneNodeRef(ref: TaskNodeRef): TaskNodeRef {
   if (ref.type === 'task') return { type: 'task', ref: { ...ref.ref } };
   return {
     type: 'subtask',

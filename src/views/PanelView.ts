@@ -54,6 +54,7 @@ import {
   CreationPresentationController,
   type CreationRevealAuthority,
 } from '../ui/creation/CreationPresentationController';
+import type { CreationEditor, InspectorCreation } from '../ui/inspectorCreation';
 import { InteractionRegistry } from '../ui/interactionOwnership';
 import { bindLocalSearchScope } from '../ui/localSearchKeys';
 import { nativeInteractionBlocksPanelShortcuts } from '../ui/nativeInteractionBlocker';
@@ -594,6 +595,9 @@ export class PanelView extends ItemView {
   private createSelectionTasks_abyssPrivate(): TaskApplicationApi & TaskCaptureApplicationApi {
     return {
       queries: this.tasks_abyssPrivate.queries,
+      ...(this.tasks_abyssPrivate.editDependencies !== undefined && {
+        editDependencies: this.tasks_abyssPrivate.editDependencies.bind(this.tasks_abyssPrivate),
+      }),
       planCreate: (destination, options) =>
         options === undefined
           ? this.tasks_abyssPrivate.planCreate(destination)
@@ -807,6 +811,17 @@ export class PanelView extends ItemView {
       },
     );
   }
+  private openCanvasInspector_abyssPrivate(draft: InspectorCreation): CreationEditor {
+    const wasOpen = this.contentEl.querySelector('.abyss-right.is-compact-open') !== null;
+    this.compactPaneAccess_abyssPrivate.open('right', false);
+    return {
+      ...this.right_abyssPrivate.beginCreation(draft),
+      cancel: () => {
+        if (!wasOpen) this.compactPaneAccess_abyssPrivate.close(false, 'right');
+      },
+    };
+  }
+
   private createPanels_abyssPrivate(
     selectionTasks: TaskApplicationApi & TaskCaptureApplicationApi,
     projectStore: ProjectStore,
@@ -837,6 +852,7 @@ export class PanelView extends ItemView {
       projectManager,
       tasks: selectionTasks,
       captureApplication: selectionTasks,
+      canvasInspector: (draft) => this.openCanvasInspector_abyssPrivate(draft),
       onCreationResult: (result, description, revealAuthority) => {
         this.presentCreationResult_abyssPrivate(result, description, revealAuthority);
       },
@@ -1162,13 +1178,18 @@ export class PanelView extends ItemView {
       registry: interactionRegistry,
       nativeHostBlocks: () => nativeInteractionBlocksPanelShortcuts(this.contentEl.ownerDocument),
       localSearchTarget: () => this.center_abyssPrivate.localSearchTarget(),
-      ...(Platform.isAndroidApp &&
-        this.rules_abyssPrivate !== undefined && {
-          dismissNativeBack: () => {
-            const scope = this.rulesSurface_abyssPrivate?.popovers;
-            return scope !== undefined && interactionRegistry.dismissLatest(scope);
-          },
-        }),
+      ...(Platform.isAndroidApp && {
+        dismissNativeBack: () => {
+          const scope = this.rulesSurface_abyssPrivate?.popovers;
+          if (scope !== undefined) return interactionRegistry.dismissLatest(scope);
+          return (
+            this.contentEl.querySelector('.abyss-canvas') !== null &&
+            this.compactPaneAccess_abyssPrivate.dismissDetails(() =>
+              this.right_abyssPrivate.dismissNestedSurface(),
+            )
+          );
+        },
+      }),
     });
     this.shortcutDocument_abyssPrivate = ownerDocument;
   }

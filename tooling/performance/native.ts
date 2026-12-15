@@ -1,4 +1,5 @@
 import { apiScenarios } from './native-api.ts';
+import { canvasScenarios } from './native-canvas.ts';
 import { NativeCdp } from './native-cdp.ts';
 import { commandFeatureScenarios, commandStressScenarios } from './native-command.ts';
 import {
@@ -434,7 +435,9 @@ export function install(host: Host, bridge: NativeBridge, options: NativeOptions
     const nodes = plugin(host).queries.listNodes().length;
     if (nodes !== options.expectedNodes)
       throw new Error(`Fixture nodes: expected ${options.expectedNodes}, received ${nodes}`);
-    if (options.command === 'stress') await commandStressScenarios(host, options, measure);
+    if (options.fixtureKind === 'canvas')
+      await canvasScenarios(host, measure, resources.get('cdp'));
+    else if (options.command === 'stress') await commandStressScenarios(host, options, measure);
     else if (options.command === 'feature') {
       await featureScenarios(host, options, measure, { bridge, diagnostic, iteration, hidden });
     } else if (options.api === true) await apiScenarios(host, options, measure);
@@ -486,6 +489,47 @@ async function featureScenarios(
   });
 }
 
+async function canvasDiagnostics(cdp: NativeCdp, bridge: NativeBridge): Promise<void> {
+  // Canvas does not exist in older builds. Keep its absolute observations out of paired samples.
+
+  const canvas = activeDocument.querySelector<HTMLElement>(
+    '.abyss-task-collection-switcher [aria-label="Canvas view"]',
+  );
+  if (canvas === null) return;
+  const start = performance.now();
+  canvas.click();
+  await waitFor(
+    () => activeDocument.querySelector('.abyss-canvas-node .abyss-task-card'),
+    'Canvas tasks',
+  );
+  await frames();
+  const opened = performance.now();
+  const stage = element('.abyss-canvas-stage');
+  const plane = element('.abyss-canvas-plane');
+  const position = (): string => getComputedStyle(plane).transform;
+  const initial = position();
+  for (let index = 0; index < 12; index++) {
+    stage.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 72 }));
+    await frames();
+  }
+  const panned = performance.now();
+  if (initial === position()) throw new Error('Canvas camera did not pan');
+  const beforeZoom = position();
+  for (const action of ['zoom', 'fit', 'focus']) {
+    element(`.abyss-canvas-stage [data-camera="${action}"]`).click();
+    await frames();
+    if (action === 'zoom' && position() === beforeZoom)
+      throw new Error('Canvas camera did not zoom');
+  }
+  bridge.save('task-canvas-dom.json', {
+    openMs: opened - start,
+    panMs: panned - opened,
+    cameraMs: performance.now() - panned,
+    mounted: plane.querySelectorAll('.abyss-canvas-node').length,
+    transform: position(),
+  });
+  await cdp.screenshot('task-canvas');
+}
 async function suite(
   host: Host,
   options: NativeOptions,
@@ -514,6 +558,7 @@ async function suite(
     },
     record,
   );
+  if (cdp !== undefined) await canvasDiagnostics(cdp, bridge);
   await taskTimelineScenarios(host, measure, record);
   await projectScenarios(measure, record);
   await statisticsScenarios(host, measure);

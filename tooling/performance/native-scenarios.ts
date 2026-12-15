@@ -477,7 +477,7 @@ export async function calendarScenarios(measure: Measure): Promise<void> {
   }
 }
 
-async function prepareProfileTasks(): Promise<void> {
+export async function prepareProfileTasks(): Promise<void> {
   await click('.abyss-rail-btn[aria-label="Tasks"]');
   const group = [...activeDocument.querySelectorAll<HTMLElement>('.abyss-tag-group-header')].find(
     (node) => node.querySelector('.abyss-left-label')?.textContent.toLowerCase() === 'profile',

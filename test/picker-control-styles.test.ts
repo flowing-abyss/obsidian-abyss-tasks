@@ -376,6 +376,38 @@ function rank(selector: string): ReturnType<typeof selectorSpecificity> {
   return selectorSpecificity(node);
 }
 
+describe('selection on hovered controls', () => {
+  const reader = createCssReader(css);
+  it.each([
+    ['.abyss-task-card', '.is-selected', 'var(--background-modifier-active-hover)'],
+    [
+      '.abyss-month-picker button.abyss-month-picker-btn',
+      '.is-active',
+      'var(--interactive-accent)',
+    ],
+    ['.abyss-year-picker button.abyss-year-picker-btn', '.is-active', 'var(--interactive-accent)'],
+    [
+      '.abyss-status-icon-field button.abyss-status-icon-result',
+      '.is-selected',
+      'var(--interactive-accent)',
+    ],
+  ])('keeps the selected fill above the hover fill on %s', (base, selected, fill) => {
+    const hoverSelector = `${base}:hover`;
+    const activeSelector = base + selected;
+    const background = (selector: string) =>
+      reader
+        .declarations(selector, true)
+        .reverse()
+        .find((decl) => decl.prop === 'background');
+    const hover = background(hoverSelector);
+    const active = background(activeSelector);
+    expect(hover?.value).toBe('var(--background-modifier-hover)');
+    expect(active?.value).toBe(fill);
+    expect(compare(rank(activeSelector), rank(hoverSelector))).toBe(0);
+    expect(active?.source?.start?.offset).toBeGreaterThan(hover?.source?.start?.offset ?? 0);
+  });
+});
+
 /** The padding a selector's own top-level rules end with, property by property. */
 function paddingOf(reader: CssReader, selector: string): Record<string, string> {
   const padding: Record<string, string> = {};

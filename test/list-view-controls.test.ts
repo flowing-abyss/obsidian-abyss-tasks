@@ -4,11 +4,12 @@ import { ListViewControls } from '../src/panels/center/ListViewControls';
 import { taskStatusOptionsRow } from '../src/panels/task-collection/TaskKanbanOptions';
 import { DEFAULT_SETTINGS, getListViewDefaults } from '../src/settings/defaults';
 import type { ListViewState } from '../src/settings/types';
+import { taskCollectionListState } from '../src/task-lists/taskCollectionSettings';
 import { defaultTaskKanbanSettings } from '../src/task-lists/taskKanbanSettings';
 import { noInteractionOwnership } from '../src/ui/interactionOwnership';
 import { deferred, expectDefined, makeStubStore } from './helpers';
 
-it.each(['kanban', 'timeline'] as const)(
+it.each(['kanban', 'timeline', 'canvas'] as const)(
   'retires stale %s options when the status catalog changes',
   (view) => {
     const state = new AppState();
@@ -69,6 +70,40 @@ it.each(['removed', 'reused'] as const)(
 );
 
 describe('list view persistence ordering', () => {
+  it('keeps a late camera save bound to the starting list without changing the new layout', () => {
+    const state = new AppState();
+    state.set('selectedList', 'inbox');
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    const saveViewState = vi.fn(async () => {});
+    const controls = new ListViewControls({
+      state,
+      settings,
+      saveViewState,
+      statusRegistry: makeStubStore([]).statusRegistry,
+      interactionOwnership: noInteractionOwnership,
+      host: { root: () => activeDocument.body, formatDate: (value) => value },
+    });
+    controls.setView('canvas');
+    const camera = controls.canvasCamera();
+    expect(camera.viewport).toBeUndefined();
+    controls.setView('kanban');
+    state.set('selectedList', 'today');
+    controls.initializeListViewState();
+    const current = state.get('centerListViewState');
+    const position = { centerX: 500, centerY: -50, scale: 0.8 };
+    camera.save(position);
+    expect(state.get('centerListViewState')).toBe(current);
+    expect(controls.canvasCamera().viewport).toBeUndefined();
+    expect(settings.listViewStates?.['inbox']).toMatchObject({
+      view: 'kanban',
+      canvasViewport: position,
+    });
+    expect(saveViewState).toHaveBeenCalledTimes(3);
+    state.set('selectedList', 'inbox');
+    controls.initializeListViewState();
+    controls.setView('canvas');
+    expect(controls.canvasCamera().viewport).toEqual(position);
+  });
   it('updates the settings entry, starts one save, then notifies state without waiting for persistence', async () => {
     const state = new AppState();
     state.set('selectedList', 'inbox');
@@ -331,7 +366,7 @@ describe('mounted tag polarity chips', () => {
 });
 
 describe('task collection view controls', () => {
-  it.each(['kanban', 'timeline'] as const)(
+  it.each(['kanban', 'timeline', 'canvas'] as const)(
     'edits %s organization and visibility without changing saved List preferences',
     async (view) => {
       const state = new AppState();
@@ -373,16 +408,55 @@ describe('task collection view controls', () => {
         button.click();
       };
       try {
-        choose('Group by', 'Priority');
-        choose('Sort by', view === 'timeline' ? 'Priority' : 'Priority ↑');
+        const verifyDependencyMode = (): void => {
+          if (view === 'canvas') expect(root.textContent).not.toContain('Dependencies');
+          else {
+            choose('Dependencies', 'Unblocked');
+            expect(taskCollectionListState(state.get('centerListViewState')).dependencyFilter).toBe(
+              'unblocked',
+            );
+          }
+        };
+        verifyDependencyMode();
+        if (view === 'canvas') {
+          expect(root.textContent).not.toContain('Group by');
+          expect(row('Sort by').textContent).toContain('Branches');
+          choose('Sort by', 'Date');
+          expect(state.get('centerListViewState').canvas).toMatchObject({
+            branchOrder: false,
+            sortBy: { field: 'date', dir: 'asc' },
+          });
+          choose('Sort by', 'Branches');
+          expect(state.get('centerListViewState').canvas).toMatchObject({ branchOrder: true });
+          choose('Grid', 'Hidden');
+          choose('Unlinked tasks', 'Hidden');
+          choose('Task metadata', 'Hidden');
+          choose('Description', '2 lines');
+          expect(state.get('centerListViewState').canvas).toMatchObject({
+            showGrid: false,
+            showUnlinked: false,
+            showMetadata: false,
+            descriptionLines: 2,
+          });
+        } else choose('Group by', 'Priority');
+        choose('Sort by', view === 'kanban' ? 'Priority ↑' : 'Priority');
         expect(state.get('centerListViewState')).toMatchObject({
           ...list,
           view,
           [view]: {
-            groupBy: 'priority',
-            sortBy: { field: 'priority', dir: view === 'timeline' ? 'asc' : 'desc' },
+            ...(view === 'canvas' ? {} : { groupBy: 'priority' }),
+            sortBy: { field: 'priority', dir: view === 'kanban' ? 'desc' : 'asc' },
           },
         });
+        if (view === 'canvas') {
+          const organization = taskCollectionListState(state.get('centerListViewState'));
+          expect(organization).toMatchObject({
+            groupBy: 'none',
+            sortBy: { field: 'priority', dir: 'asc' },
+            filters: [{ type: 'tag', value: '#work' }],
+          });
+          expect(organization.statusGroups).toBeUndefined();
+        }
         if (view === 'timeline') {
           choose('Scale', 'Week');
           choose('Scheduled', 'Hidden');
@@ -398,27 +472,32 @@ describe('task collection view controls', () => {
         expect(row('Show').querySelector('.abyss-view-state-row-value')?.textContent).toBe(
           'Active',
         );
-        expect(state.get('centerListViewState')[view]?.hiddenStatuses).toEqual([
-          'status-3',
-          'status-4',
-        ]);
+        const hiddenStatuses = () =>
+          expectDefined(state.get('centerListViewState')[view]).hiddenStatuses;
+        expect(hiddenStatuses()).toEqual(['status-3', 'status-4']);
         choose('Show', 'All');
-        expect(state.get('centerListViewState')[view]?.hiddenStatuses).toEqual([]);
+        expect(hiddenStatuses()).toEqual([]);
         choose('Show', 'Done');
-        expect(state.get('centerListViewState')[view]?.hiddenStatuses.length).toBe(1);
+        expect(hiddenStatuses()).toHaveLength(1);
         controls.closeViewStatePopover();
         controls.setView('list');
         expect(state.get('centerListViewState')).toMatchObject({ ...list, view: 'list' });
-        controls.setView(view);
         options.click();
-        root.querySelector<HTMLButtonElement>('.abyss-view-state-reset-btn')?.click();
+        choose('Dependencies', 'Blocked');
+        expect(state.get('centerListViewState').dependencyFilter).toBe('blocked');
+        controls.setView(view);
+        expect(taskCollectionListState(state.get('centerListViewState')).dependencyFilter).toBe(
+          { canvas: undefined, kanban: 'unblocked', timeline: 'unblocked' }[view],
+        );
+        options.click();
+        expectDefined(root.querySelector<HTMLButtonElement>('.abyss-view-state-reset-btn')).click();
         expect(state.get('centerListViewState')).toMatchObject({
           view,
           sortBy: list.sortBy,
           groupBy: 'date',
           filters: [],
           [view]: {
-            groupBy: 'none',
+            ...(view === 'canvas' ? { showGrid: true, showUnlinked: true } : { groupBy: 'none' }),
             hiddenStatuses: [],
             sortBy: { field: view === 'kanban' ? 'priority' : 'date', dir: 'asc' },
           },

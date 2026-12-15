@@ -3,6 +3,8 @@ import { TaskIndex } from '../src/tasks/infrastructure/TaskIndex';
 import { createFixture, FIXTURE_FOLDER } from '../tooling/performance/fixture.mts';
 import { indexScenarios, queryScenarios } from '../tooling/performance/native-scenarios';
 import type { Host } from '../tooling/performance/native-types';
+import { parseOptions } from '../tooling/performance/options';
+import { scenarioIds } from '../tooling/performance/types';
 import {
   canonicalStatusCatalog,
   createAppWithFiles,
@@ -12,6 +14,32 @@ import {
 import { CONCENTRATED_NOTE_AUDIT_TIMEOUT_MS } from './support/timeouts';
 
 describe('performance corpus', () => {
+  it('profiles a long chain alongside independent branches with four-way joins', () => {
+    const { fixture } = parseOptions(['--fixture', 'canvas']);
+    const sample = createFixture('2026-12-15', fixture);
+    const markdown = Object.values(sample.files).join('\n');
+    expect(markdown).toContain('🆔 profile-1999 ⛔ profile-1998');
+    expect(markdown).toContain(
+      '🆔 profile-2009 ⛔ profile-2005, profile-2006, profile-2007, profile-2008',
+    );
+    expect(markdown.match(/⛔/gu)).toHaveLength(3799);
+    expect(scenarioIds(fixture, false)).toEqual([
+      'startup.index',
+      'ui.canvas.open',
+      'ui.canvas.fit',
+      'ui.canvas.focus',
+      'ui.canvas.pan',
+      'ui.canvas.zoom',
+    ]);
+  });
+  it.each(['--startup', '--api', '--command-mode', '--command-stress'])(
+    'keeps Canvas runs separate from %s',
+    (flag) => {
+      expect(() => parseOptions(['--fixture', 'canvas', flag])).toThrow(
+        /Canvas measures|Command profile requires/u,
+      );
+    },
+  );
   async function runConcentratedNoteFixtureAudit() {
     const fixture = createFixture('2026-11-07', 'single-note');
     expect(fixture).toEqual(createFixture('2026-11-07', 'single-note'));

@@ -2,6 +2,7 @@ import { tagComparisonKey } from '../markdown/tagSyntax';
 import { getListViewDefaults } from '../settings/defaults';
 import type { ListViewState } from '../settings/types';
 import { ALL_STATUS_GROUPS } from '../status/statusConstants';
+import { taskCanvasCustomized } from '../task-lists/taskCanvasSettings';
 import { taskKanbanCustomized } from '../task-lists/taskKanbanSettings';
 import { taskTimelineCustomized } from '../task-lists/taskTimelineSettings';
 import type { TaskStatusType } from '../tasks/domain/types';
@@ -92,10 +93,12 @@ export function isListViewCustomized(vs: ListViewState, listKey: string): boolea
 
 /** Sort & group indicator excludes property filters, which have their own chips. */
 export function isListViewOptionsCustomized(vs: ListViewState, listKey: string): boolean {
+  if (vs.view === 'canvas') return taskCanvasCustomized(vs);
   if (vs.view === 'timeline') return taskTimelineCustomized(vs);
   if (vs.view === 'kanban') return taskKanbanCustomized(vs);
   const defaults = getListViewDefaults(listKey);
   return (
+    (vs.dependencyFilter ?? 'all') !== 'all' ||
     vs.groupBy !== defaults.groupBy ||
     vs.sortBy.field !== defaults.sortBy.field ||
     vs.sortBy.dir !== defaults.sortBy.dir ||

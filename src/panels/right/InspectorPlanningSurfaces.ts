@@ -464,6 +464,19 @@ export class InspectorPlanningSurfaces {
     this.#addDateField = undefined;
   }
 
+  // Get the current control again after capture replaces the draft's presentation.
+  creationAction(target: Element): (() => void) | undefined {
+    for (const [key, control] of this.#planningControls) {
+      if (control.contains(target) && key !== 'tracking-toggle')
+        return () => {
+          const current = this.#planningControls.get(key);
+          current?.focus({ preventScroll: true });
+          current?.click();
+        };
+    }
+    return undefined;
+  }
+
   /** The control the current render registered for `key`. */
   #planningControl(key: PlanningControlKey): HTMLElement | undefined {
     return this.#planningControls.get(key);

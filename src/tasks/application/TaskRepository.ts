@@ -235,6 +235,13 @@ export interface ReverseDependencyRequest {
   readonly diagnostic: (phase: DependencyReversalPhase, cause: string) => void;
 }
 
+export interface DependencyEditRequest {
+  readonly batches: readonly TaskEditBatchRequest[];
+  /** Checked before any writes and again against the exact contents before publication. */
+  readonly prove: (roots: readonly TaskSnapshot[]) => TaskCommandOutcome | undefined;
+  readonly diagnostic: ReverseDependencyRequest['diagnostic'];
+}
+
 export type TaskHierarchyPhase =
   | 'preflight'
   | 'reservation'
@@ -372,6 +379,8 @@ export interface TaskRepository {
   editBatch(request: TaskEditBatchRequest): Promise<TaskRepositoryResult>;
   /** Owns same-file atomicity or two-file exact-source compensation through final proof. */
   reverseDependency?(request: ReverseDependencyRequest): Promise<TaskRepositoryResult>;
+  /** One atomic metadata edit per note, with exact-source compensation across notes. */
+  editDependencies?(request: DependencyEditRequest): Promise<TaskRepositoryResult>;
   /** Creates a direct child and its dependency edge in one guarded root edit. */
   createDependencySubtask(request: CreateDependencySubtaskRequest): Promise<TaskRepositoryResult>;
   completeRecurrence(

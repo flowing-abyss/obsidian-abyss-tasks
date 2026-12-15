@@ -9,14 +9,15 @@ export function removeTaskStatusViewState(
     view.filters = view.filters.filter(
       (filter) => filter.type !== 'status' || filter.value !== status.symbol,
     );
+    for (const layout of [view.kanban, view.timeline, view.canvas]) {
+      if (layout !== undefined)
+        layout.hiddenStatuses = layout.hiddenStatuses.filter((id) => id !== status.id);
+    }
     if (view.kanban !== undefined) {
-      view.kanban.hiddenStatuses = view.kanban.hiddenStatuses.filter((id) => id !== status.id);
       view.kanban.collapsedColumns = view.kanban.collapsedColumns.filter(
         (key) => key !== `status:${status.id}`,
       );
     }
-    if (view.timeline !== undefined)
-      view.timeline.hiddenStatuses = view.timeline.hiddenStatuses.filter((id) => id !== status.id);
   }
 }
 

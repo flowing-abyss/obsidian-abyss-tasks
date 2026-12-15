@@ -170,6 +170,7 @@ describe('SettingsPersistenceCoordinator migration', () => {
               futureBoard: true,
             },
             timeline: { ...defaultTaskTimelineSettings(), hiddenStatuses: ['status-1'] },
+            canvas: { hiddenStatuses: ['status-1', 'status-2'] },
           },
         },
         projects: { table, kanban, timeline, futureProject: 'kept' },
@@ -187,6 +188,7 @@ describe('SettingsPersistenceCoordinator migration', () => {
       filters: [],
       kanban: { hiddenStatuses: [], collapsedColumns: [] },
       timeline: { hiddenStatuses: [] },
+      canvas: { hiddenStatuses: ['status-2'] },
     });
     expect(loaded.settings.projects.kanban).toMatchObject({
       hiddenStatuses: [],
@@ -2996,6 +2998,160 @@ describe('Tasks Kanban saved view compatibility', () => {
   });
 });
 
+describe('Tasks Canvas saved view compatibility', () => {
+  it('round trips the viewport through view saves and recovers bad coordinates independently', async () => {
+    const invalid = { centerX: 30, centerY: -10, scale: 0 };
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: {
+          today: { view: 'canvas', canvasViewport: { ...invalid, scale: 1, future: 'keep' } },
+          inbox: { view: 'canvas', canvasViewport: invalid },
+          upcoming: { view: 'list' },
+        },
+      }),
+    );
+    const owner = new SettingsPersistenceCoordinator(port);
+    const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+    const views = expectDefined(settings.listViewStates);
+    const today = expectDefined(views['today']);
+    expect(today.canvasViewport).toEqual({ ...invalid, scale: 1 });
+    expect(views['inbox']?.canvasViewport).toBeUndefined();
+    expect(views['inbox']?.view).toBe('canvas');
+    expect(views['upcoming']?.canvasViewport).toBeUndefined();
+    const position = { centerX: -26.5, centerY: 302, scale: 1.2 };
+    today.canvasViewport = position;
+    const original = port.stateText;
+    await owner.saveSettings(settings);
+    expect(port.stateText).toBe(original);
+    await owner.saveViewState(settings);
+    expect(savedTagViews(port)['today']).toMatchObject({
+      canvasViewport: { ...position, future: 'keep' },
+    });
+    expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+      recovery: { malformedViews: { listViewStates: { inbox: { canvasViewport: invalid } } } },
+    });
+    const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+    expect(loaded.settings.listViewStates?.['today']?.canvasViewport).toEqual(position);
+  });
+  it('saves Canvas changes only with the view and preserves inactive layouts and extensions', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: {
+          today: {
+            groupBy: 'tag',
+            sortBy: { field: 'title', dir: 'desc' },
+            view: 'canvas',
+            kanban: { descriptionLines: 0 },
+            timeline: { scale: 'week' },
+            canvas: {
+              hiddenStatuses: ['status-3'],
+              descriptionLines: 'full',
+              showMetadata: false,
+              showGrid: false,
+              sortBy: { field: 'date', dir: 'asc', futureSort: 7 },
+              futureCanvas: { keep: true },
+            },
+          },
+          inbox: { view: 'list' },
+        },
+      }),
+    );
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings, notices } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(notices).toEqual([]);
+    const today = expectDefined(settings.listViewStates?.['today']);
+    expect(today.canvas).toEqual({
+      hiddenStatuses: ['status-3'],
+      descriptionLines: 'full',
+      showMetadata: false,
+      showGrid: false,
+      showUnlinked: true,
+      sortBy: { field: 'date', dir: 'asc' },
+    });
+    const canvas = expectDefined(today.canvas);
+    canvas.showUnlinked = false;
+    canvas.sortBy = { field: 'tracked', dir: 'desc' };
+    const initial = port.stateText;
+    await coordinator.saveSettings(settings);
+    expect(port.stateText).toBe(initial);
+    expect(port.staticData).not.toHaveProperty('listViewStates');
+    await coordinator.saveViewState(settings);
+    const saved = savedTagViews(port);
+    expect(saved['today']).toMatchObject({
+      view: 'canvas',
+      canvas: { sortBy: { futureSort: 7 }, futureCanvas: { keep: true } },
+    });
+    expect(saved['inbox']).not.toHaveProperty('canvas');
+    const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+    expect(loaded.settings.listViewStates?.['today']).toMatchObject({
+      view: 'canvas',
+      groupBy: 'tag',
+      sortBy: { field: 'title', dir: 'desc' },
+      kanban: { descriptionLines: 0 },
+      timeline: { scale: 'week' },
+      canvas: { showUnlinked: false, sortBy: { field: 'tracked', dir: 'desc' } },
+    });
+  });
+
+  it('remembers branch order independently of legacy field sorting', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: { today: { view: 'canvas', canvas: { showGrid: false, future: 'keep' } } },
+      }),
+    );
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    const canvas = expectDefined(settings.listViewStates?.['today']?.canvas);
+    expect(canvas.branchOrder).toBe(true);
+    for (const branchOrder of [false, true]) {
+      canvas.branchOrder = branchOrder;
+      await coordinator.saveViewState(settings);
+      expect(savedTagViews(port)['today']).toMatchObject({
+        canvas: { branchOrder, future: 'keep' },
+      });
+      const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+      expect(loaded.settings.listViewStates?.['today']?.canvas?.branchOrder).toBe(branchOrder);
+    }
+  });
+
+  it('keeps malformed Canvas values for recovery and defaults only the invalid fields', async () => {
+    const canvas = {
+      showGrid: 1,
+      showUnlinked: false,
+      hiddenStatuses: [false, 'status-2', 'status-2'],
+      descriptionLines: 8,
+      sortBy: { field: 'unknown', dir: 'up' },
+    };
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({ listViewStates: { today: { view: 'canvas', groupBy: 'tag', canvas } } }),
+    );
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    const today = expectDefined(settings.listViewStates?.['today']);
+    expect(today).toMatchObject({
+      view: 'canvas',
+      groupBy: 'tag',
+      canvas: {
+        showGrid: true,
+        showUnlinked: false,
+        hiddenStatuses: ['status-2'],
+        descriptionLines: 1,
+        sortBy: { field: 'date', dir: 'asc' },
+      },
+    });
+    delete today.view;
+    await coordinator.saveViewState(settings);
+    expect(savedTagViews(port)['today']).not.toHaveProperty('view');
+    expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+      recovery: { malformedViews: { listViewStates: { today: { canvas } } } },
+    });
+  });
+});
+
 describe('Tasks Timeline saved view compatibility', () => {
   it('round-trips independent Timeline preferences and unknown nested extensions through the real coordinator', async () => {
     const port = memoryPort(
@@ -3735,4 +3891,33 @@ it('corrects an invalid model without replacing the selected billing provider or
   });
   expect(container.textContent).not.toContain('Provider settings need attention.');
   section.dispose();
+});
+
+it('keeps blocking options independent per layout, with all tasks visible in old views', async () => {
+  const port = memoryPort(
+    markedStatic(),
+    stateEnvelope({
+      listViewStates: {
+        today: { view: 'list', kanban: { future: 'ok' }, timeline: { scale: 'week' } },
+      },
+    }),
+  );
+  const owner = new SettingsPersistenceCoordinator(port);
+  const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+  const today = expectDefined(settings.listViewStates?.['today']);
+  expect(today.dependencyFilter ?? 'all').toBe('all');
+  today.dependencyFilter = 'blocked';
+  expectDefined(today.kanban).dependencyFilter = 'unblocked';
+  expectDefined(today.timeline).dependencyFilter = 'blocked';
+  const initial = port.stateText;
+  await owner.saveSettings(settings);
+  expect(port.stateText).toBe(initial);
+  await owner.saveViewState(settings);
+  expect(savedTagViews(port)['today']).toMatchObject({ kanban: { future: 'ok' } });
+  const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+  expect(loaded.settings.listViewStates?.['today']).toMatchObject({
+    dependencyFilter: 'blocked',
+    kanban: { dependencyFilter: 'unblocked' },
+    timeline: { dependencyFilter: 'blocked' },
+  });
 });

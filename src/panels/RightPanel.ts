@@ -2,6 +2,13 @@ import type { App } from 'obsidian';
 import { Component, Notice, setIcon } from 'obsidian';
 import type { AppState, InspectorHistoryFrame } from '../app/AppState';
 import type { TaskSearchApi } from '../tasks';
+import {
+  creationPresentation,
+  ownCreationTitle,
+  type CreationEditor,
+  type InspectorCreation,
+} from '../ui/inspectorCreation';
+import { inspectorTaskHeader, inspectorTitleEditor } from '../ui/inspectorTaskElements';
 import type { LocalSearchScopeHost } from '../ui/localSearchKeys';
 import type { TaskContextAction } from '../ui/taskContextMenu';
 import type { TaskDependencySearchProvider } from '../ui/TaskDependencySearchProvider';
@@ -339,6 +346,8 @@ export class RightPanel {
   }> = [];
   private retainedStack_abyssPrivate: readonly TaskLike[] = [];
   private retainedDocument_abyssPrivate: Document | undefined;
+  private creation_abyssPrivate:
+    { task: TaskSnapshot; dependencies: InspectorCreation['dependencies'] } | undefined;
   private metadataTask_abyssPrivate: TaskLike | undefined;
   private retainedProof_abyssPrivate: OwnedTaskSelectionProof | undefined;
 
@@ -491,6 +500,7 @@ export class RightPanel {
         root: () => this.el_abyssPrivate,
         mounted: () => this.mounted_abyssPrivate,
         dependencyTask: (stack) => this.dependencyTask_abyssPrivate(stack),
+        preview: () => this.creation_abyssPrivate,
         isBlocked: (task) => this.isDependencyBlocked_abyssPrivate(task),
         detachUndo: () => {
           this.undo_abyssPrivate.detach();
@@ -576,6 +586,7 @@ export class RightPanel {
       false,
     );
     const offSelection = this.state_abyssPrivate.on('taskStack', (next, previous) => {
+      this.creation_abyssPrivate = undefined;
       const prior = this.dependencyTask_abyssPrivate(previous);
       const selected = next[next.length - 1];
       const sameSelection =
@@ -689,6 +700,7 @@ export class RightPanel {
 
   /** The selection as the index holds it now, so a tracking write never uses a stale ref. */
   private trackingNode_abyssPrivate(): TrackedNode | undefined {
+    if (this.creation_abyssPrivate !== undefined) return;
     const task = this.dependencyTask_abyssPrivate();
     return task === undefined ? undefined : { snapshot: task, ref: taskNodeRef(task) };
   }
@@ -816,7 +828,7 @@ export class RightPanel {
   }
 
   captureDraftState(): RightPanelDraftBundle | undefined {
-    if (!this.mounted_abyssPrivate) return undefined;
+    if (!this.mounted_abyssPrivate || this.creation_abyssPrivate !== undefined) return undefined;
     const stack = this.state_abyssPrivate.get('taskStack');
     const task = stack[stack.length - 1];
     const active = this.el_abyssPrivate.ownerDocument.activeElement;
@@ -1625,6 +1637,43 @@ export class RightPanel {
     this.queuedPlanningRender_abyssPrivate = scheduled;
   }
 
+  beginCreation(preview: InspectorCreation): CreationEditor {
+    const status = this.statusRegistry_abyssPrivate.defaultForType('todo')?.symbol ?? ' ';
+    const draft = {
+      task: creationPresentation(preview, status),
+      dependencies: preview.dependencies,
+    };
+    this.creation_abyssPrivate = draft;
+    const remove = (): void => {
+      if (this.creation_abyssPrivate !== draft) return;
+      this.creation_abyssPrivate = undefined;
+      if (this.mounted_abyssPrivate) this.render_abyssPrivate();
+    };
+    try {
+      this.render_abyssPrivate();
+      const input = this.el_abyssPrivate.querySelector<HTMLTextAreaElement>(
+        '.abyss-right-header .abyss-right-title-edit',
+      );
+      if (input === null) throw new Error('Inspector title is unavailable');
+      const owner = input.ownerDocument.defaultView;
+      if (owner === null) throw new Error('Inspector window is unavailable');
+      const events = new owner.AbortController();
+      this.md_abyssPrivate.register(() => {
+        events.abort();
+      });
+      const handlers = ownCreationTitle(
+        this.el_abyssPrivate,
+        input,
+        (target) => this.planningSurfaces_abyssPrivate.creationAction(target),
+        events.signal,
+      );
+      return { input, remove, ...handlers };
+    } catch (error) {
+      remove();
+      throw error;
+    }
+  }
+
   private render_abyssPrivate(
     statusFocus?: TaskNodeRef,
     controls?: readonly PlanningControlKey[],
@@ -1633,11 +1682,16 @@ export class RightPanel {
       this.renderInspector_abyssPrivate(statusFocus, controls);
   }
 
+  private inspectorStack_abyssPrivate(): TaskLike[] {
+    const draft = this.creation_abyssPrivate;
+    return draft === undefined ? this.state_abyssPrivate.get('taskStack') : [draft.task];
+  }
+
   private renderInspector_abyssPrivate(
     statusFocus?: TaskNodeRef,
     controls?: readonly PlanningControlKey[],
   ): void {
-    const stack = this.state_abyssPrivate.get('taskStack');
+    const stack = this.inspectorStack_abyssPrivate();
     const task = stack[stack.length - 1];
     const retainedFocus =
       this.retainedProof_abyssPrivate?.reordersSubtasks === true
@@ -1759,14 +1813,15 @@ export class RightPanel {
   ): void {
     this.retainedStack_abyssPrivate = stack;
     this.retainedDocument_abyssPrivate = this.el_abyssPrivate.ownerDocument;
-    this.renderBreadcrumb_abyssPrivate(stack);
+    if (this.creation_abyssPrivate === undefined) this.renderBreadcrumb_abyssPrivate(stack);
     this.renderTaskHeader_abyssPrivate(task);
     this.renderTaskMetadata_abyssPrivate(task);
     this.sections_abyssPrivate.renderDescriptionSection(task);
     this.dependencies_abyssPrivate.renderSections();
     this.sections_abyssPrivate.renderSubtaskSection(task);
     this.sections_abyssPrivate.renderCommentSection(task, commentTimeContext);
-    this.undo_abyssPrivate.render(this.el_abyssPrivate);
+    if (this.creation_abyssPrivate === undefined)
+      this.undo_abyssPrivate.render(this.el_abyssPrivate);
   }
 
   private renderBreadcrumb_abyssPrivate(stack: InspectorHistoryFrame['taskStack']): void {
@@ -1914,9 +1969,10 @@ export class RightPanel {
 
   private renderTaskHeader_abyssPrivate(task: TaskLike): void {
     const owner = this.taskOwner_abyssPrivate(task);
-    const header = this.el_abyssPrivate.createDiv({ cls: 'abyss-right-header' });
+    const header = inspectorTaskHeader(this.el_abyssPrivate);
     this.renderTaskStatusMarker_abyssPrivate(header, task);
-    this.sections_abyssPrivate.renderTitleBlock(header, task);
+    if (this.creation_abyssPrivate !== undefined) inspectorTitleEditor(header);
+    else this.sections_abyssPrivate.renderTitleBlock(header, task);
     const headerActions = header.createDiv({ cls: 'abyss-right-header-actions' });
     const menuBtn = headerActions.createEl('button', {
       cls: 'clickable-icon abyss-right-action-btn',
@@ -2033,7 +2089,8 @@ export class RightPanel {
 
   private isDependencyBlocked_abyssPrivate(task: TaskLike): boolean {
     return dependencyCompletionBlocked(
-      this.tasks_abyssPrivate?.queries.dependencies(taskNodeRef(task)),
+      this.creation_abyssPrivate?.dependencies ??
+        this.tasks_abyssPrivate?.queries.dependencies(taskNodeRef(task)),
     );
   }
 

@@ -1,8 +1,14 @@
 import type { ProjectTimelineScale } from '../projects/projectTimelineSettings';
-import type { ListViewState } from '../settings/types';
-import { isMalformedTaskKanbanSettings, normalizeTaskKanbanSettings } from './taskKanbanSettings';
+import type { DependencyFilter, ListViewState } from '../settings/types';
+import {
+  dependencyPreference,
+  invalidDependencyFilter,
+  isMalformedTaskKanbanSettings,
+  normalizeTaskKanbanSettings,
+} from './taskKanbanSettings';
 
 export interface TaskTimelineSettings {
+  dependencyFilter?: DependencyFilter;
   groupBy: ListViewState['groupBy'];
   sortBy: ListViewState['sortBy'];
   hiddenStatuses: string[];
@@ -40,6 +46,7 @@ export function normalizeTaskTimelineSettings(value: unknown): TaskTimelineSetti
   return {
     groupBy: raw['groupBy'] === 'status' ? 'status' : normalized.groupBy,
     sortBy: normalized.sortBy,
+    ...dependencyPreference(raw['dependencyFilter']),
     hiddenStatuses: normalized.hiddenStatuses,
     descriptionLines: normalized.descriptionLines,
     showMetadata: normalized.showMetadata,
@@ -55,7 +62,11 @@ export function isMalformedTaskTimelineSettings(value: unknown): boolean {
   if (value === undefined) return false;
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return true;
   const raw = value as Record<string, unknown>;
-  if (isMalformedTaskKanbanSettings({ sortBy: raw['sortBy'] })) return true;
+  if (
+    invalidDependencyFilter(raw['dependencyFilter']) ||
+    isMalformedTaskKanbanSettings({ sortBy: raw['sortBy'] })
+  )
+    return true;
   return Object.entries(normalizeTaskTimelineSettings(raw)).some(
     ([key, expected]) =>
       key !== 'sortBy' &&

@@ -17,6 +17,7 @@ export interface TaskSearchHydratedHit {
   readonly task: TaskNodeSnapshot;
 }
 export interface TaskOrganizationRecord {
+  readonly blocked?: boolean;
   readonly address: TaskSearchAddress;
   readonly depth: number;
   readonly title: string;
@@ -31,6 +32,7 @@ export interface TaskOrganizationRecord {
   readonly tracked: TrackedTotal;
 }
 export interface TaskOrganizationRequest {
+  readonly includeBlocking?: boolean;
   readonly expectedGeneration: number;
   readonly scope?: 'roots' | 'nodes';
   readonly roots?: readonly TaskSearchAddress[];

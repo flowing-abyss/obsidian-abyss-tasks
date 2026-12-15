@@ -101,6 +101,7 @@ const ALLOWED_WRITER_CALLS: Record<string, AllowedWriter> = {
 };
 
 const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
+  editTaskDependencies: ['src/panels/task-collection/canvasCommands.ts'],
   taskNodeAtSourcePath: ['src/rules/RuleTaskWriter.ts'],
   TaskCheckedMutationApi: ['src/rules/RuleTaskWriter.ts'],
   taskNodeRootRef: ['src/integrations/taskContentCopies.ts'],
@@ -556,6 +557,7 @@ const PUBLIC_INTERFACE_MEMBER_CONSUMERS: Record<string, string | readonly string
     'src/panels/CenterPanel.ts',
     'src/panels/calendar/calendarCommands.ts',
   ],
+  'TaskApplicationApi.editDependencies': 'src/views/PanelView.ts',
   'TaskApplicationApi.planArchive': 'src/panels/center/TaskCommands.ts',
   'TaskApplicationApi.queries': 'src/ui/TaskMoveRecoveryModal.ts',
   'TaskQueryApi.forCalendarProjection': 'src/panels/calendar/calendarContent.ts',
@@ -601,6 +603,7 @@ const PUBLIC_INTERFACE_MEMBER_CONSUMERS: Record<string, string | readonly string
     'src/panels/RightPanel.ts',
     'src/panels/right/InspectorDependencies.ts',
   ],
+  'TaskDependencyQueryApi.dependencyLinks': 'src/panels/task-collection/canvasProjection.ts',
   'TaskDependencyQueryApi.dependencySummary': 'src/panels/CenterPanel.ts',
   'TaskDependencyQueryApi.dependencyEligibility': 'src/panels/right/InspectorDependencies.ts',
 };

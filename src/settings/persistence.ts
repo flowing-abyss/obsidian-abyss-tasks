@@ -13,6 +13,13 @@ import {
 } from '../projects/projectTimelineSettings';
 import { ACTIVE_STATUS_GROUPS, TYPE_ORDER } from '../status/statusConstants';
 import {
+  isMalformedTaskCanvasSettings,
+  normalizeTaskCanvasSettings,
+  readCanvasViewport,
+} from '../task-lists/taskCanvasSettings';
+import {
+  dependencyPreference,
+  invalidDependencyFilter,
   isMalformedTaskKanbanSettings,
   normalizeTaskKanbanSettings,
 } from '../task-lists/taskKanbanSettings';
@@ -125,13 +132,20 @@ function migratedStatusGroups(show: unknown): ListViewState['statusGroups'] {
   return undefined;
 }
 
+function isTaskCollectionView(value: unknown): value is NonNullable<ListViewState['view']> {
+  return value === 'list' || value === 'kanban' || value === 'timeline' || value === 'canvas';
+}
+
 function normalizeTaskCollectionPreferences(
   value: Record<string, unknown>,
-): Pick<ListViewState, 'view' | 'kanban' | 'timeline'> {
+): Pick<ListViewState, 'view' | 'kanban' | 'timeline' | 'canvas' | 'canvasViewport'> {
+  const canvasViewport = readCanvasViewport(value['canvasViewport']);
   return {
-    ...(value['view'] === 'list' || value['view'] === 'kanban' || value['view'] === 'timeline'
-      ? { view: value['view'] }
-      : {}),
+    ...(canvasViewport !== undefined && { canvasViewport }),
+    ...(isTaskCollectionView(value['view']) ? { view: value['view'] } : {}),
+    ...(value['canvas'] === undefined
+      ? {}
+      : { canvas: normalizeTaskCanvasSettings(value['canvas']) }),
     ...(value['timeline'] === undefined
       ? {}
       : { timeline: normalizeTaskTimelineSettings(value['timeline']) }),
@@ -159,6 +173,7 @@ function normalizeListViewState(value: Record<string, unknown>, key: string): Li
     : migratedStatusGroups(value['show']);
   return {
     ...normalizeTaskCollectionPreferences(value),
+    ...dependencyPreference(value['dependencyFilter']),
     groupBy,
     sortBy: { field, dir },
     filters: Array.isArray(value['filters'])
@@ -216,6 +231,10 @@ function isMalformedListViewState(value: Record<string, unknown>): boolean {
 
 function malformedTaskCollectionPreferences(entry: Record<string, unknown>): boolean {
   return (
+    invalidDependencyFilter(entry['dependencyFilter']) ||
+    (entry['canvasViewport'] !== undefined &&
+      readCanvasViewport(entry['canvasViewport']) === undefined) ||
+    isMalformedTaskCanvasSettings(entry['canvas']) ||
     isMalformedTaskKanbanSettings(entry['kanban']) ||
     isMalformedTaskTimelineSettings(entry['timeline'])
   );
@@ -538,17 +557,37 @@ function composeSettings(
   return { settings, notices };
 }
 
+function layoutBase(
+  raw: unknown,
+  layout: 'kanban' | 'timeline' | 'canvas',
+): Record<string, unknown> {
+  const previous = isRecord(raw) ? detached(raw) : {};
+  if (layout !== 'canvas') delete previous['dependencyFilter'];
+  else delete previous['branchOrder'];
+  return previous;
+}
+function mergeCanvasViewport(entry: Record<string, unknown>, value: ListViewState): void {
+  const previousViewport = entry['canvasViewport'];
+  if (value.canvasViewport !== undefined)
+    entry['canvasViewport'] = {
+      ...(isRecord(previousViewport) ? previousViewport : {}),
+      ...value.canvasViewport,
+    };
+  else delete entry['canvasViewport'];
+}
 function mergeTaskCollectionPreferences(
   entry: Record<string, unknown>,
   value: ListViewState,
 ): void {
+  delete entry['dependencyFilter'];
+  Object.assign(entry, dependencyPreference(value.dependencyFilter));
+  mergeCanvasViewport(entry, value);
   if (value.view !== undefined) entry['view'] = value.view;
-  else if (entry['view'] === 'list' || entry['view'] === 'kanban' || entry['view'] === 'timeline')
-    delete entry['view'];
-  for (const layout of ['kanban', 'timeline'] as const) {
+  else if (isTaskCollectionView(entry['view'])) delete entry['view'];
+  for (const layout of ['kanban', 'timeline', 'canvas'] as const) {
     const current = value[layout];
     if (current === undefined) continue;
-    const previous = isRecord(entry[layout]) ? detached(entry[layout]) : {};
+    const previous = layoutBase(entry[layout], layout);
     entry[layout] = {
       ...previous,
       ...detached(current),

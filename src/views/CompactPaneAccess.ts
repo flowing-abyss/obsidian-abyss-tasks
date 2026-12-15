@@ -344,6 +344,14 @@ export class CompactPaneAccess {
     );
   }
 
+  dismissDetails(dismissNested: () => boolean): boolean {
+    if (this.#compactPaneOpen !== 'right') return false;
+    if (dismissNested()) return true;
+    if (!this.#options.allowsPaneInteraction()) return false;
+    this.close(true, 'right');
+    return true;
+  }
+
   close(restoreFocus: boolean, onlyPane?: CompactPane): void {
     if (onlyPane !== undefined && this.#compactPaneOpen !== onlyPane) return;
     const elements = this.#compactPaneElements;

@@ -19,6 +19,7 @@ import {
 import { CaptureSurface } from '../../ui/taskCapture/CaptureSurface';
 import {
   CaptureTargetResolver,
+  commandBodyForCapture,
   type CaptureContext,
   type CaptureTarget,
 } from '../../ui/taskCapture/CaptureTargetResolver';
@@ -145,6 +146,43 @@ export class CaptureSessions {
       this.#mountCaptureSurface(active, host);
     }
     this.#onFooterVisibilityChange?.(trigger.hidden === false);
+  }
+
+  async canvasTarget(): Promise<CaptureTarget> {
+    if (this.#captureTargets === null) throw new Error('Task capture unavailable');
+    return await this.#captureTargets.resolve({ type: 'list', selection: this.#selection() });
+  }
+
+  async createCanvasTask(
+    title: string,
+    signal: AbortSignal,
+    prepared?: CaptureTarget,
+  ): Promise<CreationResultDescription['task'] | null> {
+    const target = prepared ?? (await this.canvasTarget());
+    if (signal.aborted) return;
+    const result = await target.session.execute({
+      markdownBody: commandBodyForCapture(target, title),
+      ...(target.initial !== undefined && { initial: target.initial }),
+    });
+    const description = describeTaskCreationResult(result);
+    if (result.type === 'io-error' && result.contentState === 'unknown') {
+      const note =
+        target.session.type === 'ready'
+          ? target.session.destination.filePath
+          : 'the destination note';
+      this.#onCreationResult(
+        result,
+        {
+          ...description,
+          message: `Could not confirm creation. Check ${note} before retrying.`,
+        },
+        undefined,
+      );
+      return;
+    }
+    if (description.kind !== 'success') this.#onCreationResult(result, description, undefined);
+    if (result.type === 'invalid' || result.type === 'io-error') return null;
+    return description.task;
   }
 
   openKanbanCapture(status: TaskStatusDef, trigger: HTMLElement): void {

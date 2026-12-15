@@ -201,9 +201,30 @@ function pairEligibility(
   return { type: 'allowed' };
 }
 
-interface DependencyEdge {
+export interface DependencyEdge {
   readonly blocker: TaskNodeRef;
   readonly dependent: TaskNodeRef;
+}
+
+/** Validate new edges together, so a reordered chain is checked in its final direction. */
+export function validDependencyAdditions(
+  projected: Iterable<TaskNodeSnapshot>,
+  additions: readonly DependencyEdge[],
+): boolean {
+  const cursor = dependencyIndexes(projected);
+  let step = cursor.next();
+  while (step.done !== true) step = cursor.next();
+  const { byRevision, prerequisites } = step.value;
+  return additions.every((edge) => {
+    const blocker = exact(byRevision, edge.blocker);
+    const dependent = exact(byRevision, edge.dependent);
+    return (
+      blocker !== undefined &&
+      dependent !== undefined &&
+      prerequisites.get(dependent)?.includes(blocker) === true &&
+      !reaches(blocker, dependent, prerequisites)
+    );
+  });
 }
 
 /** Synchronous compatibility driver over the same checkpointed assembly. */

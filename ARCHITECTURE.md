@@ -220,11 +220,62 @@ cannot redirect it. [Menu tests](test/task-menus.test.ts) · [Inspector writes](
 
 ### Collections and search
 
-List, Kanban and Timeline share the [task list surface](src/panels/task-list/TaskListSurface.ts).
+List, Kanban, Timeline and Canvas implement the [collection surface](src/panels/task-collection/TaskCollectionSurface.ts)
+and mount the same task cards.
 [Tag grouping](src/views/taskGrouping.ts) can place one task in several groups. Each appearance
 has a [row key](src/panels/task-list/taskListRows.ts) for selection, dragging and scrolling.
 Bulk actions and column totals count the underlying task once. A matching child shown inline
 can still need a separate card in another group or column, or when the parent is hidden.
+
+List, Kanban and Timeline save their dependency filters independently. They use the active
+blocker count from the full task index, including prerequisites outside the current list.
+Compact requests ask the index for the blocking flag at the captured generation. The
+[selector](src/task-lists/TaskListSelector.ts) applies it before grouping in both paths.
+
+[Canvas](src/panels/task-collection/TaskCanvasSurface.ts) projects filtered task snapshots
+and their prerequisites through [the dependency query](src/panels/task-collection/canvasProjection.ts).
+The index returns detached predecessor references and counts through `dependencyLinks`.
+The projection reuses matching snapshots and requests full relations for missing or
+unresolved prerequisites. The inspector still reads full relations.
+The [graph model](src/task-lists/taskCanvasModel.ts) derives columns from links. The
+[row layout](src/task-lists/taskCanvasRows.ts) packs connected components into horizontal
+bands, orders branches by their inputs and aligns continuations from the leaves back.
+Canvas filters snapshots before projection. New views default to branch order.
+Views with a saved sort field keep that field unless the user selects Branches.
+The [list comparator](src/task-lists/TaskListSelector.ts) then applies only to explicit
+field sorts, separately in each column and the unlinked tray. The optional
+`canvas.branchOrder` flag lives beside `canvas.sortBy` in view state. Older builds
+can still read the sort field.
+The [geometry index](src/panels/task-collection/canvasGeometry.ts) routes the links once
+per layout and supplies visible cells and connectors to the surface during camera motion.
+Each arrow is red while both endpoints are open or in progress. Completing or cancelling
+either task turns that arrow green. A card can still be blocked by another prerequisite.
+The card and the focus command use the aggregate blocker count from the projection.
+
+Each list saves the graph coordinates at the center of the pane and
+the zoom level in `canvasViewport` in `state.json`. [ListViewControls](src/panels/center/ListViewControls.ts)
+binds the save to the list that opened the surface. The surface flushes pending camera
+changes on disposal. If the saved area contains no cards, Canvas tries the last opened
+task before fitting the graph. Row hints, detached cards and link history stay local.
+The surface keeps row hints for moves within an unchanged graph. When cards or
+dependencies change, it applies the same layout as a fresh mount. Rearrange graph
+discards local row hints without moving the camera or editing notes.
+
+Canvas opens [the inspector](src/panels/RightPanel.ts) with the capture destination's
+[creation preview](src/ui/inspectorCreation.ts). This presentation stays out of the index
+and selection. A follow-up field edit waits for the newly created task to be selected.
+On [touch screens](src/panels/task-collection/canvasTouch.ts), tapping a card opens
+the inspector and holding it starts a drag. A swipe pans the graph or scrolls the
+tray. Android Back closes the compact Canvas inspector and keeps the task selected.
+
+[Dragging a connector](src/panels/task-collection/canvasLinkPreview.ts) previews one directed
+link. The graph checks the proposed link before highlighting a target and again on release.
+[Canvas gestures](src/panels/task-collection/canvasCommands.ts) use the existing capture and
+hierarchy commands. [Dependency edits](src/tasks/application/taskDependencyEdits.ts) check the
+affected tasks and their neighbors inside the command queue. The [repository](src/tasks/infrastructure/obsidian/reverseDependency.ts)
+groups edits by note, verifies the result and attempts to restore earlier writes on failure.
+Creating a task and linking it are separate operations. A failed link leaves the new task in
+its note. [Graph tests](test/task-canvas-model.test.ts) · [Markdown edits](test/task-canvas-integration.test.ts)
 
 Task and project surfaces share [row geometry](src/panels/virtualization/rowViewport.ts).
 Each owns its mounted window, including pinned editors and focused rows. Restore scroll by

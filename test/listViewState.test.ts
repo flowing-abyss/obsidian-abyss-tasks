@@ -46,7 +46,7 @@ describe('isListViewOptionsCustomized', () => {
     },
   );
 
-  it.each(['kanban', 'timeline'] as const)(
+  it.each(['kanban', 'timeline', 'canvas'] as const)(
     'ignores inactive List preferences in %s but still marks property filters',
     (view) => {
       const state: ListViewState = {
@@ -62,6 +62,22 @@ describe('isListViewOptionsCustomized', () => {
       ).toBe(true);
     },
   );
+
+  it('marks a hidden Canvas grid only while Canvas is selected', () => {
+    const state: ListViewState = {
+      ...base('today'),
+      canvas: {
+        sortBy: { field: 'date', dir: 'asc' },
+        hiddenStatuses: [],
+        descriptionLines: 1,
+        showMetadata: true,
+        showUnlinked: true,
+        showGrid: false,
+      },
+    };
+    expect(isListViewCustomized(state, 'today')).toBe(false);
+    expect(isListViewOptionsCustomized({ ...state, view: 'canvas' }, 'today')).toBe(true);
+  });
 
   it.each([
     { groupBy: 'priority' },

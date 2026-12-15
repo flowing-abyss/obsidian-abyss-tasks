@@ -13,6 +13,7 @@ export type {
   TaskSearchEligibilityRequest,
   TimeTrackingQueryApi,
 } from './application/TaskApplicationApi';
+export { editTaskDependencies } from './application/taskDependencyEdits';
 export type {
   TaskStatisticsSnapshot,
   TaskStatisticsSource,

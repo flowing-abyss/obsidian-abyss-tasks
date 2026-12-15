@@ -288,9 +288,13 @@ function restoreDependencySource(
     type: 'set-depends-on',
     values: current.dependsOn,
   });
-  // Replaying the original metadata edit must account for every restored byte.
-  if (removed.type === 'invalid' || removed.content !== current.original)
-    return invalidTaskTarget('depends-on');
+  // Undo must reproduce the current line. Redo can start from hand-written
+  // spacing, so also accept the exact result of the forward metadata edit.
+  if (removed.type === 'invalid' || removed.content !== current.original) {
+    const forward = codec.applyLineEdit(current.original, { type: 'set-depends-on', values: ids });
+    if (forward.type === 'invalid' || forward.content !== source)
+      return invalidTaskTarget('depends-on');
+  }
   return { type: source === current.original ? 'unchanged' : 'changed', content: source };
 }
 

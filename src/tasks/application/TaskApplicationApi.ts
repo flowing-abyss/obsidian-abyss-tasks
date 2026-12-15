@@ -24,6 +24,7 @@ import type {
   TaskStatus,
 } from '../domain/types';
 import type { TaskReadProjectionApi } from './TaskSearchApi';
+import type { TaskDependencyEdit, TaskDependencyEditResult } from './taskDependencyEdits';
 
 export interface TaskQuery {
   readonly filePath?: string;
@@ -82,6 +83,8 @@ export interface TaskApplicationApi {
   ): Promise<TaskCommandResult>;
   /** Freezes the archive destination (including its date) for one single- or multi-root action. */
   planArchive?(): Promise<TaskArchiveSession>;
+  /** One checked graph change, including insertions that replace several edges. */
+  editDependencies?(change: TaskDependencyEdit): Promise<TaskDependencyEditResult>;
 }
 
 export type TaskArchiveSession =
@@ -119,6 +122,12 @@ export interface TaskDependencyQueryApi {
   prepareDependencies(expectedGeneration: number, signal: AbortSignal): Promise<void>;
   listNodes(query?: TaskQuery): readonly TaskNodeSnapshot[];
   dependencies(target: TaskNodeRef): TaskDependencyProjection;
+  /** Detached predecessor identities. A missing or ambiguous ID occupies one undefined slot. */
+  dependencyLinks(target: TaskNodeRef): {
+    readonly blockedBy: ReadonlyArray<TaskNodeRef | undefined>;
+    readonly blocksCount: number;
+    readonly activeBlockedByCount: number;
+  };
   dependencySummary(target: TaskNodeRef): TaskDependencySummary;
   dependencyEligibility(
     blocker: TaskNodeRef,

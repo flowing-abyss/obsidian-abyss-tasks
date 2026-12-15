@@ -15,6 +15,12 @@ import { upsertTagFilter } from '../../settings/tagFilters';
 import type { CalendarSettings, ListViewState, PropertyFilter } from '../../settings/types';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import { ACTIVE_STATUS_GROUPS, ALL_STATUS_GROUPS, TYPE_LABELS } from '../../status/statusConstants';
+import {
+  defaultTaskCanvasSettings,
+  normalizeTaskCanvasSettings,
+  type CanvasViewport,
+  type TaskCanvasSettings,
+} from '../../task-lists/taskCanvasSettings';
 import { taskCollectionListState } from '../../task-lists/taskCollectionSettings';
 import {
   defaultTaskKanbanSettings,
@@ -35,6 +41,7 @@ import {
 } from '../../ui/ViewOptionsPopover';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { runAsyncAction } from '../../ui/runAsyncAction';
+import { taskCanvasOptionsRows } from '../task-collection/TaskCanvasOptions';
 import { taskKanbanOptionsRows } from '../task-collection/TaskKanbanOptions';
 import { taskTimelineOptionsRows } from '../task-collection/TaskTimelineOptions';
 
@@ -209,20 +216,39 @@ export class ListViewControls {
     this.#updateViewState(next);
   }
 
-  #updateViewState(next: ListViewState): void {
+  #updateViewState(change: ListViewState): void {
     if (this.#options.statePort !== undefined) {
-      this.#options.statePort.write(next);
+      this.#options.statePort.write(change);
       return;
     }
     this.#options.settings.listViewStates ??= {};
-    this.#options.settings.listViewStates[this.#savedStateKey()] = next;
+    const key = this.#savedStateKey();
+    const viewport = this.#options.settings.listViewStates[key]?.canvasViewport;
+    const next = viewport === undefined ? change : { ...change, canvasViewport: viewport };
+    this.#options.settings.listViewStates[key] = next;
     runAsyncAction(this.#options.saveViewState(), 'Could not save list view state');
     const context = this.#options.listContext?.();
     if (context === undefined) this.#options.state.set('centerListViewState', next);
     else context.changed();
   }
 
-  setView(view: 'list' | 'kanban' | 'timeline'): void {
+  /** Capture the list before a delayed gesture save can race navigation. */
+  canvasCamera(): { viewport: CanvasViewport | undefined; save(position: CanvasViewport): void } {
+    const key = this.#savedStateKey();
+    const { settings, saveViewState } = this.#options;
+    return {
+      viewport: settings.listViewStates?.[key]?.canvasViewport,
+      save: (canvasViewport) => {
+        const states = settings.listViewStates;
+        const current = states?.[key];
+        if (states === undefined || current === undefined) return;
+        states[key] = { ...current, canvasViewport };
+        runAsyncAction(saveViewState(), 'Could not save Canvas position');
+      },
+    };
+  }
+
+  setView(view: NonNullable<ListViewState['view']>): void {
     const current = this.#read();
     if ((current.view ?? 'list') === view) return;
     this.closeViewStatePopover();
@@ -245,19 +271,31 @@ export class ListViewControls {
     });
   }
 
+  updateCanvas(patch: Partial<TaskCanvasSettings>): void {
+    const current = this.#read();
+    this.#updateViewState({
+      ...current,
+      canvas: { ...normalizeTaskCanvasSettings(current.canvas), ...patch },
+    });
+  }
+
   #organization(): ListViewState {
     return taskCollectionListState(this.#read());
   }
 
   #setSort(sortBy: ListViewState['sortBy']): void {
-    if (this.#read().view === 'timeline') this.updateTimeline({ sortBy });
-    else if (this.#read().view === 'kanban') this.updateKanban({ sortBy });
-    else this.#updateViewState({ ...this.#read(), sortBy });
+    const current = this.#read();
+    if (current.view === 'canvas') this.updateCanvas({ sortBy, branchOrder: false });
+    else if (current.view === 'timeline') this.updateTimeline({ sortBy });
+    else if (current.view === 'kanban') this.updateKanban({ sortBy });
+    else this.#updateViewState({ ...current, sortBy });
   }
 
   #reset(): void {
     const current = this.#read();
-    if (current.view === 'timeline') {
+    if (current.view === 'canvas') {
+      this.#updateViewState({ ...current, filters: [], canvas: defaultTaskCanvasSettings() });
+    } else if (current.view === 'timeline') {
       this.#updateViewState({ ...current, filters: [], timeline: defaultTaskTimelineSettings() });
     } else if (current.view === 'kanban') {
       this.#updateViewState({ ...current, filters: [], kanban: defaultTaskKanbanSettings() });
@@ -265,6 +303,7 @@ export class ListViewControls {
       this.#options.statePort?.setRelevance(true);
       const defaults = this.#defaults();
       const next = { ...current, ...defaults };
+      delete next.dependencyFilter;
       if (defaults.statusGroups === undefined) delete next.statusGroups;
       this.#updateViewState(next);
     }
@@ -295,6 +334,7 @@ export class ListViewControls {
     const view = this.#read();
     if (this.#options.statePort !== undefined)
       return (
+        (view.dependencyFilter ?? 'all') !== 'all' ||
         !this.#options.statePort.relevance() ||
         view.groupBy !== 'none' ||
         normalizeStatusGroups(view.statusGroups) !== undefined ||
@@ -322,35 +362,72 @@ export class ListViewControls {
 
   #layoutDefaults(): ListViewState {
     const view = this.#read().view;
-    if (view === 'kanban')
-      return { ...this.#defaults(), groupBy: 'none', sortBy: defaultTaskKanbanSettings().sortBy };
-    if (view === 'timeline')
-      return { ...this.#defaults(), groupBy: 'none', sortBy: defaultTaskTimelineSettings().sortBy };
-    return this.#defaults();
+    const defaults = this.#defaults();
+    return view === undefined ? defaults : taskCollectionListState({ ...defaults, view });
+  }
+  #optionRows(defaults: ListViewState): ViewOptionsRow[] {
+    const rows = this.#layoutRows(defaults);
+    if (this.#read().view !== 'canvas') rows.splice(3, 0, this.#dependencyRow());
+    return rows;
+  }
+  #dependencyRow(): ViewOptionsSingleRow {
+    const labels = { all: 'All tasks', blocked: 'Blocked', unblocked: 'Unblocked' };
+    const activeValue = (): keyof typeof labels => this.#organization().dependencyFilter ?? 'all';
+    return {
+      kind: 'single',
+      label: 'Dependencies',
+      icon: 'lock',
+      displayValue: () => labels[activeValue()],
+      activeValue,
+      options: Object.entries(labels).map(([value, label]) => ({
+        value,
+        label,
+        isDefault: value === 'all',
+      })),
+      onSelect: (value) => {
+        if (value !== 'blocked' && value !== 'unblocked' && value !== 'all') return;
+        const patch = { dependencyFilter: value } as const;
+        const current = this.#read();
+        if (current.view === 'kanban') this.updateKanban(patch);
+        else if (current.view === 'timeline') this.updateTimeline(patch);
+        else this.#updateViewState({ ...current, ...patch });
+      },
+    };
   }
   #layoutRows(defaults: ListViewState): ViewOptionsRow[] {
     const common = {
       statuses: () => this.#options.statusRegistry.grouped().flatMap((group) => group.statuses),
-      group: this.#groupByRowSpec(defaults),
       sort: this.#sortByRowSpec(defaults),
     };
-    if (this.#read().view === 'kanban')
+    const view = this.#read().view;
+    if (view === 'canvas')
+      return taskCanvasOptionsRows({
+        ...common,
+        read: () => normalizeTaskCanvasSettings(this.#read().canvas),
+        update: (patch) => {
+          this.updateCanvas(patch);
+        },
+      });
+    const group = this.#groupByRowSpec(defaults);
+    if (view === 'kanban')
       return taskKanbanOptionsRows({
         ...common,
+        group,
         read: () => normalizeTaskKanbanSettings(this.#read().kanban),
         update: (patch) => {
           this.updateKanban(patch);
         },
       });
-    if (this.#read().view === 'timeline')
+    if (view === 'timeline')
       return taskTimelineOptionsRows({
         ...common,
+        group,
         read: () => normalizeTaskTimelineSettings(this.#read().timeline),
         update: (patch) => {
           this.updateTimeline(patch);
         },
       });
-    return [common.group, common.sort, this.#statusGroupsRowSpec()];
+    return [group, common.sort, this.#statusGroupsRowSpec()];
   }
 
   #showViewStatePopover(anchor: HTMLElement): void {
@@ -363,7 +440,7 @@ export class ListViewControls {
     const close = openViewOptionsPopover({
       host: this.#options.host.root(),
       anchor,
-      rows: this.#layoutRows(defaults),
+      rows: this.#optionRows(defaults),
       showReset: () => this.#customized(true),
       onReset: () => {
         this.#reset();
@@ -420,6 +497,9 @@ export class ListViewControls {
   }
 
   #sortByRowSpec(defaults: ListViewState): ViewOptionsSingleRow {
+    const canvas = this.#read().view === 'canvas';
+    const branches = (): boolean =>
+      canvas && normalizeTaskCanvasSettings(this.#read().canvas).branchOrder === true;
     const fields: Array<ListViewState['sortBy']['field']> = [
       'date',
       'priority',
@@ -435,26 +515,30 @@ export class ListViewControls {
       icon: 'arrow-up-down',
       label: 'Sort by',
       displayValue: () => {
+        if (branches()) return 'Branches';
         if (this.#options.statePort?.relevance() === true) return 'Relevance';
         const { sortBy } = this.#organization();
         return `${this.#capitalize(sortBy.field)} ${sortBy.dir === 'asc' ? '↑' : '↓'}`;
       },
-      activeValue: () =>
-        this.#options.statePort?.relevance() === true
+      activeValue: () => {
+        if (branches()) return 'branches';
+        return this.#options.statePort?.relevance() === true
           ? 'relevance'
-          : this.#organization().sortBy.field,
+          : this.#organization().sortBy.field;
+      },
       options: [
         ...(this.#options.statePort?.canUseRelevance() === true
           ? [{ label: 'Relevance', value: 'relevance' }]
           : []),
+        ...(canvas ? [{ label: 'Branches', value: 'branches', isDefault: true }] : []),
         ...fields.map((field) => ({
           label: () => {
             const { sortBy } = this.#organization();
             const arrow = sortBy.dir === 'asc' ? '↑' : '↓';
-            return `${this.#capitalize(field)} ${sortBy.field === field ? arrow : ''}`.trim();
+            return `${this.#capitalize(field)} ${!branches() && sortBy.field === field ? arrow : ''}`.trim();
           },
           value: field,
-          isDefault: field === defaults.sortBy.field,
+          isDefault: !canvas && field === defaults.sortBy.field,
           ...this.#noteDescription(field),
         })),
       ],
@@ -464,13 +548,17 @@ export class ListViewControls {
           return;
         }
         this.#options.statePort?.setRelevance(false);
+        if (canvas && value === 'branches') {
+          this.updateCanvas({ branchOrder: true, sortBy: defaultTaskCanvasSettings().sortBy });
+          return;
+        }
         const viewState = this.#organization();
         const field = value as ListViewState['sortBy']['field'];
         // Tracked time is asked for to find where the time went, so it opens on the busiest task;
         // every other field opens ascending. Choosing the field again flips it either way.
         const opening = field === 'tracked' ? 'desc' : 'asc';
         const flipped = viewState.sortBy.dir === 'asc' ? 'desc' : 'asc';
-        const dir = viewState.sortBy.field === field ? flipped : opening;
+        const dir = !branches() && viewState.sortBy.field === field ? flipped : opening;
         this.#setSort({ field, dir });
       },
     };

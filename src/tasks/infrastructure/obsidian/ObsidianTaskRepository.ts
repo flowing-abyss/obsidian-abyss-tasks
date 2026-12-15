@@ -31,6 +31,7 @@ import {
   taskEditRootRef as rootRefForCommand,
   subtaskRestorationIssues,
   type CreateDependencySubtaskRequest,
+  type DependencyEditRequest,
   type RecurrenceCompletionRequest,
   type RecurrenceCompletionRevisionRequest,
   type ReverseDependencyRequest,
@@ -153,7 +154,7 @@ import {
   type TaskSnapshotState,
 } from '../TaskRefAuthority';
 import { ProjectRootPhase, type ProjectRootEdit } from './projectRootPhase';
-import { reverseDependency } from './reverseDependency';
+import { commitDependencyEdits } from './reverseDependency';
 import { runTaskFileMutation } from './taskFileMutationQueue';
 import { prepareTaskHierarchy, taskHierarchyTransaction } from './taskHierarchyTransaction';
 
@@ -3319,11 +3320,18 @@ export class ObsidianTaskRepository implements TaskRepository {
   }
 
   reverseDependency(request: ReverseDependencyRequest): Promise<TaskRepositoryResult> {
+    if (request.batches.length > 2)
+      return Promise.resolve(invalidTaskTarget('dependency-reversal'));
+    const batches = [...request.batches].sort((a, b) => a.filePath.localeCompare(b.filePath));
+    return this.editDependencies({ ...request, batches, prove: request.proveReversal });
+  }
+
+  editDependencies(request: DependencyEditRequest): Promise<TaskRepositoryResult> {
     if (
       request.batches.some((batch) => batch.edits.some((edit) => edit.strictStatus !== undefined))
     )
       return Promise.resolve({ type: 'strict-rejected', reason: 'unsupported-precondition' });
-    return reverseDependency(this.app_abyssPrivate, request, {
+    return commitDependencyEdits(this.app_abyssPrivate, request, {
       authority: this.authority_abyssPrivate,
       state: this.state_abyssPrivate,
       parse: this.parse_abyssPrivate,

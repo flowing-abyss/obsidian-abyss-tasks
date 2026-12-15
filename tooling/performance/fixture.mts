@@ -46,6 +46,14 @@ function taskBlock(anchor: string, id: number, kind: FixtureKind): string {
     return '- [ ] Duplicate profile root\n  - [ ] Duplicate profile child';
   return ordinaryTaskBlock(anchor, id, kind);
 }
+function blockers(id: number, kind: FixtureKind): number[] {
+  if (kind !== 'canvas') return id % 4 === 1 ? [id - 1] : [];
+  if (id < 2000) return id === 0 ? [] : [id - 1];
+  const index = id % 10;
+  if (index === 0) return [];
+  if (index === 9) return [id - 4, id - 3, id - 2, id - 1];
+  return [id - Math.min(index, 4)];
+}
 function ordinaryTaskBlock(anchor: string, id: number, kind: FixtureKind): string {
   const symbol = [' ', '/', 'x', '-'][id % 4] ?? ' ';
   const offset = symbol === 'x' || symbol === '-' ? -(id % 300) - 1 : (id % 365) - 300;
@@ -60,7 +68,8 @@ function ordinaryTaskBlock(anchor: string, id: number, kind: FixtureKind): strin
   if (symbol === 'x') parts.push(`✅ ${date}`);
   if (symbol === '-') parts.push(`❌ ${date}`);
   parts.push(`🆔 profile-${id}`);
-  if (id % 4 === 1) parts.push(`⛔ profile-${id - 1}`);
+  const parents = blockers(id, kind).map((parent) => `profile-${parent}`);
+  if (parents.length > 0) parts.push(`⛔ ${parents.join(', ')}`);
   const lines = [
     parts.join(' '),
     `  - > Description **rich text** with [[Profile reference]] and scope ${id}.`,

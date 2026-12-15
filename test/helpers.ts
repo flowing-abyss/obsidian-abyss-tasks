@@ -279,6 +279,16 @@ export function taskQueryApi(overrides: Partial<TestTaskQueries> = {}): TestTask
     },
     listNodes: (query) => enumerateTaskNodes(api.list(query)),
     observedTags: () => collectTaskNodeTags(api.listNodes()),
+    dependencyLinks: (target) => {
+      const { blockedBy, blocks, activeBlockedByCount } = api.dependencies(target);
+      return {
+        blockedBy: blockedBy.map((entry) =>
+          entry.type === 'resolved' ? entry.task.target : undefined,
+        ),
+        blocksCount: blocks.length,
+        activeBlockedByCount,
+      };
+    },
     dependencySummary: (target) => {
       const { activeBlockedByCount, activeBlocksCount } = api.dependencies(target);
       return { activeBlockedByCount, activeBlocksCount };

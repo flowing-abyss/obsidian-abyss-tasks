@@ -54,6 +54,24 @@ function snapshot(
 
 const today = '2026-07-13' as LocalDate;
 
+it('preserves the input order for Canvas until the graph ranks and tray are known', () => {
+  const tasks = [snapshot('Z'), snapshot('A', { line: 1 })].flatMap((root) => [
+    ...taskTreeNodes(root),
+  ]);
+  const input = {
+    tasks,
+    selection: null,
+    settings: DEFAULT_SETTINGS,
+    today,
+    nowMs: 0,
+    viewState: { ...getListViewDefaults('inbox'), sortBy: { field: 'title', dir: 'asc' } as const },
+  };
+  expect(selectTaskNodes(input).map((t) => t.node.title)).toEqual(['A', 'Z']);
+  expect(selectTaskNodes({ ...input, viewState: { ...input.viewState, view: 'canvas' } })).toEqual(
+    tasks,
+  );
+});
+
 function withoutStatusGroups(state: ListViewState): ListViewState {
   const result = { ...state };
   delete result.statusGroups;

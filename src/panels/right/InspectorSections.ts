@@ -20,6 +20,7 @@ import {
 } from '../../ui/attachmentDrop';
 import { commentPreview } from '../../ui/commentPreview';
 import { isImeOwnedEvent } from '../../ui/ime';
+import { inspectorTitleEditor } from '../../ui/inspectorTaskElements';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { LinkEditModal } from '../../ui/LinkEditModal';
 import type { OwnedTaskSelectionProof } from '../../ui/ownedTaskSelection';
@@ -897,20 +898,13 @@ export class InspectorSections {
     // Opening preserves the rendered slot; typing can grow it for the complete source.
     const startHeight = renderedHeight(view);
     view.hide();
-    const ta = header.createEl('textarea', { cls: 'abyss-right-title abyss-right-title-edit' });
+    const ta = inspectorTitleEditor(header, startHeight);
     // Keep the textarea in the title's slot so the ⋯/× action buttons stay on the right.
     view.insertAdjacentElement('afterend', ta);
     ta.value = task.markdownTitle;
-    ta.setCssStyles({ height: `${startHeight}px` });
     const editorOwner = this.#editorOwner(ta, undefined, advanceTarget);
     this.#enablePaste(ta, task, () => () => !lifecycle.isClosed(), editorOwner);
     this.#enableWikiLinks(ta, task, editorOwner);
-    // Auto-grow to content, but never below the initial title height.
-    const grow = (): void => {
-      ta.style.removeProperty('height');
-      ta.setCssStyles({ height: `${Math.max(ta.scrollHeight, startHeight)}px` });
-    };
-    ta.addEventListener('input', grow);
     ta.ownerDocument.defaultView?.setTimeout(() => {
       ta.focus();
     }, 0);

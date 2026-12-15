@@ -1,4 +1,3 @@
-import { setTooltip } from 'obsidian';
 import type { AppState, TaskNodeDragPayload } from '../../app/AppState';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import {
@@ -18,6 +17,11 @@ import {
   type DependencySearchHandle,
 } from '../../ui/dependencySearch';
 import type { InlineUndoPosition } from '../../ui/inlineTaskUndo';
+import {
+  inspectorDependencyRow,
+  inspectorDependencySection,
+  inspectorDependencyTitle,
+} from '../../ui/inspectorTaskElements';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import type { LocalSearchScopeHost } from '../../ui/localSearchKeys';
 import { runAsyncAction } from '../../ui/runAsyncAction';
@@ -55,6 +59,7 @@ interface InspectorDependenciesOptions {
     readonly root: () => HTMLElement;
     readonly mounted: () => boolean;
     readonly dependencyTask: (stack?: readonly TaskLike[]) => TaskLike | undefined;
+    readonly preview: () => { task: TaskLike; dependencies: TaskDependencyProjection } | undefined;
     readonly isBlocked: (task: TaskLike) => boolean;
     readonly detachUndo: () => void;
     readonly renderUndo: () => void;
@@ -205,6 +210,8 @@ export class InspectorDependencies {
   }
 
   #dependencyProjection(): TaskDependencyProjection | undefined {
+    const preview = this.#host.preview();
+    if (preview !== undefined) return preview.dependencies;
     const task = this.#host.dependencyTask();
     return task === undefined ? undefined : this.#queries?.dependencies(taskNodeRef(task));
   }
@@ -309,15 +316,21 @@ export class InspectorDependencies {
     ];
   }
 
+  #showSections(projection: TaskDependencyProjection, preview: boolean): boolean {
+    const linked = projection.blockedBy.length > 0 || projection.blocks.length > 0;
+    if (preview) return linked;
+    if (linked) this.#latchDependencyDisclosure();
+    return this.#dependencySectionsDisclosed();
+  }
+
   #sectionInputs(): DependencySectionInputs | undefined {
-    const task = this.#host.dependencyTask();
+    const preview = this.#host.preview();
+    const task = preview?.task ?? this.#host.dependencyTask();
     if (task === undefined) return undefined;
     const current = taskNodeRef(task);
-    const projection = this.#queries?.dependencies(current);
+    const projection = preview?.dependencies ?? this.#queries?.dependencies(current);
     if (projection === undefined) return undefined;
-    if (projection.blockedBy.length > 0 || projection.blocks.length > 0)
-      this.#latchDependencyDisclosure();
-    const disclosed = this.#dependencySectionsDisclosed();
+    const disclosed = this.#showSections(projection, preview !== undefined);
     const directions = (['blocked-by', 'blocks'] as const).filter(
       (direction) =>
         disclosed ||
@@ -383,15 +396,8 @@ export class InspectorDependencies {
     relations: readonly TaskDependencyRelation[],
     current: TaskNodeRef,
   ): HTMLElement {
-    const section = this.#host.root().createDiv({
-      cls: 'abyss-right-section abyss-dep-section',
-      attr: { 'data-dependency-direction': direction },
-    });
+    const { section, list } = inspectorDependencySection(this.#host.root(), direction);
     this.#bindDependencyDrop(section, direction);
-    section
-      .createDiv({ cls: 'abyss-right-section-header' })
-      .createSpan({ cls: 'abyss-right-section-label', text: dependencyDirectionLabel(direction) });
-    const list = section.createDiv({ cls: 'abyss-subtask-list' });
     for (const relation of relations) this.#renderDependencyRow(list, relation, direction, current);
     const add = section.createEl('button', {
       cls: 'abyss-subtask-add-row abyss-dep-add',
@@ -523,10 +529,7 @@ export class InspectorDependencies {
     current: TaskNodeRef,
   ): void {
     const presentation = dependencyRelationPresentation(relation);
-    const row = container.createDiv({
-      cls: `abyss-subtask-row abyss-dep-row${presentation.unavailable ? ' is-unavailable' : ''}`,
-      attr: { 'data-state': presentation.state },
-    });
+    const row = inspectorDependencyRow(container, presentation.state, presentation.unavailable);
     if (relation.type === 'resolved') {
       this.#bindRelationDrag(row, relation, direction, current);
       renderStatusMarker(row, {
@@ -546,14 +549,7 @@ export class InspectorDependencies {
           this.#host.root().querySelector<HTMLElement>('.abyss-inspector-back')?.focus();
       });
     }
-    const title = row.createEl(relation.type === 'resolved' ? 'button' : 'span', {
-      cls: `abyss-subtask-label abyss-dep-title${presentation.done ? ' is-done' : ''}`,
-      text: presentation.title,
-      attr: {
-        ...(relation.type === 'resolved' ? { type: 'button' } : {}),
-      },
-    });
-    setTooltip(title, presentation.title);
+    inspectorDependencyTitle(row, presentation, relation.type === 'resolved' ? 'button' : 'span');
     if (presentation.unavailable)
       row.createSpan({
         cls: 'abyss-dep-id',

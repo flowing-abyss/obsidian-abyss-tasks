@@ -30,7 +30,7 @@ function checkCancellation(): void {
 }
 
 const HELP = `pnpm run profile [--runs 10] [--startup | --api] [--anchor YYYY-MM-DD] [--out DIR] [--baseline DIR]
-             [--vault-path PATH] [--width 420] [--fixture standard|wide-tree|single-note] [--no-diagnostics]
+             [--vault-path PATH] [--width 420] [--fixture standard|wide-tree|single-note|canvas] [--no-diagnostics]
              [--command-stress | --command-mode] (requires single-note; excludes startup/api)
 pnpm profile:startup [--runs 10]
 pnpm run profile --api --out <fresh-output>

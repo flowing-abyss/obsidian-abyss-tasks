@@ -2,13 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppState, type ListSelection } from '../src/app/AppState';
 import { CenterPanel } from '../src/panels/CenterPanel';
 import type { CalViewType } from '../src/panels/calendar/calendarViewType';
+import { ListViewControls } from '../src/panels/center/ListViewControls';
 import { DEFAULT_SETTINGS, getListViewDefaults } from '../src/settings/defaults';
 import type { CalendarSettings, ListViewState } from '../src/settings/types';
+import { noInteractionOwnership } from '../src/ui/interactionOwnership';
 import { PanelNavigator, type PanelNavigationCenterPort } from '../src/views/panelNavigation';
 import {
   configuredTaskApplication,
   createAppWithFiles,
   expectDefined,
+  makeStubStore,
   methodOf,
   useRealMoment,
 } from './helpers';
@@ -105,6 +108,26 @@ describe('center inspector selection', () => {
 });
 
 describe('PanelNavigator', () => {
+  it('preserves a flushed Canvas camera when leaving a list and returning', () => {
+    const config = settings();
+    const { state, navigator, save } = harness({ selection: 'inbox', settings: config });
+    const controls = new ListViewControls({
+      state,
+      settings: config,
+      saveViewState: save,
+      statusRegistry: makeStubStore([]).statusRegistry,
+      interactionOwnership: noInteractionOwnership,
+      host: { root: () => activeDocument.body, formatDate: (value) => value },
+    });
+    controls.setView('canvas');
+    const position = { centerX: 44, centerY: -74, scale: 0.9 };
+    controls.canvasCamera().save(position);
+    navigator.openList('today');
+    expect(controls.canvasCamera().viewport).toBeUndefined();
+    navigator.openList('inbox');
+    expect(controls.canvasCamera().viewport).toEqual(position);
+  });
+
   it('opens a specific project atomically and preserves the outgoing Tasks view', () => {
     const saved = settings();
     const { state, navigator, save } = harness({ selection: 'inbox', settings: saved });

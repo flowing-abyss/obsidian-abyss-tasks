@@ -1,11 +1,11 @@
 import { TFile, type App } from 'obsidian';
 import type {
+  DependencyEditRequest,
   DependencyReversalPhase,
-  ReverseDependencyRequest,
   TaskEditBatchRequest,
   TaskRepositoryResult,
 } from '../../application/TaskRepository';
-import type { DependencyCommandOutcome } from '../../domain/commands';
+import type { TaskCommandOutcome } from '../../domain/commands';
 import type { TaskSnapshot } from '../../domain/types';
 import { taskEditBatchIssues, type PreparedTaskEditBatch } from '../TaskEditBatch';
 import type {
@@ -48,7 +48,7 @@ function failure(contentState: 'unchanged' | 'unknown'): TaskRepositoryResult {
 /** Only this operation owns the multi-file write/compensation lifecycle. */
 interface ReversalContext extends ReversalOptions {
   readonly app: App;
-  readonly request: ReverseDependencyRequest;
+  readonly request: DependencyEditRequest;
   readonly sources: Source[];
   owner: OwnedSourceMutation | undefined;
   phase: DependencyReversalPhase;
@@ -80,7 +80,7 @@ async function run(context: ReversalContext): Promise<TaskRepositoryResult> {
 }
 
 async function write(context: ReversalContext): Promise<void> {
-  const batches = [...context.request.batches].sort((a, b) => a.filePath.localeCompare(b.filePath));
+  const batches = context.request.batches;
   const first = batches[0];
   if (batches.length === 1 && first !== undefined) {
     const file = resolveFile(context, first.filePath);
@@ -100,8 +100,18 @@ async function write(context: ReversalContext): Promise<void> {
   for (const [index, source] of context.sources.entries()) {
     enterPhase(context, index === 0 ? 'first-write' : 'second-write');
     resolveFile(context, source.filePath, source.file);
-    await context.processFile(source.file, (content) => forward(context, source, content));
+    await processSource(context, source, (content) => forward(context, source, content));
   }
+}
+
+/** Unchanged blocker notes participate in reservation and readback without being written. */
+async function processSource(
+  context: ReversalContext,
+  source: Source,
+  transform: (content: string) => string,
+): Promise<void> {
+  if (source.before === source.after) transform(await context.app.vault.read(source.file));
+  else await context.processFile(source.file, transform);
 }
 
 function resolveFile(context: ReversalContext, path: string, expected?: TFile): TFile {
@@ -123,7 +133,10 @@ function prepare(
   const authority = context.authority;
   if (basis === undefined || authority === undefined) throw new ReversalFailure();
   const roots = prepared.roots.map(({ before: root, block }) => {
-    const revision = authority.successor(root.ref.revision, block.source);
+    const revision =
+      block.source === root.source.originalBlock
+        ? root.ref.revision
+        : authority.successor(root.ref.revision, block.source);
     if (revision === undefined) throw new ReversalFailure();
     return {
       line: block.line,
@@ -153,8 +166,8 @@ function reserve(context: ReversalContext): void {
   );
 }
 
-function prove(context: ReversalContext, roots: readonly TaskSnapshot[]): DependencyCommandOutcome {
-  const outcome = context.request.proveReversal(roots);
+function prove(context: ReversalContext, roots: readonly TaskSnapshot[]): TaskCommandOutcome {
+  const outcome = context.request.prove(roots);
   if (outcome === undefined) throw new ReversalFailure();
   return outcome;
 }
@@ -221,10 +234,10 @@ async function readExact(
 function install(
   context: ReversalContext,
   contents: ReadonlyMap<string, string>,
-): DependencyCommandOutcome {
+): TaskCommandOutcome {
   const state = context.state;
   if (state?.installCommittedBatch === undefined) throw new ReversalFailure();
-  let outcome: DependencyCommandOutcome | undefined;
+  let outcome: TaskCommandOutcome | undefined;
   state.installCommittedBatch(contents, (roots) => {
     if (!confirmRoots(context, roots, 'after')) throw new ReversalFailure();
     outcome = prove(context, roots);
@@ -240,7 +253,7 @@ async function restore(context: ReversalContext): Promise<boolean> {
     enterPhase(context, index === 0 ? 'first-rollback' : 'second-rollback');
     try {
       resolveFile(context, source.filePath, source.file);
-      await context.processFile(source.file, (content) => {
+      await processSource(context, source, (content) => {
         resolveFile(context, source.filePath, source.file);
         const original = context.owner?.restore(source.filePath, content);
         if (original === undefined) throw new ReversalFailure();
@@ -344,9 +357,9 @@ function confirmRoots(
   });
 }
 
-export async function reverseDependency(
+export async function commitDependencyEdits(
   app: App,
-  request: ReverseDependencyRequest,
+  request: DependencyEditRequest,
   options: ReversalOptions,
 ): Promise<TaskRepositoryResult> {
   const batches = request.batches;
@@ -354,7 +367,6 @@ export async function reverseDependency(
   if (
     options.state?.installCommittedBatch === undefined ||
     batches.length < 1 ||
-    batches.length > 2 ||
     new Set(batches.map(({ filePath }) => filePath)).size !== batches.length ||
     issues.length > 0
   )

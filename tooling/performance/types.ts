@@ -1,4 +1,4 @@
-export type FixtureKind = 'standard' | 'wide-tree' | 'single-note';
+export type FixtureKind = 'standard' | 'wide-tree' | 'single-note' | 'canvas';
 export type CommandProfile = 'none' | 'stress' | 'feature';
 
 export interface Sample {
@@ -149,6 +149,15 @@ export function scenarioIds(
     ];
   if (api) return ['startup.index', 'api.scan', 'api.status'];
   if (startup) return ['startup.index'];
+  if (kind === 'canvas')
+    return [
+      'startup.index',
+      'ui.canvas.open',
+      'ui.canvas.fit',
+      'ui.canvas.focus',
+      'ui.canvas.pan',
+      'ui.canvas.zoom',
+    ];
   const scenarios = [...SCENARIOS];
   if (kind === 'wide-tree')
     scenarios.splice(
@@ -167,6 +176,11 @@ function apiSelection(identity: ProfileRun['identity']): boolean | undefined {
   return api;
 }
 
+function validWorkload(kind: unknown, startup: unknown, api: boolean): kind is FixtureKind {
+  if (kind === 'canvas') return startup === false && !api;
+  return kind === 'standard' || kind === 'wide-tree' || kind === 'single-note';
+}
+
 /** Legacy schema-1 runs without fixtureKind remain readable for historical comparisons. */
 export function fixtureScenarioProblem(
   run: Pick<ProfileRun, 'identity' | 'expectedScenarios'>,
@@ -179,7 +193,7 @@ export function fixtureScenarioProblem(
   if (api === undefined) return 'Invalid fixture scenario roster';
   if (kind === undefined && !api) return undefined;
   if (
-    (kind !== 'standard' && kind !== 'wide-tree' && kind !== 'single-note') ||
+    !validWorkload(kind, startup, api) ||
     typeof startup !== 'boolean' ||
     JSON.stringify(run.expectedScenarios) !==
       JSON.stringify(scenarioIds(kind, startup, api, command))

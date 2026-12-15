@@ -660,6 +660,9 @@ export class TaskSearch {
     const selection = this.#selection();
     const request: Parameters<TaskReadProjectionApi['organization']>[0] = {
       expectedGeneration: generation,
+      ...((this.#options.view().list.dependencyFilter ?? 'all') !== 'all' && {
+        includeBlocking: true,
+      }),
       // Membership keeps its captured root scope; only the exact reveal may admit a child.
       scope: (inclusion?.address.childLines.length ?? 0) > 0 ? 'nodes' : this.#organizationScope(),
       ...this.#projectScope(selection),

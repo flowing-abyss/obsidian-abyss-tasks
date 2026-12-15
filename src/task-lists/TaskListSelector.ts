@@ -38,7 +38,10 @@ export interface TaskListSelectionInput {
 export type TaskListValue = Pick<
   TaskSnapshot,
   'title' | 'planning' | 'tags' | 'status' | 'statusSymbol' | 'priority'
-> & { readonly source: Pick<TaskSnapshot['source'], 'filePath' | 'line'> };
+> & {
+  readonly blocked?: boolean;
+  readonly source: Pick<TaskSnapshot['source'], 'filePath' | 'line'>;
+};
 
 export interface TaskValueSelectionInput<T extends TaskListValue> {
   /** Canonical catalog input when the candidate tasks have already been narrowed. */
@@ -286,6 +289,12 @@ function* matchesProperties(
   }
   return true;
 }
+function matchesDependencyFilter(
+  blocked: boolean | undefined,
+  filter: ListViewState['dependencyFilter'],
+): boolean {
+  return filter === undefined || filter === 'all' || (blocked === true) === (filter === 'blocked');
+}
 function* matchesTask<T extends TaskListValue>(
   task: T,
   input: TaskValueSelectionInput<T>,
@@ -297,6 +306,7 @@ function* matchesTask<T extends TaskListValue>(
   if (cooperative) yield 'cheap';
   if (!included) return false;
   if (context.allowed.size > 0 && !context.allowed.has(statusTypeOf(task))) return false;
+  if (!matchesDependencyFilter(task.blocked, input.viewState.dependencyFilter)) return false;
   const properties = yield* matchesProperties(task, input.viewState.filters, cooperative);
   if (properties === undefined) throw new Error('Properties ended without a result');
   return properties;
@@ -486,7 +496,9 @@ export function selectTaskList(input: TaskListSelectionInput): readonly TaskSnap
     trackedMs: (task) => totalMs(subtreeTotal(task), input.nowMs),
   };
   const selection = input.selection;
-  return selectTaskValues({
+  // Canvas orders visible ranks and the unlinked tray separately after projection.
+  const select = input.viewState.view === 'canvas' ? filterTaskValues : selectTaskValues;
+  return select({
     ...values,
     tasks,
     ...(selection !== null && typeof selection === 'object' && selection.type === 'group'
@@ -508,31 +520,64 @@ export function searchTaskList(
   );
 }
 
-/** Hydrated own-node values share the root selector's filtering and ordering engine. */
-export function selectTaskNodes(
-  input: Omit<TaskListSelectionInput, 'tasks'> & {
-    readonly tasks: readonly TaskNodeSnapshot[];
-  },
-): readonly TaskNodeSnapshot[] {
-  const query = input.textQuery?.toLowerCase() ?? '';
-  const values = input.tasks.map((projection) => ({
-    ...projection.node,
+type NodeInput = Omit<TaskListSelectionInput, 'tasks'> & {
+  readonly isBlocked?: (task: TaskNodeSnapshot) => boolean;
+  readonly tasks: readonly TaskNodeSnapshot[];
+};
+function nodeValue(
+  projection: TaskNodeSnapshot,
+): TaskListValue & { depth: number; projection: TaskNodeSnapshot } {
+  return {
     ...taskNodeMembershipValue(projection),
+    title: projection.node.title,
+    priority: projection.node.priority,
     projection,
-  }));
-  const observedTags = values.flatMap((value) => value.tags);
-  return selectTaskValues({
+  };
+}
+function nodeOrderInput(input: NodeInput): TaskValueSelectionInput<ReturnType<typeof nodeValue>> {
+  const filter = (input.viewState.dependencyFilter ?? 'all') !== 'all';
+  const tasks = input.tasks.map((node) => {
+    const value = nodeValue(node);
+    return filter && node.node.dependsOn.length > 0
+      ? { ...value, blocked: input.isBlocked?.(node) === true }
+      : value;
+  });
+  return {
     ...input,
-    tasks: values.filter(
+    tasks,
+    observedTags: tasks.flatMap((value) => value.tags),
+    depth: (value) => value.depth,
+    treeTags: (value) => value.tags,
+    trackedMs: (value) => totalMs(subtreeTotal(value.projection.node), input.nowMs),
+  };
+}
+/** Compare the chosen field only. Canvas retains its spatial order for ties. */
+export function taskNodeSortComparison(
+  input: NodeInput,
+): (left: TaskNodeSnapshot, right: TaskNodeSnapshot) => number {
+  const values = nodeOrderInput(input);
+  const order = drainCollectionSteps(prepareOrder(values.tasks, values, false));
+  const byNode = new Map(values.tasks.map((value) => [value.projection, value]));
+  const direction = input.viewState.sortBy.dir === 'asc' ? 1 : -1;
+  return (left, right) => {
+    const a = byNode.get(left),
+      b = byNode.get(right);
+    return a === undefined || b === undefined ? 0 : direction * compare(a, b, order);
+  };
+}
+/** Hydrated own-node values share the root selector's filtering and ordering engine. */
+export function selectTaskNodes(input: NodeInput): readonly TaskNodeSnapshot[] {
+  const query = input.textQuery?.toLowerCase() ?? '';
+  const values = nodeOrderInput(input);
+  const select = input.viewState.view === 'canvas' ? filterTaskValues : selectTaskValues;
+  return select({
+    ...values,
+    tasks: values.tasks.filter(
       (value) =>
         query.length === 0 ||
         value.title.toLowerCase().includes(query) ||
         taskNodeSourceText(value.projection).toLowerCase().includes(query),
     ),
-    observedTags,
-    depth: (value) => value.depth,
-    treeTags: (value) => value.tags,
-    trackedMs: (value) => totalMs(subtreeTotal(value.projection.node), input.nowMs),
   }).map((value) => value.projection);
 }
 

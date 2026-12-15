@@ -7,6 +7,7 @@ import { indexedRows } from '../src/panels/task-list/taskListRows';
 import { TaskSearchRows } from '../src/panels/task-list/TaskSearchRows';
 import { ProjectStore } from '../src/projects/ProjectStore';
 import { DEFAULT_SETTINGS, getListViewDefaults } from '../src/settings/defaults';
+import { defaultTaskCanvasSettings } from '../src/task-lists/taskCanvasSettings';
 import type { TaskSearchAddress } from '../src/tasks';
 import { TaskSearchError, localDate } from '../src/tasks';
 import { TaskSearchService } from '../src/tasks/infrastructure/search/TaskSearchService';
@@ -646,6 +647,37 @@ it('uses shared card Enter activation and never selects a range for Search', asy
     h.dispose();
   }
 });
+
+it.each([true, false])(
+  'reveals a filtered search target without changing Canvas settings (tray=%s)',
+  async (showUnlinked) => {
+    const h = await navigationSearchHarness();
+    try {
+      h.index.installCommittedContent('a.md', '- [ ] needle #outside');
+      await h.completed();
+      const inbox = expectDefined(h.settings.listViewStates?.['inbox']);
+      Object.assign(inbox, {
+        view: 'canvas',
+        canvas: { ...defaultTaskCanvasSettings(), showUnlinked },
+        filters: [{ type: 'tag', value: '#absent' }],
+        canvasViewport: { centerX: 1234, centerY: 500, scale: 1 },
+      });
+      const before = structuredClone(inbox);
+      expectDefined(h.root.querySelector<HTMLElement>('.abyss-task-card')).click();
+      await vi.waitFor(() => {
+        expect(h.state.get('mode')).toBe('tasks');
+      });
+      await vi.waitFor(() => {
+        expect(h.root.querySelector('.is-search-revealed')?.textContent).toContain('needle');
+        if (!showUnlinked)
+          expect(h.root.querySelector('.abyss-canvas-plane .is-search-revealed')).not.toBeNull();
+      });
+      expect(h.settings.listViewStates?.['inbox']).toEqual(before);
+    } finally {
+      h.dispose();
+    }
+  },
+);
 
 it('temporarily includes an excluded completed target without changing saved filters', async () => {
   const h = await navigationSearchHarness();

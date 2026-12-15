@@ -39,6 +39,17 @@ import {
 } from '../domain/types';
 import { invalidTaskTarget } from '../domain/validation';
 import type { TaskDependencyQueryApi, TaskQueryApi } from './TaskApplicationApi';
+import {
+  allocateDependencyId,
+  applyDependencyEdit,
+  reservedDependencyIds,
+  sameDependencyIds as sameIds,
+  dependencySourceLine as taskLine,
+  dependencyFailure as terminal,
+  type DependencyEditContext,
+  type TaskDependencyEdit,
+  type TaskDependencyEditResult,
+} from './taskDependencyEdits';
 import type {
   CreateDependencySubtaskRequest,
   DependencyReversalPhase,
@@ -84,7 +95,7 @@ interface DependencyPair {
 export type TaskDependencyIdGenerator = (reserved: ReadonlySet<string>) => string;
 interface TaskCommandDiagnostic {
   /** The command or time-entry write that encountered the problem. */
-  readonly operation: TaskCommand['type'] | 'close-time-entry';
+  readonly operation: TaskCommand['type'] | 'close-time-entry' | 'edit-dependencies';
   readonly phase:
     | 'unexpected'
     | 'empty-note-cleanup'
@@ -92,6 +103,7 @@ interface TaskCommandDiagnostic {
     | 'close-others'
     | 'stop-tracking'
     | `reversal-${DependencyReversalPhase}`
+    | `dependency-${DependencyReversalPhase}`
     | `hierarchy-${TaskHierarchyPhase}`;
   readonly path?: string;
   readonly cause: string;
@@ -181,26 +193,8 @@ function confirmedNode(
   return current === undefined ? undefined : atAddress(root, current);
 }
 
-function sameIds(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((id, index) => id === right[index]);
-}
-
-function taskLine(node: TaskSnapshot | SubtaskSnapshot): string {
-  return 'source' in node
-    ? node.source.originalMarkdown
-    : (node.ref.originalBlock.split(/\r?\n/u, 1)[0] ?? '');
-}
-
 function ioError(): TaskCommandResult {
   return { type: 'io-error', cause: 'repository-error', contentState: 'unknown' };
-}
-
-function terminal(result: TaskRepositoryResult): TaskCommandResult {
-  if (result.type === 'strict-rejected') return invalidTaskTarget('target');
-  if (result.type === 'rebased') return { type: 'conflict', current: result.current };
-  if (result.type === 'uncertain') return { type: 'not-found', target: result.target };
-  if (result.type === 'committed') return ioError();
-  return result;
 }
 
 function request(
@@ -279,11 +273,7 @@ export function nextTaskDependencyId(reserved: ReadonlySet<string>): string {
   return value.toString(36).padStart(8, '0');
 }
 
-interface DependencyContext {
-  readonly queries: TaskQueryApi & TaskDependencyQueryApi;
-  readonly repository: TaskRepository;
-  readonly generateId: TaskDependencyIdGenerator;
-  readonly diagnostics: TaskDiagnosticSink;
+interface DependencyContext extends DependencyEditContext {
   readonly completionBases: Array<{ previous: TaskSnapshot; current: TaskSnapshot }>;
 }
 
@@ -429,17 +419,7 @@ function allocateId(
   context: DependencyContext,
   nodes = context.queries.listNodes(),
 ): string | undefined {
-  const reserved = new Set(
-    nodes.flatMap(({ node }) => [
-      ...(node.dependencyId === undefined ? [] : [node.dependencyId]),
-      ...node.dependsOn,
-    ]),
-  );
-  for (let attempt = 0; attempt < 64; attempt += 1) {
-    const id = context.generateId(reserved);
-    if (/^[a-z0-9]{8}$/u.test(id) && !reserved.has(id)) return id;
-  }
-  return undefined;
+  return allocateDependencyId(context.generateId, reservedDependencyIds(nodes));
 }
 
 async function createSubtask(
@@ -940,6 +920,10 @@ export class TaskDependencyService {
 
   async execute(command: DependencyCommand): Promise<TaskCommandResult> {
     return await this.serializeMutation(() => executeDependency(this.context, command));
+  }
+
+  edit(change: TaskDependencyEdit): Promise<TaskDependencyEditResult> {
+    return this.serializeMutation(() => applyDependencyEdit(this.context, change));
   }
 
   createSubtask(

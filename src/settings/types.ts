@@ -5,6 +5,7 @@ import type {
   ProjectValuePresentation,
 } from '../projects/projectPropertyDefinitions';
 import type { ProjectTimelineSettings } from '../projects/projectTimelineSettings';
+import type { CanvasViewport, TaskCanvasSettings } from '../task-lists/taskCanvasSettings';
 import type { TaskKanbanSettings } from '../task-lists/taskKanbanSettings';
 import type { TaskTimelineSettings } from '../task-lists/taskTimelineSettings';
 import type { TaskPriority, TaskStatusType } from '../tasks/domain/types';
@@ -155,8 +156,12 @@ export type PropertyFilter =
 
 export type TagPropertyFilter = Extract<PropertyFilter, { type: 'tag' | 'tag-exclude' }>;
 
+export type DependencyFilter = 'all' | 'blocked' | 'unblocked';
 export interface ListViewState {
-  view?: 'list' | 'kanban' | 'timeline';
+  dependencyFilter?: DependencyFilter;
+  view?: 'list' | 'kanban' | 'timeline' | 'canvas';
+  canvas?: TaskCanvasSettings;
+  canvasViewport?: CanvasViewport;
   timeline?: TaskTimelineSettings;
   kanban?: TaskKanbanSettings;
   groupBy: 'none' | 'date' | 'priority' | 'tag' | 'status' | 'source-note' | 'outgoing-link';

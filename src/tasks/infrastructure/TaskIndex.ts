@@ -36,7 +36,11 @@ import type {
   TaskStatisticsSourceIssue,
 } from '../application/TaskStatisticsSource';
 import type { TaskStatusReadBasisApi } from '../application/TaskStatusMutationApi';
-import { cloneTaskSnapshot, taskSnapshotWithStatuses } from '../domain/cloneTaskSnapshot';
+import {
+  cloneNodeRef,
+  cloneTaskSnapshot,
+  taskSnapshotWithStatuses,
+} from '../domain/cloneTaskSnapshot';
 import type { TaskResolutionCandidate } from '../domain/commands';
 import type { StatusCatalog } from '../domain/StatusCatalog';
 import {
@@ -1970,6 +1974,20 @@ export class TaskIndex
     }
   }
 
+  private organizationRecord_abyssPrivate(
+    task: TaskNodeSnapshot,
+    address: TaskSearchAddress,
+    includeBlocking = false,
+  ): TaskOrganizationRecord {
+    const record = taskOrganizationRecord(
+      task,
+      { ...address, childLines: task.path.map((child) => child.ref.relativeLine) },
+      this.statusCatalog_abyssPrivate.statusForSymbol(task.node.statusSymbol),
+    );
+    if (!includeBlocking || task.node.dependsOn.length === 0) return record;
+    return { ...record, blocked: this.dependencySummary(task.target).activeBlockedByCount > 0 };
+  }
+
   async *organization(
     request: TaskOrganizationRequest,
     signal: AbortSignal,
@@ -1977,19 +1995,17 @@ export class TaskIndex
     await this.awaitSearchReady_abyssPrivate(signal);
     const generation = request.expectedGeneration;
     this.checkSearchGeneration_abyssPrivate(generation, signal);
+    if (request.includeBlocking === true) {
+      await this.prepareDependencies(generation, signal);
+      this.checkSearchGeneration_abyssPrivate(generation, signal);
+    }
     let items: TaskOrganizationRecord[] = [];
     let needsFinalBatch = true;
     for (const { address, root } of this.organizationRoots_abyssPrivate(request)) {
       const nodes = request.scope === 'nodes' ? taskTreeNodes(root) : [rootTaskNodeSnapshot(root)];
       for (const task of nodes) {
         this.checkSearchGeneration_abyssPrivate(generation, signal);
-        items.push(
-          taskOrganizationRecord(
-            task,
-            { ...address, childLines: task.path.map((child) => child.ref.relativeLine) },
-            this.statusCatalog_abyssPrivate.statusForSymbol(task.node.statusSymbol),
-          ),
-        );
+        items.push(this.organizationRecord_abyssPrivate(task, address, request.includeBlocking));
         needsFinalBatch = true;
         if (items.length < 200) continue;
         this.checkSearchGeneration_abyssPrivate(generation, signal);
@@ -2193,6 +2209,18 @@ export class TaskIndex
       this.settleDependencyPreparation_abyssPrivate(record, error);
     }
     return error;
+  }
+
+  dependencyLinks(target: TaskNodeRef): ReturnType<TaskDependencyQueryApi['dependencyLinks']> {
+    const { blockedBy, blocks, activeBlockedByCount } =
+      this.currentDependencyGraph_abyssPrivate().dependencies(target);
+    return freezeDetached({
+      blockedBy: blockedBy.map((entry) =>
+        entry.type === 'resolved' ? cloneNodeRef(entry.task.target) : undefined,
+      ),
+      blocksCount: blocks.length,
+      activeBlockedByCount,
+    });
   }
 
   dependencySummary(target: TaskNodeRef): TaskDependencySummary {

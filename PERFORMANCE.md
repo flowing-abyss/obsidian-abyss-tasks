@@ -53,6 +53,7 @@ pnpm run profile --runs 30
 pnpm run profile --width 360 --out docs/performance/narrow
 pnpm run profile --fixture wide-tree --anchor 2026-10-16 --out docs/performance/wide-before
 pnpm run profile --api
+pnpm run profile --fixture canvas --runs 20 --out docs/performance/canvas-before
 pnpm run profile --fixture single-note --command-stress
 pnpm run profile --fixture single-note --command-mode
 ```
@@ -106,20 +107,32 @@ original wide latency. Label a baseline with a maintenance fix as a separate con
 
 The [fixture](tooling/performance/fixture.mts) has 100 project notes, an inbox and an archive.
 All variants have 4,000 live roots and 300 archived roots. They cover four statuses, dates over
-a year, undated tasks, 200 short intervals, 200 recurring tasks, 1,000 dependencies, tags,
+a year, undated tasks, 200 short intervals, 200 recurring tasks, dependencies, tags,
 descriptions, comments, archived history and project metadata. Both `standard` and `wide-tree` have
 2,000 live time entries. The duplicate blocks in `single-note` leave 1,998.
+The Canvas fixture replaces the usual 1,000 dependencies with 4,399.
 
 | Fixture       | Live nodes | Distribution                                                                                                   |
 | ------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
 | `standard`    | 6,000      | 4,000 roots and 2,000 children across the projects.                                                            |
 | `wide-tree`   | 6,999      | Adds 999 long-titled siblings after Child 0 of `profile-0` in Project-000. The widest root has 1,000 children. |
+| `canvas`      | 6,000      | A chain of 2,000 tasks and 200 independent graphs with four parallel branches each.                            |
 | `single-note` | 6,000      | All tasks in Project-000, including two identical root and child blocks. The other 99 projects have no tasks.  |
 
 Each repetition resets the inbox, Project-000 and view state, then reloads the plugin.
 Before timing, the runner waits for metadata from the same file and verifies fresh and cached
 text and exact UTF-8 bytes. Host text may omit one leading BOM only if file identity and stamp
 stay stable. Other text, line ending or byte differences fail readiness.
+
+### Canvas
+
+Use `--fixture canvas` on both builds with the same run count. The
+[scenarios](tooling/performance/native-canvas.ts) measure opening Canvas from List,
+fitting the graph, focusing an unfinished task, panning and zooming. Fit validates
+all 4,000 cards and 4,399 links in the overview. The 2,000 unlinked children stay
+in the inspector. Pan and zoom each include twelve gestures with two frames per
+gesture. Compare frame gaps and long tasks as well as elapsed time, which includes
+the wait for those frames. The diagnostic pass saves views at open, fit and detail.
 
 ### Ordinary suite
 
@@ -152,6 +165,11 @@ cannot measure physical input-to-display latency.
 Calendar comparisons use visible dates and canonical occurrence counts collected after timing.
 A full grid and a compact agenda can mount different card counts. Inspect diagnostic DOM and
 screenshots for layout issues such as a zero-height grid even when the run passes.
+
+When the task switcher includes Canvas, the diagnostic pass records opening the graph, twelve
+wheel pans, zoom, fit and focus. See `task-canvas-dom.json` for elapsed times, the final camera
+transform and the mounted card count. Inspect `task-canvas.png` for the focused card and its
+neighbors. These timings include frame waits and stay separate from the paired samples.
 
 ### Search after an edit
 
@@ -268,7 +286,7 @@ the span in the diagnostic trace and inspect CPU frames.
 | `diagnostics-summary.json`, `cpu-summary.json`            | Hotspots and the complete frame table.                                                                  |
 | `renderer.cpuprofile`, `worker-*.cpuprofile`              | Raw CPU profiles for DevTools.                                                                          |
 | `memory-*.json`                                           | Renderer and Worker heaps around search readiness, Analysis and panel close.                            |
-| `*.png`, `*-dom.json`                                     | Calendar, Kanban, Timeline and Analysis outside measured spans.                                         |
+| `*.png`, `*-dom.json`                                     | Calendar, Kanban, Canvas, Timeline and Analysis outside measured spans.                                 |
 | `task-list-scroll-*.json`                                 | Visible height missing populated rows immediately after each List scroll.                               |
 | `runtime-errors.txt`, `progress.json`, `failure-dom.json` | Host errors, last attempted scenario and available renderer context.                                    |
 | `fixture-reset-failure.json`, `note-apply-failure.json`   | Reset diagnostics or failed receipt checks, source preservation and retained targets.                   |

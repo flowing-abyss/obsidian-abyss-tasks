@@ -1079,3 +1079,64 @@ it('keeps one dated card per task in Upcoming Kanban instead of expanding daily 
   expect(result.rows.taskCount).toBe(1);
   expect(result.rows.rowCount).toBe(2);
 });
+
+it('filters both kinds of task rows by active blockers across notes and nested tasks', async () => {
+  const h = await createCanonicalSearchHarness(
+    {
+      'source.md': '- [x] Finished 🆔 earlier\n- [ ] Pending 🆔 later',
+      'work.md':
+        '- [ ] A #work ⛔ earlier\n- [ ] B #work ⛔ earlier, later\n  - [ ] C #work ⛔ later\n- [ ] D #work',
+    },
+    settings,
+  );
+  try {
+    const sub = h.index.searchSource().subscribe(() => {});
+    const generation = sub.state.generation;
+    sub.unsubscribe();
+    const records: TaskOrganizationRecord[] = [];
+    for await (const batch of h.index.organization(
+      { expectedGeneration: generation, scope: 'nodes', includeBlocking: true },
+      new AbortController().signal,
+    ))
+      records.push(...batch.items);
+    const shared = { settings, today, nowMs: 0, selection: { type: 'tag' as const, tag: '#work' } };
+    for (const [dependencyFilter, expected] of [
+      ['blocked', ['B', 'C']],
+      ['unblocked', ['A', 'D']],
+      ['all', ['A', 'B', 'C', 'D']],
+    ] as const) {
+      const viewState: ListViewState = {
+        sortBy: { field: 'title', dir: 'asc' },
+        groupBy: 'none',
+        filters: [],
+        dependencyFilter,
+      };
+      const items = selectTaskNodes({
+        ...shared,
+        tasks: h.index.listNodes(),
+        viewState,
+        isBlocked: (n) => h.index.dependencySummary(n.target).activeBlockedByCount > 0,
+      });
+      expect(items.map((n) => n.node.title)).toEqual(expected);
+      const compact = organizeTaskSearch({
+        ...shared,
+        scope: 'nodes',
+        generation,
+        records,
+        hits: null,
+        view: { list: viewState, relevance: false },
+        outgoingLinks: new Map(),
+      });
+      expect(
+        finiteOccurrences(compact).map(
+          (row) =>
+            records.find(
+              (r) => taskSearchAddressKey(r.address) === taskSearchAddressKey(row.address),
+            )?.title,
+        ),
+      ).toEqual(expected);
+    }
+  } finally {
+    h.close();
+  }
+});
