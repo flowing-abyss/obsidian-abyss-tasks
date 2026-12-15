@@ -608,7 +608,10 @@ it('keeps the original marker mounted until an accepted status command settles',
     await vi.waitFor(() => {
       expect(h.index.list()[0]?.status).toBe('done');
     });
-    await searchUiCompleted(h.root);
+    // The title save can still own the last completed render when the status reaches the index.
+    const published = h.source.subscribe(() => {});
+    published.unsubscribe();
+    await searchUiCompleted(h.root, () => published.state.generation);
     expect(marker.isConnected).toBe(false);
   } finally {
     committed.resolve();
