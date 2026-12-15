@@ -33,6 +33,7 @@ import { createTaskApiReads, lifecycleError, readError } from './taskApiReads';
 import { TaskContentApi, type TaskContentPorts } from './taskContentApi';
 import { CONTENT_LIMITS } from './taskContentValidation';
 import { TaskCursorRegistry } from './TaskCursorRegistry';
+import { createDependencyApi, type DependencyPorts } from './taskDependencies';
 import { TaskIdentityRegistry } from './TaskIdentityRegistry';
 import { TaskRequestRegistry } from './TaskRequestRegistry';
 import { TaskSearchReads } from './taskSearchApi';
@@ -74,6 +75,7 @@ interface ProviderOptions {
   readonly search?: TaskSearchApi;
   readonly content?: TaskContentPorts;
   readonly projects?: ProjectPorts;
+  readonly dependencies?: DependencyPorts;
   readonly mutations: TaskStatusMutationApi;
   readonly reads: TaskIntegrationReadApi;
   readonly pluginVersion: string;
@@ -129,6 +131,9 @@ function apiInfo(options: ProviderOptions): ApiInfoV1 {
     providerEpoch: options.epoch,
     capabilities: [
       'tasks.read',
+      ...(options.dependencies === undefined
+        ? []
+        : ['tasks.dependencies', 'tasks.previewDependencies', 'tasks.editDependencies']),
       ...(options.creationPolicy === undefined
         ? []
         : ['tasks.creation-policy', 'tasks.inbox-filter']),
@@ -417,6 +422,9 @@ function clientTasks(
   const policyRead = context.creationPolicy;
   return Object.freeze({
     ...createTaskApiReads(context),
+    ...(owner.options.dependencies === undefined
+      ? {}
+      : createDependencyApi(mutation, owner.options.dependencies)),
     ...(policyRead === undefined
       ? {}
       : {

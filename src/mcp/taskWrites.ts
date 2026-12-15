@@ -8,6 +8,7 @@ import type {
   ProjectRequestV1,
   RecoveryV1,
   TaskContentReceiptV1,
+  TaskDependencyReceiptV1,
   TaskDtoV1,
   TasksApiV1,
   TaskTreeV1,
@@ -29,7 +30,8 @@ export interface Row {
   preview?: Record<string, unknown>;
 }
 
-type Receipt = TaskContentReceiptV1 | MutationReceiptV1 | ProjectMutationReceiptV1;
+type Receipt =
+  TaskDependencyReceiptV1 | TaskContentReceiptV1 | MutationReceiptV1 | ProjectMutationReceiptV1;
 type Result<R extends Receipt> =
   | { ok: true; receipt: R }
   | { ok: false; error: ApiErrorV1; effects: EffectStateV1; recovery: RecoveryV1; receipt?: R };

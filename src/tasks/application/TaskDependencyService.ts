@@ -42,6 +42,7 @@ import type { TaskDependencyQueryApi, TaskQueryApi } from './TaskApplicationApi'
 import {
   allocateDependencyId,
   applyDependencyEdit,
+  canEditDependencies,
   reservedDependencyIds,
   sameDependencyIds as sameIds,
   dependencySourceLine as taskLine,
@@ -920,6 +921,10 @@ export class TaskDependencyService {
 
   async execute(command: DependencyCommand): Promise<TaskCommandResult> {
     return await this.serializeMutation(() => executeDependency(this.context, command));
+  }
+
+  canEdit(change: TaskDependencyEdit): boolean {
+    return canEditDependencies(this.context, change);
   }
 
   edit(change: TaskDependencyEdit): Promise<TaskDependencyEditResult> {

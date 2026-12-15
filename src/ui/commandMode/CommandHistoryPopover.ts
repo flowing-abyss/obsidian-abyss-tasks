@@ -1,5 +1,6 @@
 import { setIcon, setTooltip } from 'obsidian';
 import type { TaskTreeV1 } from '../../../api';
+import { dependencyTasks } from '../../ai/commandDependencies';
 import { commandDisplayProposal } from '../../ai/commandHistoryMetadata';
 import { commandMessage } from '../../ai/commandMessages';
 import { projectTaskNodes } from '../../ai/commandProjects';
@@ -28,6 +29,8 @@ function taskTitles(tree: TaskTreeV1): string[] {
 }
 function changeSubjects(change: CommandChange): string[] {
   switch (change.kind) {
+    case 'dependencies':
+      return dependencyTasks(change.preview).map((node) => node.title);
     case 'task':
       return [change.plan.before, change.plan.after].flatMap((tree) =>
         tree === null ? [] : taskTitles(tree),

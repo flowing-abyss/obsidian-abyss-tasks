@@ -3,6 +3,7 @@ import type {
   ApiErrorV1,
   ApiResultV1,
   ApplyTaskContentV1,
+  EditTaskDependenciesV1,
   ErrorCategoryV1,
   MutationResultV1,
   NoteMutationResultV1,
@@ -12,6 +13,7 @@ import type {
   SetTaskStatusV1,
   StatusMutationV1,
   TaskContentMutationResultV1,
+  TaskDependencyMutationResultV1,
 } from '../../api';
 import type { TaskCreatePreparation, TaskEditPartition } from '../tasks';
 import {
@@ -25,9 +27,19 @@ import { apiError, freezeValue } from './values';
 
 type TaskMethod = 'complete' | 'setStatus' | 'toggleCompletion';
 type Method =
-  TaskMethod | ProjectOperation | 'tasks.apply' | 'tasks.create' | 'notes.apply' | 'notes.create';
+  | TaskMethod
+  | 'tasks.editDependencies'
+  | ProjectOperation
+  | 'tasks.apply'
+  | 'tasks.create'
+  | 'notes.apply'
+  | 'notes.create';
 type Result =
-  MutationResultV1 | ProjectMutationResultV1 | TaskContentMutationResultV1 | NoteMutationResultV1;
+  | MutationResultV1
+  | TaskDependencyMutationResultV1
+  | ProjectMutationResultV1
+  | TaskContentMutationResultV1
+  | NoteMutationResultV1;
 interface ContentEvidence {
   readonly target: string;
   readonly preparation: Extract<TaskCreatePreparation, { type: 'ready' }>;
@@ -87,7 +99,8 @@ interface RequestRecord {
 interface RequestContext {
   readonly consumerId: string;
   readonly method: Method;
-  readonly request: StatusMutationV1 | ProjectMutationInput | ApplyTaskContentV1;
+  readonly request:
+    StatusMutationV1 | ProjectMutationInput | ApplyTaskContentV1 | EditTaskDependenciesV1;
   readonly projectBytes: number;
   readonly key: string;
   readonly payload: string;
@@ -212,6 +225,31 @@ export class TaskRequestRegistry {
       () => context(consumerId, method, input),
       options,
     ) as Promise<MutationResultV1>;
+  }
+  async executeDependencies(
+    consumerId: string,
+    request: EditTaskDependenciesV1,
+    options: RequestOptions<TaskDependencyMutationResultV1>,
+  ): Promise<TaskDependencyMutationResultV1> {
+    const method = 'tasks.editDependencies';
+    return this.run_abyssPrivate(
+      method,
+      () => {
+        const payload = JSON.stringify([method, request]);
+        return {
+          ok: true,
+          value: {
+            consumerId,
+            method,
+            request,
+            payload,
+            projectBytes: new TextEncoder().encode(payload).length,
+            key: JSON.stringify([consumerId, request.requestId]),
+          },
+        };
+      },
+      options,
+    ) as Promise<TaskDependencyMutationResultV1>;
   }
   async executeProject(
     consumerId: string,
@@ -564,6 +602,22 @@ export class TaskRequestRegistry {
     return this.unknown_abyssPrivate(current, acceptedAt);
   }
   private unknown_abyssPrivate(current: RequestContext, acceptedAt: number): Result {
+    if (current.method === 'tasks.editDependencies')
+      return freezeValue<TaskDependencyMutationResultV1>({
+        ok: false,
+        error: this.internal_abyssPrivate(current.method),
+        effects: 'unknown',
+        recovery: 'reconcile',
+        receipt: {
+          providerEpoch: this.options_abyssPrivate.epoch,
+          requestId: current.request.requestId,
+          expiresAt: current.request.expiresAt,
+          acceptedAt,
+          outcome: 'failed',
+          effects: 'unknown',
+          recovery: 'reconcile',
+        },
+      });
     if (current.method.startsWith('notes.') && 'plan' in current.request)
       return this.unknownNote_abyssPrivate(current.request, acceptedAt);
     if ('plan' in current.request)

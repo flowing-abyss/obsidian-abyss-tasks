@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { McpContext } from '../src/mcp/context';
+import { updateDependencies } from '../src/mcp/taskDependencies';
 import { createTasks, findTasks, getTasks, taskItemSchema, updateTasks } from '../src/mcp/tasks';
 import type { TaskBehaviorSettings } from '../src/tasks/application/TaskBehaviorSettings';
 import { expectDefined, useRealMoment } from './helpers';
@@ -658,4 +659,43 @@ it('counts explicit done symbols on descendants even when the parent comes first
   });
   expect(result).toMatchObject({ changed: 2, skipped: 0 });
   expect(await h.read('a.md')).not.toContain('Child');
+});
+
+it('retries a transient dependency verification without repeating the mutation', async () => {
+  const { ctx, h } = await setup('- [ ] Draft\n- [ ] Publish\n');
+  let reads = 0,
+    writes = 0;
+  const read = expectDefined(ctx.api.tasks.dependencies),
+    edit = expectDefined(ctx.api.tasks.editDependencies);
+  const retry = new McpContext(
+    {
+      ...ctx.api,
+      tasks: {
+        ...ctx.api.tasks,
+        dependencies: async (input, opts) => {
+          if (++reads === 1)
+            return {
+              ok: false,
+              error: { category: 'unavailable', code: 'INCOMPLETE_READ', message: 'Indexing' },
+            };
+          return read(input, opts);
+        },
+        editDependencies: (input, opts) => {
+          writes++;
+          h.clock(Date.now());
+          return edit(input, opts);
+        },
+      },
+    },
+    ctx.open,
+    ctx.signal,
+  );
+  const [a, b] = (await findTasks(retry, {})).tasks;
+  const add = [{ blocker: expectDefined(a).ref, dependent: expectDefined(b).ref }];
+  expect(await updateDependencies(retry, { key: 'link', add })).toMatchObject({
+    outcome: 'changed',
+    changed: 1,
+  });
+  expect(writes).toBe(1);
+  expect(reads).toBe(2);
 });

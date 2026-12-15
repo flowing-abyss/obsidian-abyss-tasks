@@ -21,6 +21,7 @@ import { mcpHarness } from '../support/mcpHarness';
 import {
   assess,
   foundDeadline,
+  foundDependency,
   selectCases,
   type Call,
   type Scenario,
@@ -81,6 +82,8 @@ function caller(client: Client, scenario: Scenario, calls: ToolEvent[]): Call {
     event.error = result.isError === true;
     if (scenario.id === 'search' && ['find_tasks', 'get_tasks'].includes(name))
       event.deadlineFound = foundDeadline(result.structuredContent);
+    if (scenario.id.startsWith('dependency-') && name === 'get_dependencies')
+      event.dependencyFound = foundDependency(result.structuredContent);
     if (!event.error) scope.observe(input, result.structuredContent);
     return result.structuredContent ?? result.content;
   };
@@ -88,7 +91,7 @@ function caller(client: Client, scenario: Scenario, calls: ToolEvent[]): Call {
 
 async function runAgent(client: Client, scenario: Scenario, call: Call) {
   const { tools } = await client.listTools();
-  expect(tools).toHaveLength(7);
+  expect(tools).toHaveLength(9);
   let system = client.getInstructions() ?? '';
   if (options.skill) {
     const skill = await client.readResource({ uri: 'skill://abyss-tasks/SKILL.md' });

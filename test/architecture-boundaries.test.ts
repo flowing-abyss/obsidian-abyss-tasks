@@ -440,7 +440,10 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
     'src/statistics/statisticsDataset.ts',
     'src/panels/statistics/StatisticsMode.ts',
   ],
+  TaskDependencyEdit: ['src/integrations/taskDependencies.ts'],
+  TaskDependencyEditResult: ['src/integrations/taskDependencies.ts'],
   TaskDependencyQueryApi: [
+    'src/integrations/taskDependencies.ts',
     'src/main.ts',
     'src/panels/right/InspectorDependencies.ts',
     'src/ui/TaskDependencySearchProvider.ts',

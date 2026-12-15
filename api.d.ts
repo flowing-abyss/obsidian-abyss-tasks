@@ -225,6 +225,66 @@ export interface TaskDtoV1 {
   };
   readonly parentTarget?: TaskTargetV1;
 }
+/** A directed edge points from prerequisite (blocker) to waiting task (dependent). */
+export interface TaskDependencyEndpointV1 {
+  readonly target: TaskTargetV1;
+  readonly expectedRevision: TaskRevisionV1;
+}
+export interface TaskDependencyEdgeV1 {
+  readonly blocker: TaskDependencyEndpointV1;
+  readonly dependent: TaskDependencyEndpointV1;
+}
+export interface TaskDependencyPairV1 {
+  readonly blocker: TaskDtoV1;
+  readonly dependent: TaskDtoV1;
+}
+export type TaskDependencyRelationV1 =
+  | {
+      readonly type: 'resolved';
+      readonly dependencyId: string;
+      readonly state: 'active' | 'satisfied';
+      readonly task: TaskDtoV1;
+    }
+  | { readonly type: 'missing' | 'ambiguous'; readonly dependencyId: string };
+export interface TaskDependenciesV1 extends ObservationV1 {
+  readonly task: TaskDtoV1;
+  readonly activeBlockedByCount: number;
+  readonly blockedBy: readonly TaskDependencyRelationV1[];
+  readonly blocks: readonly TaskDependencyRelationV1[];
+}
+/** One checked batch, 1–100 pairs. Reversal removes A → B and adds B → A. */
+export interface TaskDependencyChangeV1 {
+  readonly add: readonly TaskDependencyEdgeV1[];
+  readonly remove: readonly TaskDependencyEdgeV1[];
+}
+export interface TaskDependencyPreviewV1 {
+  readonly generation: number;
+  readonly add: readonly TaskDependencyPairV1[];
+  readonly remove: readonly TaskDependencyPairV1[];
+}
+export interface EditTaskDependenciesV1 extends TaskDependencyChangeV1 {
+  readonly expectedGeneration: number;
+  readonly requestId: string;
+  readonly expiresAt: number;
+}
+export interface TaskDependencyReceiptV1 {
+  readonly providerEpoch: string;
+  readonly requestId: string;
+  readonly acceptedAt: number;
+  readonly expiresAt: number;
+  readonly outcome: 'changed' | 'failed';
+  readonly effects: EffectStateV1;
+  readonly recovery: RecoveryV1;
+}
+export type TaskDependencyMutationResultV1 =
+  | { readonly ok: true; readonly receipt: TaskDependencyReceiptV1 }
+  | {
+      readonly ok: false;
+      readonly error: ApiErrorV1;
+      readonly effects: EffectStateV1;
+      readonly recovery: RecoveryV1;
+      readonly receipt?: TaskDependencyReceiptV1;
+    };
 export interface DateFilterV1 {
   readonly field: 'created' | 'start' | 'scheduled' | 'due' | 'completion' | 'cancelled';
   readonly from?: string;
@@ -408,6 +468,19 @@ export interface TasksApiV1 {
   readonly dispose: () => void;
   readonly projects?: ProjectsApiV1;
   readonly tasks: {
+    /** Direct neighbors only. Fails if incomplete or over 500 relations. */
+    readonly dependencies?: (
+      query: { readonly target: TaskTargetV1; readonly expectedRevision?: TaskRevisionV1 },
+      options?: ReadOptionsV1,
+    ) => Promise<ApiResultV1<TaskDependenciesV1>>;
+    readonly previewDependencies?: (
+      input: TaskDependencyChangeV1,
+      options?: ReadOptionsV1,
+    ) => Promise<ApiResultV1<TaskDependencyPreviewV1>>;
+    readonly editDependencies?: (
+      input: EditTaskDependenciesV1,
+      options?: MutationOptionsV1,
+    ) => Promise<TaskDependencyMutationResultV1>;
     readonly creationPolicy?: (
       options?: ReadOptionsV1,
     ) => Promise<ApiResultV1<TaskCreationPolicyV1>>;

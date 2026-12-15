@@ -8,8 +8,11 @@ import { useRealMoment } from './helpers';
 import { mcpHarness } from './support/mcpHarness';
 
 useRealMoment();
-it('discovers the seven tools and skill over HTTP and uses the public API through two independent clients', async () => {
-  const { plugin, open } = await mcpHarness({ 'Tasks.md': '- [ ] Read #reading' });
+it('discovers the task and project tools and skill over HTTP and uses the public API through two independent clients', async () => {
+  const { plugin, open } = await mcpHarness({
+    'Tasks.md': '- [ ] Read #reading',
+    'Other.md': '- [ ] Prepare\n- [ ] Publish\n',
+  });
   let journal: unknown;
   const handler = await createAbyssMcp(
     open,
@@ -43,7 +46,9 @@ it('discovers the seven tools and skill over HTTP and uses the public API throug
       'create_tasks',
       'find_projects',
       'find_tasks',
+      'get_dependencies',
       'get_tasks',
+      'update_dependencies',
       'update_projects',
       'update_tasks',
     ]);
@@ -59,6 +64,38 @@ it('discovers the seven tools and skill over HTTP and uses the public API throug
         structuredContent: { code: 'INVALID_ARGUMENT', requires: 'query' },
       });
     }
+    const tasks = await a.callTool({ name: 'find_tasks', arguments: { path: 'Other.md' } });
+    const [blocker, dependent] = z
+      .object({ tasks: z.array(z.object({ ref: z.string() })) })
+      .parse(tasks.structuredContent)
+      .tasks.map((t) => t.ref);
+    const change = {
+      name: 'update_dependencies',
+      arguments: { key: 'wire', add: [{ blocker, dependent }] },
+    };
+    const dry = await b.callTool({ ...change, arguments: { ...change.arguments, dryRun: true } });
+    expect(dry.structuredContent).toMatchObject({
+      outcome: 'preview',
+      add: [
+        {
+          blocker: { title: 'Prepare', ref: blocker },
+          dependent: { title: 'Publish', ref: dependent },
+        },
+      ],
+    });
+    const read = { name: 'get_dependencies', arguments: { refs: [dependent] } };
+    expect((await a.callTool(read)).structuredContent).toMatchObject({
+      tasks: [{ blockedBy: [] }],
+    });
+    expect((await b.callTool(change)).structuredContent).toMatchObject({
+      outcome: 'changed',
+      changed: 1,
+    });
+    expect((await a.callTool(change)).structuredContent).toMatchObject({
+      outcome: 'changed',
+      changed: 1,
+    });
+    expect((await a.callTool(read)).isError).toBe(true);
     const result = await b.callTool({ name: 'find_tasks', arguments: { path: 'Tasks.md' } });
     expect(result.structuredContent).toMatchObject({
       tasks: [{ title: expect.stringContaining('Read') as unknown }],

@@ -22,21 +22,11 @@ function dependency(): never {
   );
 }
 function path(change: CommandChange): string | undefined {
-  switch (change.kind) {
-    case 'task':
-    case 'cleanup':
-    case 'link':
-      return taskPath(change.plan);
-    case 'note':
-      return change.plan.path;
-    case 'project':
-      return change.before.path;
-    case 'project-move':
-      return change.before.source?.path;
-    case 'project-create':
-    case 'status':
-      return undefined;
-  }
+  if (change.kind === 'project') return change.before.path;
+  if (change.kind === 'project-move') return change.before.source?.path;
+  if (change.kind === 'note') return change.plan.path;
+  if ('plan' in change && change.kind !== 'status') return taskPath(change.plan);
+  return undefined;
 }
 function taskPath(plan: ContentPlanV1): string | undefined {
   return plan.destination?.path ?? plan.before?.source?.path;

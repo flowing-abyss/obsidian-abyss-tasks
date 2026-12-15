@@ -1,5 +1,6 @@
 import { expectDefined } from '../helpers';
 import { bilingualCases } from './bilingual';
+import { dependencyCases } from './dependencyCases';
 import { files, tree } from './fixtures';
 import { followupCases } from './followupCases';
 import { freshQualificationCases } from './freshQualificationCases';
@@ -2461,6 +2462,7 @@ export const corpus = [
   ...freshQualificationCases,
   freshSourceCommentCase,
   ...r9QualificationCases,
+  ...dependencyCases,
 ];
 export function selectCases(selection: string): readonly EvalCase[] {
   if (selection === 'all') return corpus;

@@ -1,4 +1,5 @@
 import { Component, Menu, Notice, parseLinktext, setIcon, setTooltip, type App } from 'obsidian';
+import type { TaskDependenciesV1, TaskDependencyRelationV1, TaskDtoV1 } from '../../../api';
 import { discardedHistoryPreview } from '../../ai/commandHistoryMetadata';
 import { commandMessage } from '../../ai/commandMessages';
 import type { CommandSessionOwner } from '../../ai/CommandSessionOwner';
@@ -63,6 +64,7 @@ const contentFields = [
   'id',
   'proposal',
   'entities',
+  'dependencyReads',
   'focus',
   'exchanges',
   'journal',
@@ -72,6 +74,38 @@ const contentFields = [
   'recoveryEvidence',
   'blocked',
 ] as const satisfies ReadonlyArray<keyof CommandSessionSnapshot>;
+function taskLabel({ title, source }: TaskDtoV1): string {
+  return `${title} (${source.path}:${String(source.line + 1)})`;
+}
+function dependencyLabel(relation: TaskDependencyRelationV1): string {
+  if (relation.type === 'resolved') return taskLabel(relation.task);
+  const label = commandMessage(
+    relation.type === 'missing' ? 'Task unavailable' : 'Multiple tasks use this ID',
+  );
+  return `${label} (${relation.dependencyId})`;
+}
+function dependencyState(relation: TaskDependencyRelationV1): string {
+  return relation.type === 'resolved' && relation.state === 'satisfied'
+    ? ` · ${commandMessage('Satisfied')}`
+    : '';
+}
+function showDependencies(host: HTMLElement, value: TaskDependenciesV1): void {
+  const owner = taskLabel(value.task);
+  const summary = host.createDiv({ cls: 'abyss-command-note' });
+  summary.createDiv({
+    cls: 'abyss-command-scope-label',
+    text: `${owner} · ${commandMessage('Active blockers · {count}', {
+      count: String(value.activeBlockedByCount),
+    })}`,
+  });
+  for (const direction of ['blockedBy', 'blocks'] as const) {
+    for (const relation of value[direction]) {
+      const other = dependencyLabel(relation);
+      const pair = direction === 'blockedBy' ? [other, owner] : [owner, other];
+      summary.createDiv({ text: `${pair.join(' → ')}${dependencyState(relation)}` });
+    }
+  }
+}
 function busyPhase(state: CommandSessionSnapshot): boolean {
   return ['thinking', 'searching', 'writing'].includes(state.status.kind);
 }
@@ -103,6 +137,7 @@ export class CommandModeSurface implements CaptureExtension {
   private readonly viewport: CommandChangeViewport;
   private scrollGeneration_abyssPrivate = 0;
   private readonly treeHost: HTMLElement;
+  private readonly dependencyHost: HTMLElement;
   private readonly latest: HTMLElement;
   private readonly question: HTMLElement;
   private readonly historyButton_abyssPrivate: HTMLButtonElement;
@@ -189,6 +224,7 @@ export class CommandModeSurface implements CaptureExtension {
         },
       },
     );
+    this.dependencyHost = this.content_abyssPrivate.createDiv();
     this.treeHost = this.content_abyssPrivate.createDiv({ cls: 'abyss-command-tree' });
     this.notes = new CommandNotes(
       this.content_abyssPrivate.createDiv({ cls: 'abyss-command-notes' }),
@@ -879,6 +915,7 @@ export class CommandModeSurface implements CaptureExtension {
             preparations: evidence.preparations,
           }
         : state;
+    this.renderDependencies(display);
     this.notes.update(display);
     this.projects.update(display);
     this.tree?.update(display);
@@ -889,6 +926,25 @@ export class CommandModeSurface implements CaptureExtension {
           '.abyss-project-dashboard-header, .abyss-command-note',
         ) !== null,
     );
+  }
+  private renderDependencies(state: CommandSessionSnapshot): void {
+    this.dependencyHost.empty();
+    const change = state.proposal.changes.find((entry) => entry.kind === 'dependencies');
+    if (change === undefined) {
+      for (const read of state.dependencyReads ?? []) showDependencies(this.dependencyHost, read);
+      return;
+    }
+    const summary = this.dependencyHost.createDiv({ cls: 'abyss-command-note' });
+    for (const action of ['remove', 'add'] as const) {
+      const pairs = change.preview[action];
+      if (pairs.length === 0) continue;
+      summary.createDiv({
+        cls: 'abyss-command-scope-label',
+        text: commandMessage(action === 'add' ? 'Add dependency' : 'Remove dependency'),
+      });
+      for (const { blocker, dependent } of pairs)
+        summary.createDiv({ text: `${taskLabel(blocker)} → ${taskLabel(dependent)}` });
+    }
   }
   private renderLatest_abyssPrivate(state: CommandSessionSnapshot): void {
     const last = [...state.exchanges].reverse().find((entry) => entry.role === 'user');

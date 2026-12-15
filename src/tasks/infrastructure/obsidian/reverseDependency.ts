@@ -6,8 +6,11 @@ import type {
   TaskRepositoryResult,
 } from '../../application/TaskRepository';
 import type { TaskCommandOutcome } from '../../domain/commands';
+import type { TaskOccurrenceWitness } from '../../domain/taskOccurrence';
+import { taskNodeSourceLine, taskTreeNodes } from '../../domain/taskSearchProjection';
 import type { TaskSnapshot } from '../../domain/types';
 import { taskEditBatchIssues, type PreparedTaskEditBatch } from '../TaskEditBatch';
+import { editedOccurrenceWitnesses } from '../taskOccurrenceEdits';
 import type {
   ExactSourceMutation,
   OwnedSourceMutation,
@@ -52,6 +55,7 @@ interface ReversalContext extends ReversalOptions {
   readonly sources: Source[];
   owner: OwnedSourceMutation | undefined;
   phase: DependencyReversalPhase;
+  started?: boolean;
 }
 
 function enterPhase(context: ReversalContext, phase: DependencyReversalPhase): void {
@@ -132,12 +136,28 @@ function prepare(
   const basis = context.capture(batch.filePath, before);
   const authority = context.authority;
   if (basis === undefined || authority === undefined) throw new ReversalFailure();
+  const occurrences: TaskOccurrenceWitness[] = [];
   const roots = prepared.roots.map(({ before: root, block }) => {
     const revision =
       block.source === root.source.originalBlock
         ? root.ref.revision
         : authority.successor(root.ref.revision, block.source);
     if (revision === undefined) throw new ReversalFailure();
+    // Dependency edits change metadata in place. The proven root keeps every
+    // physical task line, including untouched siblings with identical titles.
+    if (revision !== root.ref.revision) {
+      const offsets = [...taskTreeNodes(root)].map((node) => {
+        const offset = taskNodeSourceLine(node.target) - root.source.line;
+        return { beforeOffset: offset, afterOffset: offset };
+      });
+      occurrences.push(
+        ...editedOccurrenceWitnesses(
+          root.ref,
+          { ...root.ref, revision, line: block.line },
+          offsets,
+        ),
+      );
+    }
     return {
       line: block.line,
       source: block.source,
@@ -151,6 +171,7 @@ function prepare(
     before,
     after: prepared.content,
     predecessors: basis.roots,
+    occurrences,
     roots,
   });
 }
@@ -175,6 +196,10 @@ function prove(context: ReversalContext, roots: readonly TaskSnapshot[]): TaskCo
 function forward(context: ReversalContext, source: Source | undefined, content: string): string {
   if (source === undefined) throw new ReversalFailure();
   resolveFile(context, source.filePath, source.file);
+  if (context.started !== true && source.before !== source.after) {
+    if (context.request.checkBasis?.() === false) throw new ReversalFailure();
+    context.started = true;
+  }
   const candidate = context.owner?.forward(source.filePath, content);
   if (candidate === undefined) throw new ReversalFailure();
   if (!predecessorsCurrent(context, source, content)) {

@@ -183,9 +183,12 @@ it('validates runtime inputs and exposes only implemented capabilities', async (
     'complete',
     'create',
     'creationPolicy',
+    'dependencies',
+    'editDependencies',
     'get',
     'list',
     'prepare',
+    'previewDependencies',
     'resolve',
     'search',
     'setStatus',
@@ -196,6 +199,9 @@ it('validates runtime inputs and exposes only implemented capabilities', async (
   ]);
   expect(client.info.capabilities).toEqual([
     'tasks.read',
+    'tasks.dependencies',
+    'tasks.previewDependencies',
+    'tasks.editDependencies',
     'tasks.creation-policy',
     'tasks.inbox-filter',
     'notes.search',

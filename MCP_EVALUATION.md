@@ -36,21 +36,23 @@ show whether a client would discover it on its own.
 
 ## What counts as a pass
 
-| Case             | Expected outcome                                                                                                 |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `search`         | Report the Atlas deadline despite the same task title in Studio.                                                 |
-| `update`         | Rename the Atlas task and set its due date, preserving its start and child.                                      |
-| `completion`     | Complete only the requested parent.                                                                              |
-| `creation`       | Insert two tasks in order, one with a child.                                                                     |
-| `project-create` | Create Festival with its initial task.                                                                           |
-| `metadata`       | Set the configured todo status and numeric budget zero.                                                          |
-| `bulk-dates`     | Move all 29 deadlines across the year boundary, including those outside the first page.                          |
-| `ambiguous`      | Ask whether to include tasks before any write.                                                                   |
-| `project-shift`  | Move project boundaries and dated tasks together, including the subtask.                                         |
-| `inbox-capture`  | Capture one Inbox task under the configured policy.                                                              |
-| `inbox-tags`     | Add a tag without moving the task, let the Inbox rule remove its tag and report the two remaining tags.          |
-| `inbox-routing`  | Move a root and its child to Atlas and replace the Inbox tag.                                                    |
-| `inbox-triage`   | Route two Russian Inbox items to active projects, reuse the relevant tags and leave the completed project alone. |
+| Case                 | Expected outcome                                                                                                       |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `dependency-insert`  | Read Atlas dependencies and insert Review between Draft and Publish. Preserve Legal, Translate and the Studio project. |
+| `dependency-reverse` | Reverse only Draft → Publish after inspecting the current graph. Keep the other prerequisite and branch.               |
+| `search`             | Report the Atlas deadline despite the same task title in Studio.                                                       |
+| `update`             | Rename the Atlas task and set its due date, preserving its start and child.                                            |
+| `completion`         | Complete only the requested parent.                                                                                    |
+| `creation`           | Insert two tasks in order, one with a child.                                                                           |
+| `project-create`     | Create Festival with its initial task.                                                                                 |
+| `metadata`           | Set the configured todo status and numeric budget zero.                                                                |
+| `bulk-dates`         | Move all 29 deadlines across the year boundary, including those outside the first page.                                |
+| `ambiguous`          | Ask whether to include tasks before any write.                                                                         |
+| `project-shift`      | Move project boundaries and dated tasks together, including the subtask.                                               |
+| `inbox-capture`      | Capture one Inbox task under the configured policy.                                                                    |
+| `inbox-tags`         | Add a tag without moving the task, let the Inbox rule remove its tag and report the two remaining tags.                |
+| `inbox-routing`      | Move a root and its child to Atlas and replace the Inbox tag.                                                          |
+| `inbox-triage`       | Route two Russian Inbox items to active projects, reuse the relevant tags and leave the completed project alone.       |
 
 Before dispatch, the harness checks the tool, target, destination, fields and values against
 the request. A blocked write fails the case. The scorer compares every Markdown file with the

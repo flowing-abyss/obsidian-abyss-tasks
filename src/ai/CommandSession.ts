@@ -4,11 +4,13 @@ import type {
   NoteReadPageV1,
   ProjectDtoV1,
   ReadTaskTreeV1,
+  TaskDependenciesV1,
   TaskTreePageV1,
   TaskTreeV1,
 } from '../../api';
 import { sameReviewedContent } from '../apiClient/taskContent';
 import { findTaskNode, treeTargets } from '../apiClient/taskTree';
+import { dependencyTasks } from './commandDependencies';
 import {
   commandDiagnostic,
   commandMessage,
@@ -64,6 +66,17 @@ function freeze(value: unknown): void {
   if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return;
   for (const child of Object.values(value)) freeze(child);
   Object.freeze(value);
+}
+function clearDependencyReads(
+  next: CommandSessionSnapshot,
+  patch: Partial<CommandSessionSnapshot>,
+): void {
+  if (
+    patch.status?.kind === 'thinking' ||
+    patch.status?.kind === 'writing' ||
+    patch.proposal !== undefined
+  )
+    Reflect.deleteProperty(next, 'dependencyReads');
 }
 function matchesFocusRevision(
   target: Extract<CommandFocus, { kind: 'task' }>,
@@ -432,6 +445,7 @@ export class CommandSession {
     patch: Partial<CommandSessionSnapshot>,
   ): CommandSessionSnapshot {
     const next = { ...this.state_abyssPrivate, ...detached(patch) };
+    clearDependencyReads(next, patch);
     // A later focus or edit is now the last result. A live cancellation is visible only in history.
     if (
       this.state_abyssPrivate.recoveryEvidence?.discarded === true &&
@@ -669,6 +683,8 @@ export class CommandSession {
       return false;
     return !requested.some((entry) =>
       this.state_abyssPrivate.proposal.changes.some((change) => {
+        if (change.kind === 'dependencies')
+          return dependencyTasks(change.preview).some((node) => node.target === entry.target);
         if (change.kind === 'project') return entry.target === change.before.target;
         if (change.kind === 'project-create') return false;
         if (change.kind === 'project-move')
@@ -920,6 +936,13 @@ export class CommandSession {
       !removed,
     );
   }
+  observeDependencies(dependencyRead: TaskDependenciesV1): void {
+    const reads = new Map(
+      this.state_abyssPrivate.dependencyReads?.map((row) => [row.task.target, row]),
+    );
+    reads.set(dependencyRead.task.target, dependencyRead);
+    this.publish_abyssPrivate({ dependencyReads: [...reads.values()] });
+  }
   async readTreePage(query: ReadTaskTreeV1): Promise<TaskTreePageV1> {
     const id = this.state_abyssPrivate.id,
       revision = this.conversationRevision_abyssPrivate,
@@ -996,6 +1019,7 @@ export class CommandSession {
         : c.kind === 'project' ||
           c.kind === 'project-create' ||
           c.kind === 'project-move' ||
+          c.kind === 'dependencies' ||
           c.plan.target !== plan,
     );
     const proposalRevision = this.state_abyssPrivate.proposal.revision + 1;

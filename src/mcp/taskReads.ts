@@ -41,11 +41,16 @@ export async function readOccurrence(
   api: TasksApiV1,
   target: string,
 ): Promise<ApiResultV1<TaskDtoV1>> {
-  let result = await api.tasks.get(target);
+  return retryIncompleteRead(() => api.tasks.get(target));
+}
+export async function retryIncompleteRead<T>(
+  read: () => Promise<ApiResultV1<T>>,
+): Promise<ApiResultV1<T>> {
+  let result = await read();
   for (const ms of [25, 75, 150, 300]) {
     if (result.ok || result.error.code !== 'INCOMPLETE_READ') break;
     await new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-    result = await api.tasks.get(target);
+    result = await read();
   }
   return result;
 }
@@ -242,7 +247,7 @@ type Found = Record<string, unknown> & {
   cursor?: string;
   selection?: string;
 };
-function compact(dto: TaskDtoV1, ref: string, parent?: string): Compact {
+export function compact(dto: TaskDtoV1, ref: string, parent?: string): Compact {
   return {
     ref,
     title: dto.title,

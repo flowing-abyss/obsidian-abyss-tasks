@@ -236,6 +236,7 @@ export interface ReverseDependencyRequest {
 }
 
 export interface DependencyEditRequest {
+  readonly checkBasis?: () => boolean;
   readonly batches: readonly TaskEditBatchRequest[];
   /** Checked before any writes and again against the exact contents before publication. */
   readonly prove: (roots: readonly TaskSnapshot[]) => TaskCommandOutcome | undefined;

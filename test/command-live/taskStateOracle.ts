@@ -32,6 +32,7 @@ export interface TurnExpectation {
   removedNodes?: ReadonlyArray<readonly number[]>;
   focus?: readonly ObservationExpectation[];
   proposalKinds?: readonly string[];
+  dependencyPlans?: ReadonlyArray<{ action: 'add' | 'remove'; blocker: string; dependent: string }>;
   taskSources?: ReadonlyArray<{ path: string; line: number; kind: string }>;
   taskPlanKinds?: readonly string[];
   statusPlans?: readonly StatusPlanExpectation[];

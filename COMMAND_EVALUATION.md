@@ -47,6 +47,22 @@ Use `--cases` with an ID, a family or a comma-separated selection from the
 credential source fixed. Record a failed connection or model selection as a configuration or
 provider failure. Qualification runs exclude local models and `--allow-paid`.
 
+### Check task dependencies
+
+Select `--cases dependencies` to run both [dependency cases](test/command-live/dependencyCases.ts).
+Each case asks for a preview, then explicitly approves it in the next turn.
+
+- `dependency-insert` puts Review between Draft and Publish in `projects/Launch.md`. Another
+  project has tasks with the same names. Legal must still block Publish and Draft must still
+  block Translate.
+- `dependency-reverse` reverses one edge in Russian. The other prerequisite and both inputs
+  to the final join must stay in place.
+
+Check `dependencyPlans` for the added and removed edges. The grader uses zero-based source
+lines and checks the task revisions against the public readback. A blocker points to its
+dependent. The preview must leave every note untouched. Save must dispatch one journaled
+batch and produce the exact expected Markdown in every fixture file.
+
 ## Reproduce before changing behavior
 
 Keep the full instruction, including long dictation, the initial tree, the selected task or

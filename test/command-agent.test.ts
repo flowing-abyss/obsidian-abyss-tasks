@@ -15,6 +15,7 @@ import { CommandEvidence } from '../src/ai/CommandEvidence';
 import { configureCommandLocale } from '../src/ai/commandMessages';
 import { CommandPendingOperations } from '../src/ai/CommandPendingOperations';
 import { canonicalCommandPlan, canonicalCommandTree } from '../src/ai/commandReads';
+import { projectCommandSnapshot } from '../src/ai/commandRecovery';
 import { CommandReferenceBook } from '../src/ai/CommandReferenceBook';
 import { commandReferences } from '../src/ai/commandReferences';
 import { record } from '../src/ai/commandReferenceShapes';
@@ -14186,4 +14187,509 @@ it('retains the first blocked operation when later repair failures exhaust the t
   expect(h.session.snapshot().status.message).not.toContain('research: RESEARCH_INTENT');
   expect(h.session.snapshot().status.message).toContain('task: INVALID_ARGUMENTS');
   expect(h.session.snapshot().journal).toEqual([]);
+});
+
+const dependencySource =
+  '- [ ] Draft 🆔 draft\n- [ ] Review 🆔 review\n- [ ] Legal 🆔 law\n- [ ] Publish 🆔 pub ⛔ draft, law\n- [ ] Other #keep\n';
+const otherProject = '- [ ] Publish #unrelated\n';
+function graphLookup(h: CommandTestHarness) {
+  const handles = new Map<string, string>();
+  const start = () => call('expand', { capabilities: ['dependencies'] });
+  const find = () => call('find', { query: '', path: 'a.md' });
+  const read = (title = 'Publish') => {
+    const rows = latestToolValue(h, 'find')['items'];
+    if (!Array.isArray(rows)) throw Error('Expected scoped tasks');
+    for (const row of rows) {
+      const task = expectDefined(record(row));
+      handles.set(String(task['title']), String(task['target']));
+    }
+    return call('dependencies', { target: handles.get(title) });
+  };
+  const edge = (blocker: string, dependent: string) => ({
+    blocker: expectDefined(handles.get(blocker)),
+    dependent: expectDefined(handles.get(dependent)),
+  });
+  const insert = () =>
+    call('change_dependencies', {
+      remove: [edge('Draft', 'Publish')],
+      add: [edge('Review', 'Publish'), edge('Draft', 'Review')],
+    });
+  return { start, find, read, edge, insert };
+}
+async function graphPreview(configure?: (api: TasksApiV1) => TasksApiV1) {
+  const h = await setup({ 'a.md': dependencySource, 'other.md': otherProject }, {}, configure);
+  const { start, find, read, insert } = graphLookup(h);
+  h.script(start, find, read, insert, finish());
+  await h.session.submit(
+    'In a.md check what blocks Publish, then insert Review between Draft and Publish. Keep the other dependencies.',
+  );
+  return h;
+}
+
+it('previews a scoped dependency rewire with issued references and saves one verified batch', async () => {
+  const h = await graphPreview();
+  expect(h.model.doGenerateCalls[1]?.tools?.map((t) => t.name)).toEqual(
+    expect.arrayContaining(['dependencies', 'change_dependencies']),
+  );
+  expect(latestToolValue(h, 'dependencies')).toMatchObject({
+    activeBlockedByCount: 2,
+    blockedBy: [
+      { task: { title: 'Draft', target: expect.stringMatching(/^@/) as unknown } },
+      { task: { title: 'Legal' } },
+    ],
+  });
+  expect(await h.read('a.md')).toEqual(dependencySource);
+  const before = h.session.snapshot();
+  expect(before.status.kind).toBe('ready');
+  expect(before.proposal.changes).toMatchObject([
+    {
+      kind: 'dependencies',
+      preview: {
+        add: [
+          { blocker: { title: 'Review' }, dependent: { title: 'Publish' } },
+          { blocker: { title: 'Draft' }, dependent: { title: 'Review' } },
+        ],
+        remove: [{ blocker: { title: 'Draft' }, dependent: { title: 'Publish' } }],
+      },
+    },
+  ]);
+  expect(JSON.stringify(before.proposal)).not.toContain('"@');
+  expect(await h.session.confirm(before.proposal.revision - 1)).toBe(false);
+  expect(await h.read('a.md')).toEqual(dependencySource);
+  const confirmed = await h.session.confirm(before.proposal.revision);
+  expect(confirmed).toBe(true);
+  expect(await h.read('a.md')).toEqual(
+    '- [ ] Draft 🆔 draft\n- [ ] Review 🆔 review ⛔ draft\n- [ ] Legal 🆔 law\n- [ ] Publish 🆔 pub ⛔ law, review\n- [ ] Other #keep\n',
+  );
+  expect(await h.read('other.md')).toBe(otherProject);
+  expect(h.session.snapshot().journal).toMatchObject([
+    {
+      change: { kind: 'dependencies' },
+      effects: 'committed',
+      state: 'settled',
+      receipt: { outcome: 'changed' },
+    },
+  ]);
+  expect(h.saved.some((snapshot) => snapshot.journal[0]?.state === 'admitted')).toBe(true);
+});
+
+it('rejects a dependency cycle before publishing a proposal', async () => {
+  const h = await setup({ 'a.md': dependencySource });
+  const { start, find, read, edge } = graphLookup(h);
+  h.script(
+    start,
+    find,
+    read,
+    () => call('change_dependencies', { add: [edge('Publish', 'Draft')], remove: [] }),
+    finish(),
+  );
+  await h.session.submit('In a.md add Publish as a blocker of Draft.');
+  expect(h.session.snapshot().proposal.changes).toEqual([]);
+  expect(h.session.snapshot().status.kind).toBe('error');
+  expect(await h.read('a.md')).toEqual(dependencySource);
+});
+
+it('retains the proposal if the graph changes between preview and Save', async () => {
+  const h = await graphPreview();
+  expect(h.session.snapshot().proposal.changes).toHaveLength(1);
+  await h.external('other.md', '- [ ] New task ⛔ pub\n');
+  expect(await h.session.confirm()).toBe(false);
+  expect(h.session.snapshot().journal).toMatchObject([{ effects: 'unchanged', state: 'settled' }]);
+  expect(await h.read('a.md')).toEqual(dependencySource);
+  expect(h.session.snapshot().status.kind).toBe('error');
+});
+
+it('requires a new review after restoring a pending dependency proposal', async () => {
+  const h = await graphPreview();
+  const pending = projectCommandSnapshot(h.session.snapshot());
+  expect(pending.proposal.changes).toHaveLength(1);
+  expect(h.session.restore(pending)).toBe(true);
+  await h.session.resumeOwned();
+  expect(await h.session.confirm()).toBe(false);
+  expect(h.session.beginReview()).toBe(true);
+  expect(h.session.snapshot().proposal.changes).toEqual([]);
+  expect(await h.read('a.md')).toEqual(dependencySource);
+});
+
+it('keeps unresolved dependency writes blocked across history restore', async () => {
+  const h = await graphPreview((api) => ({
+    ...api,
+    tasks: {
+      ...api.tasks,
+      editDependencies: async () => {
+        throw Error('Disconnected');
+      },
+    },
+  }));
+  expect(await h.session.confirm()).toBe(false);
+  const uncertain = projectCommandSnapshot(h.session.snapshot());
+  expect(uncertain.journal).toMatchObject([{ state: 'settled', effects: 'unknown' }]);
+  expect(h.session.restore(uncertain)).toBe(true);
+  expect(h.session.snapshot().blocked).toBe(true);
+  expect(await h.session.confirm()).toBe(false);
+});
+
+it('keeps a legacy API usable without exposing unsupported dependency writes', async () => {
+  const h = await setup({ 'a.md': dependencySource }, {}, (api) => {
+    const tasks = { ...api.tasks };
+    delete tasks.dependencies;
+    delete tasks.previewDependencies;
+    delete tasks.editDependencies;
+    return { ...api, tasks };
+  });
+  const { start, find } = graphLookup(h);
+  h.script(start, find, finish());
+  await h.session.submit('Show me the tasks in a.md.');
+  expect(h.model.doGenerateCalls[1]?.tools?.map((t) => t.name)).not.toContain(
+    'change_dependencies',
+  );
+  expect(h.session.snapshot().status.kind).toBe('ready');
+  expect(projectCommandSnapshot(h.session.snapshot()).proposal.changes).toEqual([]);
+});
+
+it('retains the dependency receipt and blocks replay when readback misses an edge', async () => {
+  let written = false;
+  const h = await graphPreview((api) => ({
+    ...api,
+    tasks: {
+      ...api.tasks,
+      editDependencies: async (input) => {
+        const result = await expectDefined(api.tasks.editDependencies)(input);
+        written = result.ok;
+        return result;
+      },
+      dependencies: async (input) => {
+        const result = await expectDefined(api.tasks.dependencies)(input);
+        return result.ok && written
+          ? { ...result, value: { ...result.value, blockedBy: [] } }
+          : result;
+      },
+    },
+  }));
+  expect(await h.session.confirm()).toBe(false);
+  expect(h.session.snapshot()).toMatchObject({
+    blocked: true,
+    recovery: 'uncertain',
+    status: { kind: 'error' },
+  });
+  expect(projectCommandSnapshot(h.session.snapshot()).journal).toMatchObject([
+    { effects: 'committed', receipt: { outcome: 'changed' } },
+  ]);
+  expect(await h.session.confirm()).toBe(false);
+  expect(await h.read('a.md')).toContain('⛔ law, review');
+});
+
+it('refuses to stage a content edit alongside reviewed dependencies', async () => {
+  const h = await graphPreview();
+  const before = h.session.snapshot().proposal;
+  expect(before.changes).toHaveLength(1);
+  const result = await expectDefined(h.api.tasks.prepare)({
+    kind: 'create',
+    tree: { markdownTitle: 'New step' },
+    destination: { type: 'configured-default' },
+  });
+  if (!result.ok) throw Error(result.error.message);
+  expect(() => {
+    h.session.stage({ kind: 'task', plan: result.value });
+  }).toThrow(/preview/);
+  expect(h.session.snapshot().proposal).toEqual(before);
+  expect(await h.read('a.md')).toEqual(dependencySource);
+});
+
+it('reports unresolved dependency IDs with no invented owner and keeps read evidence transient', async () => {
+  const h = await setup({
+    'a.md': '- [ ] Publish ⛔ lost, doubled\n- [ ] Same 🆔 doubled\n- [ ] Other 🆔 doubled\n',
+  });
+  const { start, find, read } = graphLookup(h);
+  h.script(start, find, read, finish());
+  await h.session.submit('What is blocking Publish?');
+  const expected = [
+    { type: 'missing', dependencyId: 'lost' },
+    { type: 'ambiguous', dependencyId: 'doubled' },
+  ];
+  expect(latestToolValue(h, 'dependencies')['blockedBy']).toEqual(expected);
+  expect(h.session.snapshot().dependencyReads?.[0]?.blockedBy).toEqual(expected);
+  expect(projectCommandSnapshot(h.session.snapshot())).not.toHaveProperty('dependencyReads');
+  expect(h.session.snapshot().proposal.changes).toEqual([]);
+});
+
+it('refuses raw dependency tokens and task handles borrowed from a different turn', async () => {
+  const h = await setup({ 'a.md': dependencySource });
+  const { start, find, read, insert } = graphLookup(h);
+  h.script(start, find, read, finish());
+  await h.session.submit('What blocks Publish?');
+  h.script(start, insert, finish());
+  await h.session.submit('Insert Review.');
+  expect(h.session.snapshot().proposal.changes).toEqual([]);
+  expect(h.session.snapshot().status.kind).toBe('error');
+  const apiRows = await h.api.tasks.list();
+  if (!apiRows.ok) throw Error(apiRows.error.message);
+  const target = expectDefined(apiRows.value.items[0]).target;
+  const book = new CommandReferenceBook('turn');
+  book.project(apiRows.value);
+  expect(() => book.dependencyEndpoint(target)).toThrow(/saved task/);
+});
+
+it('offers a grounded response when the provider lacks dependency support', async () => {
+  const h = await setup({ 'a.md': dependencySource }, {}, (api) => {
+    const tasks = { ...api.tasks };
+    delete tasks.dependencies;
+    return { ...api, tasks };
+  });
+  const { start } = graphLookup(h);
+  h.script(start, () =>
+    call('finish', {
+      state: 'question',
+      blockingIssue: { kind: 'unsupported', evidence: latestToolValue(h, 'expand')['evidence'] },
+    }),
+  );
+  await h.session.submit('What blocks Publish?');
+  expect(h.session.snapshot().activeQuestion).toContain('dependencies');
+  expect(h.session.snapshot().proposal.changes).toEqual([]);
+});
+
+it('stops a dependency save before dispatch and retains the proposal', async () => {
+  const h = await graphPreview();
+  const proposal = h.session.snapshot().proposal;
+  expect(proposal.changes).toHaveLength(1);
+  const saving = h.session.confirm();
+  h.session.cancelTurn();
+  expect(await saving).toBe(false);
+  expect(h.session.snapshot().proposal).toEqual(proposal);
+  expect(await h.read('a.md')).toEqual(dependencySource);
+});
+
+it('settles and checks a dispatched dependency save when Stop arrives', async () => {
+  const admitted = deferred<void>();
+  const release = deferred<void>();
+  let reads = 0;
+  let edits = 0;
+  const h = await graphPreview((api) => ({
+    ...api,
+    tasks: {
+      ...api.tasks,
+      editDependencies: async (input) => {
+        edits++;
+        admitted.resolve();
+        await release.promise;
+        return expectDefined(api.tasks.editDependencies)(input);
+      },
+      dependencies: async (input) => {
+        if (edits > 0) reads++;
+        return expectDefined(api.tasks.dependencies)(input);
+      },
+    },
+  }));
+  const saving = h.session.confirm();
+  await admitted.promise;
+  h.session.cancelTurn();
+  release.resolve();
+  await saving;
+  expect(edits).toBe(1);
+  expect(reads).toBe(2);
+  expect(h.session.snapshot().journal).toMatchObject([
+    { effects: 'committed', state: 'settled', receipt: { outcome: 'changed' } },
+  ]);
+  expect(await h.read('a.md')).toContain('⛔ law, review');
+});
+
+it('uses fresh dependency handles after save-then-plan renames a selected task', async () => {
+  const h = await setup({ 'a.md': dependencySource });
+  const result = await h.api.tasks.resolve({ authoredId: 'pub' });
+  if (!result.ok || result.value.type !== 'found') throw Error('Missing fixture');
+  const { target, revision } = result.value.task;
+  expect(await h.session.focus({ kind: 'task', target, revision })).toBe(true);
+  await h.session.readTreePage({ target });
+  h.script(
+    () =>
+      call('change_task', {
+        edit: projectedEdit(h, 'Publish'),
+        operation: { type: 'patch', patch: { markdownTitle: { type: 'set', value: 'Release' } } },
+      }),
+    finish(),
+  );
+  await h.session.submit('Rename Publish to Release.');
+  expect(h.session.snapshot().proposal.changes).toHaveLength(1);
+  const { start, find, read, edge } = graphLookup(h);
+  h.script(
+    () => controlled({ intent: 'save-then-plan', ...writeGrant(h), research: false }),
+    start,
+    find,
+    () => read('Release'),
+    () => call('change_dependencies', { add: [edge('Review', 'Release')], remove: [] }),
+    finish(),
+  );
+  await h.session.submit(
+    'Save the new title. Then show what blocks Release and add Review to its prerequisites.',
+  );
+  expect(await h.read('a.md')).toContain('Release 🆔 pub ⛔ draft, law');
+  expect(h.session.snapshot().status.kind).toBe('ready');
+  expect(h.session.snapshot().proposal.changes).toMatchObject([
+    {
+      kind: 'dependencies',
+      preview: { add: [{ blocker: { title: 'Review' }, dependent: { title: 'Release' } }] },
+    },
+  ]);
+  expect(await h.session.confirm()).toBe(true);
+  expect(await h.read('a.md')).toContain('Release 🆔 pub ⛔ draft, law, review');
+});
+
+it('keeps stale dependency handles bound to their own revision on a refreshed read', async () => {
+  const h = await setup({ 'a.md': dependencySource });
+  const result = await h.api.tasks.list();
+  if (!result.ok) throw Error('Missing fixture');
+  const task = expectDefined(result.value.items[0]);
+  const book = new CommandReferenceBook('turn');
+  const project = (revision: string) =>
+    String(record(book.project({ ...task, revision }))?.['target']);
+  const before = project('old');
+  const after = project('new');
+  expect(after).not.toEqual(before);
+  expect(project('new')).toBe(after);
+  expect(book.dependencyEndpoint(after)).toEqual({ target: task.target, expectedRevision: 'new' });
+  expect(book.dependencyEndpoint(before)).toEqual({ target: task.target, expectedRevision: 'old' });
+});
+
+it('keeps dependency reads for distinct tasks until the next turn', async () => {
+  const h = await setup({ 'a.md': dependencySource });
+  const { start, find, read } = graphLookup(h);
+  h.script(start, find, read, () => read('Review'), read, finish());
+  await h.session.submit(
+    'Show me the prerequisites of Publish and Review, then check Publish again.',
+  );
+  expect(h.session.snapshot().dependencyReads?.map((row) => row.task.title)).toEqual([
+    'Publish',
+    'Review',
+  ]);
+  expect(projectCommandSnapshot(h.session.snapshot())).not.toHaveProperty('dependencyReads');
+  h.script(start, find, read, finish());
+  await h.session.submit('Show me only the prerequisites of Publish.');
+  expect(h.session.snapshot().dependencyReads?.map((row) => row.task.title)).toEqual(['Publish']);
+});
+
+it('restores a settled dependency refusal without treating it as an uncertain write', async () => {
+  const h = await graphPreview((api) => ({
+    ...api,
+    tasks: {
+      ...api.tasks,
+      editDependencies: async ({ requestId, expiresAt }) => ({
+        ok: false,
+        effects: 'unchanged',
+        recovery: 'reread',
+        error: {
+          code: 'REVISION_CONFLICT',
+          category: 'conflict',
+          message: 'Task changed in the queue.',
+        },
+        receipt: {
+          requestId,
+          expiresAt,
+          providerEpoch: api.info.providerEpoch,
+          acceptedAt: expiresAt - 60000,
+          outcome: 'failed',
+          effects: 'unchanged',
+          recovery: 'reread',
+        },
+      }),
+    },
+  }));
+  expect(await h.session.confirm()).toBe(false);
+  const history = projectCommandSnapshot(h.session.snapshot());
+  expect(history.blocked).toBe(false);
+  const entry = expectDefined(history.journal[0]);
+  const receipt = expectDefined(entry.receipt);
+  expect(receipt).toMatchObject({ outcome: 'failed', effects: 'unchanged', recovery: 'reread' });
+  expect(h.session.restore(history)).toBe(true);
+  expect(h.session.snapshot().blocked).toBe(false);
+  expect(h.session.snapshot().recovery).toBe('historical');
+  for (const patch of [
+    { requestId: 'other' },
+    { expiresAt: 0 },
+    { providerEpoch: 'other' },
+    { effects: 'partial' },
+    { effects: 'unknown' },
+    { outcome: 'changed' },
+  ]) {
+    const invalid = projectCommandSnapshot({
+      ...history,
+      journal: [{ ...entry, receipt: { ...receipt, ...patch } }],
+    });
+    expect(h.session.restore(invalid)).toBe(true);
+    expect(h.session.snapshot().blocked).toBe(true);
+  }
+  expect(await h.read('a.md')).toBe(dependencySource);
+});
+
+it('pages large dependency answers without hiding later edges or publishing rejected results', async () => {
+  const followers = Array.from(
+    { length: 400 },
+    (_, i) => `- [ ] Step ${String(i + 1)} ⛔ pub\n`,
+  ).join('');
+  const h = await setup({
+    'a.md': `- [ ] Draft 🆔 draft\n- [ ] Publish 🆔 pub ⛔ draft\n${followers}`,
+  });
+  const { start, read } = graphLookup(h);
+  const pages: Array<Record<string, unknown>> = [];
+  const capture = () => {
+    const page = latestToolValue(h, 'dependencies');
+    pages.push(page);
+    return page;
+  };
+  const next = () => {
+    const page = capture();
+    return call('dependencies', {
+      target: record(page['task'])?.['target'],
+      offset: page['nextOffset'],
+    });
+  };
+  h.script(
+    start,
+    () => call('find', { query: 'Publish', path: 'a.md' }),
+    read,
+    next,
+    next,
+    next,
+    next,
+    () => {
+      capture();
+      return finish()();
+    },
+  );
+  await h.session.submit('Show me all tasks blocked by Publish and what it waits for.');
+  expect(h.session.snapshot().status.kind).toBe('ready');
+  expect(pages).toHaveLength(5);
+  expect(pages[0]).toMatchObject({
+    complete: false,
+    nextOffset: 100,
+    blockedBy: [{ task: { title: 'Draft' } }],
+  });
+  expect(pages[4]).toMatchObject({ complete: true, blocks: [{ task: { title: 'Step 400' } }] });
+  expect(pages[4]).not.toHaveProperty('nextOffset');
+  expect(pages.flatMap((page) => page['blocks'])).toHaveLength(400);
+  expect(pages.every((page) => JSON.stringify(page).length < 65536)).toBe(true);
+  expect(h.session.snapshot().dependencyReads).toHaveLength(1);
+  expect(h.session.snapshot().dependencyReads?.[0]?.blocks).toHaveLength(400);
+});
+
+it('does not publish dependency evidence when even one result exceeds the tool budget', async () => {
+  const h = await setup({ 'a.md': dependencySource }, {}, (api) => ({
+    ...api,
+    tasks: {
+      ...api.tasks,
+      dependencies: async (input) => {
+        const result = await expectDefined(api.tasks.dependencies)(input);
+        return result.ok
+          ? {
+              ...result,
+              value: { ...result.value, task: { ...result.value.task, title: 'x'.repeat(70000) } },
+            }
+          : result;
+      },
+    },
+  }));
+  const { start, find, read } = graphLookup(h);
+  h.script(start, find, read, finish());
+  await h.session.submit('What blocks Publish?');
+  expect(h.session.snapshot().status.kind).toBe('error');
+  expect(h.session.snapshot().dependencyReads).toBeUndefined();
 });

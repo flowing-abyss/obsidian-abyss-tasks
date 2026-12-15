@@ -1078,6 +1078,10 @@ export class TaskApplicationService
     }
   }
 
+  canEditDependencies(change: TaskDependencyEdit): boolean {
+    return this.dependencies_abyssPrivate.canEdit(change);
+  }
+
   editDependencies(change: TaskDependencyEdit): Promise<TaskDependencyEditResult> {
     return this.dependencies_abyssPrivate.edit(change);
   }

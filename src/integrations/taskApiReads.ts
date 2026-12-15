@@ -151,7 +151,10 @@ function finishPage(
     },
   });
 }
-function get(context: TaskApiContext, target: string): ApiResultV1<TaskDtoV1> {
+export function readTaskNode(
+  context: TaskApiContext,
+  target: string,
+): ApiResultV1<{ node: TaskReadNode; dto: TaskDtoV1 }> {
   const identity = context.identities.lookup(target);
   if (!identity.ok) return identity;
   const read = context.reads.node(identity.value.address);
@@ -167,7 +170,11 @@ function get(context: TaskApiContext, target: string): ApiResultV1<TaskDtoV1> {
   if (!context.reads.canDisclose(read.value.address)) return readFailure('unavailable');
   const projected = context.identities.project(read.value, read.observation.semanticsRevision);
   if (!projected.ok) return projected;
-  return freezeValue({ ok: true, value: toTaskDto(read.value, projected.value) });
+  return { ok: true, value: { node: read.value, dto: toTaskDto(read.value, projected.value) } };
+}
+function get(context: TaskApiContext, target: string): ApiResultV1<TaskDtoV1> {
+  const result = readTaskNode(context, target);
+  return result.ok ? freezeValue({ ok: true, value: result.value.dto }) : result;
 }
 function resolve(
   context: TaskApiContext,
@@ -210,8 +217,8 @@ function statuses(context: TaskApiContext): ApiResultV1<StatusCatalogV1> {
 }
 
 /** Validate synchronously, then acquire and disclose only in the delivery turn. */
-export function createTaskApiReads(context: TaskApiContext): TaskReadClientV1['tasks'] {
-  async function run<T, Input>(
+export function taskReader(context: TaskApiContext): TaskReader {
+  return async function run<T, Input>(
     operation: string,
     input: ApiResultV1<Input>,
     options: ReadOptionsV1 | undefined,
@@ -233,7 +240,16 @@ export function createTaskApiReads(context: TaskApiContext): TaskReadClientV1['t
     } catch {
       return context.internal(operation);
     }
-  }
+  };
+}
+type TaskReader = <T, Input>(
+  operation: string,
+  input: ApiResultV1<Input>,
+  options: ReadOptionsV1 | undefined,
+  read: (input: Input, before: TaskReadObservation) => ApiResultV1<T>,
+) => Promise<ApiResultV1<T>>;
+export function createTaskApiReads(context: TaskApiContext): TaskReadClientV1['tasks'] {
+  const run = taskReader(context);
   return Object.freeze({
     list: (query, options) =>
       run('tasks.list', validateList(query), options, (query, before) =>

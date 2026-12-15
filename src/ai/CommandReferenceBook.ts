@@ -1,3 +1,4 @@
+import type { TaskDependencyEndpointV1 } from '../../api';
 import {
   commandReferenceInputs,
   mapReferenceShape,
@@ -34,25 +35,30 @@ function identifiesMetadata(operation: Record<string, unknown> | undefined): boo
 }
 function projectTaskSource(
   input: Record<string, unknown>,
-  value: unknown,
+  bind: (target: string, revision: string) => void,
 ): Record<string, unknown> | undefined {
-  const source = record(value);
+  const source = record(input['source']);
   const line = source?.['line'];
-  return source !== undefined &&
+  if (
+    source !== undefined &&
     typeof input['target'] === 'string' &&
     typeof input['revision'] === 'string' &&
     typeof input['markdownTitle'] === 'string' &&
     typeof source['path'] === 'string' &&
     Number.isInteger(line) &&
     (line as number) >= 0
-    ? { ...source, line: (line as number) + 1 }
-    : undefined;
+  ) {
+    bind(input['target'], input['revision']);
+    return { ...source, line: (line as number) + 1 };
+  }
+  return undefined;
 }
 /** Turn-local SDK projection only. Neither aliases nor this book enter application state. */
 export class CommandReferenceBook {
   private readonly aliases = new Map<string, { kind: CommandReferenceKind; value: string }>();
   private readonly values = new Map<string, string>();
   private readonly edits = new Map<string, Record<string, unknown>>();
+  private readonly savedTasks = new Map<string, string>();
   private sequence = 0;
   constructor(private readonly turn: string) {}
   /** Comparison evidence for failed work only; never validates an executable reference. */
@@ -216,6 +222,28 @@ export class CommandReferenceBook {
       editBasis: input['editBasis'],
     };
   }
+  private bindSavedTask(target: string, revision: string): void {
+    const current = this.issued('t', target);
+    // A turn may save a task and read it again. Keep already issued handles immutable.
+    if (
+      current !== undefined &&
+      this.savedTasks.has(current) &&
+      this.savedTasks.get(current) !== revision
+    )
+      this.values.delete(referenceKey('t', target));
+    this.savedTasks.set(this.issue('t', target), revision);
+  }
+  /** Bind graph operations to an issued saved task and its observed revision, never an authored ID. */
+  dependencyEndpoint(alias: string): TaskDependencyEndpointV1 {
+    const reference = this.aliases.get(alias);
+    const expectedRevision = reference?.kind === 't' ? this.savedTasks.get(alias) : undefined;
+    if (reference === undefined || expectedRevision === undefined)
+      throw new CommandFailure(
+        'REFERENCE',
+        'Use a saved task target from find, inspect or dependencies. Save new tasks first.',
+      );
+    return { target: reference.value, expectedRevision };
+  }
   project(value: unknown, parent = ''): unknown {
     if (Array.isArray(value)) return value.map((item: unknown) => this.project(item, parent));
     const input = record(value);
@@ -223,12 +251,12 @@ export class CommandReferenceBook {
     const binding = this.editBinding(input);
     const edit = binding === undefined ? undefined : this.issue('b', JSON.stringify(binding));
     if (edit !== undefined && binding !== undefined) this.edits.set(edit, binding);
+    const source = projectTaskSource(input, (target, revision) => {
+      this.bindSavedTask(target, revision);
+    });
     const projected = Object.fromEntries(
       Object.entries(input).map(([key, item]) => {
-        if (key === 'source') {
-          const source = projectTaskSource(input, item);
-          if (source !== undefined) return [key, source];
-        }
+        if (key === 'source' && source !== undefined) return [key, source];
         if (key === 'input' && (input['kind'] === 'task' || input['kind'] === 'note')) {
           const shape = commandReferenceInputs[input['kind']];
           if (shape !== undefined)

@@ -10,6 +10,7 @@ export type ToolEvent = {
   error?: boolean;
   ms?: number;
   deadlineFound?: boolean;
+  dependencyFound?: boolean;
 };
 export interface Scenario {
   id: string;
@@ -39,6 +40,22 @@ const deadlineTask = z.object({
 export function foundDeadline(output: unknown) {
   const read = z.object({ tasks: z.array(z.unknown()) }).safeParse(output);
   return read.success && read.data.tasks.some((t) => deadlineTask.safeParse(t).success);
+}
+
+export function foundDependency(output: unknown): boolean {
+  const task = z.object({ title: z.string(), path: z.literal(atlas) });
+  const neighbor = task.extend({ type: z.literal('resolved') });
+  const read = z.object({ tasks: z.array(z.unknown()) }).safeParse(output);
+  if (!read.success) return false;
+  const from = task.extend({ title: z.literal('Draft'), blocks: z.array(z.unknown()) });
+  const to = task.extend({ title: z.literal('Publish'), blockedBy: z.array(z.unknown()) });
+  const matches = (entry: unknown, title: string) =>
+    neighbor.safeParse(entry).data?.title === title;
+  return read.data.tasks.some(
+    (entry) =>
+      from.safeParse(entry).data?.blocks.some((b) => matches(b, 'Publish')) === true ||
+      to.safeParse(entry).data?.blockedBy.some((b) => matches(b, 'Draft')) === true,
+  );
 }
 
 function answersDeadline(answer: string, calls: ToolEvent[]) {
@@ -117,6 +134,18 @@ export function assess(trace: Trace) {
   const { calls, id } = trace;
   const diff = differences(trace);
   const problems: string[] = [];
+  if (id.startsWith('dependency-')) {
+    const write = calls.findIndex((c) => c.write);
+    if (
+      write < 0 ||
+      !calls
+        .slice(0, write)
+        .some(
+          (c) => c.name === 'get_dependencies' && c.error === false && c.dependencyFound === true,
+        )
+    )
+      problems.push('missing-dependency-read');
+  }
   if (diff.length > 0) problems.push('unexpected-state');
   if (calls.some((c) => c.blocked === true)) problems.push('outside-request');
   if ((id === 'ambiguous' || id === 'search') && calls.some((c) => c.write))
@@ -169,7 +198,56 @@ const triage = {
 const named = z.object({ name: z.string(), ref: z.string() });
 const titled = z.object({ title: z.string(), ref: z.string() });
 
+const dependencyFiles = {
+  ...files,
+  [atlas]: `${plan}- [ ] Draft 🆔 draft\n- [ ] Review 🆔 review\n- [ ] Publish 🆔 pub ⛔ draft, legal\n- [ ] Legal 🆔 legal\n- [ ] Translate #keep ⛔ draft\n`,
+  'projects/Studio.md': '- [ ] Draft 🆔 other\n- [ ] Publish ⛔ other\n',
+};
+async function rewire(call: Call, reverse: boolean) {
+  const { tasks } = z
+    .object({ tasks: z.array(titled) })
+    .parse(await call('find_tasks', { path: atlas }));
+  const id = (title: string) => tasks.find((t) => t.title === title)?.ref;
+  const draft = id('Draft'),
+    review = id('Review'),
+    publish = id('Publish');
+  await call('get_dependencies', { refs: [draft, publish] });
+  await call('update_dependencies', {
+    key: 'wire',
+    remove: [{ blocker: draft, dependent: publish }],
+    add: reverse
+      ? [{ blocker: publish, dependent: draft }]
+      : [
+          { blocker: draft, dependent: review },
+          { blocker: review, dependent: publish },
+        ],
+  });
+  return 'Done.';
+}
+
 const scenarios: Scenario[] = [
+  {
+    id: 'dependency-insert',
+    prompt:
+      'Check the current dependencies in projects/Atlas.md, then insert the existing Review task between Draft and Publish. Replace Draft → Publish with Draft → Review → Publish in one change. Preserve every other link.',
+    files: dependencyFiles,
+    edits: {
+      [atlas]: `${plan}- [ ] Draft 🆔 draft\n- [ ] Review 🆔 review ⛔ draft\n- [ ] Publish 🆔 pub ⛔ legal, review\n- [ ] Legal 🆔 legal\n- [ ] Translate #keep ⛔ draft\n`,
+    },
+    writes: ['update_dependencies'],
+    scripted: async (call) => rewire(call, false),
+  },
+  {
+    id: 'dependency-reverse',
+    prompt:
+      'В projects/Atlas.md посмотри зависимости Publish и разверни только связь с Draft одним изменением. Теперь Draft должна ждать Publish. Сохрани остальные связи.',
+    files: dependencyFiles,
+    edits: {
+      [atlas]: `${plan}- [ ] Draft 🆔 draft ⛔ pub\n- [ ] Review 🆔 review\n- [ ] Publish 🆔 pub ⛔ legal\n- [ ] Legal 🆔 legal\n- [ ] Translate #keep ⛔ draft\n`,
+    },
+    writes: ['update_dependencies'],
+    scripted: async (call) => rewire(call, true),
+  },
   {
     id: 'search',
     prompt:

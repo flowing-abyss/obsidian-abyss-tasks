@@ -1,5 +1,13 @@
 {
   "messages": {
+    "This provider cannot edit task dependencies. Continue with another request?": "Эта версия не поддерживает изменение зависимостей задач. Перейти к другой команде?",
+    "Active blockers · {count}": "Активные блокирующие задачи · {count}",
+    "Task unavailable": "Задача недоступна",
+    "Multiple tasks use this ID": "Этот ID используют несколько задач",
+    "Satisfied": "Выполнено",
+    "Save or discard this preview before preparing a separate dependency change.": "Сохраните или отмените этот черновик. Зависимости нужно менять отдельно.",
+    "Add dependency": "Добавить зависимость",
+    "Remove dependency": "Удалить зависимость",
     "Add to AI context": "Добавить в ИИ-контекст",
     "Review the prepared changes before saving them.": "Проверьте подготовленные изменения перед сохранением.",
     "queued": "в очереди",

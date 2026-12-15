@@ -1,7 +1,46 @@
 import { expect, it } from 'vitest';
 import { parseOptions } from '../tooling/mcp-eval.mjs';
-import { assess, foundDeadline, selectCases } from './mcp-live/scenarios';
+import { assess, foundDeadline, foundDependency, selectCases } from './mcp-live/scenarios';
 import { WriteScope } from './mcp-live/writeScope';
+
+it('requires a dependency inspection and exact edges in the intended project', () => {
+  const [scenario] = selectCases(['dependency-insert']);
+  if (scenario === undefined) throw new Error('Missing scenario');
+  const scope = new WriteScope(scenario);
+  const titles = ['Draft', 'Review', 'Publish'];
+  scope.observe(
+    {},
+    { tasks: titles.map((title) => ({ title, ref: title, path: 'projects/Atlas.md' })) },
+  );
+  const change = {
+    remove: [{ blocker: 'Draft', dependent: 'Publish' }],
+    add: [
+      { blocker: 'Draft', dependent: 'Review' },
+      { blocker: 'Review', dependent: 'Publish' },
+    ],
+  };
+  expect(scope.admit('update_dependencies', change)).toBe(true);
+  expect(scope.admit('update_dependencies', { ...change, remove: change.add })).toBe(false);
+  const expected = { ...scenario.files, ...scenario.edits };
+  const trace = {
+    id: scenario.id,
+    expected,
+    actual: expected,
+    answer: 'Done',
+    calls: [{ name: 'update_dependencies', write: true }],
+  };
+  expect(assess(trace).passed).toBe(false);
+
+  const read = { name: 'get_dependencies', write: false, error: false };
+  const graph = (path: string) => ({
+    tasks: [{ title: 'Draft', path, blocks: [{ type: 'resolved', title: 'Publish', path }] }],
+  });
+  expect(foundDependency(graph('other.md'))).toBe(false);
+  const evidence = { ...read, dependencyFound: foundDependency(graph('projects/Atlas.md')) };
+  expect(assess({ ...trace, calls: [read, ...trace.calls] }).passed).toBe(false);
+  expect(assess({ ...trace, calls: [...trace.calls, evidence] }).passed).toBe(false);
+  expect(assess({ ...trace, calls: [evidence, ...trace.calls] }).passed).toBe(true);
+});
 
 const base = {
   expected: { 'tasks.md': '- [x] Review' },

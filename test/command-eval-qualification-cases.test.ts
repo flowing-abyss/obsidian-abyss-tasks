@@ -81,9 +81,9 @@ it('keeps the planned seven Russian and seven English cases', () => {
 });
 
 it('registers five follow-up cases after the original resolved corpus', () => {
-  expect(corpus).toHaveLength(213);
-  expect(new Set(corpus.map((test) => test.id)).size).toBe(213);
-  expect(corpus.slice(-14, -9)).toEqual(followupCases);
+  expect(corpus).toHaveLength(215);
+  expect(new Set(corpus.map((test) => test.id)).size).toBe(215);
+  expect(corpus.slice(199, 204)).toEqual(followupCases);
   expect(followupCases.map((test) => test.id)).toEqual([
     'prospective-focus-select-due-date-en',
     'q-followup-h15-select-kestrel-page-comments-ru',
@@ -111,8 +111,8 @@ it('adds four fresh development cases for the audited workflow gaps', () => {
   expect(freshQualificationCases.every((test) => test.split === 'development')).toBe(true);
   expect(new Set(freshQualificationCases.map((test) => test.id)).size).toBe(4);
   for (const test of freshQualificationCases) expect(unqualifiedTurns(test)).toEqual([]);
-  expect(corpus.slice(-9, -5)).toEqual(freshQualificationCases);
-  expect(corpus).toHaveLength(213);
+  expect(corpus.slice(204, 208)).toEqual(freshQualificationCases);
+  expect(corpus).toHaveLength(215);
 });
 
 it('adds four independent held-out replacement qualification cases', () => {
@@ -131,13 +131,13 @@ it('adds four independent held-out replacement qualification cases', () => {
   expect(cases.every((test) => unqualifiedTurns(test).length === 0)).toBe(true);
   expect(cases.filter((test) => test.id.endsWith('-en'))).toHaveLength(2);
   expect(cases.filter((test) => test.id.endsWith('-ru'))).toHaveLength(2);
-  expect(corpus.slice(-4)).toEqual(cases);
-  expect(corpus).toHaveLength(213);
+  expect(corpus.slice(209, 213)).toEqual(cases);
+  expect(corpus).toHaveLength(215);
 });
 
 it('registers and freezes the fresh English source-comment fixture after follow-ups', async () => {
   const item = expectDefined(selectCases('r8-source-comment-utility-en')[0]);
-  expect(expectDefined(corpus[corpus.length - 5])).toEqual(item);
+  expect(expectDefined(corpus[208])).toEqual(item);
   expect(item.split).toBe('held-out');
   expect(item.pageFixture).toMatchObject({
     url: 'https://manual.emberline.example/kiln-log',

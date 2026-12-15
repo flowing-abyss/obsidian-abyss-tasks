@@ -355,6 +355,23 @@ Repeat the identical call only for `retry-same-request` before expiry. After exp
 reload, reconcile against current data.
 [API guide](API.md) · [External contract](api.d.ts) · [Identity tests](test/public-api-identity.test.ts)
 
+### Task dependencies in v1
+
+The [dependency adapter](src/integrations/taskDependencies.ts) reads direct neighbors through
+the same task graph as Canvas. Every resolved task is projected through the public identity
+registry and checked for disclosure. List and search calls keep their existing payloads.
+
+Preview and Save use the [native dependency planner](src/tasks/application/taskDependencyEdits.ts).
+The provider binds each endpoint to its revision and the edit to the preview generation.
+The application queue and the first changed file both check that basis. Metadata edits preserve
+physical task offsets. The repository supplies those occurrence witnesses to the reference
+authority so clients can [check saved links](src/apiClient/taskDependencies.ts) using the
+original targets. A partial write requires reconciliation across the affected notes.
+
+Command stages one graph proposal for review. MCP submits one batch through its existing FIFO
+queue and can preview it with `dryRun`. Both use v1 and read back each changed dependent.
+[Public API tests](test/public-api-dependencies.test.ts) · [MCP tools](MCP.md#task-dependencies)
+
 ### Local MCP clients
 
 [MCP settings](src/mcp/settings.ts) control a desktop [HTTP listener](src/mcp/http.ts)

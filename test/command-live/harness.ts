@@ -632,6 +632,9 @@ function observeApi(
       ...api.tasks,
       ...observedPreparation(api.tasks.prepare, trace),
       setStatus: wrap('tasks.setStatus', setStatus),
+      ...(api.tasks.editDependencies === undefined
+        ? {}
+        : { editDependencies: wrap('tasks.editDependencies', api.tasks.editDependencies) }),
       ...(create === undefined
         ? {}
         : {

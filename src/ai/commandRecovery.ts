@@ -8,6 +8,7 @@ import type {
   ProjectMutationReceiptV1,
   ProjectSchemaV1,
   TaskContentReceiptV1,
+  TaskDependencyReceiptV1,
   TaskTreeV1,
 } from '../../api';
 import { matchesStoredCommandMessage } from './commandMessages';
@@ -316,7 +317,21 @@ const projectSchema: z.ZodType<ProjectSchemaV1> = z.object({
     ]),
   ),
 });
+const pair = z.object({ blocker: task, dependent: task });
 const change: z.ZodType<CommandChange> = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('dependencies'),
+    providerEpoch: handle,
+    preview: z
+      .object({
+        generation: count,
+        add: z.array(pair).max(100),
+        remove: z.array(pair).max(100),
+      })
+      .refine(
+        ({ add, remove }) => add.length + remove.length > 0 && add.length + remove.length <= 100,
+      ),
+  }),
   z.object({ kind: z.literal('task'), plan: contentPlan }),
   z.object({
     kind: z.literal('project-create'),
@@ -371,6 +386,10 @@ const receiptBase = {
   effects,
   recovery,
 };
+export const dependencyReceipt: z.ZodType<TaskDependencyReceiptV1> = z.strictObject({
+  ...receiptBase,
+  outcome: z.enum(['changed', 'failed']),
+});
 const original = z.object({ target: handle, state: z.enum(['retained', 'removed', 'unproven']) });
 const statusReceipt: z.ZodType<MutationReceiptV1> = z.object({
   ...receiptBase,
@@ -444,6 +463,8 @@ function receiptFor(kind: CommandChange['kind']): z.ZodType<HistoricalCommandRec
       return contentReceipt;
     case 'note':
       return noteReceipt;
+    case 'dependencies':
+      return dependencyReceipt;
     case 'status':
       return statusReceipt;
     case 'project':
@@ -462,6 +483,7 @@ function rejectOtherReceiptFamily(kind: CommandChange['kind'], value: unknown): 
   else if ('original' in value) family = 'status';
   const expected = kind === 'cleanup' ? 'task' : kind;
   const projected = ['project-create', 'project-move'].includes(expected) ? 'project' : expected;
+  if (expected === 'dependencies') return; // receiptFor validates this family with a strict schema.
   if (family !== projected) throw new Error('Receipt family mismatch.');
 }
 const journalEntry = z
@@ -596,7 +618,11 @@ const snapshotFields: z.ZodType<HistoricalCommandSnapshot> = z.object({
 const snapshot = snapshotFields.transform(recoverDiscardedSnapshot);
 
 export type HistoricalCommandReceipt =
-  MutationReceiptV1 | TaskContentReceiptV1 | NoteMutationReceiptV1 | ProjectMutationReceiptV1;
+  | MutationReceiptV1
+  | TaskContentReceiptV1
+  | NoteMutationReceiptV1
+  | ProjectMutationReceiptV1
+  | TaskDependencyReceiptV1;
 interface HistoricalCommandJournalEntry extends Omit<CommandJournalEntry, 'receipt'> {
   readonly receipt?: HistoricalCommandReceipt;
 }
@@ -692,22 +718,58 @@ export function hasUnknownCommandResourceEffects(receipt: HistoricalCommandRecei
     ('sourceRemoval' in receipt && receipt.sourceRemoval === 'unknown')
   );
 }
-/** A declined creation can ask for a fresh read while still proving it wrote nothing. */
-export function unchangedProjectRejection(receipt: HistoricalCommandReceipt): boolean {
+/** A declined request can ask for a fresh read while still proving it wrote nothing. */
+function unchangedRejection(receipt: HistoricalCommandReceipt): boolean {
   return (
     receipt.outcome === 'failed' &&
     receipt.effects === 'unchanged' &&
-    (receipt.recovery === 'none' || receipt.recovery === 'reread') &&
+    (receipt.recovery === 'none' || receipt.recovery === 'reread')
+  );
+}
+export function unchangedProjectRejection(receipt: HistoricalCommandReceipt): boolean {
+  return (
+    unchangedRejection(receipt) &&
     !['project', 'task', 'plan', 'original', 'destinationCopy', 'sourceRemoval'].some(
       (field) => field in receipt,
     )
   );
+}
+export function dependencyRequestMatches(
+  entry: CommandJournalEntry,
+  receipt: HistoricalCommandReceipt,
+): boolean {
+  return (
+    entry.change.kind === 'dependencies' &&
+    receipt.providerEpoch === entry.change.providerEpoch &&
+    receipt.requestId === entry.request.requestId &&
+    receipt.expiresAt === entry.request.expiresAt &&
+    receipt.acceptedAt <= receipt.expiresAt
+  );
+}
+function needsDependencyRecovery(
+  entry: CommandJournalEntry,
+  receipt: HistoricalCommandReceipt,
+  proposalRevision: number,
+): boolean {
+  if (
+    !dependencyRequestMatches(entry, receipt) ||
+    entry.effects !== receipt.effects ||
+    entry.proposalRevision > proposalRevision
+  )
+    return true;
+  if (receipt.outcome === 'changed')
+    return (
+      receipt.effects !== 'committed' || receipt.recovery !== 'none' || entry.error !== undefined
+    );
+  return !(entry.error !== undefined && unchangedRejection(receipt));
 }
 function needsReceiptRecovery(
   entry: CommandJournalEntry,
   receipt: HistoricalCommandReceipt,
   proposalRevision: number,
 ): boolean {
+  if (entry.change.kind === 'dependencies')
+    return needsDependencyRecovery(entry, receipt, proposalRevision);
   if (receipt.recovery === 'none') return false;
   return !(
     entry.proposalRevision <= proposalRevision &&

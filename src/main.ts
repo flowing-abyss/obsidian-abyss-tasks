@@ -833,6 +833,7 @@ export default class TaskCalendarPlugin extends Plugin {
       reads: this.taskIndex.integrationReads(),
       creationPolicy: () => tasks.creationPolicy(),
       mutations: tasks,
+      dependencies: tasks,
       search: this.taskSearch,
       content: {
         edits: tasks,

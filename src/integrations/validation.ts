@@ -56,13 +56,9 @@ function dataProperty(value: object, key: PropertyKey): PropertyDescriptor {
   return descriptor;
 }
 
-export function boundedArray(value: unknown, maximum: number): unknown[] {
+export function boundedArray(value: unknown, maximum: number, minimum = 1): unknown[] {
   if (!Array.isArray(value)) return invalid();
-  const length = integer(dataProperty(value, 'length').value, 1, maximum);
-  return recordArray(value, length);
-}
-
-function recordArray(value: unknown[], length: number): unknown[] {
+  const length = integer(dataProperty(value, 'length').value, minimum, maximum);
   const keys = Reflect.ownKeys(value);
   if (keys.length !== length + 1 || !keys.includes('length')) return invalid();
   const result: unknown[] = [];

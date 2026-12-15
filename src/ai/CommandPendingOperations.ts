@@ -1,7 +1,15 @@
 import { record } from './commandReferenceShapes';
 import { flatPatchKeys, isTaskOperationType, projectTasksSchema } from './commandSchemas';
 import { CommandFailure } from './commandTypes';
-const mutations = new Set(['task', 'note', 'project', 'status', 'link', 'cleanup']);
+const mutations = new Set([
+  'task',
+  'note',
+  'project',
+  'status',
+  'link',
+  'cleanup',
+  'change_dependencies',
+]);
 const refinements = new Set(['edit', 'append', 'batch', 'refresh', 'hierarchy']);
 function comparisonOperation(value: unknown): Record<string, unknown> | undefined {
   const operation = record(value);
@@ -214,16 +222,36 @@ function subjectKeys(
   input: Record<string, unknown>,
   identity: (value: string) => string,
 ): readonly string[] {
+  if (name === 'change_dependencies')
+    return ['add', 'remove'].flatMap((action) => {
+      const edges = input[action];
+      if (!Array.isArray(edges)) return [];
+      return edges.slice(0, 100).map((edge: unknown) => {
+        const pair = record(edge) ?? {};
+        return JSON.stringify([
+          action,
+          operand(pair, 'blocker', identity),
+          operand(pair, 'dependent', identity),
+        ]);
+      });
+    });
   const normalized =
     name === 'project' && input['kind'] === undefined ? { ...input, kind: 'update' } : input;
   if (unidentifiedProject(name, normalized, identity)) return [];
   const base = subjectKey(normalized, identity);
   if (name !== 'project') return [base];
+  return projectKeys(base, normalized, identity);
+}
+function projectKeys(
+  base: string,
+  normalized: Record<string, unknown>,
+  identity: (value: string) => string,
+): readonly string[] {
   const tasks = projectTaskKeys(base, normalized['tasks']);
   if (normalized['kind'] === 'create') return [base, ...tasks];
   if (!['update', 'refine-create'].includes(String(normalized['kind']))) return [base];
-  const fields = projectFields(input, identity);
-  if (fields.length === 0 && input['fields'] !== undefined) return [];
+  const fields = projectFields(normalized, identity);
+  if (fields.length === 0 && normalized['fields'] !== undefined) return [];
   const fieldKeys = [...new Set(fields.length === 0 ? [''] : fields)].map((field) =>
     JSON.stringify([base, field]),
   );

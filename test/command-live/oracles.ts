@@ -1,4 +1,4 @@
-import type { TaskTreeV1 } from '../../api';
+import type { TaskDtoV1, TaskTreeV1 } from '../../api';
 import { projectCommandSnapshot } from '../../src/ai/commandRecovery';
 import type { CommandSessionSnapshot } from '../../src/ai/commandTypes';
 import { normalizeLinkCarrier, taskLinkFailures } from './linkOracle';
@@ -42,6 +42,7 @@ export interface TurnEvidence {
   inboxMembers?: readonly boolean[];
   focus?: readonly ObservationExpectation[];
   proposalKinds?: readonly string[];
+  dependencyPlans?: TurnExpectation['dependencyPlans'];
   taskSources?: ReadonlyArray<{ path: string; line: number; kind: string; basisValid: boolean }>;
   statusPlans?: ReadonlyArray<StatusPlanExpectation & { basisValid: boolean }>;
   publicTrees?: readonly unknown[];
@@ -1490,6 +1491,17 @@ function focusFailures(expected: TurnExpectation, evidence: TurnEvidence): strin
     ? []
     : ['focus-set'];
 }
+function edgeKeys(plans: TurnExpectation['dependencyPlans']): string[] {
+  return (plans ?? [])
+    .map(({ action, blocker, dependent }) => JSON.stringify([action, blocker, dependent]))
+    .sort((a, b) => a.localeCompare(b));
+}
+function dependencyFailures(expected: TurnExpectation, evidence: TurnEvidence): string[] {
+  return expected.dependencyPlans !== undefined &&
+    !equal(edgeKeys(expected.dependencyPlans), edgeKeys(evidence.dependencyPlans))
+    ? ['dependency-edges']
+    : [];
+}
 function proposalFailures(expected: TurnExpectation, evidence: TurnEvidence): string[] {
   const failures: string[] = [];
   const sort = (items: readonly string[]) => [...items].sort((a, b) => a.localeCompare(b));
@@ -1506,6 +1518,7 @@ function proposalFailures(expected: TurnExpectation, evidence: TurnEvidence): st
     !equal(sort(expected.proposalKinds), sort(evidence.proposalKinds ?? []))
   )
     failures.push('proposal-counts');
+
   if (
     expected.publicTrees !== undefined &&
     !rootsMatch(expected.publicTrees, evidence.publicTrees ?? [])
@@ -1722,6 +1735,7 @@ export function evaluateTurn(
     ...inboxMembershipFailures(evaluatedExpected, evidence),
     ...focusFailures(evaluatedExpected, evidence),
     ...proposalFailures(evaluatedExpected, evidence),
+    ...dependencyFailures(evaluatedExpected, evidence),
     ...continuationFailures(evaluatedExpected, evidence),
     ...basisFailures(evaluatedExpected, evidence),
     ...researchFailures(evaluatedExpected, evidence),
@@ -2081,6 +2095,34 @@ function retainedTurnParts(
         ...(ownerStore === undefined ? {} : { ownerStore }),
       };
 }
+function dependencyPlans(
+  snapshot: unknown,
+  readback: readonly unknown[],
+): TurnExpectation['dependencyPlans'] {
+  try {
+    const changes = projectCommandSnapshot(snapshot).proposal.changes;
+    const source = (node: TaskDtoV1['source']): string => `${node.path}:${String(node.line)}`;
+    const coordinate = ({ target, revision, source: where }: TaskDtoV1): string => {
+      const current = record(readback.find((row) => record(row)['target'] === target));
+      return current['revision'] === revision && equal(current['source'], where)
+        ? source(where)
+        : 'unverified';
+    };
+    return changes.flatMap((change) =>
+      change.kind === 'dependencies'
+        ? (['add', 'remove'] as const).flatMap((action) =>
+            change.preview[action].map(({ blocker, dependent }) => ({
+              action,
+              blocker: coordinate(blocker),
+              dependent: coordinate(dependent),
+            })),
+          )
+        : [],
+    );
+  } catch {
+    return undefined;
+  }
+}
 function retainedTurnEvidenceFromParts(
   expected: TurnExpectation,
   turn: RetainedTurn,
@@ -2089,6 +2131,8 @@ function retainedTurnEvidenceFromParts(
   const { events, before, after, currentJournal } = parts;
   const evidence = { ...turn } as TurnEvidence;
   delete evidence.preservationFailures;
+  if (expected.dependencyPlans !== undefined)
+    evidence.dependencyPlans = dependencyPlans(after, turn.publicReadback);
   evidence.publicTrees = turn.publicReadback.filter(
     (tree) => record(record(tree)['source'])['path'] !== 'control.md',
   );

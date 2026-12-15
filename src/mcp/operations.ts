@@ -184,6 +184,7 @@ export class McpOperations {
         complete: track(t.complete),
         setStatus: track(t.setStatus),
         toggleCompletion: track(t.toggleCompletion),
+        ...(t.editDependencies !== undefined && { editDependencies: track(t.editDependencies) }),
         ...(t.apply !== undefined && { apply: track(t.apply) }),
         ...(t.create !== undefined && { create: track(t.create) }),
       },

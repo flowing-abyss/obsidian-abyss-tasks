@@ -9,6 +9,9 @@ type Task = z.infer<typeof task> & { children?: Task[] | undefined };
 const taskTree: z.ZodType<Task> = task.extend({
   children: z.lazy(() => z.array(taskTree)).optional(),
 });
+const dependencyRows = z.object({
+  tasks: z.array(z.object({ blocks: z.array(z.unknown()), blockedBy: z.array(z.unknown()) })),
+});
 const read = z.object({
   projects: z.array(location).default([]),
   tasks: z.array(taskTree).default([]),
@@ -52,6 +55,15 @@ export class WriteScope {
     const result = read.safeParse(output);
     if (!result.success) return;
     this.retain(input, result.data);
+    if (!this.scenario.id.startsWith('dependency-')) return;
+    const links = dependencyRows.safeParse(output);
+    if (!links.success) return;
+    for (const row of links.data.tasks) {
+      for (const neighbor of [...row.blocks, ...row.blockedBy]) {
+        const related = task.safeParse(neighbor);
+        if (related.success) this.retainTask(related.data);
+      }
+    }
   }
 
   private retain(input: Input, { projects, tasks, selection, count }: z.infer<typeof read>) {
@@ -111,8 +123,26 @@ export class WriteScope {
     return titles?.every((t) => taskChange(id, t, change, this.projects)) === true;
   }
 
+  private dependencies(input: Input) {
+    const edges = z.array(z.strictObject({ blocker: z.string(), dependent: z.string() }));
+    const pairs = (raw: unknown) => {
+      const checked = edges.safeParse(raw);
+      if (!checked.success) return undefined;
+      const title = (ref: string) =>
+        this.tasks.get(ref)?.length === 1 ? this.tasks.get(ref)?.[0] : undefined;
+      return checked.data
+        .map((e) => [title(e.blocker), title(e.dependent)].join('→'))
+        .sort((a, b) => a.localeCompare(b))
+        .join(',');
+    };
+    const expected =
+      this.scenario.id === 'dependency-insert' ? 'Draft→Review,Review→Publish' : 'Publish→Draft';
+    return pairs(input['remove']) === 'Draft→Publish' && pairs(input['add']) === expected;
+  }
+
   admit(name: string, input: Input) {
     if (!this.scenario.writes.includes(name)) return false;
+    if (name === 'update_dependencies') return this.dependencies(input);
     if (name === 'create_tasks' && !this.creator(input['destination'])) return false;
     if (name.startsWith('create_')) return allowedItems(this.scenario.id, name, input['items']);
     const result = changes.safeParse(input['changes']);

@@ -36,6 +36,8 @@ interface DependencyGuard {
 }
 
 export interface TaskDependencyEdit {
+  /** A reviewed external batch must still have its original read basis when dequeued. */
+  readonly checkBasis?: () => boolean;
   readonly remove: readonly DependencyEdge[];
   readonly add: readonly DependencyEdge[];
   /** Complete incident links for nodes whose neighbors determined the proposed change. */
@@ -402,6 +404,7 @@ export function dependencyFailure(result: TaskRepositoryResult): Rejection {
 async function commit(
   context: DependencyEditContext,
   plan: Plan,
+  checkBasis: TaskDependencyEdit['checkBasis'],
 ): Promise<TaskDependencyEditResult> {
   const { repository, queries, diagnostics } = context;
   if (repository.editDependencies === undefined)
@@ -409,6 +412,7 @@ async function commit(
   const batches = groupEdits(plan);
   let refs: Continuations | undefined;
   const result = await repository.editDependencies({
+    ...(checkBasis === undefined ? {} : { checkBasis }),
     batches,
     prove: (roots) => {
       refs = prove(plan, roots, queries);
@@ -426,25 +430,45 @@ async function commit(
   );
 }
 
+function prepareDependencyEdit(
+  context: DependencyEditContext,
+  change: TaskDependencyEdit,
+): Plan | Rejection {
+  const edges = [...change.remove, ...change.add];
+  const indexed = context.queries.listNodes();
+  const endpoints = resolveEndpoints(context.queries, indexed, edges, change[undoSource]);
+  if ('type' in endpoints) return endpoints;
+  const plan: Plan = { endpoints, edges, guard: change.guard ?? [], add: [], remove: [] };
+  const issue =
+    removeEdges(plan, change.remove) ??
+    addEdges(plan, change.add, reservedDependencyIds(indexed), context.generateId);
+  if (issue !== undefined) return issue;
+  if (change[undoSource] !== undefined) restoreMetadata(plan, indexed);
+  if (!validPlan(plan, indexed, context.queries)) return invalidTaskTarget('dependency');
+  return plan;
+}
+
+/** Validate the final projected graph without writing or reserving generated IDs. */
+export function canEditDependencies(
+  context: DependencyEditContext,
+  change: TaskDependencyEdit,
+): boolean {
+  const plan = prepareDependencyEdit(context, change);
+  return !('type' in plan) && plan.add.length === change.add.length;
+}
+
 export async function applyDependencyEdit(
   context: DependencyEditContext,
   change: TaskDependencyEdit,
 ): Promise<TaskDependencyEditResult> {
   const edges = [...change.remove, ...change.add];
   try {
-    const indexed = context.queries.listNodes();
-    const endpoints = resolveEndpoints(context.queries, indexed, edges, change[undoSource]);
-    if ('type' in endpoints) return failed(endpoints);
-    const plan: Plan = { endpoints, edges, guard: change.guard ?? [], add: [], remove: [] };
-    const issue =
-      removeEdges(plan, change.remove) ??
-      addEdges(plan, change.add, reservedDependencyIds(indexed), context.generateId);
-    if (issue !== undefined) return failed(issue);
-    if (change[undoSource] !== undefined) restoreMetadata(plan, indexed);
-    if (!validPlan(plan, indexed, context.queries)) return failed(invalidTaskTarget('dependency'));
+    if (change.checkBasis?.() === false) return failed(invalidTaskTarget('dependency-basis'));
+    const plan = prepareDependencyEdit(context, change);
+    if ('type' in plan) return failed(plan);
     if (plan.add.length === 0 && plan.remove.length === 0)
       return success(plan, new Map(), context.queries);
-    return await commit(context, plan);
+    return await commit(context, plan, change.checkBasis);
   } catch (error) {
     context.diagnostics(
       { operation: 'edit-dependencies', phase: 'unexpected', cause: 'repository-error' },

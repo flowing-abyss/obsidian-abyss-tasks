@@ -235,6 +235,7 @@ function saveScopeSchema(maxChangeIndex?: number): z.ZodType<CommandSaveScope> {
 export const capabilitySchema = z.enum([
   'find',
   'inspect',
+  'dependencies',
   'create_task',
   'change_task',
   'task',

@@ -156,6 +156,7 @@ export async function publicApiHarness(
       ? {}
       : { creationPolicy: () => service.creationPolicy() }),
     mutations: service,
+    dependencies: service,
     content: {
       edits: service,
       creates: service,

@@ -8,6 +8,7 @@ import type {
   ProjectDtoV1,
   ProjectSchemaV1,
   TaskContentOperationV1,
+  TaskDependenciesV1,
   TaskHierarchyOperationV1,
   TaskTreeV1,
 } from '../../api';
@@ -16,6 +17,13 @@ import { sameProjectSchema } from '../apiClient/projects';
 import { preserveAuthoredAnnotations } from '../apiClient/taskContent';
 import { findTaskNode } from '../apiClient/taskTree';
 import { buildLinkRaw } from '../markdown/links';
+import {
+  dependencyChangeSchema,
+  dependencyReadSchema,
+  dependencyResult,
+  dependencyTasks,
+  requestedDependencies,
+} from './commandDependencies';
 import { linkBinding, linkOperation, linkSchema, linkSourcePath } from './commandLinks';
 import {
   changedProposalMessage,
@@ -153,7 +161,9 @@ export function canonicalToolName(name: string): string {
 }
 function preparesTask(name: string, input: unknown): boolean {
   return (
-    ['task', 'status', 'link', 'cleanup'].includes(canonicalToolName(name)) ||
+    ['task', 'status', 'link', 'cleanup', 'change_dependencies'].includes(
+      canonicalToolName(name),
+    ) ||
     (name === 'project' && record(input)?.['kind'] === 'move-task')
   );
 }
@@ -227,6 +237,8 @@ export function commandTools(ctx: CommandToolContext): ToolSet {
     ),
     read,
     task,
+    dependencies: owner.dependencies(),
+    change_dependencies: owner.changeDependencies(),
     status: owner.status(),
     note: owner.note(),
     project: owner.project(),
@@ -445,16 +457,40 @@ class CommandToolOwner {
     if (name === 'inspect') return { input: { ...record(input), kind: 'tree' } };
     return input;
   }
+  private enableDependencies(): object {
+    const { api, capabilities, evidence } = this.ctx_abyssPrivate;
+    if (api.tasks.dependencies !== undefined) {
+      capabilities?.add('dependencies');
+      if (api.tasks.previewDependencies !== undefined && api.tasks.editDependencies !== undefined) {
+        capabilities?.add('change_dependencies');
+        return {};
+      }
+    }
+    return {
+      unavailable:
+        'Dependency editing is unavailable. Use this evidence to finish with an unsupported question.',
+      evidence: evidence.discovery({
+        entity: 'catalog',
+        query: 'dependencies',
+        scope: { catalog: 'tasks' },
+        complete: true,
+        count: 0,
+        unsupported: true,
+      }),
+    };
+  }
   expand(): Tool {
     return tool({
       description:
-        'Enable read (note search/project lists/catalogs), status (returns task symbols and meanings), project (move-task), note, task, link and cleanup. Research calls require accepted intent; expansion grants no consent.',
+        'Enable read (note search/project lists/catalogs), status (returns task symbols and meanings), dependencies (direct blockers and change_dependencies preview), project (move-task), note, task, link and cleanup. Research calls require accepted intent; expansion grants no consent.',
       inputSchema: z.strictObject({ capabilities: z.array(capabilitySchema).min(1).max(12) }),
       execute: ({ capabilities }, { toolCallId }) =>
         this.execute_abyssPrivate('expand', toolCallId, async () => {
+          const ctx = this.ctx_abyssPrivate;
           for (const capability of capabilities)
-            this.ctx_abyssPrivate.capabilities?.add(capability);
-          const enabled = { capabilities: [...(this.ctx_abyssPrivate.capabilities ?? [])] };
+            if (capability !== 'dependencies') ctx.capabilities?.add(capability);
+          const support = capabilities.includes('dependencies') ? this.enableDependencies() : {};
+          const enabled = { capabilities: [...(ctx.capabilities ?? [])], ...support };
           if (!capabilities.includes('status')) return enabled;
           const catalog = await this.queries_abyssPrivate.request(() =>
             this.ctx_abyssPrivate.api.tasks.statuses(),
@@ -602,7 +638,7 @@ class CommandToolOwner {
   private writeInHistory_abyssPrivate(name: string): boolean {
     return (
       this.ctx_abyssPrivate.session.readOnly() &&
-      !['interpret', 'read', 'research', 'finish', 'expand'].includes(name)
+      !['interpret', 'read', 'research', 'finish', 'expand', 'dependencies'].includes(name)
     );
   }
   private async execute_abyssPrivate(
@@ -1308,6 +1344,84 @@ class CommandToolOwner {
       inputs.map((request) => prepareSchema.parse(request)),
     );
     return planToolOutput(plan);
+  }
+  private readonly dependencyOffsets = new Map<string, number>();
+  private async dependencyPage(target: string, offset: number): Promise<TaskDependenciesV1> {
+    const ctx = this.ctx_abyssPrivate;
+    const endpoint = required(ctx.references).dependencyEndpoint(target);
+    if (offset === 0)
+      return this.queries_abyssPrivate.request(() =>
+        required(ctx.api.tasks.dependencies)(endpoint, { signal: ctx.signal }),
+      );
+    const value = ctx.session
+      .snapshot()
+      .dependencyReads?.find(
+        ({ task }) =>
+          task.target === endpoint.target && task.revision === endpoint.expectedRevision,
+      );
+    if (value === undefined || this.dependencyOffsets.get(target) !== offset)
+      throw new CommandFailure(
+        'REFERENCE',
+        'Use nextOffset from the last dependencies page for this target, or restart at offset 0.',
+      );
+    return value;
+  }
+  dependencies(): Tool {
+    return tool({
+      description:
+        'Inspect direct saved task dependencies. blockedBy lists prerequisites. blocks lists tasks waiting on this one. Follow resolved task targets. Missing and ambiguous IDs have no selectable owner. While complete is false, pass nextOffset as offset with the same target. A partial page cannot prove absence.',
+      inputSchema: dependencyReadSchema,
+      execute: async ({ target, offset = 0 }, { toolCallId }) => {
+        let accept: (() => void) | undefined;
+        const output = await this.execute_abyssPrivate('dependencies', toolCallId, async () => {
+          const value = await this.dependencyPage(target, offset);
+          const page = dependencyResult(value, offset);
+          accept = () => {
+            const ctx = this.ctx_abyssPrivate;
+            if (page.nextOffset === undefined) this.dependencyOffsets.delete(target);
+            else this.dependencyOffsets.set(target, page.nextOffset);
+            if (offset === 0) {
+              ctx.session.observeDependencies(value);
+              ctx.evidence.acceptEntity('inspect', 'task', value.task);
+            }
+          };
+          return page;
+        });
+        accept?.();
+        return output;
+      },
+    });
+  }
+  changeDependencies(): Tool {
+    return tool({
+      description:
+        'Preview 1–100 direct edges on saved tasks. Copy t targets from find, inspect or dependencies. The dependent waits for the blocker. Include ALL additions and removals in a single call, using [] for none. Reverse by removing the old pair and adding the inverse together. Save or discard other proposals first. Finish ready after preview.',
+      inputSchema: dependencyChangeSchema,
+      execute: (input, { toolCallId }) =>
+        this.execute_abyssPrivate('change_dependencies', toolCallId, async () => {
+          const ctx = this.ctx_abyssPrivate;
+          required(ctx.api.tasks.dependencies);
+          required(ctx.api.tasks.editDependencies);
+          const change = requestedDependencies(input, required(ctx.references));
+          const preview = await this.queries_abyssPrivate.request(() =>
+            required(ctx.api.tasks.previewDependencies)(change, { signal: ctx.signal }),
+          );
+          ctx.signal.throwIfAborted();
+          ctx.session.stage({
+            kind: 'dependencies',
+            providerEpoch: ctx.api.info.providerEpoch,
+            preview,
+          });
+          this.acceptPreparation_abyssPrivate();
+          for (const node of dependencyTasks(preview))
+            ctx.evidence.acceptEntity('change', 'task', node);
+          return {
+            preparation: 'Dependency preview accepted. Not saved.',
+            added: preview.add.length,
+            removed: preview.remove.length,
+          };
+        }),
+    });
   }
   status(): Tool {
     return tool({
@@ -2055,6 +2169,10 @@ class CommandToolOwner {
     const issue = input.blockingIssue;
     if (!('evidence' in issue)) return required(input.message);
     const fact = this.ctx_abyssPrivate.evidence.question(issue.kind, issue.evidence);
+    if (issue.kind === 'unsupported' && fact.scope['catalog'] === 'tasks')
+      return commandMessage(
+        'This provider cannot edit task dependencies. Continue with another request?',
+      );
     const messages = {
       'not-found': 'No {entity} matches for “{query}” in the searched scope. Change the search?',
       ambiguous: 'Multiple {entity} matches for “{query}” in the searched scope. Which one?',

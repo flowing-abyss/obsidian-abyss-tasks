@@ -8,6 +8,8 @@ import type {
   ProjectFieldAssignmentV1,
   ProjectSchemaV1,
   TaskCreateTreeV1,
+  TaskDependenciesV1,
+  TaskDependencyPreviewV1,
   TaskPatchV1,
   TasksApiV1,
   TaskTreePageV1,
@@ -46,6 +48,11 @@ export type CommandFocusContinuations = ReadonlyMap<
   { target: string; revision: string } | null
 >;
 export type CommandChange =
+  | {
+      readonly kind: 'dependencies';
+      readonly providerEpoch: string;
+      readonly preview: TaskDependencyPreviewV1;
+    }
   | { readonly kind: 'task'; readonly plan: ContentPlanV1 }
   | { readonly kind: 'note'; readonly plan: NotePlanV1 }
   | {
@@ -163,6 +170,8 @@ export interface CommandRevealRequest {
   readonly revision: string;
 }
 export interface CommandSessionSnapshot {
+  /** Latest graph read per task for this turn only. Never restored as edit authority. */
+  readonly dependencyReads?: readonly TaskDependenciesV1[];
   readonly voiceMode?: 'manual' | 'continuous';
   readonly reveal?: CommandRevealRequest;
   readonly presentation?: { readonly proposalRevision: number; readonly changes: 'cumulative' };

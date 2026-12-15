@@ -598,7 +598,7 @@ export class CommandAgent implements CommandAgentPort {
       ...allowed.filter(
         (name) =>
           !this.options.session.readOnly() ||
-          ['find', 'inspect', 'read', 'research'].includes(name),
+          ['find', 'inspect', 'read', 'research', 'dependencies'].includes(name),
       ),
     ];
   }

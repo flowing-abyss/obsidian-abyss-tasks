@@ -65,6 +65,72 @@ discard the pages and restart.
 | `tasks.tags(input)`   | An optional `folder`, `path` or `prefix` to page through task tags.                                                           |
 | `tasks.tree(input)`   | A task `target`. Read its description and page through direct entries in source order. Expand incomplete children separately. |
 
+## Task dependencies
+
+Check for the optional `tasks.dependencies`, `tasks.previewDependencies` and
+`tasks.editDependencies` methods on the v1 client. Ordinary list, tree and search responses
+keep their existing shape. `authoredId` identifies an authored 🆔 marker. Use task targets and
+revisions for edits, including edits to subtasks.
+
+`tasks.dependencies({ target, expectedRevision? })` returns the task, an observation,
+`blockedBy` (prerequisites), `blocks` (downstream work) and `activeBlockedByCount`.
+A resolved relation contains the neighboring task and the state of the edge. An edge is
+active while both tasks are open or in progress. Completing one prerequisite satisfies that
+edge. Other prerequisites can still block the dependent. Missing and ambiguous IDs have no
+unique task. Check those entries even when the active count is zero. Reads require complete
+coverage and return an error above 500 direct connections. Follow neighboring targets to
+walk the graph and compare observations when combining reads.
+
+To insert Review between Draft and Publish, first read all three tasks. Submit the removal
+and both additions together. The example uses current `TaskDtoV1` values.
+
+```ts
+async function insertReview(
+  client: Abyss.TasksApiV1,
+  draft: Abyss.TaskDtoV1,
+  review: Abyss.TaskDtoV1,
+  publish: Abyss.TaskDtoV1,
+  requestId: string,
+  approve: (preview: Abyss.TaskDependencyPreviewV1) => Promise<boolean>,
+) {
+  const endpoint = (task: Abyss.TaskDtoV1) => ({
+    target: task.target,
+    expectedRevision: task.revision,
+  });
+  const edge = (from: Abyss.TaskDtoV1, to: Abyss.TaskDtoV1) => ({
+    blocker: endpoint(from),
+    dependent: endpoint(to),
+  });
+  const change = {
+    remove: [edge(draft, publish)],
+    add: [edge(draft, review), edge(review, publish)],
+  };
+  const { previewDependencies, editDependencies } = client.tasks;
+  if (!previewDependencies || !editDependencies) throw new Error('Dependencies unavailable');
+  const preview = await previewDependencies(change);
+  if (!preview.ok) throw new Error(preview.error.message);
+  if (!(await approve(preview.value))) return;
+  const request = {
+    ...change,
+    expectedGeneration: preview.value.generation,
+    requestId,
+    expiresAt: Date.now() + client.info.limits.maxRequestWindowMs,
+  };
+  return editDependencies(request);
+}
+```
+
+A batch contains 1–100 pairs across both arrays. Each edited task must end up with at most
+500 direct connections so clients can read the result. To reverse a link, remove the old pair
+and add its opposite. Self links, repeated pairs, existing additions, absent removals,
+unresolved endpoints and cycles in the final graph fail validation. Save new tasks before
+linking them. The plugin assigns IDs as needed and preserves unrelated Markdown.
+
+The status mutation retry rules also apply here. On a conflict, read the tasks and review
+the new preview. A receipt records effects without retaining task content. Read the graph
+again after saving. Changes across notes use the same recovery as Canvas. If the result is
+uncertain, reconcile the notes before submitting a fresh request.
+
 ## Preparing a task edit
 
 Check for the optional methods below on `client.tasks`.

@@ -463,3 +463,71 @@ it('keeps expected comment changes classified as requested when their text fails
   expect(failures).toContain('tree-postcondition');
   expect(failures).not.toContain('preservation:comments');
 });
+
+it.each(['dependency-insert', 'dependency-reverse'])(
+  'grades the reviewed graph and actual saved Markdown for %s',
+  async (id) => {
+    const candidate = expectDefined(selectCases(id)[0]);
+    const insert = id === 'dependency-insert';
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async ({ prompt }) => {
+        step++;
+        if (step === 1) return commandResponse('expand', { capabilities: ['dependencies'] });
+        if (step === 2)
+          return commandResponse('find', {
+            query: '',
+            path: insert ? 'projects/Launch.md' : 'a.md',
+          });
+        if (step === 5) return commandResponse('finish', { state: 'ready' });
+        if (step === 6)
+          return commandResponse('interpret', {
+            intent: 'confirm',
+            approval: expectDefined(candidate.turns[1]).text,
+          });
+        const [a, b, c] = latestJsonResult(prompt, 'find').items.map((item) => item.target);
+        if (step === 3) return commandResponse('dependencies', { target: insert ? c : b });
+        const edge = (blocker?: string, dependent?: string) => ({ blocker, dependent });
+        return commandResponse('change_dependencies', {
+          remove: [edge(a, insert ? c : b)],
+          add: insert ? [edge(b, c), edge(a, b)] : [edge(b, a)],
+        });
+      },
+    });
+    const report = await runScriptedCase(
+      candidate,
+      {
+        options: { provider: 'openrouter', model: 'synthetic', allowPaid: false, maxRequests: 1 },
+        budget: new RequestBudget(1),
+        key: 'synthetic',
+        fetch: async () => {
+          throw Error('No network');
+        },
+      },
+      async () => {},
+      model,
+    );
+    expect(
+      report.outcome,
+      JSON.stringify(report.turns.map((turn) => [turn.status, turn.failures, turn.after])),
+    ).toBe('passed');
+    expect(report.turns.map((t) => t.writeCount)).toEqual([0, 1]);
+    const preview = expectDefined(report.turns[0]);
+    const saved = expectDefined(report.turns[1]);
+    const plans = expectDefined(preview.dependencyPlans);
+    const wrong = plans.map(({ blocker, dependent, ...change }) => ({
+      ...change,
+      blocker: dependent,
+      dependent: blocker,
+    }));
+    expect(
+      evaluateTurn(expectDefined(candidate.turns[0]).expect, {
+        ...preview,
+        dependencyPlans: wrong,
+      }),
+    ).toContain('dependency-edges');
+    expect(
+      evaluateTurn(expectDefined(candidate.turns[1]).expect, { ...saved, after: candidate.files }),
+    ).toContain(`file:${insert ? 'projects/Launch.md' : 'a.md'}`);
+  },
+);

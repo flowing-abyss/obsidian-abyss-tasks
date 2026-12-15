@@ -8513,3 +8513,73 @@ it.each([false, true])(
     );
   },
 );
+
+it('shows both directions and source lines for a dependency reversal in the existing Save preview', async () => {
+  const h = await setup({ 'a.md': '- [ ] Draft 🆔 a\n- [ ] Publish 🆔 b ⛔ a\n' });
+  const surface = h.mount();
+  await flushMicrotasks();
+  const result = await h.api.tasks.list({ path: 'a.md' });
+  if (!result.ok) throw Error(result.error.message);
+  const [a, b] = result.value.items.map((item) => ({
+    target: item.target,
+    expectedRevision: item.revision,
+  }));
+  const reversal = await expectDefined(h.api.tasks.previewDependencies)({
+    remove: [{ blocker: expectDefined(a), dependent: expectDefined(b) }],
+    add: [{ blocker: expectDefined(b), dependent: expectDefined(a) }],
+  });
+  if (!reversal.ok) throw Error(reversal.error.message);
+  h.session.stage({
+    kind: 'dependencies',
+    providerEpoch: h.api.info.providerEpoch,
+    preview: reversal.value,
+  });
+  const content = expectDefined(surface.element.querySelector('.abyss-command-content'));
+  expect(content.textContent).toContain('Remove dependency');
+  expect(content.textContent).toContain('Draft (a.md:1) → Publish (a.md:2)');
+  expect(content.textContent).toContain('Add dependency');
+  expect(content.textContent).toContain('Publish (a.md:2) → Draft (a.md:1)');
+  expect(surface.element.querySelector('[aria-label="Save proposal"]')).not.toBeNull();
+});
+
+it('shows direct saved dependencies and unavailable IDs without enabling Save', async () => {
+  const h = await setup({
+    'a.md':
+      '- [ ] Draft 🆔 draft\n- [ ] Publish 🆔 pub ⛔ draft, missing\n- [ ] Translate ⛔ pub\n',
+  });
+  const surface = h.mount();
+  await flushMicrotasks();
+  const task = await h.api.tasks.resolve({ authoredId: 'pub' });
+  if (!task.ok || task.value.type !== 'found') throw Error('Missing fixture');
+  const result = await expectDefined(h.api.tasks.dependencies)({ target: task.value.task.target });
+  if (!result.ok) throw Error(result.error.message);
+  h.session.observeDependencies(result.value);
+  const content = expectDefined(surface.element.querySelector('.abyss-command-content'));
+  expect(content.textContent).toContain('Draft (a.md:1) → Publish (a.md:2)');
+  expect(content.textContent).toContain('Publish (a.md:2) → Translate (a.md:3)');
+  expect(content.textContent).toContain('missing');
+  expect(surface.element.querySelector('[aria-label="Save proposal"]')).toBeNull();
+});
+
+it('shows disjoint dependency answers together and replaces repeated observations', async () => {
+  const h = await setup({
+    'a.md':
+      '- [ ] Draft 🆔 draft\n- [ ] Publish 🆔 pub ⛔ draft\n- [ ] Proof 🆔 proof\n- [ ] Print 🆔 print ⛔ proof\n',
+  });
+  const surface = h.mount();
+  await flushMicrotasks();
+  for (const authoredId of ['pub', 'print', 'pub']) {
+    const task = await h.api.tasks.resolve({ authoredId });
+    if (!task.ok || task.value.type !== 'found') throw Error('Missing fixture');
+    const result = await expectDefined(h.api.tasks.dependencies)({
+      target: task.value.task.target,
+    });
+    if (!result.ok) throw Error(result.error.message);
+    h.session.observeDependencies(result.value);
+  }
+  const content = expectDefined(surface.element.querySelector('.abyss-command-content'));
+  expect(content.textContent).toContain('Draft (a.md:1) → Publish (a.md:2)');
+  expect(content.textContent).toContain('Proof (a.md:3) → Print (a.md:4)');
+  expect(content.querySelectorAll('.abyss-command-note')).toHaveLength(2);
+  expect(surface.element.querySelector('[aria-label="Save proposal"]')).toBeNull();
+});

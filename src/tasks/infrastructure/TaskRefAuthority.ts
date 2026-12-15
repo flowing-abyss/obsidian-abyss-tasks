@@ -51,6 +51,7 @@ export interface TaskRefBatchTransition {
 }
 
 export interface ExactSourceMutation {
+  readonly occurrences?: readonly TaskOccurrenceWitness[];
   readonly filePath: string;
   readonly before: string;
   readonly after: string;
@@ -422,6 +423,7 @@ export class TaskRefAuthority {
           candidateFingerprint: taskRefContentFingerprint(source.after),
           candidateLength: source.after.length,
           roots: source.roots,
+          ...(source.occurrences === undefined ? {} : { occurrences: source.occurrences }),
         },
         source.roots.map(({ previousRevision }) => previousRevision),
       ),

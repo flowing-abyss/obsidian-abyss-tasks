@@ -34,6 +34,24 @@ your client. The server runs only on desktop.
 
 The agent can look up your project statuses, properties and tags before making changes.
 
+## Task dependencies
+
+> In Atlas, insert Review between Draft and Publish. Keep the legal approval step.
+
+Use `find_tasks` to identify the saved tasks, then `get_dependencies` with 1–50 task
+`refs`. Each result lists direct prerequisites in `blockedBy`, downstream work in
+`blocks` and the number of active blockers. A response can contain up to 500 direct
+connections. Follow the returned refs to inspect more branches. Missing or ambiguous
+IDs require clarification.
+
+`update_dependencies` takes a fresh `key` and up to 100 directed pairs in `add` and
+`remove` combined. Each pair has `blocker` and `dependent` task refs. The dependent waits
+for the blocker. Submit all changes together, including both sides of a reversal.
+Use `dryRun: true` to see the titles, paths and lines. Pass the returned
+`expectedGeneration` with the reviewed change to reject an intervening update.
+After saving, find fresh task refs before further edits. A repeated key returns receipt
+counts. If the outcome is uncertain, check the notes before making another change.
+
 ## Sort the Inbox
 
 > Sort my Inbox by active project. Reuse my tags and leave anything unclear for me.

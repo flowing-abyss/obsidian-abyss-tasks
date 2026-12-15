@@ -96,6 +96,14 @@ function structuralConflict(structural: CommandChange, other: CommandChange): bo
 }
 function requireComposable(change: CommandChange, changes: readonly CommandChange[]): void {
   if (
+    changes.length > 0 &&
+    (change.kind === 'dependencies' || changes.some((c) => c.kind === 'dependencies'))
+  )
+    throw new CommandFailure(
+      'DEPENDENCY_CONFLICT',
+      commandMessage('Save or discard this preview before preparing a separate dependency change.'),
+    );
+  if (
     changes.some(
       (pending) => structuralConflict(change, pending) || structuralConflict(pending, change),
     )
@@ -170,6 +178,8 @@ function validOperationBudget(total: number, increment: number): boolean {
 }
 function changeKey(c: CommandChange): string {
   switch (c.kind) {
+    case 'dependencies':
+      return c.kind;
     case 'project-create':
       return c.id;
     case 'project-move':
