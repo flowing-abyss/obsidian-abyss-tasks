@@ -14,24 +14,51 @@ interface Context {
   readonly sort: ViewOptionsRow;
 }
 
-function visibilityRow(
-  context: Context,
-  field: 'showGrid' | 'showUnlinked',
-  label: string,
-  icon: string,
-): ViewOptionsRow {
+function gridRow(context: Context): ViewOptionsRow {
   return {
     kind: 'single',
-    label,
-    icon,
-    displayValue: () => (context.read()[field] ? 'Show' : 'Hidden'),
-    activeValue: () => String(context.read()[field]),
+    label: 'Grid',
+    icon: 'layout-grid',
+    displayValue: () => (context.read().showGrid ? 'Show' : 'Hidden'),
+    activeValue: () => String(context.read().showGrid),
     options: [
       { value: 'true', label: 'Show', isDefault: true },
       { value: 'false', label: 'Hidden' },
     ],
     onSelect: (value) => {
-      context.update({ [field]: value === 'true' });
+      context.update({ showGrid: value === 'true' });
+    },
+  };
+}
+
+function unlinkedRow(context: Context): ViewOptionsRow {
+  const mode = (): TaskCanvasSettings['unlinkedFilter'] | 'hidden' => {
+    const settings = context.read();
+    return settings.showUnlinked ? settings.unlinkedFilter : 'hidden';
+  };
+  const labels = { active: 'Active', all: 'All', hidden: 'Hidden' };
+  const rows = { 1: '1 row', 2: '2 rows' };
+  return {
+    kind: 'multi',
+    label: 'Unlinked tasks',
+    icon: 'unlink',
+    displayValue: () => `${labels[mode()]} · ${rows[context.read().unlinkedRows]}`,
+    presets: (['active', 'all', 'hidden'] as const).map((value) => ({
+      label: labels[value],
+      active: () => mode() === value,
+      onSelect: () => {
+        context.update(
+          value === 'hidden'
+            ? { showUnlinked: false }
+            : { showUnlinked: true, unlinkedFilter: value },
+        );
+      },
+    })),
+    preserveOrder: true,
+    selected: () => [String(context.read().unlinkedRows)],
+    options: Object.entries(rows).map(([value, label]) => ({ value, label })),
+    onToggle: (value) => {
+      context.update({ unlinkedRows: value === '2' ? 2 : 1 });
     },
   };
 }
@@ -42,7 +69,7 @@ export function taskCanvasOptionsRows(context: Context): ViewOptionsRow[] {
     taskStatusOptionsRow(context),
     taskDescriptionOptionsRow(context),
     taskMetadataOptionsRow(context),
-    visibilityRow(context, 'showGrid', 'Grid', 'layout-grid'),
-    visibilityRow(context, 'showUnlinked', 'Unlinked tasks', 'unlink'),
+    gridRow(context),
+    unlinkedRow(context),
   ];
 }

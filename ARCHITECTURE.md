@@ -246,8 +246,19 @@ The [list comparator](src/task-lists/TaskListSelector.ts) then applies only to e
 field sorts, separately in each column and the unlinked tray. The optional
 `canvas.branchOrder` flag lives beside `canvas.sortBy` in view state. Older builds
 can still read the sort field.
+
+The unlinked tray keeps its existing `canvas.showUnlinked` switch. Views without
+`canvas.unlinkedFilter` or `canvas.unlinkedRows` show active tasks (open and in progress)
+in one row. Older builds ignore these two preferences. The tray filter leaves the
+graph intact. [Local search](src/panels/task-collection/canvasSearch.ts) matches titles
+and Markdown in the projected graph and tray, including cards outside the viewport.
+Typing changes the highlights. Only explicit navigation moves the viewport.
+
 The [geometry index](src/panels/task-collection/canvasGeometry.ts) routes the links once
 per layout and supplies visible cells and connectors to the surface during camera motion.
+All rows share a fixed pitch for the current view settings. Editing a title leaves
+the grid and connectors in place. Titles scroll within the card after four visible
+lines on the graph or eight in the unlinked tray.
 Each arrow is red while both endpoints are open or in progress. Completing or cancelling
 either task turns that arrow green. A card can still be blocked by another prerequisite.
 The card and the focus command use the aggregate blocker count from the projection.

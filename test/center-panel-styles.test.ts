@@ -24,6 +24,36 @@ function atRuleBlock(header: string): string {
 }
 
 describe('CenterPanel task metadata styles', () => {
+  it('lets Canvas and unlinked titles wrap like the Kanban card', () => {
+    expect(css).not.toMatch(/\.abyss-canvas[^{}]*\.abyss-task-title-row\s*\{[^}]*line-clamp/u);
+    const title = declarationsFor('.abyss-canvas .abyss-task-title-row');
+    expect(title).toContain('overflow: auto');
+    expect(title).toContain('max-height: 4lh');
+    expect(declarationsFor('.abyss-canvas-rail .abyss-task-title-row')).toContain(
+      'max-height: 8lh',
+    );
+    expect(declarationsFor('.abyss-canvas-strip')).toContain('overflow: auto');
+  });
+
+  it('resizes the unlinked tray from its full upper edge without taking up header space', () => {
+    expect(declarationsFor('.abyss-canvas-tray')).toContain('position: relative');
+    const edge = declarationsFor('.abyss-canvas-resize');
+    expect(edge).toContain('position: absolute');
+    expect(edge).toMatch(/inset: -\d+px 0 auto/u);
+    expect(edge).toContain('cursor: ns-resize');
+    expect(edge).toContain('touch-action: none');
+  });
+
+  it('keeps the Canvas warning in the bottom right and reserves space for the triangle', () => {
+    const warning = declarationsFor('.abyss-canvas-warning');
+    expect(warning).toContain('bottom: 10px');
+    expect(warning).toContain('right: 10px');
+    expect(warning).not.toContain('left:');
+    expect(declarationsFor('.abyss-canvas-node.has-warning .abyss-task-card')).toContain(
+      'padding-right: 30px',
+    );
+  });
+
   it('paints keyboard focus on the focusable center without a mouse-focus outline', () => {
     const center = declarationsFor('.abyss-center');
     const focusVisible = declarationsFor('.abyss-center:focus-visible');

@@ -18,6 +18,7 @@ import {
 } from '../../task-lists/taskCanvasSettings';
 import { sameTaskNodeRef, type TaskDependencyProjection, type TaskNodeSnapshot } from '../../tasks';
 import { isRealmHTMLElement } from '../../ui/domRealm';
+import { writeTooltip } from '../../ui/guardedDomWrites';
 import type { CreationEditor } from '../../ui/inspectorCreation';
 import { indexedRows, type TaskListRows } from '../task-list/taskListRows';
 import type {
@@ -37,12 +38,16 @@ import {
   type WindowBounds,
 } from './canvasGeometry';
 import { CanvasLinkPreview } from './canvasLinkPreview';
-import { canvasKey, type CanvasGraph } from './canvasProjection';
+import { canvasKey, showInCanvasTray, type CanvasGraph } from './canvasProjection';
+import { CanvasSearch } from './canvasSearch';
 import { CanvasTouch } from './canvasTouch';
+import { trayDivider } from './canvasTray';
 import type { TaskCollectionSurface } from './TaskCollectionSurface';
 type NodeComparison = (left: TaskNodeSnapshot, right: TaskNodeSnapshot) => number;
 interface CanvasActions {
   registry: StatusRegistry;
+  search?: HTMLInputElement;
+  resizeTray?(rows: 1 | 2): void;
   camera?: {
     viewport: CanvasViewport | undefined;
     lastTask: string | undefined;
@@ -114,6 +119,7 @@ interface Gesture {
   preview?: HTMLElement;
   wire?: CanvasLinkPreview;
   finger?: PointerEvent;
+  scroll?: { region: HTMLElement; top: number };
   control?: boolean;
   dragged: boolean;
   bounds?: WindowBounds;
@@ -122,6 +128,19 @@ type DragSource = Pick<Gesture, 'key' | 'pin' | 'shift' | 'block'>;
 const DRAFT = 'canvas-new';
 const DETAIL_SCALE = 0.22;
 const px = (n: number): string => `${n}px`;
+function canScroll(region: HTMLElement, delta: number): boolean {
+  return delta < 0
+    ? region.scrollTop > 0
+    : region.scrollHeight > region.clientHeight + region.scrollTop + 1;
+}
+function scrollableText(
+  title: HTMLElement | null,
+  card: HTMLElement,
+  dy: number,
+): HTMLElement | undefined {
+  if (title !== null && canScroll(title, dy)) return title;
+  return canScroll(card, dy) ? card : undefined;
+}
 function iconButton(
   parent: HTMLElement,
   cls: string,
@@ -186,6 +205,9 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
   readonly #lines: SVGSVGElement;
   readonly #controls: HTMLElement;
   readonly #tray: HTMLElement;
+  readonly #search: CanvasSearch | undefined;
+  readonly #divider: HTMLElement;
+  #trayRows: 1 | 2 = 1;
   readonly #strip: HTMLElement;
   readonly #rail: HTMLElement;
   readonly #toggle: HTMLButtonElement;
@@ -218,7 +240,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
   #pendingViewport: CanvasViewport | undefined;
   #cameraTimer: number | undefined;
   #initial = true;
-  #height = 118;
+  #height = 148;
   #collapsed = false;
   #gesture: Gesture | undefined;
   #busy = false;
@@ -276,6 +298,45 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     this.#lines.setAttribute('class', 'abyss-canvas-lines');
     this.#plane.append(this.#lines);
     this.#controls = this.#plane.createDiv({ cls: 'abyss-canvas-inserts' });
+    this.#cameraButtons();
+    if (actions.search !== undefined)
+      this.#search = new CanvasSearch(actions.search, this.#stage, this.#abort.signal, (key) => {
+        this.revealSearchResult(key);
+        this.#highlightMatches();
+      });
+    this.#tray = host.createDiv({
+      cls: 'abyss-canvas-tray',
+      attr: { 'data-ignore-swipe': 'true' },
+    });
+    this.#divider = trayDivider(
+      this.#tray,
+      () => this.#trayRows,
+      (rows) => {
+        this.#resizeTray(rows);
+      },
+      (rows) => {
+        this.actions.resizeTray?.(rows);
+      },
+    );
+    const bar = this.#tray.createDiv({ cls: 'abyss-canvas-bar' });
+    this.#toggle = iconButton(bar, '', 'chevron-down', 'Unlinked tasks');
+    // Obsidian turns an aria-label on the edge into a tooltip over the tray controls.
+    this.#toggle.id = `abyss-canvas-tray-${owner.crypto.randomUUID()}`;
+    this.#divider.setAttribute('aria-labelledby', this.#toggle.id);
+    this.#toggle.onclick = () => {
+      this.#setCollapsed(!this.#collapsed);
+    };
+    this.#strip = this.#tray.createDiv({ cls: 'abyss-canvas-strip' });
+    this.#rail = this.#strip.createDiv({ cls: 'abyss-canvas-rail' });
+    this.#listen();
+    if (typeof owner.ResizeObserver === 'function') {
+      this.#observer = new owner.ResizeObserver(() => {
+        this.#queue();
+      });
+      this.#observer.observe(this.#stage);
+    }
+  }
+  #cameraButtons(): void {
     const camera = this.#stage.createDiv({ cls: 'abyss-canvas-camera' });
     for (const [name, icon, label] of [
       ['zoom', 'plus', 'Zoom in'],
@@ -289,28 +350,6 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       b.onclick = () => {
         this.#navigate(name);
       };
-    }
-    this.#tray = host.createDiv({
-      cls: 'abyss-canvas-tray',
-      attr: { 'data-ignore-swipe': 'true' },
-    });
-    const bar = this.#tray.createDiv({ cls: 'abyss-canvas-bar' });
-    this.#toggle = iconButton(bar, '', 'chevron-down', 'Unlinked tasks');
-    this.#toggle.onclick = () => {
-      this.#setCollapsed(!this.#collapsed);
-    };
-    iconButton(bar, '', 'plus', 'Add task').onclick = () => {
-      this.#setCollapsed(false);
-      this.#newTask({ kind: 'shelf' });
-    };
-    this.#strip = this.#tray.createDiv({ cls: 'abyss-canvas-strip' });
-    this.#rail = this.#strip.createDiv({ cls: 'abyss-canvas-rail' });
-    this.#listen();
-    if (typeof owner.ResizeObserver === 'function') {
-      this.#observer = new owner.ResizeObserver(() => {
-        this.#queue();
-      });
-      this.#observer.observe(this.#stage);
     }
   }
   get rows(): TaskListRows<T> {
@@ -394,17 +433,18 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     this.#compare = compare;
     this.#graph = graph;
     this.#settings = settings;
+    this.#trayRows = settings.unlinkedRows;
   }
   selectable<U>(rows: TaskListRows<U>): TaskListRows<U> {
     const graph = this.#pendingModel?.graph ?? this.#graph;
     const folded = new Set([...graph.children.values()].flat());
     const related = new Set(graph.edges.flat());
-    const tray = (this.#pendingModel?.settings ?? this.#settings).showUnlinked && !this.#collapsed;
+    const settings = this.#pendingModel?.settings ?? this.#settings;
     return indexedRows(
       Array.from(rows.slice(0, rows.rowCount)).filter(
         (row) =>
           !folded.has(row.key) &&
-          (tray ||
+          ((!this.#collapsed && showInCanvasTray(settings, graph.nodes.get(row.key))) ||
             related.has(row.key) ||
             this.#isolated.has(row.key) ||
             graph.reveal === row.key ||
@@ -436,7 +476,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     for (const key of this.#isolated)
       if (!nodes.has(key) || linked.has(key)) this.#isolated.delete(key);
   }
-  #rebuild(arrange = false): void {
+  #splitCards(): string[] {
     const { edges, nodes, issues, children } = this.#graph;
     const linked = new Set(edges.flat()),
       kids = new Set([...children.values()].flat());
@@ -452,16 +492,21 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
         this.#graph.reveal === key
       )
         keys.push(key);
-      else this.#unlinked.push(key);
+      else if (showInCanvasTray(this.#settings, nodes.get(key))) this.#unlinked.push(key);
     }
-    this.#layout(keys, arrange);
+    return keys;
+  }
+  #rebuild(arrange = false): void {
+    this.#layout(this.#splitCards(), arrange);
+    this.#search?.update(this.#graph.nodes, this.#slots.keys(), this.#unlinked);
     const host = this.options.host;
     host.toggleClass('abyss-canvas-quiet', !this.#settings.showMetadata);
     host.toggleClass('abyss-canvas-grid', this.#settings.showGrid);
     host.dataset['descriptionLines'] = String(this.#settings.descriptionLines);
-    // A description takes the second metadata line on a Canvas card.
+    // A single pitch across the graph keeps title edits out of the layout.
+    // Budget four title lines and the same description/metadata rows on every card.
     this.#height =
-      (this.#settings.showMetadata ? 108 : 88) +
+      (this.#settings.showMetadata ? 148 : 128) +
       { 0: 0, 1: 0, 2: 18, full: 42 }[this.#settings.descriptionLines];
     this.#syncTray();
     this.#painted = '';
@@ -521,15 +566,32 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     }
   }
   #syncTray(): void {
-    this.#tray.hidden = !this.#settings.showUnlinked || this.#unlinked.length === 0;
+    this.#tray.hidden = this.#unlinked.length === 0;
+    this.#divider.hidden = this.#collapsed || this.#unlinked.length < 2;
+    this.#divider.setAttribute('aria-valuenow', String(this.#trayRows));
+    this.#divider.setAttribute('aria-valuetext', this.#trayRows === 1 ? '1 row' : '2 rows');
     this.#strip.hidden = this.#collapsed;
     this.#toggle.empty();
     setIcon(this.#toggle, this.#collapsed ? 'chevron-right' : 'chevron-down');
     this.#toggle.createSpan({ text: `Unlinked tasks · ${String(this.#unlinked.length)}` });
     this.#toggle.setAttribute('aria-expanded', String(!this.#collapsed));
     this.#rail.setCssProps({
-      width: px(this.#unlinked.length * (WIDTH + 8)),
+      width: px(Math.ceil(this.#unlinked.length / this.#trayRows) * (WIDTH + 8)),
     });
+  }
+  #resizeTray(rows: 1 | 2): void {
+    if (this.#trayRows === rows || this.#disposed) return;
+    const first = Math.floor(this.#strip.scrollLeft / (WIDTH + 8)) * this.#trayRows;
+    this.#trayRows = rows;
+    this.#syncTray();
+    for (const [key, entry] of this.#mounted)
+      if (entry.tray) this.#positionTray(entry.box, this.#unlinked.indexOf(key));
+    this.#strip.scrollLeft = Math.floor(first / rows) * (WIDTH + 8);
+    this.#paint();
+  }
+  #positionTray(box: HTMLElement, index: number): void {
+    box.setCssProps({ 'grid-row': String((index % this.#trayRows) + 1) });
+    place(box, Math.floor(index / this.#trayRows) * (WIDTH + 8), 0);
   }
   get #step(): number {
     return this.#height + GAP;
@@ -630,7 +692,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       const i = this.#unlinked.indexOf(key);
       if (i < 0) return;
       this.#setCollapsed(false);
-      this.#strip.scrollLeft = i * (WIDTH + 8);
+      this.#strip.scrollLeft = Math.floor(i / this.#trayRows) * (WIDTH + 8);
     }
     this.#paint();
     return this.element(key);
@@ -700,9 +762,27 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       svgPath(this.#lines, d.join(' '), `abyss-canvas-overview ${style}`);
   }
   #miniStyle(key: string): string {
+    if (this.#search?.matches(key) === true) return 'is-match';
     if (this.#isolated.has(key)) return 'is-orphan';
     if (taskFinished(this.#graph.nodes.get(key))) return 'is-done';
     return this.#graph.blocked.has(key) ? 'is-blocked' : '';
+  }
+  #highlightMatches(): void {
+    const search = this.#search;
+    if (search === undefined) return;
+    for (const [key, entry] of this.#mounted) search.highlight(entry.box, key);
+  }
+  search(query: string): void {
+    const search = this.#search;
+    if (search === undefined) return;
+    if (search.input.value !== query) search.input.value = query;
+    search.update(this.#graph.nodes, this.#slots.keys(), this.#unlinked);
+    this.#highlightMatches();
+    if (this.#painted === 'overview') {
+      for (const path of this.#lines.querySelectorAll('.abyss-canvas-overview')) path.remove();
+      this.#overviewCards();
+      this.#paint();
+    }
   }
   #paint(update = false): void {
     if (this.#disposed || this.#suspended || this.#busy) return;
@@ -815,8 +895,8 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     const step = WIDTH + 8,
       start = Math.max(0, Math.floor(this.#strip.scrollLeft / step) - 1);
     for (const key of this.#unlinked.slice(
-      start,
-      start + Math.ceil(Math.max(this.#strip.clientWidth, w) / step) + 3,
+      start * this.#trayRows,
+      (start + Math.ceil(Math.max(this.#strip.clientWidth, w) / step) + 3) * this.#trayRows,
     ))
       visible.add(key);
   }
@@ -855,33 +935,36 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     const { box } = entry;
     box.toggleClass('is-focused', key === this.#focused);
     if (!created && !update) return;
+    this.#search?.highlight(box, key);
     if (tray !== entry.tray) {
       parent.append(box);
       entry.tray = tray;
     }
-    this.#decorate(box, key, slot);
+    this.#decorate(entry, key, slot);
   }
-  #decorate(box: HTMLElement, key: string, slot: CanvasSlot | undefined): void {
+  #decorate({ box, mount }: Mounted<T>, key: string, slot: CanvasSlot | undefined): void {
+    mount.element.setCssProps({
+      'max-height': slot === undefined ? '' : px(this.#height),
+    });
     const orphan = this.#isolated.has(key);
+    const hasWarning = orphan || this.#graph.issues.has(key);
     box.toggleClass('is-orphan', orphan);
+    box.toggleClass('has-warning', hasWarning);
     box.toggleClass(
       'has-description',
       this.#settings.descriptionLines !== 0 &&
         Boolean(this.#graph.nodes.get(key)?.node.description),
     );
     box.setCssProps({ width: px(WIDTH) });
-    place(
-      box,
-      slot !== undefined ? slot.col * STEP : this.#unlinked.indexOf(key) * (WIDTH + 8),
-      slot !== undefined ? slot.row * this.#step + this.#height / 2 : 0,
-    );
-    box.querySelector('.abyss-canvas-extra')?.remove();
-    const extra = box.createDiv({ cls: 'abyss-canvas-extra' });
-    if (slot === undefined) {
-      this.#pinsForCard(extra);
-      return;
+    if (slot === undefined) this.#positionTray(box, this.#unlinked.indexOf(key));
+    else {
+      box.setCssProps({ 'grid-row': '' });
+      place(box, slot.col * STEP, slot.row * this.#step + this.#height / 2);
     }
-    if (orphan || this.#graph.issues.has(key)) {
+    box.querySelector('.abyss-canvas-extra')?.remove();
+    if (slot === undefined) return;
+    const extra = box.createDiv({ cls: 'abyss-canvas-extra' });
+    if (hasWarning) {
       const warning = extra.createSpan({
         cls: 'abyss-canvas-warning',
         attr: {
@@ -1004,12 +1087,33 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
   #scrollCard(e: WheelEvent): boolean {
     if (e.ctrlKey || e.metaKey || !isRealmHTMLElement(e.target)) return false;
     const region = e.target.closest<HTMLElement>('.abyss-task-desc, .abyss-task-meta-right');
-    if (region === null || region.scrollHeight <= region.clientHeight) return false;
-    return region.hasClass('abyss-task-meta-right') || this.#settings.descriptionLines === 'full';
+    if (
+      region !== null &&
+      region.scrollHeight > region.clientHeight &&
+      (region.hasClass('abyss-task-meta-right') || this.#settings.descriptionLines === 'full')
+    )
+      return true;
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return false;
+    const card = e.target.closest<HTMLElement>('.abyss-task-card');
+    return (
+      card !== null &&
+      scrollableText(e.target.closest('.abyss-task-title-row'), card, e.deltaY) !== undefined
+    );
   }
   #listen(): void {
     const { signal } = this.#abort,
       host = this.options.host;
+    host.addEventListener(
+      'pointerover',
+      (e) => {
+        if (e.pointerType === 'touch' || e.buttons !== 0 || !isRealmHTMLElement(e.target)) return;
+        const title = e.target.closest<HTMLElement>('.abyss-task-title');
+        const row = title?.closest<HTMLElement>('.abyss-task-title-row');
+        if (title === null || row == null) return;
+        writeTooltip(title, row.scrollHeight > row.clientHeight + 1 ? title.textContent : '');
+      },
+      { signal },
+    );
     this.#strip.addEventListener(
       'scroll',
       () => {
@@ -1310,8 +1414,19 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       return false;
     }
     this.#touch.claim();
-    if (d.pin === undefined) delete d.key;
+    if (d.pin === undefined) {
+      this.#startScroll(d, d.finger);
+      delete d.key;
+    }
     return true;
+  }
+  #startScroll(d: Gesture, e: PointerEvent): void {
+    const dy = d.y - e.clientY;
+    if (d.key === undefined || Math.abs(dy) <= Math.abs(d.x - e.clientX)) return;
+    const card = this.#mounted.get(d.key)?.mount.element;
+    if (card === undefined) return;
+    const region = scrollableText(card.querySelector('.abyss-task-title-row'), card, dy);
+    if (region !== undefined) d.scroll = { region, top: region.scrollTop };
   }
   #advance(e: PointerEvent, d: Gesture): boolean {
     if (d.finger !== undefined) d.finger = e;
@@ -1334,6 +1449,10 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     const dx = e.clientX - d.x,
       dy = e.clientY - d.y;
     e.preventDefault();
+    if (d.scroll !== undefined) {
+      d.scroll.region.scrollTop = d.scroll.top - dy / d.camera.scale;
+      return;
+    }
     if (d.key === undefined) {
       this.#camera = { ...d.camera, x: d.camera.x + dx, y: d.camera.y + dy };
       this.#queue();
@@ -1416,7 +1535,11 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       return d.pin !== undefined
         ? this.#overStage(d, e, el)
         : this.#mark(d, this.#tray, { site: { kind: 'shelf' } });
-    if (!this.#stage.contains(el) || el.closest('.abyss-canvas-camera') !== null) return;
+    if (
+      !this.#stage.contains(el) ||
+      el.closest('.abyss-canvas-camera,.abyss-canvas-matches') !== null
+    )
+      return;
     if (this.#camera.scale < DETAIL_SCALE) return;
     return this.#overStage(d, e, el);
   }
@@ -1540,8 +1663,8 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     }, 0);
     if (d.key !== undefined && d.target !== undefined) this.#perform(d.key, d.target, d.shift);
   }
-  #mountDraft(shelf: boolean): HTMLElement {
-    const card = (shelf ? this.#rail : this.#plane).createDiv({ cls: 'abyss-canvas-draft' });
+  #mountDraft(): HTMLElement {
+    const card = this.#plane.createDiv({ cls: 'abyss-canvas-draft' });
     this.options.host.addClass('is-creating');
     card.setCssProps({ width: px(WIDTH) });
     return card;
@@ -1574,7 +1697,6 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       oldSlots = this.#slots;
     const next = canvasMove(before.edges, DRAFT, site, false);
     if (next === null) return;
-    const shelf = site.kind === 'shelf';
     const row = this.#targetRow(site, 0);
     const slots = canvasLayout([...oldSlots.keys(), DRAFT], next, oldSlots, {
       preferred: new Map([[DRAFT, row]]),
@@ -1582,19 +1704,17 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     });
     const p = slots.get(DRAFT);
     if (p === undefined) return;
-    const card = this.#mountDraft(shelf);
+    const card = this.#mountDraft();
     const links = draftRelations(DRAFT, next, before.nodes);
     const label = draftCard(card, this.actions.registry, links);
-    if (shelf) {
-      this.#strip.scrollLeft = 0;
-      this.#paint();
-    } else {
-      this.#graph = draftGraph(before, next, links);
-      this.#slots = slots;
-      place(card, p.col * STEP, p.row * this.#step + this.#height / 2);
-      this.#painted = '';
-      this.#paint(true);
-    }
+    this.#graph = draftGraph(before, next, links);
+    this.#slots = slots;
+    card
+      .querySelector<HTMLElement>('.abyss-task-card')
+      ?.setCssProps({ 'max-height': px(this.#height) });
+    place(card, p.col * STEP, p.row * this.#step + this.#height / 2);
+    this.#painted = '';
+    this.#paint(true);
     const enter = (inspector?: CanvasEditor): void => {
       this.#editDraft({ card, label, inspector, site, row, before, oldSlots });
     };
@@ -1658,7 +1778,6 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     );
   }
   #titleEditor(card: HTMLElement): HTMLElement {
-    if (this.#tray.contains(card)) return card;
     const rect = card.getBoundingClientRect(),
       stage = this.#stage.getBoundingClientRect();
     if (stage.width === 0 || this.#fitsEditor(rect, stage)) return card;

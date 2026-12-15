@@ -8,12 +8,12 @@
     "to": ":is(.abyss-tg-block, .abyss-tg-block-continuation, .abyss-tg-body, .abyss-tg-deadline-marker, .abyss-mg-plain, .abyss-mg-block-dot, .abyss-mg-span-segment, .abyss-mg-deadline-marker).abyss-calendar-item"
   },
   {
-    "from": ".abyss-tg-body .abyss-status-marker svg,\n.abyss-tg-deadline-marker .abyss-status-marker svg,\n.abyss-mg-block-dot .abyss-status-marker svg,\n.abyss-mg-span-segment .abyss-status-marker svg,\n.abyss-mg-plain .abyss-status-marker svg,\n.abyss-mg-deadline-marker .abyss-status-marker svg",
-    "to": ":is(.abyss-tg-body, .abyss-tg-deadline-marker, .abyss-mg-block-dot, .abyss-mg-span-segment, .abyss-mg-plain, .abyss-mg-deadline-marker) .abyss-status-marker svg"
+    "from": ".abyss-tg-block-head .abyss-status-marker svg,\n.abyss-tg-body .abyss-status-marker svg,\n.abyss-tg-deadline-marker .abyss-status-marker svg,\n.abyss-mg-block-dot .abyss-status-marker svg,\n.abyss-mg-span-segment .abyss-status-marker svg,\n.abyss-mg-plain .abyss-status-marker svg,\n.abyss-mg-deadline-marker .abyss-status-marker svg",
+    "to": ":is(.abyss-tg-block-head, .abyss-tg-body, .abyss-tg-deadline-marker, .abyss-mg-block-dot, .abyss-mg-span-segment, .abyss-mg-plain, .abyss-mg-deadline-marker) .abyss-status-marker svg"
   },
   {
-    "from": ".abyss-tg-body .abyss-status-marker,\n.abyss-tg-deadline-marker .abyss-status-marker,\n.abyss-mg-block-dot .abyss-status-marker,\n.abyss-mg-span-segment .abyss-status-marker,\n.abyss-mg-plain .abyss-status-marker,\n.abyss-mg-deadline-marker .abyss-status-marker",
-    "to": ":is(.abyss-tg-body, .abyss-tg-deadline-marker, .abyss-mg-block-dot, .abyss-mg-span-segment, .abyss-mg-plain, .abyss-mg-deadline-marker) .abyss-status-marker"
+    "from": ".abyss-tg-block-head .abyss-status-marker,\n.abyss-tg-body .abyss-status-marker,\n.abyss-tg-deadline-marker .abyss-status-marker,\n.abyss-mg-block-dot .abyss-status-marker,\n.abyss-mg-span-segment .abyss-status-marker,\n.abyss-mg-plain .abyss-status-marker,\n.abyss-mg-deadline-marker .abyss-status-marker",
+    "to": ":is(.abyss-tg-block-head, .abyss-tg-body, .abyss-tg-deadline-marker, .abyss-mg-block-dot, .abyss-mg-span-segment, .abyss-mg-plain, .abyss-mg-deadline-marker) .abyss-status-marker"
   },
   {
     "from": ".abyss-dep-row:hover .abyss-dep-remove,\n.abyss-dep-row:focus-within .abyss-dep-remove,\n.abyss-dep-row.is-unavailable .abyss-dep-remove",

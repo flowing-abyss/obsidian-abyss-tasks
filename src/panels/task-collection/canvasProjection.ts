@@ -1,6 +1,7 @@
 import type { TaskStatusDef } from '../../settings/types';
 import type { CanvasEdge } from '../../task-lists/taskCanvasModel';
 import type { TaskCanvasSettings } from '../../task-lists/taskCanvasSettings';
+import { isActiveTaskNode } from '../../task-lists/taskNodeMembership';
 import {
   sameTaskNodeRef,
   taskNodeRootRef,
@@ -24,6 +25,17 @@ export interface CanvasGraph {
 
 export function canvasKey(task: TaskNodeSnapshot): string {
   return `${task.root.ref.filePath}:${taskNodeSourceLine(task.target)}`;
+}
+
+export function showInCanvasTray(
+  settings: TaskCanvasSettings,
+  task: TaskNodeSnapshot | undefined,
+): boolean {
+  return (
+    settings.showUnlinked &&
+    task !== undefined &&
+    (settings.unlinkedFilter === 'all' || isActiveTaskNode(task.node))
+  );
 }
 
 /** Search and creation can refer to an exact task excluded by the current list. */
@@ -179,7 +191,7 @@ export function projectCanvas(
   if (scope.reveal !== undefined) {
     const key = canvasKey(scope.reveal);
     graph.nodes.set(key, scope.reveal);
-    if (!settings.showUnlinked) graph.reveal = key;
+    if (!showInCanvasTray(settings, scope.reveal)) graph.reveal = key;
   }
   collectLinks(graph, queries);
   graph.foldChildren(scope.reveal);

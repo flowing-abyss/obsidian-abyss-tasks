@@ -572,13 +572,19 @@ export function selectTaskNodes(input: NodeInput): readonly TaskNodeSnapshot[] {
   const select = input.viewState.view === 'canvas' ? filterTaskValues : selectTaskValues;
   return select({
     ...values,
-    tasks: values.tasks.filter(
-      (value) =>
-        query.length === 0 ||
-        value.title.toLowerCase().includes(query) ||
-        taskNodeSourceText(value.projection).toLowerCase().includes(query),
-    ),
+    tasks:
+      query === ''
+        ? values.tasks
+        : values.tasks.filter((value) => matchesTaskNodeText(value.projection, query)),
   }).map((value) => value.projection);
+}
+
+/** Both local list filters and in-place Canvas search use the task's own Markdown line. */
+export function matchesTaskNodeText(task: TaskNodeSnapshot, lowerQuery: string): boolean {
+  return (
+    task.node.title.toLowerCase().includes(lowerQuery) ||
+    taskNodeSourceText(task).toLowerCase().includes(lowerQuery)
+  );
 }
 
 function taskNodeSourceText(task: TaskNodeSnapshot): string {

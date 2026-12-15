@@ -30,6 +30,7 @@ function harness(
   prepareTaskPanelViewport(host);
   const inspector = panel?.el ?? document.body.createDiv();
   const clear = vi.fn();
+  const resizeTray = vi.fn();
   const save = vi.fn<(position: CanvasViewport) => void>();
   const select = vi.fn(),
     resolve = vi.fn(),
@@ -63,6 +64,8 @@ function harness(
       resolve,
       undo,
       clear,
+      search: document.createElement('input'),
+      resizeTray,
       camera: {
         viewport: camera?.viewport,
         save,
@@ -135,8 +138,12 @@ function harness(
       },
     });
   graph();
-  const render = (model: CanvasGraph, dir: 'asc' | 'desc' = 'asc') => {
-    const settings = defaultTaskCanvasSettings();
+  const render = (
+    model: CanvasGraph,
+    dir: 'asc' | 'desc' = 'asc',
+    patch: Partial<ReturnType<typeof defaultTaskCanvasSettings>> = {},
+  ) => {
+    const settings = { ...defaultTaskCanvasSettings(), ...patch };
     settings.sortBy = { field: 'priority', dir };
     const compare = taskNodeSortComparison({
       tasks: [...model.nodes.values()],
@@ -174,6 +181,7 @@ function harness(
     undo,
     inspector,
     render,
+    resizeTray,
     clear,
     save,
   };
@@ -298,6 +306,31 @@ function touchCanvas() {
   };
 }
 describe('Canvas touch gestures', () => {
+  it('reads an oversized card with a swipe or wheel without moving the graph or disabling zoom', () => {
+    const { card, plane, commit } = touchCanvas();
+    const source = card('1').createDiv({ cls: 'abyss-task-title-row' });
+    const camera = plane.style.transform;
+    Object.defineProperties(source, { clientHeight: { value: 228 }, scrollHeight: { value: 400 } });
+    touch(source, 'pointerdown', 210, 230);
+    touch(source, 'pointermove', 212, 150);
+    touch(source, 'pointerup', 212, 150);
+    vi.advanceTimersByTime(450);
+    expect(source.scrollTop).toBe(80);
+    expect(plane.style.transform).toBe(camera);
+    expect(commit).not.toHaveBeenCalled();
+    const wheel = (ctrlKey: boolean) =>
+      source.dispatchEvent(
+        new WheelEvent('wheel', {
+          bubbles: true,
+          cancelable: true,
+          deltaY: 35,
+          ctrlKey,
+        }),
+      );
+    expect(wheel(false)).toBe(true);
+    expect(wheel(true)).toBe(false);
+  });
+
   it('cancels a held drag if a second finger lands outside the graph', () => {
     const { card, get, over, host, commit } = touchCanvas();
     const source = card('3');
@@ -323,7 +356,7 @@ describe('Canvas touch gestures', () => {
     };
     const initial = plane.style.transform;
     rotate(320, 164);
-    expect(plane.style.transform).toBe('translate(-265px, 28px) scale(1)');
+    expect(plane.style.transform).toBe('translate(-265px, 8px) scale(1)');
     rotate(360, 500);
     expect(plane.style.transform).toBe(initial);
     expect(save).not.toHaveBeenCalled();
@@ -344,7 +377,7 @@ describe('Canvas touch gestures', () => {
     touch(source, 'pointerdown', 250, 150);
     touch(source, 'pointermove', 200, 210);
     vi.advanceTimersByTime(600);
-    expect(plane.style.transform).toBe('translate(-25px, 256px) scale(1)');
+    expect(plane.style.transform).toBe('translate(-25px, 236px) scale(1)');
     expect(host.querySelector('.abyss-canvas-ghost')).toBeNull();
     touch(source, 'pointerup', 200, 210);
     vi.advanceTimersByTime(20);
@@ -424,7 +457,7 @@ describe('Canvas touch gestures', () => {
     finger(stage, 'pointerdown', { x: 300, y: 200 }, 2);
     finger(stage, 'pointermove', { x: 400, y: 200 }, 2);
     vi.advanceTimersByTime(40);
-    expect(plane.style.transform).toBe('translate(-150px, 192px) scale(2)');
+    expect(plane.style.transform).toBe('translate(-150px, 152px) scale(2)');
     expect(host.querySelector('.abyss-canvas-ghost')).toBeNull();
     finger(stage, 'pointerup', { x: 400, y: 200 }, 2);
     touch(source, 'pointerup', 200, 200);
@@ -497,9 +530,76 @@ function branching(priority: 'A' | 'E' = 'E', done = 'a'): CanvasGraph {
   };
 }
 describe('Canvas native surface', () => {
+  it('shows the complete title on hover only when the text overflows, including the tray', () => {
+    const { get } = sizedCanvas();
+    for (const key of ['1', '3']) {
+      const row = get(`[data-key="${key}"] .abyss-task-card`).createDiv({
+        cls: 'abyss-task-title-row',
+      });
+      const title = row.createSpan({
+        cls: 'abyss-task-title',
+        text: 'Полный текст длинной задачи',
+      });
+      const hover = () =>
+        title.dispatchEvent(
+          new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }),
+        );
+      Object.defineProperties(row, {
+        clientHeight: { value: 78 },
+        scrollHeight: { configurable: true, value: 152 },
+      });
+      hover();
+      expect(title.getAttribute('aria-label')).toBe(title.textContent);
+      Object.defineProperty(row, 'scrollHeight', { value: 78 });
+      hover();
+      expect(title.getAttribute('aria-label')).toBeFalsy();
+    }
+  });
+
+  it('keeps the grid, connectors, controls and camera fixed when a task grows to many lines', () => {
+    const { get, render, plane, host } = sizedCanvas();
+    const model = branching();
+    render(model);
+    const geometry = () => ({
+      cards: [...host.querySelectorAll<HTMLElement>('.abyss-canvas-node')].map((n) => [
+        n.dataset['key'],
+        n.style.left,
+        n.style.top,
+      ]),
+      buttons: [...host.querySelectorAll<HTMLElement>('.abyss-canvas-add')].map((n) => [
+        n.style.left,
+        n.style.top,
+      ]),
+      links: [...host.querySelectorAll('.abyss-canvas-hit')].map((path) => path.getAttribute('d')),
+      grid: get('.abyss-canvas-stage').style.backgroundSize,
+      camera: plane.style.transform,
+    });
+    const before = geometry();
+    const nodes = new Map(model.nodes);
+    nodes.set(
+      'b',
+      rootTaskNodeSnapshot(
+        task({
+          source: { line: 1 },
+          priority: 'C',
+          title: 'Согласовать порядок запуска и сроки выполнения работ '.repeat(7),
+        }),
+      ),
+    );
+    render({ ...model, nodes });
+    expect(geometry()).toEqual(before);
+    const rows = ['b', 'c', 'd']
+      .map((key) => parseFloat(get(`[data-key="${key}"]`).style.top))
+      .sort((a, b) => a - b);
+    expect(expectDefined(rows[1]) - expectDefined(rows[0])).toBe(180);
+    expect(expectDefined(rows[2]) - expectDefined(rows[1])).toBe(180);
+    render(model);
+    expect(geometry()).toEqual(before);
+  });
+
   it('centers the last opened task once and restores the graph center across pane widths', () => {
     const first = sizedCanvas();
-    expect(first.plane.style.transform).toBe('translate(25px, 196px) scale(1)');
+    expect(first.plane.style.transform).toBe('translate(25px, 176px) scale(1)');
     first.stage.dispatchEvent(new WheelEvent('wheel', { deltaX: 35, deltaY: 20 }));
     first.get('[data-camera=zoom]').click();
     const moved = first.plane.style.transform;
@@ -509,14 +609,14 @@ describe('Canvas native surface', () => {
     expect(first.save).toHaveBeenCalledOnce();
     const saved = expectDefined(first.save.mock.calls[0]?.[0]);
     expect(saved).toMatchObject({ centerX: 460, scale: 1.2 });
-    expect(saved.centerY).toBeCloseTo(74, 8);
+    expect(saved.centerY).toBeCloseTo(94, 8);
     const next = sizedCanvas(saved, 640);
-    expect(next.plane.style.transform).toBe('translate(-232px, 161.2px) scale(1.2)');
+    expect(next.plane.style.transform).toBe('translate(-232px, 137.2px) scale(1.2)');
     expect(next.save).not.toHaveBeenCalled();
   });
   it('does not strand the camera on a removed part of a graph', () => {
     const { plane } = sizedCanvas({ centerX: 9000, centerY: 10000, scale: 1 });
-    expect(plane.style.transform).toBe('translate(25px, 196px) scale(1)');
+    expect(plane.style.transform).toBe('translate(25px, 176px) scale(1)');
   });
   it.each(['out', 'in'] as const)(
     'drags a live arrow from the %s port without dragging the card',
@@ -738,7 +838,7 @@ describe('Canvas native surface', () => {
     render(branching());
     const plus = [...host.querySelectorAll<HTMLElement>('.abyss-canvas-edge-add')];
     const y = (index: number) => parseFloat(expectDefined(plus[index]).style.top);
-    expect(Math.abs(y(2) - y(0) - 140)).toBeGreaterThan(26);
+    expect(Math.abs(y(2) - y(0) - 180)).toBeGreaterThan(26);
   });
   it('routes opposing dependencies in separate lanes after priority sorting', () => {
     const { host, render } = harness();
@@ -862,7 +962,67 @@ describe('Canvas native surface', () => {
     expect(host.querySelectorAll('.abyss-canvas-lines .is-ready')).toHaveLength(3);
     expect(host.querySelectorAll('.abyss-canvas-lines .is-blocked')).toHaveLength(3);
   });
-  it('creates a card inside the unlinked strip even if it was collapsed', () => {
+  it('filters only unlinked cards, using active statuses for both the tray and selection', () => {
+    const { surface, host, render, get } = harness();
+    const model = branching('A', 'ab');
+    const nodes = new Map(model.nodes);
+    nodes.set('d', rootTaskNodeSnapshot(task({ title: 'd', status: 'cancelled' })));
+    nodes.set('e', rootTaskNodeSnapshot(task({ title: 'e', status: 'in-progress' })));
+    const mixed = { ...model, nodes, edges: [['a', 'c'] as const] };
+    render(mixed);
+    expect(get('.abyss-canvas-plane [data-key="a"]')).toBeDefined();
+    expect(get('.abyss-canvas-bar').textContent).toContain('Unlinked tasks · 1');
+    expect(get('.abyss-canvas-tray > [role=separator]').hidden).toBe(true);
+    expect(get('.abyss-canvas-rail [data-key="e"]')).toBeDefined();
+    expect(surface.rows.task('b')).toBeUndefined();
+    expect(surface.rows.task('d')).toBeUndefined();
+    render(mixed, 'asc', { unlinkedFilter: 'all' });
+    expect(host.querySelectorAll('.abyss-canvas-rail .abyss-canvas-node')).toHaveLength(3);
+    render({ ...mixed, edges: [...mixed.edges, ['c', 'e']] });
+    expect(get('.abyss-canvas-tray').hidden).toBe(true);
+    expect(host.querySelectorAll('.abyss-canvas-plane .abyss-canvas-node')).toHaveLength(3);
+  });
+  it('drags the tray between one and two rows without moving the graph or losing a column', () => {
+    const { surface, get, render, resizeTray, commit } = harness();
+    render({ ...branching(), edges: [['a', 'b']] });
+    const plane = get('.abyss-canvas-plane'),
+      start = plane.style.transform;
+    const grip = get('.abyss-canvas-tray > [role=separator]');
+    expect(grip.hidden).toBe(false);
+    expect(grip.childElementCount).toBe(0);
+    expect(get('.abyss-canvas-bar').childElementCount).toBe(1);
+    const label = get('.abyss-canvas-bar button:first-child');
+    expect(label.id).not.toBe('');
+    expect(grip.getAttribute('aria-labelledby')).toBe(label.id);
+    expect(grip.hasAttribute('aria-label')).toBe(false);
+    const fire = (type: string, clientY: number) =>
+      grip.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, clientY, button: 0, pointerId: 22 }),
+      );
+    fire('pointerdown', 400);
+    fire('pointermove', 300);
+    fire('pointerup', 300);
+    expect(resizeTray).toHaveBeenCalledExactlyOnceWith(2);
+    expect(grip.getAttribute('aria-valuetext')).toBe('2 rows');
+    const cards = [
+      ...get('.abyss-canvas-rail').querySelectorAll<HTMLElement>('.abyss-canvas-node'),
+    ];
+    expect(cards.map((b) => b.style.gridRow)).toEqual(['1', '2', '1']);
+    expect(cards.map((b) => b.style.left)).toEqual(['0px', '0px', '250px']);
+    const third = expectDefined(cards[2]?.dataset['key']);
+    surface.revealSearchResult(third);
+    expect(get('.abyss-canvas-strip').scrollLeft).toBe(250);
+    fire('pointerdown', 300);
+    fire('pointermove', 400);
+    fire('pointercancel', 400);
+    expect(resizeTray).toHaveBeenCalledTimes(1);
+    expect(grip.getAttribute('aria-valuenow')).toBe('2');
+    grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(resizeTray).toHaveBeenLastCalledWith(1);
+    expect(plane.style.transform).toBe(start);
+    expect(commit).not.toHaveBeenCalled();
+  });
+  it('keeps only the expand control in the tray header and restores cards on expand', () => {
     const refresh = vi.fn<() => void>();
     const { get, host, render } = harness(undefined, refresh);
     const model = branching();
@@ -870,14 +1030,28 @@ describe('Canvas native surface', () => {
       render({ ...model, edges: model.edges.filter(([, b]) => b !== 'd') });
     });
     refresh();
-    get('.abyss-canvas-bar button:first-child').click();
+    const toggle = get('.abyss-canvas-bar button[aria-label="Unlinked tasks"]');
+    expect(host.querySelector('.abyss-canvas-tray [aria-label="Add task"]')).toBeNull();
+    toggle.click();
+    expect(get('.abyss-canvas-tray > [role=separator]').hidden).toBe(true);
     expect(host.querySelector('.abyss-canvas-rail .abyss-canvas-node')).toBeNull();
-    get('.abyss-canvas-bar button:last-child').click();
+    toggle.click();
     expect(get('.abyss-canvas-strip').hidden).toBe(false);
     expect(get('.abyss-canvas-rail .abyss-canvas-node').dataset['key']).toBe('d');
-    expect(get('.abyss-canvas-rail > .abyss-canvas-draft .abyss-task-card')).toBeDefined();
-    get('.abyss-canvas-draft input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(host.querySelector('.abyss-canvas-draft')).toBeNull();
+  });
+  it('mounts connection handles only on the graph as a retained card moves in and out', () => {
+    const { get, graph } = harness();
+    const card = get('.abyss-canvas-rail [data-key="3"]');
+    expect(card.querySelector('[data-pin]')).toBeNull();
+    graph(true);
+    expect(get('.abyss-canvas-plane [data-key="3"]')).toBe(card);
+    expect(get('[data-key="3"] .abyss-task-card').style.maxHeight).toBe('148px');
+    expect(card.querySelectorAll('[data-pin]')).toHaveLength(2);
+    graph();
+    expect(get('.abyss-canvas-rail [data-key="3"]')).toBe(card);
+    expect(get('[data-key="3"] .abyss-task-card').style.maxHeight).toBe('');
+    expect(card.querySelector('.abyss-canvas-extra')).toBeNull();
   });
   it('retains the camera and existing card mount over an insertion', () => {
     const { get, graph, surface } = harness();
@@ -1114,10 +1288,15 @@ describe('Canvas native surface', () => {
     expect(scale * 2000 * 304).toBeLessThan(850);
     expect(host.querySelectorAll('.abyss-canvas-node')).toHaveLength(0);
     expect(get('.abyss-canvas-overview').getAttribute('d')).toContain('M607696 ');
+    surface.search('1999');
+    expect(get('.abyss-canvas-overview.is-match').getAttribute('d')).toContain('M607696 ');
+    expect(host.querySelectorAll('.abyss-canvas-node')).toHaveLength(0);
+    surface.search('');
+    expect(host.querySelector('.abyss-canvas-overview.is-match')).toBeNull();
     clickBackground(stage);
     expect(clear).toHaveBeenCalledOnce();
     const stroke = Number(get('.abyss-canvas-overview').getAttribute('stroke-width'));
-    expect((stroke + 108) * scale).toBeGreaterThanOrEqual(2);
+    expect((stroke + 148) * scale).toBeGreaterThanOrEqual(2);
     for (const type of ['pointerdown', 'pointerup']) {
       stage.dispatchEvent(
         new PointerEvent(type, {

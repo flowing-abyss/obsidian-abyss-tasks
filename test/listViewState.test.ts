@@ -7,6 +7,7 @@ import {
 } from '../src/app/listViewState';
 import { getListViewDefaults } from '../src/settings/defaults';
 import type { ListViewState } from '../src/settings/types';
+import { defaultTaskCanvasSettings } from '../src/task-lists/taskCanvasSettings';
 import {
   defaultTaskKanbanSettings,
   normalizeTaskKanbanSettings,
@@ -63,6 +64,16 @@ describe('isListViewOptionsCustomized', () => {
     },
   );
 
+  it('clears the Canvas options indicator when the tray returns to one row', () => {
+    const canvas = defaultTaskCanvasSettings();
+    const state: ListViewState = { ...base('today'), view: 'canvas', canvas };
+    expect(isListViewOptionsCustomized(state, 'today')).toBe(false);
+    canvas.unlinkedRows = 2;
+    expect(isListViewOptionsCustomized(state, 'today')).toBe(true);
+    canvas.unlinkedRows = 1;
+    expect(isListViewOptionsCustomized(state, 'today')).toBe(false);
+  });
+
   it('marks a hidden Canvas grid only while Canvas is selected', () => {
     const state: ListViewState = {
       ...base('today'),
@@ -72,6 +83,8 @@ describe('isListViewOptionsCustomized', () => {
         descriptionLines: 1,
         showMetadata: true,
         showUnlinked: true,
+        unlinkedFilter: 'active',
+        unlinkedRows: 1,
         showGrid: false,
       },
     };

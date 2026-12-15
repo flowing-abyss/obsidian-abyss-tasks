@@ -648,6 +648,63 @@ it('uses shared card Enter activation and never selects a range for Search', asy
   }
 });
 
+it('highlights local Canvas matches without filtering, moving the camera or querying the index again', async () => {
+  const h = await mountCanonicalSearchUi(
+    { 'tasks.md': '- [ ] Needle 🆔 a\n- [ ] Other ⛔ a\n- [ ] More NEEDLE\n- [ ] Plain' },
+    structuredClone(DEFAULT_SETTINGS),
+    'tasks',
+  );
+  try {
+    h.state.set('centerListViewState', { ...h.state.get('centerListViewState'), view: 'canvas' });
+    const root = h.root;
+    const input = expectDefined(root.querySelector<HTMLInputElement>('.abyss-center-search'));
+    const plane = expectDefined(root.querySelector<HTMLElement>('.abyss-canvas-plane'));
+    const original = plane.style.transform;
+    const cards = () => [...root.querySelectorAll('.abyss-canvas-node')];
+    const before = cards();
+    expect(before).toHaveLength(4);
+    const list = vi.spyOn(h.index, 'listNodes');
+    const type = (query: string) => {
+      input.value = query;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    expect(root.querySelector('.abyss-canvas-matches')).toBeNull();
+    type('nEeDle');
+    expect(root.querySelectorAll('.abyss-canvas-plane .is-match')).toHaveLength(1);
+    expect(root.querySelectorAll('.abyss-canvas-rail .is-match')).toHaveLength(1);
+    expect(root.querySelector('.abyss-canvas-matches')?.textContent).toBe('2');
+    expect(cards()).toEqual(before);
+    type('missing');
+    expect(root.querySelectorAll('.abyss-canvas-node.is-match')).toHaveLength(0);
+    expect(root.querySelector('.abyss-canvas-matches')?.textContent).toBe('0');
+    expect(plane.style.transform).toBe(original);
+    expect(cards()).toEqual(before);
+    type('needle');
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }),
+    );
+    const counter = expectDefined(
+      root.querySelector<HTMLButtonElement>('.abyss-canvas-stage .abyss-canvas-matches'),
+    );
+    expect(counter.textContent).toBe('2/2');
+    expect(root.querySelector('.abyss-canvas-rail .is-search-revealed')).not.toBeNull();
+    counter.click();
+    expect(counter.textContent).toBe('1/2');
+    expect(root.querySelector('.abyss-canvas-rail .is-search-revealed')).toBeNull();
+    expect(root.querySelector('.abyss-canvas-plane .is-search-revealed')).not.toBeNull();
+    type('plain');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(root.querySelector<HTMLElement>('.abyss-canvas-strip')?.scrollLeft).toBeGreaterThan(0);
+    type('');
+    expect(root.querySelector('.abyss-canvas-matches')).toBeNull();
+    expect(root.querySelector('.abyss-canvas-node.is-match')).toBeNull();
+    expect(root.querySelector('.is-search-revealed')).toBeNull();
+    expect(list).not.toHaveBeenCalled();
+  } finally {
+    h.dispose();
+  }
+});
+
 it.each([true, false])(
   'reveals a filtered search target without changing Canvas settings (tray=%s)',
   async (showUnlinked) => {

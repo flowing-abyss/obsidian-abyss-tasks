@@ -66,11 +66,11 @@ async function mount(projectHeader = '', configure?: (settings: CalendarSettings
   const open = (path: string) => {
     state.set('projectsPanel', { view: 'dashboard', path });
   };
-  const choose = async (view: 'List' | 'Kanban' | 'Timeline') => {
+  const choose = async (view: 'List' | 'Kanban' | 'Timeline' | 'Canvas') => {
     expectDefined(
       root.querySelector<HTMLButtonElement>(`.abyss-project-tasks [aria-label="${view} view"]`),
     ).click();
-    if (view !== 'List') await searchUiCompleted(root);
+    if (view === 'Kanban' || view === 'Timeline') await searchUiCompleted(root);
   };
   return {
     ...h,
@@ -608,7 +608,7 @@ it('isolates a property render failure without detaching an open editor anchor',
   }
 });
 
-it('shares all three task views inside the actual project dashboard without leaking Tasks context', async () => {
+it('shares task views inside the actual project dashboard without leaking Tasks context', async () => {
   const h = await mount();
   try {
     expect(h.root.querySelector('.abyss-projects-table-session')).not.toBeNull();
@@ -643,10 +643,50 @@ it('shares all three task views inside the actual project dashboard without leak
     await searchUiCompleted(h.root);
     expect(h.root.querySelector('.abyss-task-timeline')).not.toBeNull();
     expect(h.root.querySelector<HTMLInputElement>('.abyss-center-search')?.value).toBe('Alpha');
+    await h.choose('Canvas');
+    const tray = expectDefined(h.root.querySelector('.abyss-canvas-rail'));
+    expect(tray.querySelectorAll('.abyss-canvas-node')).toHaveLength(2);
+    const match = () => expectDefined(tray.querySelector('.is-match')).textContent;
+    expect(match()).toContain('Alpha');
+    const query = expectDefined(h.root.querySelector<HTMLInputElement>('.abyss-center-search'));
+    query.value = 'Beta';
+    query.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(match()).toContain('Beta');
+    expect(tray.textContent).toContain('Alpha');
+    expect(tray.textContent).not.toContain('Completed');
+    expect(h.state.get('centerFilter')).toBe('Outside');
     await h.choose('List');
     await searchUiCompleted(h.root);
+    expect(h.root.querySelector('.abyss-canvas-matches')).toBeNull();
+    expect(h.root.querySelectorAll('.abyss-task-card')).toHaveLength(1);
+    expect(expectDefined(h.root.querySelector('.abyss-task-card')).textContent).toContain('Beta');
     expect(h.root.querySelector('.abyss-task-kanban')).toBeNull();
     expect(h.root.querySelector('.abyss-task-timeline')).toBeNull();
+  } finally {
+    h.dispose();
+  }
+});
+
+it('adds an unlinked project task through the shared Canvas footer without a second add button', async () => {
+  const h = await mount();
+  try {
+    h.open('Projects/A.md');
+    await h.choose('Canvas');
+    expect(h.root.querySelector('.abyss-canvas-tray [aria-label="Add task"]')).toBeNull();
+    expectDefined(h.root.querySelector<HTMLButtonElement>('.abyss-add-task-trigger')).click();
+    await flushMicrotasks();
+    const input = expectDefined(h.root.querySelector<HTMLTextAreaElement>('.abyss-capture-input'));
+    input.value = 'New unlinked task';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() => {
+      expect(h.root.querySelector('.abyss-canvas-rail')?.textContent).toContain(
+        'New unlinked task',
+      );
+    });
+    expect(
+      h.index.list({ filePath: 'Projects/A.md' }).filter((t) => t.title === 'New unlinked task'),
+    ).toHaveLength(1);
   } finally {
     h.dispose();
   }

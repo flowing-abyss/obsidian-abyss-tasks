@@ -429,6 +429,31 @@ describe('task collection view controls', () => {
           choose('Sort by', 'Branches');
           expect(state.get('centerListViewState').canvas).toMatchObject({ branchOrder: true });
           choose('Grid', 'Hidden');
+          const tray = row('Unlinked tasks');
+          const summary = expectDefined(tray.querySelector('.abyss-view-state-row-value'));
+          expect(summary.textContent).toBe('Active · 1 row');
+          expectDefined(
+            tray.querySelector<HTMLButtonElement>('.abyss-view-state-row-main'),
+          ).click();
+          expect(tray.querySelector('.abyss-view-state-row')).toBeNull();
+          choose('Unlinked tasks', '2 rows');
+          await Promise.resolve();
+          expect(summary.textContent).toBe('Active · 2 rows');
+          choose('Unlinked tasks', 'All');
+          expect(state.get('centerListViewState').canvas).toMatchObject({
+            unlinkedFilter: 'all',
+            showUnlinked: true,
+            unlinkedRows: 2,
+          });
+          choose('Unlinked tasks', '1 row');
+          await Promise.resolve();
+          expect(summary.textContent).toBe('All · 1 row');
+          choose('Unlinked tasks', 'Active');
+          expect(state.get('centerListViewState').canvas).toMatchObject({
+            unlinkedFilter: 'active',
+            unlinkedRows: 1,
+          });
+          choose('Unlinked tasks', '2 rows');
           choose('Unlinked tasks', 'Hidden');
           choose('Task metadata', 'Hidden');
           choose('Description', '2 lines');
@@ -497,7 +522,9 @@ describe('task collection view controls', () => {
           groupBy: 'date',
           filters: [],
           [view]: {
-            ...(view === 'canvas' ? { showGrid: true, showUnlinked: true } : { groupBy: 'none' }),
+            ...(view === 'canvas'
+              ? { showGrid: true, showUnlinked: true, unlinkedRows: 1 }
+              : { groupBy: 'none' }),
             hiddenStatuses: [],
             sortBy: { field: view === 'kanban' ? 'priority' : 'date', dir: 'asc' },
           },

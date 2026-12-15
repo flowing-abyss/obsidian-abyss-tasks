@@ -3034,6 +3034,40 @@ describe('Tasks Canvas saved view compatibility', () => {
     const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
     expect(loaded.settings.listViewStates?.['today']?.canvasViewport).toEqual(position);
   });
+  it('loads legacy tray visibility and round-trips the per-view tray filter and height', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: {
+          today: { view: 'canvas', canvas: { showUnlinked: true, future: 'keep' } },
+          inbox: { view: 'canvas', canvas: { showUnlinked: false } },
+        },
+      }),
+    );
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings, notices } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(notices).toEqual([]);
+    const canvas = expectDefined(settings.listViewStates?.['today']?.canvas);
+    expect(canvas).toMatchObject({ showUnlinked: true, unlinkedFilter: 'active', unlinkedRows: 1 });
+    for (const [unlinkedFilter, unlinkedRows] of [
+      ['all', 2],
+      ['active', 1],
+    ] as const) {
+      Object.assign(canvas, { unlinkedFilter, unlinkedRows });
+      await coordinator.saveViewState(settings);
+      const { settings: loaded } = await new SettingsPersistenceCoordinator(port).loadSettings(
+        DEFAULT_SETTINGS,
+      );
+      expect(loaded.listViewStates?.['today']?.canvas).toMatchObject({
+        unlinkedFilter,
+        unlinkedRows,
+      });
+      expect(loaded.listViewStates?.['inbox']?.canvas?.showUnlinked).toBe(false);
+      expect(savedTagViews(port)['today']).toMatchObject({
+        canvas: { future: 'keep', showUnlinked: true },
+      });
+    }
+  });
   it('saves Canvas changes only with the view and preserves inactive layouts and extensions', async () => {
     const port = memoryPort(
       markedStatic(),
@@ -3068,6 +3102,8 @@ describe('Tasks Canvas saved view compatibility', () => {
       showMetadata: false,
       showGrid: false,
       showUnlinked: true,
+      unlinkedFilter: 'active',
+      unlinkedRows: 1,
       sortBy: { field: 'date', dir: 'asc' },
     });
     const canvas = expectDefined(today.canvas);
@@ -3119,6 +3155,8 @@ describe('Tasks Canvas saved view compatibility', () => {
 
   it('keeps malformed Canvas values for recovery and defaults only the invalid fields', async () => {
     const canvas = {
+      unlinkedFilter: 'none',
+      unlinkedRows: 99,
       showGrid: 1,
       showUnlinked: false,
       hiddenStatuses: [false, 'status-2', 'status-2'],
@@ -3138,6 +3176,8 @@ describe('Tasks Canvas saved view compatibility', () => {
       canvas: {
         showGrid: true,
         showUnlinked: false,
+        unlinkedFilter: 'active',
+        unlinkedRows: 1,
         hiddenStatuses: ['status-2'],
         descriptionLines: 1,
         sortBy: { field: 'date', dir: 'asc' },

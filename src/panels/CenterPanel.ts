@@ -1392,8 +1392,14 @@ export class CenterPanel {
     if (path === undefined) this.state_abyssPrivate.set('centerFilter', query);
     else if (this.taskCollectionQuery_abyssPrivate() !== query) {
       this.projectTaskQueries_abyssPrivate.set(path, query);
-      this.taskCollectionChanged_abyssPrivate();
+      if (!this.searchCanvas_abyssPrivate()) this.taskCollectionChanged_abyssPrivate();
     }
+  }
+  private searchCanvas_abyssPrivate(): boolean {
+    const surface = this.taskSurface_abyssPrivate?.surface;
+    if (!(surface instanceof TaskCanvasSurface)) return false;
+    surface.search(this.taskCollectionQuery_abyssPrivate());
+    return true;
   }
   private taskCollectionChanged_abyssPrivate(): void {
     this.menuIntent_abyssPrivate.abort();
@@ -1484,6 +1490,12 @@ export class CenterPanel {
       return task === undefined || task === null ? task : rootTaskNodeSnapshot(task);
     };
     const canvas: TaskCanvasSurface<SurfaceTask> = new TaskCanvasSurface(options, {
+      ...(this.taskShell_abyssPrivate !== null && {
+        search: this.taskShell_abyssPrivate.filterInput,
+      }),
+      resizeTray: (unlinkedRows) => {
+        this.listViewControls_abyssPrivate.updateCanvas({ unlinkedRows });
+      },
       camera: {
         ...this.listViewControls_abyssPrivate.canvasCamera(),
         lastTask:
@@ -2709,7 +2721,23 @@ export class CenterPanel {
   }
 
   private handleStateCommit_abyssPrivate(changed: ReadonlySet<string>): void {
+    const hadReveal = this.canvasRevealTarget_abyssPrivate !== undefined;
     const revealCommitted = this.commitReveal_abyssPrivate(changed);
+    if (
+      !hadReveal &&
+      !revealCommitted &&
+      changed.size === 1 &&
+      changed.has('centerFilter') &&
+      this.searchCanvas_abyssPrivate()
+    )
+      return;
+    this.renderCommittedState_abyssPrivate(changed, revealCommitted);
+  }
+
+  private renderCommittedState_abyssPrivate(
+    changed: ReadonlySet<string>,
+    revealCommitted: boolean,
+  ): void {
     const hadCreationInclusion = this.creationInclusion_abyssPrivate !== undefined;
     if (
       ['taskStack', 'selectedList', 'centerFilter', 'centerListViewState', 'mode'].some((key) =>
@@ -3492,6 +3520,7 @@ export class CenterPanel {
     );
     const viewState = this.taskCollectionState_abyssPrivate();
     shell.viewSwitcher.update(viewState.view ?? 'list');
+    shell.controls.toggleClass('is-canvas', viewState.view === 'canvas');
     shell.viewButton.setAttribute(
       'aria-label',
       viewState.view === 'canvas' ? 'Canvas options' : 'Sort & group options',
@@ -4722,7 +4751,7 @@ export class CenterPanel {
         // The clock this render pass already read, so sorting by tracked time and the badges it
         // orders agree on one instant instead of each asking the ticker again.
         nowMs: this.cardRenderNowMs_abyssPrivate,
-        textQuery: this.taskCollectionQuery_abyssPrivate(),
+        textQuery: viewState.view === 'canvas' ? '' : this.taskCollectionQuery_abyssPrivate(),
       }),
     ];
   }

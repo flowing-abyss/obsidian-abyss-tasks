@@ -40,6 +40,8 @@ export interface TaskCanvasSettings extends Pick<
   branchOrder?: boolean;
   showGrid: boolean;
   showUnlinked: boolean;
+  unlinkedFilter: 'active' | 'all';
+  unlinkedRows: 1 | 2;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -62,6 +64,8 @@ export function normalizeTaskCanvasSettings(value: unknown): TaskCanvasSettings 
       : raw['sortBy'] === undefined && { branchOrder: true }),
     showGrid: raw['showGrid'] !== false,
     showUnlinked: raw['showUnlinked'] !== false,
+    unlinkedFilter: raw['unlinkedFilter'] === 'all' ? 'all' : 'active',
+    unlinkedRows: raw['unlinkedRows'] === 2 ? 2 : 1,
   };
 }
 
@@ -69,13 +73,22 @@ export function defaultTaskCanvasSettings(): TaskCanvasSettings {
   return normalizeTaskCanvasSettings(undefined);
 }
 
+function malformedCanvasOptions(value: Record<string, unknown>): boolean {
+  const { unlinkedFilter, unlinkedRows } = value;
+  return (
+    [value['branchOrder'], value['showGrid'], value['showUnlinked']].some(
+      (option) => option !== undefined && typeof option !== 'boolean',
+    ) ||
+    (unlinkedFilter !== undefined && unlinkedFilter !== 'active' && unlinkedFilter !== 'all') ||
+    (unlinkedRows !== undefined && unlinkedRows !== 1 && unlinkedRows !== 2)
+  );
+}
+
 export function isMalformedTaskCanvasSettings(value: unknown): boolean {
   if (value === undefined) return false;
   if (!isRecord(value)) return true;
   return (
-    (value['branchOrder'] !== undefined && typeof value['branchOrder'] !== 'boolean') ||
-    (value['showGrid'] !== undefined && typeof value['showGrid'] !== 'boolean') ||
-    (value['showUnlinked'] !== undefined && typeof value['showUnlinked'] !== 'boolean') ||
+    malformedCanvasOptions(value) ||
     isMalformedTaskKanbanSettings({
       sortBy: value['sortBy'],
       hiddenStatuses: value['hiddenStatuses'],

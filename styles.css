@@ -1086,23 +1086,6 @@ button.abyss-project-dashboard-title,
   flex-shrink: 0;
 }
 
-/* Scale the checkbox with the block's own font-size (0.8em) instead of the fixed 19px
-   used everywhere else (RightPanel/TaskCard's card-sized marker) — `font-size: 1em`
-   makes the marker inherit .abyss-tg-block-head's computed size, and its width/height
-   follow proportionally, mirroring the original ~19px-for-12px-font ratio. */
-.abyss-tg-block-head .abyss-status-marker {
-  font-size: 1em;
-  width: 1.6em;
-  height: 1.6em;
-  min-width: 1.6em;
-  flex: 0 0 1.6em;
-}
-
-.abyss-tg-block-head .abyss-status-marker svg {
-  width: 0.85em;
-  height: 0.85em;
-}
-
 .abyss-tg-block-title {
   font-weight: 600;
   line-height: 1.4;
@@ -1646,11 +1629,9 @@ button.abyss-project-dashboard-title,
   color: var(--abyss-priority-f);
 }
 
-/* Task 21: same checkbox-scaling override as .abyss-tg-block-head (Task 12), extended to
-   every other flex row that carries a status marker next to its title — without this,
-   the marker stays at .abyss-status-marker's own fixed 19px (sized for TaskCard's larger
-   text) and looks oversized against these items' much smaller 0.72–0.8em text. */
+/* Scale calendar checkboxes and icons with the font of their row. */
 :is(
+    .abyss-tg-block-head,
     .abyss-tg-body,
     .abyss-tg-deadline-marker,
     .abyss-mg-block-dot,
@@ -1681,6 +1662,7 @@ button.abyss-project-dashboard-title,
 }
 
 :is(
+    .abyss-tg-block-head,
     .abyss-tg-body,
     .abyss-tg-deadline-marker,
     .abyss-mg-block-dot,
@@ -2502,12 +2484,6 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   pointer-events: auto;
 }
 
-.abyss-group-add:focus-visible,
-.abyss-status-control:focus-visible {
-  outline: 2px solid var(--background-modifier-border-focus);
-  outline-offset: 2px;
-}
-
 .abyss-group-header--first {
   border-top: none;
   padding-top: var(--size-4-2);
@@ -3303,6 +3279,8 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   color: var(--text-error);
 }
 
+.abyss-detached-draft > [aria-live='polite'],
+.abyss-detached-drafts-status,
 .abyss-sr-only,
 :is(
   .abyss-capture-surface--inline .abyss-capture-destination,
@@ -5856,6 +5834,11 @@ body.abyss-modal-open .popover.hover-popover {
   width: min(260px, var(--abyss-view-state-max-width));
 }
 
+.abyss-center-controls.is-canvas > .abyss-view-state-popover {
+  width: 296px;
+  max-height: min(460px, var(--abyss-view-state-max-height));
+}
+
 .abyss-view-state-row {
   border-bottom: 1px solid var(--background-modifier-border-hover);
 }
@@ -6488,6 +6471,7 @@ table.abyss-project-table {
   background: color-mix(in srgb, var(--background-primary) 82%, var(--interactive-accent) 18%);
 }
 
+.abyss-canvas-tray.is-target,
 .abyss-project-table-cell.is-selection-focus {
   box-shadow: inset 0 0 0 2px var(--interactive-accent);
 }
@@ -9229,19 +9213,6 @@ button.abyss-project-dashboard-property-label {
   font-size: var(--font-ui-smaller);
 }
 
-.abyss-detached-draft > [aria-live='polite'],
-.abyss-detached-drafts-status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  inset-inline-start: -10000px;
-  white-space: nowrap;
-  border: 0;
-}
-
 /* Keep the complete calendar toolbar and its portal visible in narrow center panes. */
 @container abyss-task-list (max-width: 30rem) {
   .abyss-center .abyss-calendar-capture-feedback {
@@ -10622,6 +10593,12 @@ button.abyss-statistics-evidence-action:hover,
   color: var(--nav-item-color-active);
 }
 
+.abyss-group-add:focus-visible,
+.abyss-status-control:focus-visible,
+.abyss-capture-surface
+  .abyss-capture-metadata
+  .abyss-capture-chip
+  > button.abyss-capture-chip-body:focus-visible,
 .abyss-statistics button:focus-visible,
 .abyss-left--statistics button:focus-visible {
   outline: 2px solid var(--background-modifier-border-focus);
@@ -10877,14 +10854,6 @@ button.abyss-statistics-row-button:focus-visible {
   text-decoration: line-through;
 }
 
-.abyss-capture-surface
-  .abyss-capture-metadata
-  .abyss-capture-chip
-  > button.abyss-capture-chip-body:focus-visible {
-  outline: 2px solid var(--background-modifier-border-focus);
-  outline-offset: 2px;
-}
-
 @media (hover: none), (pointer: coarse) {
   .abyss-capture-surface .abyss-capture-metadata {
     --abyss-chip-target: 24px;
@@ -10939,11 +10908,6 @@ button.abyss-calendar-date[aria-current='date'] .abyss-calendar-date-number {
   font-weight: var(--font-semibold);
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-button.abyss-calendar-date[aria-pressed='true'] {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
 }
 
 .abyss-calendar-date:focus-visible {
@@ -11099,8 +11063,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
   margin: 0 0 var(--size-4-2);
 }
 
-.abyss-canvas .abyss-task-card,
-.abyss-task-kanban .abyss-task-card {
+:is(.abyss-canvas, .abyss-task-kanban) .abyss-task-card {
   padding: 10px;
   border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
@@ -11111,9 +11074,8 @@ button.abyss-calendar-date[aria-pressed='true'] {
 .abyss-canvas:where(:not(.is-creating))
   .abyss-canvas-node:is(.is-focused, .is-target)
   .abyss-task-card,
-.abyss-canvas:where(:not(.is-creating))
-  .abyss-task-card:is(.is-selected, .abyss-multi-selected, :focus-visible),
-.abyss-task-kanban .abyss-task-card:is(.is-selected, .abyss-multi-selected, :focus-visible) {
+:is(.abyss-canvas:where(:not(.is-creating)), .abyss-task-kanban)
+  .abyss-task-card:is(.is-selected, .abyss-multi-selected, :focus-visible) {
   border-color: var(--interactive-accent);
   box-shadow: inset 0 0 0 1px var(--interactive-accent);
   background: var(--background-modifier-active-hover);
@@ -11123,13 +11085,11 @@ button.abyss-calendar-date[aria-pressed='true'] {
   container: abyss-task-list / inline-size;
 }
 
-.abyss-canvas .abyss-task-card-main-row,
-.abyss-task-kanban .abyss-task-card-main-row {
+:is(.abyss-canvas, .abyss-task-kanban) .abyss-task-card-main-row {
   min-width: 0;
 }
 
-.abyss-canvas .abyss-task-desc,
-.abyss-task-kanban .abyss-task-desc {
+:is(.abyss-canvas, .abyss-task-kanban) .abyss-task-desc {
   margin-top: var(--size-4-1);
   white-space: normal;
 }
@@ -12300,20 +12260,23 @@ button.abyss-rule-issue-button {
 }
 
 .abyss-canvas .abyss-task-card {
+  overflow: auto;
   min-height: 64px;
   cursor: inherit;
+}
+
+.abyss-canvas .abyss-task-title-row {
+  max-height: 4lh;
+  overflow: auto;
+}
+
+.abyss-canvas-rail .abyss-task-title-row {
+  max-height: 8lh;
 }
 
 .abyss-canvas .abyss-task-meta-right {
   max-height: calc(2 * var(--abyss-task-card-title-line));
   overflow: auto;
-}
-
-.abyss-canvas .abyss-task-title-row {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 
 .abyss-canvas .has-description .abyss-task-meta-right {
@@ -12334,9 +12297,14 @@ button.abyss-rule-issue-button {
 
 .abyss-canvas-warning {
   position: absolute;
-  bottom: 6px;
-  left: 21px;
+  bottom: 10px;
+  right: 10px;
+  display: flex;
   color: var(--text-faint);
+}
+
+.abyss-canvas-node.has-warning .abyss-task-card {
+  padding-right: 30px;
 }
 
 .abyss-canvas-warning svg {
@@ -12369,6 +12337,7 @@ button.abyss-rule-issue-button {
   overflow: auto;
 }
 
+button.abyss-canvas-matches,
 .abyss-canvas-camera {
   position: absolute;
   top: 14px;
@@ -12377,6 +12346,10 @@ button.abyss-rule-issue-button {
   border: 1px solid var(--background-modifier-border);
   border-radius: 6px;
   overflow: hidden;
+}
+
+button.abyss-canvas-matches {
+  right: 60px;
 }
 
 .abyss-canvas-camera button {
@@ -12437,12 +12410,14 @@ button.abyss-canvas-add:is(:hover, :focus-visible, .is-target) {
   background: var(--background-secondary);
 }
 
+button.abyss-calendar-date[aria-pressed='true'],
 button.abyss-canvas-add.is-target {
   background: var(--interactive-accent);
   color: var(--text-on-accent);
 }
 
 .abyss-canvas-tray {
+  position: relative;
   border-top: 1px solid var(--background-modifier-border);
   background: var(--background-primary);
   padding: var(--size-2-1) var(--size-4-2) var(--size-2-3);
@@ -12450,34 +12425,51 @@ button.abyss-canvas-add.is-target {
 
 .abyss-canvas-bar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }
 
+.abyss-canvas-resize {
+  position: absolute;
+  inset: -8px 0 auto;
+  z-index: 2;
+  height: 2px;
+  box-sizing: content-box;
+  padding: var(--size-2-3) 0;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.abyss-canvas-resize:is(:hover, :focus-visible, :active) {
+  background: var(--interactive-accent) content-box;
+}
+
+.abyss-canvas-node.is-match .abyss-task-card {
+  box-shadow: inset 0 0 0 2px var(--text-warning);
+}
+
+.abyss-canvas-overview.is-match {
+  fill: var(--text-warning);
+  stroke: var(--text-warning);
+}
+
 .abyss-canvas-strip {
+  max-height: 40vh;
   overflow: auto;
 }
 
 .abyss-canvas-rail {
   display: grid;
-  grid-template-columns: auto 1fr;
+  row-gap: var(--size-4-2);
   align-items: start;
   min-height: 64px;
 }
 
 .abyss-canvas-rail .abyss-canvas-node {
-  grid-area: 1 / 2;
+  grid-column: 1;
   position: relative;
-  touch-action: pan-x;
+  touch-action: auto;
   user-select: none;
-}
-
-.abyss-canvas-rail .abyss-canvas-draft {
-  grid-area: 1 / 1;
-  position: relative;
-  margin-right: var(--size-4-2);
 }
 
 .abyss-canvas-ghost {
@@ -12493,10 +12485,6 @@ button.abyss-canvas-add.is-target {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.abyss-canvas-tray.is-target {
-  box-shadow: inset 0 0 0 2px var(--interactive-accent);
 }
 
 /* Keep the projected layer clipped when Android scrolls the tray. */
@@ -12517,7 +12505,6 @@ body.is-android .abyss-canvas-stage {
     inset: -10px;
   }
 
-  .abyss-canvas-rail .abyss-canvas-pin,
   :not(.is-selected) + .abyss-canvas-extra .abyss-canvas-remove {
     visibility: hidden;
   }
