@@ -262,12 +262,26 @@ function negatedAlias(text: string, aliases: readonly RelativeAlias[]): boolean 
   const tail = match[1]?.toLowerCase() ?? '';
   return aliases.some((alias) => tail.startsWith(alias.word));
 }
+// Chrono gives AM/PM precedence over a Chinese period. Preserve both on disagreement.
+function conflictingClockCues(text: string): boolean {
+  for (const clock of text.matchAll(/\d{1,2}[:：]\d{2}/gu)) {
+    const suffix = MERIDIEM.exec(text.slice(clock.index + clock[0].length));
+    if (suffix === null) continue;
+    const prefix = text.slice(0, clock.index).trimEnd();
+    const conflict = /^p/iu.test(suffix[0].trimStart())
+      ? /(?:上午|早上|凌晨|[今明昨后前]早)$/u
+      : /(?:下午|晚上|夜晚|[今明昨后前]晚)$/u;
+    if (conflict.test(prefix)) return true;
+  }
+  return false;
+}
 function languageExclusion(
   text: string,
   languages: DateLanguages,
 ): TaskInputCandidate['reason'] | undefined {
   if (negatedAlias(text, languages.aliases)) return 'negation';
   if (!languages.chinese) return undefined;
+  if (conflictingClockCues(text)) return 'invalid-time';
   if (/(?:不是|并非|不要|别在|不在|不去|从不)/u.test(text)) return 'negation';
   if (/(?:2[4-9]|[3-9]\d|\d{3})[点时]|[点时][6-9]\d分/u.test(text)) return 'invalid-time';
   return undefined;
