@@ -1395,7 +1395,7 @@ export class TaskCardRenderer {
     value: { readonly text: string; readonly search: TaskCardSearchPresentation },
   ): void {
     const element = wrapper.querySelector<HTMLElement>(selector);
-    if (element !== null && element.textContent === value.text)
+    if (element?.textContent === value.text)
       this.#markSemanticValue(element, value.text, value.search);
   }
 

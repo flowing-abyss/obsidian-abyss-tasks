@@ -162,12 +162,7 @@ export class RailPanel {
     modal: HTMLElement,
     observer: MutationObserver,
   ): boolean {
-    return (
-      lifecycle !== null &&
-      lifecycle.modal === modal &&
-      lifecycle.observer === observer &&
-      !modal.isConnected
-    );
+    return lifecycle?.modal === modal && lifecycle.observer === observer && !modal.isConnected;
   }
 
   private openMode(mode: ViewMode): void {

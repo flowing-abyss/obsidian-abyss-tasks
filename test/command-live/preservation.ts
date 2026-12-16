@@ -1188,8 +1188,7 @@ function selectedSourceMatchesOwner(
     source?.kind === 'edit' &&
     source.before !== null &&
     selected.kind === 'edit' &&
-    selected.before !== null &&
-    source.before.target === selected.before.target &&
+    source.before.target === selected.before?.target &&
     source.before.revision === selected.before.revision
   );
 }
@@ -1700,8 +1699,7 @@ function observedAppendBase(
   );
   return basePlans.every(
     (plan) =>
-      plan.after !== null &&
-      plan.after.target === baseAfter.target &&
+      plan.after?.target === baseAfter.target &&
       plan.after.revision === baseAfter.revision &&
       JSON.stringify(nodes(plan.after).map((node) => [node.target, node.parentTarget])) ===
         basisSignature,
