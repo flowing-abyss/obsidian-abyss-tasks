@@ -89,6 +89,7 @@ interface PluginLike {
   stateFiles__: Map<string, string>;
   stateAdapter__: StateAdapterLike;
   commands__: Map<string, { id: string; name: string }>;
+  ribbonActions__: HTMLElement[];
   views__: Map<string, (...args: unknown[]) => unknown>;
   markdownCodeBlockProcessors__: Map<string, (...args: unknown[]) => unknown>;
   settingTabs__: unknown[];
@@ -994,8 +995,8 @@ describe('TaskCalendarPlugin onload', () => {
     }
   });
 
-  it('relabels registered commands when switching to a cached language without registering again', async () => {
-    const plugin = makePlugin({ interfaceLanguage: 'en', recognitionLanguages: ['en', 'ru'] });
+  function withRussianCache(interfaceLanguage: 'en' | 'ru'): PluginLike {
+    const plugin = makePlugin({ interfaceLanguage, recognitionLanguages: ['en', 'ru'] });
     plugin.stateFiles__.set(
       '.test-config/plugins/abyss-tasks/locales/ru.json',
       JSON.stringify({
@@ -1006,6 +1007,27 @@ describe('TaskCalendarPlugin onload', () => {
         pack: ru,
       }),
     );
+    return plugin;
+  }
+
+  it('keeps the original ribbon identity on localized startup and changes only the tooltip', async () => {
+    const plugin = withRussianCache('ru');
+    const registration = vi.spyOn(TaskCalendarPlugin.prototype, 'addRibbonIcon');
+    await plugin.onload();
+    try {
+      expect(registration.mock.calls[0]?.[1]).toBe('Open task view');
+      const ribbon = expectDefined(plugin.ribbonActions__[0]);
+      expect(ribbon.getAttribute('aria-label')).toBe(ru.ui.openTaskView);
+      await plugin.languages.select('en');
+      expect(ribbon.getAttribute('aria-label')).toBe('Open task view');
+      expect(registration).toHaveBeenCalledOnce();
+    } finally {
+      plugin.onunload();
+    }
+  });
+
+  it('relabels registered commands when switching to a cached language without registering again', async () => {
+    const plugin = withRussianCache('en');
     await plugin.onload();
     try {
       const capture = expectDefined(plugin.commands__.get('quick-capture'));

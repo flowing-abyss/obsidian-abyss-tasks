@@ -47,7 +47,7 @@ import {
 import { TaskApiProvider } from './integrations/TaskApiProvider';
 import { readError } from './integrations/taskApiReads';
 import { LanguageController } from './languages/LanguageController';
-import { uiFragment, uiText } from './languages/messages';
+import { uiEnglish, uiFragment, uiText } from './languages/messages';
 import { ObsidianLocaleStorage } from './languages/ObsidianLocaleStorage';
 import { extractMarkdownBodyTags } from './markdown/markdownTagRename';
 import { compileNotePathPattern, type NotePathPattern } from './markdown/notePathPattern';
@@ -1006,7 +1006,8 @@ export default class TaskCalendarPlugin extends Plugin {
         globalCapture.open();
       },
     });
-    const ribbon = this.addRibbonIcon('list-checks', uiText('openTaskView'), openPanel);
+    // Obsidian persists the registration title in the ribbon item ID in workspace.json.
+    const ribbon = this.addRibbonIcon('list-checks', uiEnglish('openTaskView'), openPanel);
     const open = this.addCommand({
       id: 'open-panel',
       name: uiText('openView'),
@@ -1019,6 +1020,7 @@ export default class TaskCalendarPlugin extends Plugin {
       open.name = prefix + uiText('openView');
       ribbon.setAttribute('aria-label', uiText('openTaskView'));
     };
+    this.refreshCommandNames();
   }
 
   private initializeIndexWhenReady(): void {
