@@ -1403,7 +1403,7 @@ class CommandToolOwner {
   changeDependencies(): Tool {
     return tool({
       description:
-        'Preview 1–100 direct edges on saved tasks. Copy t targets from find, inspect or dependencies. The dependent waits for the blocker. Include ALL additions and removals in a single call, using [] for none. Reverse by removing the old pair and adding the inverse together. Save or discard other proposals first. Finish ready after preview.',
+        'Preview 1–100 direct edges on saved tasks. Copy t targets from find, inspect or dependencies. The dependent waits for the blocker. Include all changes in one call, using [] for none. To insert X between A and B, remove A → B and add both A → X and X → B. To reverse A → B, remove it and add B → A. Keep unrelated edges. Finish ready after preview.',
       inputSchema: dependencyChangeSchema,
       execute: (input, { toolCallId }) =>
         this.execute_abyssPrivate('change_dependencies', toolCallId, async () => {
