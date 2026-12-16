@@ -1,4 +1,4 @@
-import { Setting } from 'obsidian';
+import { ExtraButtonComponent, Menu, Setting } from 'obsidian';
 import {
   languageFailure,
   languageNames,
@@ -7,39 +7,72 @@ import {
 import type { LocaleId } from '../../languages/LocaleService';
 import { uiText } from '../../languages/messages';
 
-function renderLanguage(row: Setting, id: LocaleId, controller: LanguageController): void {
-  const { service, settings } = controller;
+function renderLanguage(
+  row: Setting,
+  id: LocaleId,
+  active: boolean,
+  controller: LanguageController,
+): void {
+  const { service } = controller;
   const language = languageNames[id];
-  const included = settings.recognitionLanguages.includes(id);
-  const failure = service.errors.get(id);
-  row.controlEl.createSpan({ text: language });
-  if (service.pending.has(id)) {
-    row.controlEl.createSpan({ text: uiText('downloadingLanguage', { language }) });
-  } else if (failure !== undefined && included) {
-    row.setDesc(languageFailure(failure));
-    row.addExtraButton((button) =>
-      button
+  const pending = service.pending.has(id);
+  const failure = pending ? undefined : service.errors.get(id);
+  let group: HTMLElement | undefined;
+  if (pending || failure !== undefined) {
+    group = row.descEl.createDiv({ cls: 'setting-item-control' });
+    group.createSpan({
+      text:
+        failure === undefined
+          ? uiText('downloadingLanguage', { language })
+          : languageFailure(failure),
+    });
+    if (failure !== undefined) {
+      new ExtraButtonComponent(group)
         .setIcon('refresh-cw')
         .setTooltip(uiText('retryLanguage', { language }))
-        .onClick(() => service.retry(id)),
-    );
+        .onClick(() => service.retry(id));
+    }
   }
-  if (id === 'en' || id === service.locale) return;
-  if (included) {
-    row.addExtraButton((button) =>
-      button
-        .setIcon('x')
-        .setTooltip(uiText('removeLanguage', { language }))
-        .onClick(() => controller.remove(id)),
-    );
-  } else {
-    row.addExtraButton((button) =>
-      button
-        .setIcon('plus')
-        .setTooltip(`${uiText('addLanguage')} · ${language}`)
-        .onClick(() => controller.add(id)),
-    );
+  if (active) {
+    group = row.controlEl.createDiv({ cls: 'multi-select-pill abyss-language-chip' });
+    group.createSpan({ text: language });
   }
+  if (group === undefined || id === 'en' || id === service.locale) return;
+  new ExtraButtonComponent(group)
+    .setIcon('x')
+    .setTooltip(uiText('removeLanguage', { language }))
+    .onClick(() => controller.remove(id))
+    .extraSettingsEl.setAttribute('role', 'button');
+}
+
+function renderRecognition(row: Setting, controller: LanguageController): void {
+  row.controlEl.addClass('abyss-languages');
+  const active = new Set(controller.inputLanguages().languages.map(({ locale }) => locale));
+  const available: LocaleId[] = [];
+  for (const id of ['en', 'ru', 'zh'] as const) {
+    if (controller.settings.recognitionLanguages.includes(id)) {
+      renderLanguage(row, id, active.has(id), controller);
+    } else available.push(id);
+  }
+  if (available.length === 0) return;
+  row.addExtraButton((button) => {
+    const anchor = button.extraSettingsEl;
+    anchor.setAttribute('role', 'button');
+    anchor.setAttribute('aria-haspopup', 'menu');
+    button
+      .setIcon('plus')
+      .setTooltip(uiText('addLanguage'))
+      .onClick(() => {
+        const menu = new Menu().setNoIcon();
+        for (const id of available) {
+          menu.addItem((item) =>
+            item.setTitle(languageNames[id]).onClick(() => controller.add(id)),
+          );
+        }
+        const { left, bottom } = anchor.getBoundingClientRect();
+        menu.showAtPosition({ x: left, y: bottom }, anchor.ownerDocument);
+      });
+  });
 }
 
 export function renderLanguageSettings(host: HTMLElement, controller: LanguageController): void {
@@ -55,6 +88,5 @@ export function renderLanguageSettings(host: HTMLElement, controller: LanguageCo
             await controller.select(value);
         }),
     );
-  const row = new Setting(host).setName(uiText('taskRecognitionLanguages'));
-  for (const id of ['en', 'ru', 'zh'] as const) renderLanguage(row, id, controller);
+  renderRecognition(new Setting(host).setName(uiText('taskRecognitionLanguages')), controller);
 }

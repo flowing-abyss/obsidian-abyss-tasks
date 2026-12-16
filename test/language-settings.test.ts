@@ -1,3 +1,4 @@
+import { Menu } from 'obsidian';
 import { afterEach, expect, it, vi } from 'vitest';
 import ru from '../i18n/ru.json';
 import zh from '../i18n/zh.json';
@@ -91,6 +92,84 @@ it('provides local controls for language overrides and recognition', async () =>
   await controller.add('zh');
   expect(settings.recognitionLanguages).toContain('zh');
   expect(settings.interfaceLanguage).toBe('ru');
+  controller.dispose();
+});
+
+function languageControls(controller: LanguageController) {
+  const host = document.createElement('div');
+  renderLanguageSettings(host, controller);
+  const row = expectDefined(host.lastElementChild);
+  const control = expectDefined(row.querySelector<HTMLElement>(':scope > .setting-item-control'));
+  const chips = [...control.querySelectorAll<HTMLElement>('.abyss-language-chip')];
+  return {
+    row,
+    control,
+    chips,
+    add: control.querySelector<HTMLElement>('[aria-haspopup="menu"]'),
+  };
+}
+
+it('lists only active languages and offers only remaining choices through one add menu', async () => {
+  const { controller, settings, download } = harness('en');
+  await controller.start();
+  const show = vi.spyOn(Menu.prototype, 'showAtPosition');
+  function openMenu() {
+    const { control, add } = languageControls(controller);
+    expect(control.querySelectorAll('[aria-haspopup="menu"]')).toHaveLength(1);
+    expectDefined(add).click();
+    expect(show).toHaveBeenLastCalledWith(expect.anything(), control.ownerDocument);
+    const menu = expectDefined(show.mock.instances[show.mock.instances.length - 1]) as {
+      menuItems__: Array<{ title__: string; onClick__: () => Promise<void> }>;
+    };
+    return menu.menuItems__;
+  }
+  const initial = languageControls(controller);
+  expect(initial.control.textContent).toBe('English');
+  expect(initial.chips[0]?.querySelector('.extra-setting-button')).toBeNull();
+  const choices = openMenu();
+  expect(choices.map((item) => item.title__)).toEqual(['Русский', '简体中文']);
+  expect(download).not.toHaveBeenCalled();
+  await expectDefined(choices[0]).onClick__();
+  expect(settings.interfaceLanguage).toBe('auto');
+  expect(download).toHaveBeenCalledTimes(1);
+  const added = languageControls(controller);
+  expect(added.chips.map((chip) => chip.textContent)).toEqual(['English', 'Русский']);
+  expect(added.control.textContent).not.toContain('简体中文');
+  const remaining = openMenu();
+  expect(remaining.map((item) => item.title__)).toEqual(['简体中文']);
+  await expectDefined(remaining[0]).onClick__();
+  const full = languageControls(controller);
+  expect(full.add).toBeNull();
+  expectDefined(full.chips[1]?.querySelector<HTMLElement>('[aria-label="Remove Русский"]')).click();
+  await vi.waitFor(() => {
+    expect(controller.service.pending.size).toBe(0);
+  });
+  expect(settings.recognitionLanguages).toEqual(['en', 'zh']);
+  expect(openMenu().map((item) => item.title__)).toEqual(['Русский']);
+  await controller.select('zh');
+  expect(
+    languageControls(controller).control.querySelectorAll(
+      '.multi-select-pill .extra-setting-button',
+    ),
+  ).toHaveLength(0);
+  controller.dispose();
+});
+
+it('keeps an unavailable input pack out of the active languages and allows retry', async () => {
+  const { controller, download } = harness('en');
+  await controller.start();
+  download.mockResolvedValueOnce({ status: 404, text: '' });
+  await controller.add('zh');
+  const { row, chips } = languageControls(controller);
+  expect(chips.map((chip) => chip.textContent)).toEqual(['English']);
+  expectDefined(row.querySelector<HTMLElement>('[aria-label="Retry 简体中文"]')).click();
+  await vi.waitFor(() => {
+    expect(controller.service.packs.has('zh')).toBe(true);
+  });
+  expect(languageControls(controller).chips.map((chip) => chip.textContent)).toEqual([
+    'English',
+    '简体中文',
+  ]);
   controller.dispose();
 });
 

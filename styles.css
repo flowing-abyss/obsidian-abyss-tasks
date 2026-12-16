@@ -2174,6 +2174,16 @@ button.abyss-project-dashboard-title,
   align-self: center;
 }
 
+.abyss-languages {
+  flex-wrap: wrap;
+}
+
+.abyss-language-chip {
+  flex: 0 0 7em;
+  justify-content: center;
+  block-size: 2em;
+}
+
 .abyss-settings-tab .setting-item-control > select:not([aria-hidden='true']) {
   inline-size: 10rem;
   max-inline-size: 100%;
