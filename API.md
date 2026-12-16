@@ -67,22 +67,28 @@ discard the pages and restart.
 
 ## Task dependencies
 
-Check for the optional `tasks.dependencies`, `tasks.previewDependencies` and
-`tasks.editDependencies` methods on the v1 client. Ordinary list, tree and search responses
-keep their existing shape. `authoredId` identifies an authored 🆔 marker. Use task targets and
-revisions for edits, including edits to subtasks.
+Use `blockedBy` to see what a task is waiting for and `blocks` to see which tasks depend
+on it. If Publish is waiting for Draft and Legal, completing Draft leaves one active blocker.
 
-`tasks.dependencies({ target, expectedRevision? })` returns the task, an observation,
-`blockedBy` (prerequisites), `blocks` (downstream work) and `activeBlockedByCount`.
-A resolved relation contains the neighboring task and the state of the edge. An edge is
-active while both tasks are open or in progress. Completing one prerequisite satisfies that
-edge. Other prerequisites can still block the dependent. Missing and ambiguous IDs have no
-unique task. Check those entries even when the active count is zero. Reads require complete
-coverage and return an error above 500 direct connections. Follow neighboring targets to
-walk the graph and compare observations when combining reads.
+| Optional call on `client.tasks`               | Purpose                                                                        |
+| --------------------------------------------- | ------------------------------------------------------------------------------ |
+| `dependencies({ target, expectedRevision? })` | Read a task and its direct dependencies in both directions.                    |
+| `previewDependencies({ add, remove })`        | Validate the changes and inspect the tasks in each pair.                       |
+| `editDependencies(input)`                     | Save the same changes with the preview's `generation` as `expectedGeneration`. |
 
-To insert Review between Draft and Publish, first read all three tasks. Submit the removal
-and both additions together. The example uses current `TaskDtoV1` values.
+Each resolved link includes the other task and a `state`. The link is `active` while both
+tasks are open or in progress and `satisfied` otherwise. Check for `missing` or `ambiguous`
+IDs even when `activeBlockedByCount` is zero.
+
+To follow a chain, call `dependencies` with the next task's `target`. Check that the
+observations match across reads. A read fails if coverage is incomplete or the task
+has more than 500 direct links.
+
+### Change the order of tasks
+
+To insert Review between Draft and Publish, read all three tasks and replace the original
+link in one request. Publish still depends on Legal. For each task or subtask, pass the
+`target` and `revision` from the latest read.
 
 ```ts
 async function insertReview(
@@ -120,16 +126,18 @@ async function insertReview(
 }
 ```
 
-A batch contains 1–100 pairs across both arrays. Each edited task must end up with at most
-500 direct connections so clients can read the result. To reverse a link, remove the old pair
-and add its opposite. Self links, repeated pairs, existing additions, absent removals,
-unresolved endpoints and cycles in the final graph fail validation. Save new tasks before
-linking them. The plugin assigns IDs as needed and preserves unrelated Markdown.
+Pass both `add` and `remove` with 1–100 pairs in total. Use `[]` for an empty list.
+To reverse a link, remove the original pair and add it with `blocker` and `dependent` swapped.
 
-The status mutation retry rules also apply here. On a conflict, read the tasks and review
-the new preview. A receipt records effects without retaining task content. Read the graph
-again after saving. Changes across notes use the same recovery as Canvas. If the result is
-uncertain, reconcile the notes before submitting a fresh request.
+Each pair must identify two distinct tasks and appear only once. Add only new links and
+remove only existing ones. The preview checks for cycles and limits each edited task to
+500 direct links. Save new tasks before linking them. Abyss Tasks assigns IDs as needed
+and preserves unrelated Markdown.
+
+The receipt records the effects of the write. Read the tasks again to verify their links.
+On a conflict, refresh the tasks and preview the changes again. Follow the
+[status change recovery rules](#changing-a-status). If the outcome is uncertain, check
+each affected note before retrying.
 
 ## Preparing a task edit
 
