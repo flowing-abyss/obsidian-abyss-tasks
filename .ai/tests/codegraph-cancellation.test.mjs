@@ -21,6 +21,24 @@ const deadline = 30_000;
 const realSetTimeout = globalThis.setTimeout;
 const realClearTimeout = globalThis.clearTimeout;
 
+// Observe the actual deadline without advancing unrelated timers or using
+// MockTimers, which is experimental on Node 22.
+function captureDeadline(t) {
+  const scheduled = t.mock.method(globalThis, 'setTimeout');
+  const cancelled = t.mock.method(globalThis, 'clearTimeout');
+  return () => {
+    const calls = scheduled.mock.calls.filter((call) => call.arguments[1] === deadline);
+    assert.equal(calls.length, 1, 'adapter scheduled one 30-second deadline');
+    const {
+      arguments: [expire],
+      result: timer,
+    } = calls[0];
+    assert.ok(!cancelled.mock.calls.some((call) => call.arguments[0] === timer));
+    realClearTimeout(timer);
+    expire();
+  };
+}
+
 function alive(pid) {
   try {
     process.kill(pid, 0);
@@ -125,11 +143,11 @@ async function prompt(f, harness) {
 for (const harness of ['opencode', 'pi']) {
   test(`${harness} returns empty context at its deadline and discards partial output`, async (t) => {
     const f = fixture(t, harness);
-    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const expire = captureDeadline(t);
     const pending = prompt(f, harness);
     assert.ok(await waitFor(() => existsSync(f.workerPid), 5000), 'fixture descendant started');
     const started = performance.now();
-    t.mock.timers.tick(deadline);
+    expire();
     let timeout;
     try {
       const result = await Promise.race([
@@ -163,10 +181,10 @@ for (const harness of ['opencode', 'pi']) {
     },
     async (t) => {
       const f = fixture(t, harness, true);
-      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const expire = captureDeadline(t);
       const pending = prompt(f, harness);
       assert.ok(await waitFor(() => existsSync(f.workerPid), 5000), 'launcher started');
-      t.mock.timers.tick(deadline);
+      expire();
       let timeout;
       try {
         const result = await Promise.race([
@@ -191,10 +209,10 @@ for (const harness of ['opencode', 'pi']) {
 
   test(`${harness} cancellation terminates the launcher, shim and pipe-holding descendant`, async (t) => {
     const f = fixture(t, harness);
-    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const expire = captureDeadline(t);
     const pending = prompt(f, harness);
     assert.ok(await waitFor(() => existsSync(f.workerPid), 5000), 'fixture descendant started');
-    t.mock.timers.tick(deadline);
+    expire();
     const pids = f.pids();
     assert.equal(pids.length, 3);
     assert.ok(
