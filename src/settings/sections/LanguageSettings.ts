@@ -46,6 +46,7 @@ function renderLanguage(
 }
 
 function renderRecognition(row: Setting, controller: LanguageController): void {
+  row.infoEl.addClass('abyss-language-label');
   row.controlEl.addClass('abyss-languages');
   const active = new Set(controller.inputLanguages().languages.map(({ locale }) => locale));
   const available: LocaleId[] = [];

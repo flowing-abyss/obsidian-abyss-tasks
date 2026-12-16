@@ -35,6 +35,7 @@ import {
 import type { Project } from '../src/projects/types';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import type { CalendarSettings } from '../src/settings/types';
+import { cssRuleContaining, cssValue } from './cssHelpers';
 import {
   createAppWithFiles,
   dispatchImeKey,
@@ -43,6 +44,7 @@ import {
   freshContainer,
   loadPluginStyles,
 } from './helpers';
+import { expandCompoundSelectorLists } from './support/expandedCss';
 import { useProjectTableViewport } from './support/projectTableViewport';
 import { projectTimelineBounds } from './support/projectTimelineGeometry';
 
@@ -3122,14 +3124,16 @@ describe('ProjectsTableView', () => {
   });
 
   it('reveals native tag remove controls on pointer and keyboard focus', async () => {
-    const styles = await loadPluginStyles();
-
-    expect(styles).toMatch(
-      /\.abyss-projects-table\s+\.abyss-project-table-tag-value:hover\s+\.abyss-project-table-value-remove/u,
-    );
-    expect(styles).toMatch(
-      /\.abyss-projects-table\s+\.abyss-project-table-tag-value:focus-within\s+\.abyss-project-table-value-remove/u,
-    );
+    // The first pass expands the hosts. Expand the interaction states as well.
+    const styles = expandCompoundSelectorLists(await loadPluginStyles());
+    for (const host of ['.abyss-projects-table', '.abyss-project-dashboard-properties']) {
+      for (const state of [':hover', ':focus-within']) {
+        const rule = cssRuleContaining(styles, [
+          `${host} .abyss-project-table-tag-value${state} .abyss-project-table-value-remove`,
+        ]);
+        expect(cssValue(rule, 'opacity')).toBe('1');
+      }
+    }
   });
 
   it('removes a scalar tag through the guarded list mutation', async () => {
