@@ -879,7 +879,7 @@
     "nameDerived": "名称（自动生成）",
     "progressDerived": "进度（自动计算）",
     "timeDerived": "时间（自动计算）",
-    "statusCurated": "状态（内置）",
+    "curatedType": "{type}（内置）",
     "chooseAType": "选择类型",
     "type": "类型",
     "typeForValue": "{label} 的类型",

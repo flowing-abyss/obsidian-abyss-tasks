@@ -9,7 +9,7 @@ import {
   type LocalePack,
   type LocaleStorage,
 } from './LocaleService';
-import { setMessages, uiText, type UiKey } from './messages';
+import { messagesVersion, setMessages, uiText, type UiKey } from './messages';
 
 export const languageNames = { en: 'English', ru: 'Русский', zh: '简体中文' } as const;
 
@@ -35,7 +35,6 @@ export function languageFailure(error: LocaleFailure): string {
 
 export class LanguageController {
   readonly service: LocaleService;
-  private active: LocalePack | undefined;
   private disposed = false;
 
   constructor(private readonly options: LanguageOptions) {
@@ -81,10 +80,9 @@ export class LanguageController {
 
   private refresh(): void {
     if (this.disposed) return;
-    const changed = this.active !== this.service.current;
-    this.active = this.service.current;
-    setMessages(this.active, this.settings.interfaceLanguage === 'en');
-    this.options.refresh(changed);
+    const previous = messagesVersion();
+    setMessages(this.service.current, this.settings.interfaceLanguage === 'en');
+    this.options.refresh(previous !== messagesVersion());
   }
 
   async select(language: InterfaceLanguage): Promise<void> {

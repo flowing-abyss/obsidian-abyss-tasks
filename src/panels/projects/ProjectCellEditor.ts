@@ -18,6 +18,7 @@ import {
   projectTagLabel,
 } from '../../ui/projectPropertyValuePresentation';
 import { mountProjectCellValuePicker } from './projectCellValuePicker';
+import { projectFieldLabel } from './projectFieldLabel';
 
 export type ProjectCellEditorResult = 'committed' | 'cancelled';
 export type ProjectCellEditorNavigation =
@@ -226,7 +227,7 @@ function textControl(
     attr: {
       type: 'text',
       enterkeyhint: 'enter',
-      'aria-label': options.field.label,
+      'aria-label': projectFieldLabel(options.field),
       autocomplete: 'off',
     },
   });
@@ -242,7 +243,7 @@ function descriptionControl(
   root: HTMLElement,
   events: EditorEvents,
 ): EditorControl {
-  const label = root.createSpan({ cls: 'abyss-sr-only', text: options.field.label });
+  const label = root.createSpan({ cls: 'abyss-sr-only', text: projectFieldLabel(options.field) });
   label.id = 'abyss-project-description-editor-label';
   const textarea = root.createEl('textarea', {
     cls: 'abyss-project-editor-input abyss-project-description-editor',
@@ -411,7 +412,7 @@ function valuePickerControl(
     app: options.app,
     root,
     sourcePath: options.sourcePath ?? '',
-    label: options.field.label,
+    label: projectFieldLabel(options.field),
     multiple,
     value: options.value,
     suggestions,
@@ -472,7 +473,7 @@ function propertyControl(
         cls: 'abyss-project-editor-checkbox metadata-input-checkbox',
         attr: {
           type: 'checkbox',
-          'aria-label': options.field.label,
+          'aria-label': projectFieldLabel(options.field),
           'data-indeterminate': String(options.value !== true && options.value !== false),
         },
       });
@@ -488,7 +489,7 @@ function propertyControl(
       return temporalControl({
         root,
         type: 'date',
-        label: options.field.label,
+        label: projectFieldLabel(options.field),
         value: options.value,
         events,
       });
@@ -496,7 +497,7 @@ function propertyControl(
       return temporalControl({
         root,
         type: 'datetime-local',
-        label: options.field.label,
+        label: projectFieldLabel(options.field),
         value: options.value,
         events,
       });

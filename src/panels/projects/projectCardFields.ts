@@ -14,6 +14,7 @@ import { isRealmHTMLElement } from '../../ui/domRealm';
 import { showMenuAtMouseEventWithFocus } from '../../ui/nativeMenuFocus';
 import type { ViewOption, ViewOptionAction, ViewOptionsRow } from '../../ui/ViewOptionsPopover';
 import { configureProjectDateDisplayMenu, projectDateDisplayLabel } from './projectColumnMenu';
+import { projectFieldLabel, projectFieldLabelById } from './projectFieldLabel';
 
 export interface ProjectCardFieldSettings {
   fields?: ProjectColumn[];
@@ -70,7 +71,7 @@ export function projectCardFields(
       {
         field,
         column,
-        label: effectiveColumnLabel(column, field.label),
+        label: effectiveColumnLabel(column, projectFieldLabel(field)),
         ...(column.dateDisplay === undefined ? {} : { dateDisplay: column.dateDisplay }),
       },
     ];
@@ -111,8 +112,7 @@ function labelFor<TSettings extends ProjectCardFieldSettings>(
   return (
     configuredFields(context, []).find(({ id }) => sameProjectPropertyName(id, fieldId))?.label ??
     context.tableSettings().columns.find(({ id }) => sameProjectPropertyName(id, fieldId))?.label ??
-    findProjectFieldById(context.fields(), fieldId)?.label ??
-    fieldId
+    projectFieldLabelById(context.fields(), fieldId)
   );
 }
 

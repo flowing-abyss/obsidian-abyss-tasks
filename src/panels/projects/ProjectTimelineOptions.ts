@@ -15,6 +15,7 @@ import {
 } from '../../projects/projectTimelineSettings';
 import type { ViewOption, ViewOptionsRow } from '../../ui/ViewOptionsPopover';
 import { projectCardFieldsOptionsRow } from './projectCardFields';
+import { projectFieldLabelById } from './projectFieldLabel';
 
 export interface ProjectTimelineOptionsContext {
   readonly settings: () => ProjectTimelineSettings;
@@ -35,8 +36,7 @@ function labelFor(context: ProjectTimelineOptionsContext, id: string): string {
     context.settings().fields?.find((field) => sameProjectPropertyName(field.id, id))?.label ??
     context.tableSettings().columns.find((column) => sameProjectPropertyName(column.id, id))
       ?.label ??
-    findProjectFieldById(context.fields(), id)?.label ??
-    id
+    projectFieldLabelById(context.fields(), id)
   );
 }
 

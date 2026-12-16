@@ -148,7 +148,7 @@ export class ProjectDashboardProperties {
     }
     control.field = field;
     const text = this.#display(field);
-    control.button.setAttribute('aria-label', `${field.label}: ${text}`);
+    control.button.setAttribute('aria-label', `${projectFieldLabel(field)}: ${text}`);
     if (control.label.textContent !== text) control.label.setText(text);
   }
 
@@ -461,7 +461,7 @@ export class ProjectDashboardProperties {
         property: field?.property,
         cause: error,
       });
-    const label = field === undefined ? '' : ` ${field.label}`;
+    const label = field === undefined ? '' : ` ${projectFieldLabel(field)}`;
     new Notice(
       uiText('couldNotValueValueValue', {
         action,

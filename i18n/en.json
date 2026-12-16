@@ -879,7 +879,7 @@
     "nameDerived": "Name (derived)",
     "progressDerived": "Progress (derived)",
     "timeDerived": "Time (derived)",
-    "statusCurated": "Status (curated)",
+    "curatedType": "{type} (curated)",
     "chooseAType": "Choose a type",
     "type": "Type",
     "typeForValue": "Type for {label}",

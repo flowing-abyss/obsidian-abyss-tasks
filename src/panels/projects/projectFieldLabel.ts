@@ -1,5 +1,5 @@
 import { uiText } from '../../languages/messages';
-import type { ProjectFieldCatalogItem } from '../../projects/projectFields';
+import { findProjectFieldById, type ProjectFieldCatalogItem } from '../../projects/projectFields';
 
 export function projectFieldLabel(field: ProjectFieldCatalogItem): string {
   const { id } = field;
@@ -14,4 +14,12 @@ export function projectFieldLabel(field: ProjectFieldCatalogItem): string {
   )
     return uiText(id);
   return field.label;
+}
+
+export function projectFieldLabelById(
+  fields: readonly ProjectFieldCatalogItem[],
+  id: string,
+): string {
+  const field = findProjectFieldById(fields, id);
+  return field === undefined ? id : projectFieldLabel(field);
 }

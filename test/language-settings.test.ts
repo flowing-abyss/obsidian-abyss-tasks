@@ -16,6 +16,7 @@ function harness(host: string) {
   const settings = structuredClone(DEFAULT_SETTINGS);
   settings.recognitionLanguages = ['en'];
   const save = vi.fn(async () => {});
+  const refresh = vi.fn();
   const files = new Map<string, string>();
   const download = vi.fn(async (id: string) => ({
     status: 200,
@@ -26,7 +27,7 @@ function harness(host: string) {
     settings,
     save,
     version: '1.0.0',
-    refresh: vi.fn(),
+    refresh,
     notice: vi.fn(),
     storage: {
       download,
@@ -39,8 +40,20 @@ function harness(host: string) {
       },
     },
   });
-  return { controller, settings, download, files, save };
+  return { controller, settings, download, files, save, refresh };
 }
+
+it('refreshes date labels between an unsupported host locale and explicit English', async () => {
+  const { controller, refresh, download } = harness('de');
+  await controller.start();
+  for (const language of ['en', 'auto'] as const) {
+    refresh.mockClear();
+    await controller.select(language);
+    expect(refresh).toHaveBeenCalledWith(true);
+  }
+  expect(download).not.toHaveBeenCalled();
+  controller.dispose();
+});
 
 it('follows Obsidian, keeps previous languages and removes only optional packs', async () => {
   const { controller, settings, download, files } = harness('zh-CN');

@@ -12,6 +12,7 @@ import {
 import { sameProjectPropertyName } from '../../projects/projectPropertyNames';
 import type { ViewOption, ViewOptionsRow } from '../../ui/ViewOptionsPopover';
 import { projectCardFieldsOptionsRow } from './projectCardFields';
+import { projectFieldLabelById } from './projectFieldLabel';
 
 interface ProjectKanbanOptionsContext {
   readonly settings: () => ProjectKanbanSettings;
@@ -37,8 +38,7 @@ function labelFor(context: ProjectKanbanOptionsContext, fieldId: string): string
   return (
     context.settings().fields.find(({ id }) => sameProjectPropertyName(id, fieldId))?.label ??
     context.tableSettings().columns.find(({ id }) => sameProjectPropertyName(id, fieldId))?.label ??
-    findProjectFieldById(context.fields(), fieldId)?.label ??
-    fieldId
+    projectFieldLabelById(context.fields(), fieldId)
   );
 }
 

@@ -58,9 +58,10 @@ function fixedTypeLabel(type: RenderProjectPropertyOptions['type']): string {
   if (type === 'name') return uiText('nameDerived');
   if (type === 'progress') return uiText('progressDerived');
   if (type === 'tracked') return uiText('timeDerived');
-  if (type === 'status') return uiText('statusCurated');
   if (type === null) return uiText('chooseAType');
-  return `${PROPERTY_TYPE_LABELS[type]} (curated)`;
+  return uiText('curatedType', {
+    type: type === 'status' ? uiText('status') : PROPERTY_TYPE_LABELS[type],
+  });
 }
 
 function renderType(options: RenderProjectPropertyOptions): void {

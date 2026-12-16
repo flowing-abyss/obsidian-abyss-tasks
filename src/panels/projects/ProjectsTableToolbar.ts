@@ -33,6 +33,7 @@ import {
   type ViewOptionsRow,
 } from '../../ui/ViewOptionsPopover';
 import { configureProjectDateDisplayMenu, projectDateDisplayLabel } from './projectColumnMenu';
+import { projectFieldLabelById } from './projectFieldLabel';
 import { isProjectKanbanCustomized, projectKanbanOptionsRows } from './ProjectKanbanOptions';
 import { applyProjectStatusPresentation } from './projectStatusPresentation';
 import { isProjectTimelineCustomized, projectTimelineOptionsRows } from './ProjectTimelineOptions';
@@ -65,8 +66,7 @@ function fieldLabel(
   if (id === 'none') return uiText('none');
   return (
     settings.columns.find((column) => sameProjectPropertyName(column.id, id))?.label ??
-    findProjectFieldById(fields, id)?.label ??
-    id
+    projectFieldLabelById(fields, id)
   );
 }
 

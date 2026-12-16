@@ -25,6 +25,7 @@ import {
 import { renderTaskText } from '../../ui/renderTaskText';
 import { runAsyncAction } from '../../ui/runAsyncAction';
 import { formatProjectPrettyDate, formatProjectRelativeDate } from './projectDatePresentation';
+import { projectFieldLabel } from './projectFieldLabel';
 import { applyProjectStatusPresentation } from './projectStatusPresentation';
 
 function statusFor(
@@ -353,7 +354,7 @@ function renderCheckbox(
     cls: 'metadata-input-checkbox',
     attr: {
       type: 'checkbox',
-      'aria-label': options.field.label,
+      'aria-label': projectFieldLabel(options.field),
       'data-indeterminate': String(value !== true && value !== false),
     },
   });

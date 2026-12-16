@@ -879,7 +879,7 @@
     "nameDerived": "Имя (вычисляется)",
     "progressDerived": "Прогресс (вычисляется)",
     "timeDerived": "Время (вычисляется)",
-    "statusCurated": "Статус (встроенное поле)",
+    "curatedType": "{type} (встроенное поле)",
     "chooseAType": "Выберите тип",
     "type": "Тип",
     "typeForValue": "Тип для «{label}»",
