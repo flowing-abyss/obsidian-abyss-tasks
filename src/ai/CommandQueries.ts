@@ -69,6 +69,17 @@ export const findSchema = readSchema.options[0]
   );
 type FindRequest = z.infer<typeof findSchema>;
 type TaskSearchResult = TaskSearchPageV1 & { evidence: string };
+/** Keep both constraints as lookup evidence. The API accepts a single source selector. */
+function taskQueryScope(query: SearchTasksV1): SearchTasksV1 {
+  const { folder, ...exact } = query;
+  if (folder === undefined || query.path === undefined) return query;
+  if (folder !== '' && !query.path.startsWith(`${folder}/`))
+    throw new CommandFailure(
+      'INVALID_ARGUMENT',
+      'The task path must be inside the requested folder.',
+    );
+  return exact;
+}
 export function lookupFeedback(
   purpose: unknown,
   preview: unknown,
@@ -452,9 +463,10 @@ export class CommandQueries {
     sourceLine?: number,
   ): Promise<{ result: TaskSearchResult; owners: readonly TaskDtoV1[] }> {
     const query = { ...omitKind(input), limit: 50 } as SearchTasksV1;
+    const scoped = taskQueryScope(query);
     let result: TaskSearchPageV1;
     if (query.query.trim() === '') {
-      const filters = { ...query };
+      const filters = { ...scoped };
       for (const key of ['query', 'fields', 'matchScope']) Reflect.deleteProperty(filters, key);
       const page = await this.request(() => this.ctx_abyssPrivate.api.tasks.list(filters));
       result = {
@@ -463,7 +475,7 @@ export class CommandQueries {
         truncated: page.nextCursor !== undefined,
       };
     } else
-      result = await this.request(() => required(this.ctx_abyssPrivate.api.tasks.search)(query));
+      result = await this.request(() => required(this.ctx_abyssPrivate.api.tasks.search)(scoped));
     const owners = sourceRows(result.items, query.path, sourceLine);
     let evidence: string;
     if (sourceLine === undefined)

@@ -14227,6 +14227,40 @@ async function graphPreview(configure?: (api: TasksApiV1) => TasksApiV1) {
   return h;
 }
 
+it('narrows a folder lookup to the requested file before changing dependencies', async () => {
+  const path = 'projects/Launch.md';
+  const archive = 'projects/Archive.md';
+  const decoy = '- [ ] Review #keep 🆔 archived\n- [ ] Publish ⛔ archived\n';
+  const h = await setup({ [path]: dependencySource, [archive]: decoy });
+  const { start, read, insert } = graphLookup(h);
+  const query = { query: 'Review', folder: 'projects', purpose: 'change' };
+  h.script(
+    start,
+    () => call('find', query),
+    () => call('find', { ...query, path, showExact: true }),
+    () => call('find', { query: '', folder: 'projects', path }),
+    read,
+    insert,
+    finish(),
+  );
+  await h.session.submit('Insert Review between Draft and Publish in projects/Launch.md.');
+  expect(h.session.snapshot().status.kind).toBe('ready');
+  expect(await h.session.confirm()).toBe(true);
+  expect(await h.read(path)).toContain('Review 🆔 review ⛔ draft');
+  expect(await h.read(archive)).toBe(decoy);
+});
+it.each(['', 'Review'])(
+  'rejects a task path outside the requested folder for query %j',
+  async (query) => {
+    const path = 'projects-old/Launch.md';
+    const h = await setup({ [path]: dependencySource });
+    const { start } = graphLookup(h);
+    h.script(start, () => call('find', { query, folder: 'projects', path }), finish());
+    await h.session.submit('Find the review task in projects.');
+    expect(h.session.snapshot().status.kind).toBe('error');
+    expect(h.session.snapshot().proposal.changes).toEqual([]);
+  },
+);
 it('previews a scoped dependency rewire with issued references and saves one verified batch', async () => {
   const h = await graphPreview();
   expect(h.model.doGenerateCalls[1]?.tools?.map((t) => t.name)).toEqual(
