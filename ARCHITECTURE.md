@@ -370,7 +370,11 @@ physical task offsets. The repository supplies those occurrence witnesses to the
 authority so clients can [check saved links](src/apiClient/taskDependencies.ts) using the
 original targets. A partial write requires reconciliation across the affected notes.
 
-Command stages one graph proposal for review. MCP [task details](src/mcp/taskDetails.ts)
+Command stages one graph proposal for review. [Task badges](src/ui/commandMode/CommandDependencyBadges.ts)
+combine the proposed edges with saved links at the matching task revision and graph generation.
+Reads made for display stay local to the task tree and never enter the agent's evidence or history.
+
+MCP [task details](src/mcp/taskDetails.ts)
 include direct links on request. The detail cursor pins the graph observation across pages.
 `update_tasks` accepts either ordinary changes or one [dependency batch](src/mcp/taskDependencies.ts)
 through the same FIFO queue. Both modes support `dryRun`. Command and MCP use v1 and read

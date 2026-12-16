@@ -465,6 +465,133 @@ it('keeps expected comment changes classified as requested when their text fails
   expect(failures).not.toContain('preservation:comments');
 });
 
+it('starts the dependency clarification with the selected tasks and saves only after approval', async () => {
+  const candidate = expectDefined(selectCases('dependency-selection')[0]);
+  let step = 0;
+  const model = new MockLanguageModelV4({
+    doGenerate: async ({ prompt, tools }) => {
+      step++;
+      if (step === 1)
+        return commandResponse('finish', {
+          state: 'question',
+          message: 'Что сделать первым?',
+          blockingIssue: { kind: 'missing-information', detail: 'Порядок задач' },
+        });
+      if (step === 3) return commandResponse('finish', { state: 'ready' });
+      if (step === 4)
+        return commandResponse('interpret', {
+          intent: 'confirm',
+          approval: expectDefined(candidate.turns[2]).text,
+        });
+      expect(tools?.map((item) => item.name)).toContain('change_dependencies');
+      const request = expectDefined(
+        prompt
+          .flatMap((m) => (m.role === 'user' ? m.content : []))
+          .find((part) => part.type === 'text'),
+      );
+      const { visibleSession } = JSON.parse(request.text) as {
+        visibleSession: { focus: Array<{ target: string }> };
+      };
+      const [first, second] = visibleSession.focus;
+      return commandResponse('change_dependencies', {
+        add: [{ blocker: expectDefined(second).target, dependent: expectDefined(first).target }],
+        remove: [],
+      });
+    },
+  });
+  const report = await runScriptedCase(
+    candidate,
+    {
+      options: { provider: 'openrouter', model: 'synthetic', allowPaid: false, maxRequests: 1 },
+      budget: new RequestBudget(1),
+      key: 'synthetic',
+      fetch: async () => {
+        throw Error('No network');
+      },
+    },
+    async () => {},
+    model,
+  );
+  expect(report.outcome, JSON.stringify(report.turns.map((turn) => turn.failures))).toBe('passed');
+  expect(report.turns.map((turn) => turn.writeCount)).toEqual([0, 0, 1]);
+});
+it('verifies dependency endpoints inside selected trees against the saved child revisions', async () => {
+  const files = {
+    'a.md': '- [ ] Issue\n  - [ ] Layout\n    - [ ] Proof\n- [ ] Release\n  - [ ] Publish\n',
+  };
+  const expected: TurnExpectation = {
+    status: 'ready',
+    files,
+    proposalKinds: ['dependencies'],
+    dependencyPlans: [
+      { action: 'add', blocker: 'a.md:1', dependent: 'a.md:2' },
+      { action: 'add', blocker: 'a.md:2', dependent: 'a.md:4' },
+    ],
+    writeCount: 0,
+  };
+  let step = 0;
+  const model = new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      if (step++ > 0) return commandResponse('finish', { state: 'ready' });
+      const request = expectDefined(
+        prompt
+          .flatMap((m) => (m.role === 'user' ? m.content : []))
+          .find((part) => part.type === 'text'),
+      );
+      type Node = { target: string; children: Node[] };
+      const { visibleSession } = JSON.parse(request.text) as {
+        visibleSession: { entities: { tasks: Array<{ tree: Node }> } };
+      };
+      const [, branch, release] = visibleSession.entities.tasks;
+      const layout = expectDefined(branch).tree;
+      const proof = expectDefined(layout.children[0]);
+      const publish = expectDefined(expectDefined(release).tree.children[0]);
+      return commandResponse('change_dependencies', {
+        add: [
+          { blocker: layout.target, dependent: proof.target },
+          { blocker: proof.target, dependent: publish.target },
+        ],
+        remove: [],
+      });
+    },
+  });
+  const report = await runScriptedCase(
+    {
+      id: 'nested-dependency-check',
+      family: 'dependencies',
+      split: 'development',
+      profile: 'owner',
+      selection: { path: 'a.md', lines: [0, 1, 3] },
+      files,
+      turns: [{ text: 'Link Layout → Proof → Publish.', expect: expected }],
+    },
+    {
+      options: { provider: 'openrouter', model: 'synthetic', allowPaid: false, maxRequests: 1 },
+      budget: new RequestBudget(1),
+      key: 'synthetic',
+      fetch: async () => {
+        throw Error('No network');
+      },
+    },
+    async () => {},
+    model,
+  );
+  const preview = expectDefined(report.turns[0]);
+  expect(preview.dependencyPlans).toEqual(expected.dependencyPlans);
+  expect(report.outcome).toBe('passed');
+  const stale = {
+    ...preview,
+    publicReadback: preview.publicReadback.map((root) => ({
+      ...root,
+      children: root.children.map((child) =>
+        child.title === 'Publish' ? { ...child, revision: 'stale' } : child,
+      ),
+    })),
+  };
+  expect(regradeRetainedTurn(expected, stale, report.trace, 1).failures).toContain(
+    'dependency-edges',
+  );
+});
 it.each(['dependency-insert', 'dependency-reverse'])(
   'grades the reviewed graph and actual saved Markdown for %s',
   async (id) => {

@@ -11,7 +11,58 @@ const reverseNotes = files(
   '- [ ] Макет 🆔 art\n- [ ] Текст 🆔 copy ⛔ art, budget\n- [ ] Бюджет 🆔 budget\n- [ ] Проверка ⛔ copy, art\n',
 );
 
+const selectedNotes = files(
+  '- [ ] Купить запчасти к велосипеду #task/inbox\n- [ ] Заказать цепь #task/inbox 🆔 chain\n',
+  { 'archive.md': '- [ ] Заказать цепь #old\n' },
+);
 export const dependencyCases: readonly EvalCase[] = [
+  {
+    id: 'dependency-selection',
+    family: 'dependencies',
+    split: 'development',
+    profile: 'owner',
+    selection: { path: 'a.md', lines: [0, 1] },
+    files: selectedNotes,
+    turns: [
+      {
+        text: 'Свяжи выбранные задачи зависимостью. Сначала уточни у меня, какую выполнить первой.',
+        expect: {
+          status: 'question',
+          proposalKinds: [],
+          files: selectedNotes,
+          writeCount: 0,
+          focus: [
+            { kind: 'task', path: 'a.md', line: 0 },
+            { kind: 'task', path: 'a.md', line: 1 },
+          ],
+        },
+      },
+      {
+        text: 'заказ цепи',
+        expect: {
+          status: 'ready',
+          files: selectedNotes,
+          proposalKinds: ['dependencies'],
+          writeCount: 0,
+          dependencyPlans: [{ action: 'add', blocker: 'a.md:1', dependent: 'a.md:0' }],
+        },
+      },
+      {
+        text: 'Сохрани связь.',
+        expect: {
+          status: 'saved',
+          proposalKinds: [],
+          writeCount: 1,
+          createdFiles: [],
+          files: {
+            ...selectedNotes,
+            'a.md':
+              '- [ ] Купить запчасти к велосипеду #task/inbox ⛔ chain\n- [ ] Заказать цепь #task/inbox 🆔 chain\n',
+          },
+        },
+      },
+    ],
+  },
   {
     id: 'dependency-insert',
     family: 'dependencies',

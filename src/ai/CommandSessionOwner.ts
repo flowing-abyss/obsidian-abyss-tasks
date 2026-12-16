@@ -1,4 +1,9 @@
-import type { ReadTaskTreeV1, TaskTreePageV1 } from '../../api';
+import type {
+  ReadTaskTreeV1,
+  TaskDependenciesV1,
+  TaskDependencyEndpointV1,
+  TaskTreePageV1,
+} from '../../api';
 import { commandMessage } from './commandMessages';
 import { hasUnresolvedCommandWrites, type HistoricalCommandSession } from './commandRecovery';
 import type { CommandSession } from './CommandSession';
@@ -648,6 +653,12 @@ export class CommandSessionOwner {
   }
   acknowledgeReveal(request: CommandRevealRequest, accepted: boolean): boolean {
     return !this.disposed && this.session.acknowledgeReveal(request, accepted);
+  }
+  readDependencyBadge(
+    endpoint: TaskDependencyEndpointV1,
+    signal: AbortSignal,
+  ): Promise<TaskDependenciesV1 | undefined> {
+    return this.session.readDependencyBadge(endpoint, signal);
   }
   readTreePage(query: ReadTaskTreeV1): Promise<TaskTreePageV1> {
     return this.session.readTreePage(query);

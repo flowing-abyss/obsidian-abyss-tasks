@@ -2839,13 +2839,11 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   align-items: baseline;
 }
 
-.abyss-search-context .abyss-task-body,
-.abyss-command-tree .abyss-task-body {
+:is(.abyss-search-context, .abyss-command-tree) .abyss-task-body {
   flex: 1 1 auto;
 }
 
-.abyss-search-context .abyss-subtask-title-row,
-.abyss-command-tree .abyss-subtask-title-row {
+:is(.abyss-search-context, .abyss-command-tree) .abyss-subtask-title-row {
   font-size: var(--font-ui-small);
   line-height: var(--line-height-tight);
 }
@@ -2858,8 +2856,7 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
 .abyss-task-card .abyss-search-context > .abyss-subtask-content,
 .abyss-task-card .abyss-search-context .abyss-subtask-content > .abyss-subtask-content,
 .abyss-task-card .abyss-search-context .abyss-comment-row,
-.abyss-command-tree .abyss-task-card > .abyss-subtask-content,
-.abyss-command-tree .abyss-subtask-content > .abyss-subtask-content,
+.abyss-command-tree :is(.abyss-task-card, .abyss-subtask-content) > .abyss-subtask-content,
 .abyss-command-tree .abyss-comment-row {
   margin-inline-start: var(--size-4-3);
   margin-top: var(--size-4-1);
@@ -5195,6 +5192,11 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   display: flex;
   align-items: center;
   gap: var(--size-4-2);
+}
+
+/* Keep dependency badges on the first text baseline, as on root task cards. */
+.abyss-command-tree .abyss-subtask-title-row {
+  display: block;
 }
 
 .abyss-subtask-title-row .abyss-subtask-label {
@@ -11485,9 +11487,8 @@ button.abyss-calendar-date[aria-current='date'] .abyss-calendar-date-number {
   padding: var(--size-4-1);
 }
 
-.abyss-command-toolbar [hidden],
 .abyss-command-phase[hidden],
-.abyss-command-phase [hidden] {
+:is(.abyss-command-toolbar, .abyss-command-phase) [hidden] {
   display: none;
 }
 

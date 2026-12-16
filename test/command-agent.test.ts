@@ -9871,6 +9871,7 @@ it('repairs a malformed finish with conditional selection guidance in the existi
     'Requested selection: exact typed targets/revisions/bases; otherwise omit. Prepared work needs no save question.',
   );
   expect(prompts).not.toContain('Prepared work needs no selection/saving question.');
+  expect(prompts).not.toContain('blockers need issued evidence');
   expect(h.session.snapshot().status.kind).toBe('ready');
   expect(h.session.snapshot().proposal.changes).toHaveLength(1);
 });
@@ -14227,6 +14228,110 @@ async function graphPreview(configure?: (api: TasksApiV1) => TasksApiV1) {
   return h;
 }
 
+async function selectDependencyTasks(h: CommandTestHarness, count: number) {
+  const listed = await h.api.tasks.list({ path: 'a.md' });
+  if (!listed.ok) throw Error(listed.error.message);
+  const selection = await h.session.prepareTaskSelection(listed.value.items.slice(0, count));
+  expect(await h.session.newSession('keep', undefined, { taskPages: selection() })).toBe(true);
+}
+it.each(['заказ цепи', 'заказать цепь'])(
+  'offers dependency tools for the saved selection across a clarification (%s)',
+  async (answer) => {
+    const source =
+      '- [ ] Купить запчасти к велосипеду #task/inbox\n- [ ] Заказать цепь #task/inbox\n';
+    const h = await setup({ 'a.md': source });
+    await selectDependencyTasks(h, 2);
+    const message = 'Что должно быть выполнено первым, заказ цепи или покупка запчастей?';
+    h.script(() =>
+      call('finish', {
+        state: 'question',
+        message,
+        blockingIssue: { kind: 'missing-information', detail: message },
+      }),
+    );
+    await h.session.submit('Заблокируй заказ цепи перед покупкой запчастей.');
+    expect(h.session.snapshot().activeQuestion).toBe(message);
+    expect(await h.read('a.md')).toBe(source);
+    h.script(() => {
+      const request = expectDefined(h.model.doGenerateCalls[h.model.doGenerateCalls.length - 1]);
+      const text = expectDefined(
+        request.prompt
+          .flatMap((m) => (m.role === 'user' ? m.content : []))
+          .find((part) => part.type === 'text'),
+      );
+      expect(JSON.parse(text.text)).toMatchObject({
+        userMessage: answer,
+        visibleSession: { activeQuestion: message },
+      });
+      const { visibleSession } = JSON.parse(text.text) as {
+        visibleSession: { entities: { tasks: Array<{ tree: { title: string; target: string } }> } };
+      };
+      const tasks = new Map(
+        visibleSession.entities.tasks.map(({ tree }) => [tree.title, tree.target]),
+      );
+      return call('change_dependencies', {
+        add: [
+          {
+            blocker: tasks.get('Заказать цепь'),
+            dependent: tasks.get('Купить запчасти к велосипеду'),
+          },
+        ],
+        remove: [],
+      });
+    }, finish());
+    await h.session.submit(answer);
+    for (const step of h.model.doGenerateCalls.slice(0, 2)) {
+      expect(step.tools?.map((t) => t.name)).toEqual(
+        expect.arrayContaining(['dependencies', 'change_dependencies']),
+      );
+    }
+    expect(h.session.snapshot().status.kind).toBe('ready');
+    expect(h.session.snapshot().proposal.changes).toMatchObject([
+      {
+        kind: 'dependencies',
+        preview: {
+          add: [
+            {
+              blocker: { title: 'Заказать цепь' },
+              dependent: { title: 'Купить запчасти к велосипеду' },
+            },
+          ],
+          remove: [],
+        },
+      },
+    ]);
+    expect(await h.read('a.md')).toBe(source);
+    expect(await h.session.confirm()).toBe(true);
+    const saved = await h.api.tasks.list({ path: 'a.md' });
+    if (!saved.ok) throw Error(saved.error.message);
+    const graph = await expectDefined(h.api.tasks.dependencies)({
+      target: expectDefined(saved.value.items[0]).target,
+    });
+    if (!graph.ok) throw Error(graph.error.message);
+    expect(graph.value.blockedBy).toMatchObject([
+      { type: 'resolved', task: { title: 'Заказать цепь' } },
+    ]);
+  },
+);
+it.each([1, 2])('keeps unavailable dependency tools out of a %i-task selection', async (count) => {
+  const h = await setup({ 'a.md': dependencySource }, {}, (api) => {
+    const tasks = { ...api.tasks };
+    if (count === 2) delete tasks.editDependencies;
+    return { ...api, tasks };
+  });
+  await selectDependencyTasks(h, count);
+  h.script(() =>
+    call('finish', {
+      state: 'question',
+      message: 'What next?',
+      blockingIssue: { kind: 'missing-information', detail: 'Action' },
+    }),
+  );
+  await h.session.submit('Help me plan.');
+  const tools = h.model.doGenerateCalls[0]?.tools?.map((t) => t.name);
+  expect(tools).not.toContain('change_dependencies');
+  expect(tools?.includes('dependencies')).toBe(count === 2);
+});
 it('narrows a folder lookup to the requested file before changing dependencies', async () => {
   const path = 'projects/Launch.md';
   const archive = 'projects/Archive.md';

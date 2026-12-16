@@ -49,9 +49,12 @@ provider failure. Qualification runs exclude local models and `--allow-paid`.
 
 ### Check task dependencies
 
-Select `--cases dependencies` to run both [dependency cases](test/command-live/dependencyCases.ts).
-Each case asks for a preview, then explicitly approves it in the next turn.
+Select `--cases dependencies` to run the [dependency cases](test/command-live/dependencyCases.ts).
+Each case checks the preview before approving it in a separate turn.
 
+- `dependency-selection` starts with two selected tasks. The agent asks which comes first
+  and uses a short answer in Russian to link the pair. A same-named task in the archive
+  must stay untouched.
 - `dependency-insert` puts Review between Draft and Publish in `projects/Launch.md`. Another
   project has tasks with the same names. Legal must still block Publish and Draft must still
   block Translate.

@@ -1,10 +1,4 @@
 import { Component, Menu, Notice, parseLinktext, setIcon, setTooltip, type App } from 'obsidian';
-import type {
-  TaskDependenciesV1,
-  TaskDependencyPreviewV1,
-  TaskDependencyRelationV1,
-  TaskDtoV1,
-} from '../../../api';
 import { discardedHistoryPreview } from '../../ai/commandHistoryMetadata';
 import { commandMessage } from '../../ai/commandMessages';
 import type { CommandSessionOwner } from '../../ai/CommandSessionOwner';
@@ -27,6 +21,7 @@ import type {
 } from '../taskCapture/CaptureSurface';
 import { createToolbarButton, setToolbarAction } from '../toolbarButton';
 import { CommandChangeViewport } from './CommandChangeViewport';
+import { dependencyContent } from './commandDependencyDisplay';
 import { CommandElapsedTime, type CommandElapsedMemory } from './CommandElapsedTime';
 import { CommandHistoryPopover } from './CommandHistoryPopover';
 import { CommandNotes } from './CommandNotes';
@@ -79,51 +74,6 @@ const contentFields = [
   'recoveryEvidence',
   'blocked',
 ] as const satisfies ReadonlyArray<keyof CommandSessionSnapshot>;
-function taskLabel({ title, source }: TaskDtoV1): string {
-  return `${title} (${source.path}:${String(source.line + 1)})`;
-}
-function dependencyLabel(relation: TaskDependencyRelationV1): string {
-  if (relation.type === 'resolved') return taskLabel(relation.task);
-  const label = commandMessage(
-    relation.type === 'missing' ? 'Task unavailable' : 'Multiple tasks use this ID',
-  );
-  return `${label} (${relation.dependencyId})`;
-}
-function dependencyState(relation: TaskDependencyRelationV1): string {
-  return relation.type === 'resolved' && relation.state === 'satisfied'
-    ? ` · ${commandMessage('Satisfied')}`
-    : '';
-}
-function showDependencies(host: HTMLElement, value: TaskDependenciesV1): void {
-  const owner = taskLabel(value.task);
-  const summary = host.createDiv({ cls: 'abyss-command-note' });
-  summary.createDiv({
-    cls: 'abyss-command-scope-label',
-    text: `${owner} · ${commandMessage('Active blockers · {count}', {
-      count: String(value.activeBlockedByCount),
-    })}`,
-  });
-  for (const direction of ['blockedBy', 'blocks'] as const) {
-    for (const relation of value[direction]) {
-      const other = dependencyLabel(relation);
-      const pair = direction === 'blockedBy' ? [other, owner] : [owner, other];
-      summary.createDiv({ text: `${pair.join(' → ')}${dependencyState(relation)}` });
-    }
-  }
-}
-function showDependencyPreview(host: HTMLElement, preview: TaskDependencyPreviewV1): void {
-  const summary = host.createDiv({ cls: 'abyss-command-note' });
-  for (const action of ['remove', 'add'] as const) {
-    const pairs = preview[action];
-    if (pairs.length === 0) continue;
-    summary.createDiv({
-      cls: 'abyss-command-scope-label',
-      text: commandMessage(action === 'add' ? 'Add dependency' : 'Remove dependency'),
-    });
-    for (const { blocker, dependent } of pairs)
-      summary.createDiv({ text: `${taskLabel(blocker)} → ${taskLabel(dependent)}` });
-  }
-}
 function busyPhase(state: CommandSessionSnapshot): boolean {
   return ['thinking', 'searching', 'writing'].includes(state.status.kind);
 }
@@ -501,6 +451,7 @@ export class CommandModeSurface implements CaptureExtension {
     this.options_abyssPrivate.memory.presentation ??= new Map();
     this.tree ??= new CommandTree(this.treeHost, {
       ...this.options_abyssPrivate,
+      dependencyHost: this.dependencyHost,
       projectTaskHost: (id) => this.projects.taskHost(id),
       owner,
       component: this.component_abyssPrivate,
@@ -903,7 +854,9 @@ export class CommandModeSurface implements CaptureExtension {
     }
     if (input.value !== '') this.waveform_abyssPrivate.clear();
     const isBusy = this.busy(state);
-    this.renderContent_abyssPrivate(state);
+    this.renderContent_abyssPrivate(
+      dependencyContent(state, this.contentState_abyssPrivate, isBusy),
+    );
     this.renderPrimary_abyssPrivate(state);
     this.capture_abyssPrivate.input.setAttribute('aria-busy', String(isBusy));
     this.capture_abyssPrivate.input.setAttribute(
@@ -933,7 +886,6 @@ export class CommandModeSurface implements CaptureExtension {
             preparations: evidence.preparations,
           }
         : state;
-    this.renderDependencies(display);
     this.notes.update(display);
     this.projects.update(display);
     this.tree?.update(display);
@@ -944,24 +896,6 @@ export class CommandModeSurface implements CaptureExtension {
           '.abyss-project-dashboard-header, .abyss-command-note',
         ) !== null,
     );
-  }
-  private renderDependencies(state: CommandSessionSnapshot): void {
-    this.dependencyHost.empty();
-    const change = state.proposal.changes.find((entry) => entry.kind === 'dependencies');
-    const reads = state.dependencyReads ?? [];
-    if (change !== undefined && reads.length > 0)
-      this.dependencyHost.createDiv({
-        cls: 'abyss-command-scope-label',
-        text: commandMessage('Current dependencies'),
-      });
-    for (const read of reads) showDependencies(this.dependencyHost, read);
-    if (change === undefined) return;
-    if (reads.length > 0)
-      this.dependencyHost.createDiv({
-        cls: 'abyss-command-scope-label',
-        text: commandMessage('Proposed changes'),
-      });
-    showDependencyPreview(this.dependencyHost, change.preview);
   }
   private renderLatest_abyssPrivate(state: CommandSessionSnapshot): void {
     const last = [...state.exchanges].reverse().find((entry) => entry.role === 'user');

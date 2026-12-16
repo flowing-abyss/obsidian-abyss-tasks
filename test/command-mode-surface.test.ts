@@ -8514,7 +8514,260 @@ it.each([false, true])(
   },
 );
 
-it('shows both directions and source lines for a dependency reversal in the existing Save preview', async () => {
+it.each(['add', 'remove'] as const)(
+  'previews a dependency %s on the original rows with native locks and completion controls',
+  async (action) => {
+    const h = await setup({
+      'a.md': `- [ ] Buy parts #task/inbox${action === 'remove' ? ' ⛔ chain' : ''}\n- [ ] Order chain #task/inbox 🆔 chain\n`,
+    });
+    const surface = h.mount();
+    await flushMicrotasks();
+    const result = await h.api.tasks.list({ path: 'a.md' });
+    if (!result.ok) throw Error(result.error.message);
+    expect(await h.owner.startTaskSession(result.value.items)).toBe(true);
+    await flushMicrotasks();
+    const before = [...surface.element.querySelectorAll('.abyss-task-title')].map(
+      (e) => e.textContent,
+    );
+    const [parts, chain] = result.value.items.map(({ target, revision }) => ({
+      target,
+      expectedRevision: revision,
+    }));
+    const pair = { blocker: expectDefined(chain), dependent: expectDefined(parts) };
+    const preview = await expectDefined(h.api.tasks.previewDependencies)({
+      add: action === 'add' ? [pair] : [],
+      remove: action === 'remove' ? [pair] : [],
+    });
+    if (!preview.ok) throw Error(preview.error.message);
+    h.session.stage({
+      kind: 'dependencies',
+      providerEpoch: h.api.info.providerEpoch,
+      preview: preview.value,
+    });
+    await flushMicrotasks();
+    const content = expectDefined(surface.element.querySelector('.abyss-command-content'));
+    expect(content.textContent).not.toContain('a.md');
+    expect(content.textContent.match(/Order chain/g)).toHaveLength(1);
+    expect(content.textContent.match(/Buy parts/g)).toHaveLength(1);
+    expect(
+      [...content.querySelectorAll('.abyss-task-title')].map((node) => node.textContent),
+    ).toEqual(before);
+    const rows = [...content.querySelectorAll('.abyss-task-card-main-row')];
+    const dependent = expectDefined(rows.find((row) => row.textContent.includes('Buy parts')));
+    const blocker = expectDefined(rows.find((row) => row.textContent.includes('Order chain')));
+    const hint = (row: Element): string | null =>
+      expectDefined(row.querySelector('.abyss-task-badges > .abyss-dep-indicator')).getAttribute(
+        'aria-label',
+      );
+    expect(hint(dependent)).toContain('Order chain');
+    expect(hint(blocker)).toContain('Buy parts');
+    expect(content.textContent).not.toContain('Blocks');
+    expect(dependent.querySelector('.abyss-status-marker--blocked') !== null).toBe(
+      action === 'add',
+    );
+    expect(blocker.querySelector('.abyss-status-marker--blocked')).toBeNull();
+    if (action === 'add') {
+      expect(dependent.querySelector('[data-dependency-count="blocked-by"]')?.textContent).toBe(
+        '1',
+      );
+      expect(blocker.querySelector('[data-dependency-count="blocks"]')?.textContent).toBe('1');
+      expect(dependent.querySelector('.abyss-status-control')?.getAttribute('aria-disabled')).toBe(
+        'true',
+      );
+    } else {
+      expect(hint(dependent)).toContain('No longer blocked by');
+      expect(hint(blocker)).toContain('No longer blocks');
+    }
+    expect(content.querySelectorAll('.abyss-status-marker')).toHaveLength(2);
+    expect(surface.element.querySelector('[aria-label="Save proposal"]')).not.toBeNull();
+    await h.owner.newSession('discard');
+    await flushMicrotasks();
+    expect(content.querySelector('.abyss-dep-indicator')).toBeNull();
+  },
+);
+it('merges nested dependency changes with remaining saved links and disambiguates siblings by parent', async () => {
+  const h = await setup({
+    'a.md':
+      '- [ ] Text\n\t- [ ] Approve 🆔 a\n- [ ] Art\n\t- [ ] Approve 🆔 b\n- [ ] Layout 🆔 c ⛔ a,b\n- [ ] Share\n',
+  });
+  const surface = h.mount();
+  await flushMicrotasks();
+  const result = await h.api.tasks.list({ path: 'a.md' });
+  if (!result.ok) throw Error(result.error.message);
+  expect(
+    await h.owner.startTaskSession(result.value.items.filter((t) => t.parentTarget === undefined)),
+  ).toBe(true);
+  await flushMicrotasks();
+  const content = expectDefined(surface.element.querySelector('.abyss-command-content'));
+  const rows = [...content.querySelectorAll('.abyss-task-card-main-row')];
+  expect(rows).toHaveLength(6);
+  const layout = expectDefined(rows.find((r) => r.textContent.includes('Layout')));
+  const hint = (row: Element): string | null | undefined =>
+    row.querySelector('.abyss-dep-indicator')?.getAttribute('aria-label');
+  expect(layout.querySelector('[data-dependency-count="blocked-by"]')?.textContent).toBe('2');
+  expect(layout.querySelector('.abyss-status-marker--blocked')).not.toBeNull();
+  expect(hint(layout)).toContain('Text › Approve');
+  expect(hint(layout)).toContain('Art › Approve');
+  expect(h.owner.snapshot().dependencyReads ?? []).toHaveLength(0);
+  const endpoints = h.owner
+    .snapshot()
+    .entities.tasks.flatMap(({ tree }) => [tree, ...tree.children]);
+  const endpoint = (title: string) => {
+    const task = expectDefined(endpoints.find((t) => t.title === title));
+    return { target: task.target, expectedRevision: task.revision };
+  };
+  const preview = await expectDefined(h.api.tasks.previewDependencies)({
+    remove: [{ blocker: endpoint('Approve'), dependent: endpoint('Layout') }],
+    add: [{ blocker: endpoint('Layout'), dependent: endpoint('Share') }],
+  });
+  if (!preview.ok) throw Error(preview.error.message);
+  h.session.stage({
+    kind: 'dependencies',
+    providerEpoch: h.api.info.providerEpoch,
+    preview: preview.value,
+  });
+  await flushMicrotasks();
+  expect(layout.querySelector('.abyss-status-marker--blocked')).not.toBeNull();
+  expect(layout.querySelector('.abyss-dep-indicator')?.textContent).toBe('1/1');
+  expect(hint(layout)).toContain('No longer blocked by · Text › Approve');
+  expect(hint(layout)).toContain('Blocked by · Art › Approve');
+  expect(hint(layout)).toContain('Share');
+  expect(
+    expectDefined(rows.find((r) => r.textContent.includes('Share'))).querySelector(
+      '.abyss-status-marker--blocked',
+    ),
+  ).not.toBeNull();
+  expect(content.querySelector('.abyss-command-note')).toBeNull();
+  expect(content.textContent).not.toContain('→');
+});
+it('reverses locks and clears the old blocked checkbox without duplicating a selected pair', async () => {
+  const h = await setup({ 'a.md': '- [ ] Draft 🆔 a\n- [ ] Publish 🆔 b ⛔ a\n' });
+  const surface = h.mount();
+  await flushMicrotasks();
+  const result = await h.api.tasks.list({ path: 'a.md' });
+  if (!result.ok) throw Error(result.error.message);
+  expect(await h.owner.startTaskSession(result.value.items)).toBe(true);
+  await flushMicrotasks();
+  const row = (title: string) =>
+    expectDefined(
+      [...surface.element.querySelectorAll('.abyss-task-card-main-row')].find((t) =>
+        t.textContent.includes(title),
+      ),
+    );
+  const draft = row('Draft'),
+    publish = row('Publish');
+  expect(publish.querySelector('.abyss-status-marker--blocked')).not.toBeNull();
+  const [a, b] = result.value.items.map(({ target, revision }) => ({
+    target,
+    expectedRevision: revision,
+  }));
+  const preview = await expectDefined(h.api.tasks.previewDependencies)({
+    remove: [{ blocker: expectDefined(a), dependent: expectDefined(b) }],
+    add: [{ blocker: expectDefined(b), dependent: expectDefined(a) }],
+  });
+  if (!preview.ok) throw Error(preview.error.message);
+  const saved = await expectDefined(h.api.tasks.dependencies)({ target: expectDefined(b).target });
+  if (!saved.ok) throw Error(saved.error.message);
+  h.session.observeDependencies(saved.value);
+  h.session.stage({
+    kind: 'dependencies',
+    providerEpoch: h.api.info.providerEpoch,
+    preview: preview.value,
+  });
+  await flushMicrotasks();
+  expect(publish.querySelector('.abyss-status-marker--blocked')).toBeNull();
+  expect(draft.querySelector('.abyss-status-marker--blocked')).not.toBeNull();
+  expect(publish.querySelector('[data-dependency-count="blocks"]')?.textContent).toBe('1');
+  expect(draft.querySelector('[data-dependency-count="blocked-by"]')?.textContent).toBe('1');
+  const hint = expectDefined(draft.querySelector('.abyss-dep-indicator')).getAttribute(
+    'aria-label',
+  );
+  expect(hint).toContain('No longer blocks · Publish');
+  expect(hint).toContain('Blocked by · Publish');
+  expect(surface.element.querySelector('.abyss-command-note')).toBeNull();
+  const apply = vi.spyOn(h.owner, 'applyStatus');
+  for (const task of [draft, publish]) {
+    const checkbox = expectDefined(task.querySelector<HTMLElement>('[role="checkbox"]'));
+    checkbox.click();
+    checkbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(checkbox.getAttribute('aria-disabled')).toBe('true');
+  }
+  expect(apply).not.toHaveBeenCalled();
+});
+it('shows a satisfied link for review without blocking either checkbox', async () => {
+  const h = await setup({ 'a.md': '- [x] Ordered 🆔 a\n- [ ] Collect\n' });
+  const surface = h.mount();
+  await flushMicrotasks();
+  const result = await h.api.tasks.list({ path: 'a.md' });
+  if (!result.ok) throw Error(result.error.message);
+  expect(await h.owner.startTaskSession(result.value.items)).toBe(true);
+  const [a, b] = result.value.items.map(({ target, revision }) => ({
+    target,
+    expectedRevision: revision,
+  }));
+  const preview = await expectDefined(h.api.tasks.previewDependencies)({
+    remove: [],
+    add: [{ blocker: expectDefined(a), dependent: expectDefined(b) }],
+  });
+  if (!preview.ok) throw Error(preview.error.message);
+  h.session.stage({
+    kind: 'dependencies',
+    providerEpoch: h.api.info.providerEpoch,
+    preview: preview.value,
+  });
+  await flushMicrotasks();
+  expect(surface.element.querySelector('.abyss-status-marker--blocked')).toBeNull();
+  expect(
+    surface.element.querySelectorAll('.abyss-dep-indicator[aria-label*="Satisfied"]'),
+  ).toHaveLength(2);
+  expect(surface.element.querySelector('[data-dependency-count]')).toBeNull();
+});
+it('aborts pending dependency badge reads on disposal and keeps them out of agent evidence', async () => {
+  const h = await setup({ 'a.md': '- [ ] Draft 🆔 a\n- [ ] Publish ⛔ a\n' });
+  const surface = h.mount();
+  await flushMicrotasks();
+  const waiting = deferred<void>();
+  const read = vi.spyOn(h.owner, 'readDependencyBadge').mockImplementation(async () => {
+    await waiting.promise;
+    return undefined;
+  });
+  const result = await h.api.tasks.list({ path: 'a.md' });
+  if (!result.ok) throw Error(result.error.message);
+  expect(await h.owner.startTaskSession(result.value.items)).toBe(true);
+  await flushMicrotasks();
+  const signal = expectDefined(read.mock.calls[read.mock.calls.length - 1])[1];
+  expect(signal.aborted).toBe(false);
+  surface.destroy();
+  expect(signal.aborted).toBe(true);
+  waiting.resolve();
+  await flushMicrotasks();
+  expect(h.owner.snapshot().dependencyReads ?? []).toHaveLength(0);
+});
+
+it('distinguishes identically titled dependency endpoints even without a task selection', async () => {
+  const h = await setup({ 'a.md': '- [ ] Check\n- [ ] Check\n' });
+  const surface = h.mount();
+  await flushMicrotasks();
+  const result = await h.api.tasks.list({ path: 'a.md' });
+  if (!result.ok) throw Error(result.error.message);
+  const [a, b] = result.value.items.map(({ target, revision }) => ({
+    target,
+    expectedRevision: revision,
+  }));
+  const preview = await expectDefined(h.api.tasks.previewDependencies)({
+    remove: [],
+    add: [{ blocker: expectDefined(a), dependent: expectDefined(b) }],
+  });
+  if (!preview.ok) throw Error(preview.error.message);
+  h.session.stage({
+    kind: 'dependencies',
+    providerEpoch: h.api.info.providerEpoch,
+    preview: preview.value,
+  });
+  const content = expectDefined(surface.element.querySelector('.abyss-command-content'));
+  expect(content.textContent).toContain('Check (a.md:1) → Check (a.md:2)');
+});
+it('shows both directions and keeps source lines on hover for a dependency reversal', async () => {
   const h = await setup({ 'a.md': '- [ ] Draft 🆔 a\n- [ ] Publish 🆔 b ⛔ a\n' });
   const surface = h.mount();
   await flushMicrotasks();
@@ -8536,9 +8789,11 @@ it('shows both directions and source lines for a dependency reversal in the exis
   });
   const content = expectDefined(surface.element.querySelector('.abyss-command-content'));
   expect(content.textContent).toContain('Remove dependency');
-  expect(content.textContent).toContain('Draft (a.md:1) → Publish (a.md:2)');
+  expect(content.textContent).toContain('Draft → Publish');
+  expect(content.querySelector('[title="a.md:1"]')).not.toBeNull();
   expect(content.textContent).toContain('Add dependency');
-  expect(content.textContent).toContain('Publish (a.md:2) → Draft (a.md:1)');
+  expect(content.textContent).toContain('Publish → Draft');
+  expect(content.textContent).not.toContain('a.md');
   expect(surface.element.querySelector('[aria-label="Save proposal"]')).not.toBeNull();
   const saved = await expectDefined(h.api.tasks.dependencies)({ target: expectDefined(b).target });
   if (!saved.ok) throw Error(saved.error.message);
@@ -8557,6 +8812,269 @@ it('shows both directions and source lines for a dependency reversal in the exis
   expect(await h.session.confirm()).toBe(false);
 });
 
+it('refreshes both ends across notes when a blocker is completed and reopened', async () => {
+  const h = await setup({ 'a.md': '- [ ] Draft 🆔 a\n', 'b.md': '- [ ] Publish ⛔ a\n' });
+  const surface = h.mount();
+  const result = await h.api.tasks.list();
+  if (!result.ok) throw Error(result.error.message);
+  expect(await h.owner.startTaskSession(result.value.items)).toBe(true);
+  await flushMicrotasks();
+  const locks = () => surface.element.querySelectorAll('.abyss-dep-indicator').length;
+  expect(locks()).toBe(2);
+  for (const done of [true, false]) {
+    const draft = expectDefined(
+      [...surface.element.querySelectorAll('.abyss-task-card-main-row')].find((r) =>
+        r.textContent.includes('Draft'),
+      ),
+    );
+    expectDefined(draft.querySelector<HTMLElement>('[role="checkbox"]')).click();
+    await h.session.whenIdle();
+    await flushMicrotasks();
+    expect(await h.read('a.md')).toContain(done ? '[x]' : '[ ]');
+    expect(locks()).toBe(done ? 0 : 2);
+    expect(surface.element.querySelectorAll('.abyss-status-marker--blocked')).toHaveLength(
+      done ? 0 : 1,
+    );
+  }
+});
+
+it.each([true, false])('projects staged completion across saved links (done: %s)', async (done) => {
+  const h = await setup({ 'a.md': `- [${done ? ' ' : 'x'}] Draft 🆔 a\n- [ ] Publish ⛔ a\n` });
+  const surface = h.mount();
+  const result = await h.api.tasks.list({ path: 'a.md' });
+  if (!result.ok) throw Error(result.error.message);
+  expect(await h.owner.startTaskSession(result.value.items)).toBe(true);
+  const { target, revision } = expectDefined(result.value.items[0]);
+  h.session.stage({
+    kind: 'status',
+    target,
+    revision,
+    symbol: done ? 'x' : ' ',
+    nuance: 'Status preview',
+  });
+  await flushMicrotasks();
+  expect(surface.element.querySelectorAll('.abyss-status-marker--blocked')).toHaveLength(
+    done ? 0 : 1,
+  );
+  const apply = vi.spyOn(h.owner, 'applyStatus');
+  const publish = expectDefined(
+    [...surface.element.querySelectorAll('.abyss-task-card-main-row')].find((row) =>
+      row.textContent.includes('Publish'),
+    ),
+  );
+  const control = expectDefined(publish.querySelector<HTMLElement>('[role="checkbox"]'));
+  control.click();
+  control.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  expect(apply).not.toHaveBeenCalled();
+  expect(surface.element.querySelector('[aria-label="Save proposal"]')).not.toBeNull();
+  expect(surface.element.querySelectorAll('.abyss-dep-indicator')).toHaveLength(done ? 0 : 2);
+});
+
+it('keeps the reverse edge when breaking a cycle and shows a subsequent explicit read', async () => {
+  const h = await setup({ 'a.md': '- [ ] Draft 🆔 a ⛔ b\n- [ ] Publish 🆔 b ⛔ a\n' });
+  const surface = h.mount();
+  const result = await h.api.tasks.list({ path: 'a.md' });
+  if (!result.ok) throw Error(result.error.message);
+  expect(await h.owner.startTaskSession(result.value.items)).toBe(true);
+  const [a, b] = result.value.items.map(({ target, revision }) => ({
+    target,
+    expectedRevision: revision,
+  }));
+  const preview = await expectDefined(h.api.tasks.previewDependencies)({
+    add: [],
+    remove: [{ blocker: expectDefined(a), dependent: expectDefined(b) }],
+  });
+  if (!preview.ok) throw Error(preview.error.message);
+  h.session.stage({
+    kind: 'dependencies',
+    providerEpoch: h.api.info.providerEpoch,
+    preview: preview.value,
+  });
+  await flushMicrotasks();
+  expect(surface.element.querySelectorAll('.abyss-status-marker--blocked')).toHaveLength(1);
+  expect(surface.element.querySelector('.abyss-command-note')).toBeNull();
+  h.setRun(async () => {
+    const read = await expectDefined(h.api.tasks.dependencies)({ target: expectDefined(a).target });
+    if (!read.ok) throw Error(read.error.message);
+    h.session.observeDependencies(read.value);
+  });
+  await h.owner.submit('What is currently blocking Draft?');
+  expect(surface.element.querySelector('details')?.textContent).toContain('Publish → Draft');
+});
+
+it('restores a pending question when Stop interrupts its answer before tool execution', async () => {
+  const h = await setup();
+  const surface = h.mount();
+  h.session.question('Which task goes first?');
+  const paused = deferred<void>(),
+    resume = deferred<void>();
+  h.setRun(async () => {
+    paused.resolve();
+    await resume.promise;
+  });
+  const work = h.owner.submit('Order chain');
+  await paused.promise;
+  await h.owner.stop();
+  resume.resolve();
+  await work;
+  expect(h.owner.snapshot().status).toEqual({
+    kind: 'question',
+    message: 'Which task goes first?',
+  });
+  expect(surface.element.querySelector('button[aria-label="Stop"]')).toBeNull();
+});
+
+it('waits for the final selection and replaces fallback edges when a deep tree loads', async () => {
+  const h = await setup({
+    'a.md': '- [ ] Project\n  - [ ] Text\n    - [ ] Review 🆔 a\n- [ ] Publish\n',
+  });
+  const surface = h.mount();
+  await flushMicrotasks();
+  const result = await h.api.tasks.list({ path: 'a.md' });
+  if (!result.ok) throw Error(result.error.message);
+  const items = result.value.items;
+  const endpoint = (title: string) => {
+    const task = expectDefined(items.find((t) => t.title === title));
+    return { target: task.target, expectedRevision: task.revision };
+  };
+  const preview = await expectDefined(h.api.tasks.previewDependencies)({
+    add: [{ blocker: endpoint('Review'), dependent: endpoint('Publish') }],
+    remove: [],
+  });
+  if (!preview.ok) throw Error(preview.error.message);
+  const gate = deferred<void>(),
+    read = h.owner.readTreePage.bind(h.owner);
+  vi.spyOn(h.owner, 'readTreePage').mockImplementation(async (query) => {
+    await gate.promise;
+    return read(query);
+  });
+  const notes = () => surface.element.querySelector('.abyss-command-note')?.textContent;
+  let interim;
+  h.setRun(async () => {
+    h.session.stage({
+      kind: 'dependencies',
+      providerEpoch: h.api.info.providerEpoch,
+      preview: preview.value,
+    });
+    interim = notes();
+    await h.session.focus(
+      items
+        .filter((t) => t.parentTarget === undefined)
+        .map(({ target, revision }) => ({ kind: 'task', target, revision })),
+    );
+  });
+  await h.owner.submit('Review before Publish');
+  const pending = notes();
+  gate.resolve();
+  await flushMicrotasks();
+  expect(interim).toBeUndefined();
+  expect(pending).toContain('Review → Publish');
+  expect(surface.element.querySelectorAll('.abyss-dep-indicator')).toHaveLength(2);
+  expect(notes()).toBeUndefined();
+});
+
+it('keeps task rows stable through intermediate graph reads, preview and save', async () => {
+  const h = await setup({ 'a.md': '- [ ] Order chain 🆔 a\n- [ ] Order brake\n' });
+  const surface = h.mount();
+  await flushMicrotasks();
+  const result = await h.api.tasks.list({ path: 'a.md' });
+  if (!result.ok) throw Error(result.error.message);
+  expect(await h.owner.startTaskSession(result.value.items)).toBe(true);
+  await flushMicrotasks();
+  const content = expectDefined(surface.element.querySelector('.abyss-command-content'));
+  const titles = [...content.querySelectorAll('.abyss-task-title')];
+  expect(titles).toHaveLength(2);
+  const [a, b] = result.value.items.map(({ target, revision }) => ({
+    target,
+    expectedRevision: revision,
+  }));
+  const apply = vi.spyOn(h.owner, 'applyStatus').mockResolvedValue(false);
+  const observed: string[] = [];
+  const savedFrames: number[][] = [];
+  const unsubscribe = h.owner.subscribe((state) => {
+    const note = content.querySelector('.abyss-command-note');
+    if (note !== null) observed.push(note.textContent);
+    if (state.status.kind === 'writing' || state.status.kind === 'saved') {
+      savedFrames.push(
+        ['.abyss-task-title', '.abyss-dep-indicator', '.abyss-status-marker--blocked'].map(
+          (selector) => content.querySelectorAll(selector).length,
+        ),
+      );
+    }
+  });
+  h.setRun(async () => {
+    for (const task of result.value.items) {
+      const read = await expectDefined(h.api.tasks.dependencies)({ target: task.target });
+      if (!read.ok) throw Error(read.error.message);
+      h.session.observeDependencies(read.value);
+      await flushMicrotasks(0);
+    }
+    const preview = await expectDefined(h.api.tasks.previewDependencies)({
+      add: [{ blocker: expectDefined(a), dependent: expectDefined(b) }],
+      remove: [],
+    });
+    if (!preview.ok) throw Error(preview.error.message);
+    h.session.stage({
+      kind: 'dependencies',
+      providerEpoch: h.api.info.providerEpoch,
+      preview: preview.value,
+    });
+    expectDefined(content.querySelector<HTMLElement>('[role="checkbox"]')).click();
+  });
+  await h.owner.submit('Order the chain before the brake');
+  expect(apply).not.toHaveBeenCalled();
+  expect(content.querySelectorAll('.abyss-dep-indicator')).toHaveLength(2);
+  expect(content.querySelectorAll('.abyss-status-marker--blocked')).toHaveLength(1);
+  expect(
+    [...content.querySelectorAll('.abyss-task-title')].every((node, i) => node === titles[i]),
+  ).toBe(true);
+  expect(surface.element.querySelector('[aria-label="Save proposal"]')).not.toBeNull();
+  h.confirmInSession(surface);
+  await h.session.whenIdle();
+  await flushMicrotasks();
+  unsubscribe();
+  expect(await h.read('a.md')).toContain('⛔ a');
+  expect(observed).toEqual([]);
+  expect(savedFrames.length).toBeGreaterThan(0);
+  expect(savedFrames).toEqual(savedFrames.map(() => [2, 2, 1]));
+  expect(content.querySelector('[data-dependency-count="blocks"]')?.textContent).toBe('1');
+  expect(content.querySelector('[data-dependency-count="blocked-by"]')?.textContent).toBe('1');
+});
+
+it.each(['answer', 'cancel', 'error'] as const)(
+  'only displays a completed dependency answer after the turn ends (%s)',
+  async (outcome) => {
+    const h = await setup({ 'a.md': '- [ ] Draft 🆔 a\n- [ ] Publish 🆔 b ⛔ a\n' });
+    const surface = h.mount();
+    await flushMicrotasks();
+    const task = await h.api.tasks.resolve({ authoredId: 'b' });
+    if (!task.ok || task.value.type !== 'found') throw Error('Missing fixture');
+    const read = await expectDefined(h.api.tasks.dependencies)({ target: task.value.task.target });
+    if (!read.ok) throw Error(read.error.message);
+    const content = expectDefined(surface.element.querySelector('.abyss-command-content'));
+    const paused = deferred<void>(),
+      resume = deferred<void>();
+    h.setRun(async () => {
+      h.session.observeDependencies(read.value);
+      if (outcome === 'answer') h.session.status('ready', 'Ready.');
+      paused.resolve();
+      await resume.promise;
+      if (outcome === 'error') throw Error('Read failed');
+    });
+    const work = h.owner.submit('What is blocking Publish?');
+    await paused.promise;
+    const interim = content.textContent;
+    const evidence = h.owner.snapshot().dependencyReads?.length;
+    if (outcome === 'cancel') await h.owner.stop();
+    resume.resolve();
+    await work;
+    expect(evidence).toBe(1);
+    expect(interim).toBe('');
+    if (outcome === 'answer') expect(content.textContent).toContain('Draft → Publish');
+    else expect(content.querySelector('.abyss-command-note')).toBeNull();
+  },
+);
+
 it('shows direct saved dependencies and unavailable IDs without enabling Save', async () => {
   const h = await setup({
     'a.md':
@@ -8570,8 +9088,10 @@ it('shows direct saved dependencies and unavailable IDs without enabling Save', 
   if (!result.ok) throw Error(result.error.message);
   h.session.observeDependencies(result.value);
   const content = expectDefined(surface.element.querySelector('.abyss-command-content'));
-  expect(content.textContent).toContain('Draft (a.md:1) → Publish (a.md:2)');
-  expect(content.textContent).toContain('Publish (a.md:2) → Translate (a.md:3)');
+  expect(content.textContent).toContain('Draft → Publish');
+  expect(content.textContent).toContain('Publish → Translate');
+  expect(content.textContent).not.toContain('a.md');
+  expect(content.querySelector('[title="a.md:3"]')).not.toBeNull();
   expect(content.textContent).toContain('missing');
   expect(surface.element.querySelector('[aria-label="Save proposal"]')).toBeNull();
 });
@@ -8593,8 +9113,8 @@ it('shows disjoint dependency answers together and replaces repeated observation
     h.session.observeDependencies(result.value);
   }
   const content = expectDefined(surface.element.querySelector('.abyss-command-content'));
-  expect(content.textContent).toContain('Draft (a.md:1) → Publish (a.md:2)');
-  expect(content.textContent).toContain('Proof (a.md:3) → Print (a.md:4)');
+  expect(content.textContent).toContain('Draft → Publish');
+  expect(content.textContent).toContain('Proof → Print');
   expect(content.querySelectorAll('.abyss-command-note')).toHaveLength(2);
   expect(surface.element.querySelector('[aria-label="Save proposal"]')).toBeNull();
 });

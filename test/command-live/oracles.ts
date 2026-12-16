@@ -2111,10 +2111,11 @@ function dependencyEvidence(
 ): Pick<TurnEvidence, 'dependencyPlans' | 'dependencyReads'> {
   try {
     const changes = projectCommandSnapshot(snapshot).proposal.changes;
+    const saved = new Map(readback.flatMap(taskNodes).map((node) => [node['target'], node]));
     const source = (node: TaskDtoV1['source']): string => `${node.path}:${String(node.line)}`;
     const coordinate = ({ target, revision, source: where }: TaskDtoV1): string => {
-      const current = record(readback.find((row) => record(row)['target'] === target));
-      return current['revision'] === revision && equal(current['source'], where)
+      const current = saved.get(target);
+      return current?.['revision'] === revision && equal(current['source'], where)
         ? source(where)
         : 'unverified';
     };

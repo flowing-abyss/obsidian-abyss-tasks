@@ -5,6 +5,7 @@ import type {
   ProjectDtoV1,
   ReadTaskTreeV1,
   TaskDependenciesV1,
+  TaskDependencyEndpointV1,
   TaskTreePageV1,
   TaskTreeV1,
 } from '../../api';
@@ -953,6 +954,19 @@ export class CommandSession {
     reads.set(dependencyRead.task.target, dependencyRead);
     this.publish_abyssPrivate({ dependencyReads: [...reads.values()] });
   }
+  /** Presentation only. Badge reads must never enter the agent's evidence or history. */
+  async readDependencyBadge(
+    endpoint: TaskDependencyEndpointV1,
+    signal: AbortSignal,
+  ): Promise<TaskDependenciesV1 | undefined> {
+    const { api, now } = this.options_abyssPrivate;
+    const read = api.tasks.dependencies;
+    if (read === undefined || this.disposed_abyssPrivate || this.readOnly()) return;
+    return commandRead(api, () => read(endpoint, { signal }), signal, {
+      deadline: now() + 5000,
+      now,
+    });
+  }
   async readTreePage(query: ReadTaskTreeV1): Promise<TaskTreePageV1> {
     const id = this.state_abyssPrivate.id,
       revision = this.conversationRevision_abyssPrivate,
@@ -1266,9 +1280,16 @@ export class CommandSession {
   private acceptsTurn_abyssPrivate(signal: AbortSignal, id: string): boolean {
     return !signal.aborted && this.current_abyssPrivate(id);
   }
-  private restoreQuestionStatus_abyssPrivate(): void {
+  private restoreQuestionStatus_abyssPrivate(stopped = false): void {
     const question = this.state_abyssPrivate.activeQuestion;
-    this.status(question === null ? 'ready' : 'question', question ?? commandMessage('Ready.'));
+    const message = stopped
+      ? commandMessage('Stopped. Your draft is retained.')
+      : commandMessage('Ready.');
+    this.publish_abyssPrivate({
+      status:
+        question === null ? { kind: 'ready', message } : { kind: 'question', message: question },
+      ...(stopped ? { dependencyReads: [] } : {}),
+    });
   }
   private async runTurn_abyssPrivate(
     text: string,
@@ -1332,8 +1353,8 @@ export class CommandSession {
     this.turn_abyssPrivate?.abort();
     this.pendingReveal_abyssPrivate?.settle(false);
     this.writeAdmission_abyssPrivate?.abort();
-    if (active && !this.writing_abyssPrivate && this.state_abyssPrivate.activeQuestion === null)
-      this.status('ready', commandMessage('Stopped. Your draft is retained.'));
+    if (active && !this.writing_abyssPrivate && this.state_abyssPrivate.status.kind !== 'error')
+      this.restoreQuestionStatus_abyssPrivate(true);
   }
   async whenIdle(): Promise<void> {
     while (

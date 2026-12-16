@@ -272,6 +272,15 @@ class CommandToolOwner {
   private readonly queries_abyssPrivate: CommandQueries;
   constructor(private readonly ctx_abyssPrivate: CommandToolContext) {
     this.queries_abyssPrivate = new CommandQueries(ctx_abyssPrivate);
+    // Tool availability resets on every turn, including short answers to a question.
+    const { focus, proposal } = ctx_abyssPrivate.basis;
+    if (
+      proposal.changes.length === 0 &&
+      focus.filter(
+        (item) => item.kind === 'task' && item.plan === undefined && item.revision !== undefined,
+      ).length >= 2
+    )
+      this.offerDependencyTools();
   }
   bind(name: string, definition: Tool): Tool {
     const projected = { ...definition, inputSchema: modelToolSchema(definition.inputSchema, name) };
@@ -457,19 +466,24 @@ class CommandToolOwner {
     if (name === 'inspect') return { input: { ...record(input), kind: 'tree' } };
     return input;
   }
+  private offerDependencyTools(): boolean {
+    const {
+      api: { tasks },
+      capabilities,
+    } = this.ctx_abyssPrivate;
+    if (tasks.dependencies === undefined) return false;
+    capabilities?.add('dependencies');
+    if (tasks.previewDependencies === undefined || tasks.editDependencies === undefined)
+      return false;
+    capabilities?.add('change_dependencies');
+    return true;
+  }
   private enableDependencies(): object {
-    const { api, capabilities, evidence } = this.ctx_abyssPrivate;
-    if (api.tasks.dependencies !== undefined) {
-      capabilities?.add('dependencies');
-      if (api.tasks.previewDependencies !== undefined && api.tasks.editDependencies !== undefined) {
-        capabilities?.add('change_dependencies');
-        return {};
-      }
-    }
+    if (this.offerDependencyTools()) return {};
     return {
       unavailable:
         'Dependency editing is unavailable. Use this evidence to finish with an unsupported question.',
-      evidence: evidence.discovery({
+      evidence: this.ctx_abyssPrivate.evidence.discovery({
         entity: 'catalog',
         query: 'dependencies',
         scope: { catalog: 'tasks' },
@@ -1403,7 +1417,7 @@ class CommandToolOwner {
   changeDependencies(): Tool {
     return tool({
       description:
-        'Preview 1–100 direct edges on saved tasks. Copy t targets from find, inspect or dependencies. The dependent waits for the blocker. Include all changes in one call, using [] for none. To insert X between A and B, remove A → B and add both A → X and X → B. To reverse A → B, remove it and add B → A. Keep unrelated edges. Finish ready after preview.',
+        'Preview 1–100 direct edges on saved tasks. Use current t targets from visibleSession.focus, find, inspect or dependencies. The dependent waits for the blocker. Include all changes in one call, using [] for none. If B.blockedBy includes A, remove {blocker:A,dependent:B} to unlink them. To reverse, also add {blocker:B,dependent:A}. To insert X instead, add BOTH {blocker:A,dependent:X} and {blocker:X,dependent:B}. Keep unrelated edges. Finish ready after preview.',
       inputSchema: dependencyChangeSchema,
       execute: (input, { toolCallId }) =>
         this.execute_abyssPrivate('change_dependencies', toolCallId, async () => {
@@ -2003,7 +2017,7 @@ class CommandToolOwner {
   }
   finish(): Tool {
     return tool({
-      description: `Finish: ${finishGrammar}. Blockers need issued blockingIssue.evidence. Find/select exact targets/revisions; never create/move. Requested draft selection: latest target/plan/revision; other verified targets: current refs. Only receipts prove Saved.`,
+      description: `Finish: ${finishGrammar} Find/select exact targets/revisions; never create/move. Requested draft selection: latest target/plan/revision; other verified targets: current refs. Only receipts prove Saved.`,
       inputSchema: modelSchema(finishSchema),
       execute: (input, { toolCallId }) =>
         this.execute_abyssPrivate('finish', toolCallId, () =>

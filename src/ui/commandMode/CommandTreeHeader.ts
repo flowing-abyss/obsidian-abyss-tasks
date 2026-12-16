@@ -20,6 +20,7 @@ import {
   type TaskMetadataDisplayOptions,
 } from '../taskMetadataDisplay';
 import { decorateTaskTextDifference } from '../taskTextDifference';
+import type { CommandDependencyBadges } from './CommandDependencyBadges';
 import type { CommandTreeOptions } from './CommandTree';
 export interface CommandTaskBinding {
   readonly displayOnly: boolean;
@@ -113,6 +114,7 @@ export class CommandTreeHeader {
       readonly before: TaskTreeV1 | undefined;
       readonly comparison: TaskTreeV1 | undefined;
       readonly state: CommandSessionSnapshot;
+      readonly dependencies: CommandDependencyBadges;
       readonly sessionChanged: boolean;
       readonly added: boolean;
     },
@@ -138,7 +140,7 @@ export class CommandTreeHeader {
         registry: this.options.registry,
         interactive: !binding.displayOnly && discardedHistoryPreview(input.state) === undefined,
         onLeftClick: () => {
-          this.status(input.key);
+          this.status(input.key, input.dependencies);
         },
         onContextMenu: () => {},
       });
@@ -164,6 +166,7 @@ export class CommandTreeHeader {
       (input.comparison !== undefined && input.comparison.statusSymbol !== task.statusSymbol)
         ? 'changed'
         : '';
+    input.dependencies.render(binding.tree, host, header.marker);
     this.instructions(host, header, binding);
     this.markChanges(header, input, binding.tree);
   }
@@ -241,12 +244,13 @@ export class CommandTreeHeader {
       ? this.options.registry.typeForSymbol(pending.symbol)
       : tree.status;
   }
-  private status(key: string): void {
+  private status(key: string, dependencies: CommandDependencyBadges): void {
     const binding = this.binding(key);
     if (
       binding === undefined ||
       binding.removed ||
       binding.displayOnly ||
+      dependencies.blocked(binding.tree.target) ||
       !this.options.isCurrent() ||
       discardedHistoryPreview(this.options.owner.snapshot()) !== undefined
     )

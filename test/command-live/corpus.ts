@@ -24,6 +24,7 @@ export interface EvalCase {
   split: 'development' | 'held-out';
   bilingual?: { pair: string; language: 'en' | 'ru' };
   profile?: 'project' | 'owner';
+  selection?: { path: string; lines: readonly number[] };
   behavior?: {
     taskPrefix: string;
     inbox: { mode: 'untagged' | 'tag' | 'both'; tag: string; removeTagOnAssign: boolean };

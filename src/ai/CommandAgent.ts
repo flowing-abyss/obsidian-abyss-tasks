@@ -272,7 +272,7 @@ function schemaRepairMessage(name: string, input: ArgumentObject, error: unknown
     return `${common}Use owner’s issued edit; preserve values; fix reported leaf.`;
   if (name === 'interpret') return common + controlSchemaRepair(input);
   if (name === 'finish')
-    return `${common}Use ${finishGrammar}; blockers need issued evidence. Requested selection: exact typed targets/revisions/bases; otherwise omit. Prepared work needs no save question.`;
+    return `${common}Use ${finishGrammar} Requested selection: exact typed targets/revisions/bases; otherwise omit. Prepared work needs no save question.`;
   if (name === 'project')
     return `${common}Read project-schema. New project: create with name and optional tasks. Saved project: target/expectedRevision and fields:[{fieldId,value}].`;
   if (name === 'note')

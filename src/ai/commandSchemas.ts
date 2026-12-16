@@ -21,7 +21,7 @@ import {
 export const creationGrammar =
   '`{"tree":{"markdownTitle":"Read","initial":{"scheduled":{"type":"set","value":"2027-03-18"},"time":{"type":"set","value":"09:30"}}}}`';
 export const finishGrammar =
-  '`{"state":"ready"}` or `{"state":"question","message":"Which date?","blockingIssue":{"kind":"missing-information","detail":"Date unspecified"}}`';
+  '`{"state":"ready"}` or `{"state":"question","message":"Which date?","blockingIssue":{"kind":"missing-information","detail":"Date unspecified"}}`. Only not-found, ambiguous matches, incomplete and unsupported need issued blockingIssue.evidence.';
 const handle = z.string().min(1).max(512);
 const text = z.string().max(16000);
 const activityTitle = text

@@ -695,6 +695,26 @@ function observeApi(
         }),
   };
 }
+async function selectFixtureTasks(
+  selection: NonNullable<EvalCase['selection']>,
+  api: TasksApiV1,
+  owner: CommandSessionOwner,
+): Promise<void> {
+  try {
+    const { path, lines } = selection;
+    const listed = await api.tasks.list({ path });
+    if (!listed.ok) throw new Error('selection-list-failed');
+    const selected = lines.map((line) => {
+      const item = listed.value.items.find((task) => task.source.line === line);
+      if (item === undefined) throw new Error('selection-task-missing');
+      return item;
+    });
+    if (!(await owner.startTaskSession(selected))) throw new Error('selection-failed');
+  } catch (error) {
+    owner.dispose();
+    throw error;
+  }
+}
 async function createSessionRuntime(input: {
   reviewWrite?: WriteReviewer;
   reviewResearch?: ResearchReviewer;
@@ -740,7 +760,7 @@ async function createSessionRuntime(input: {
       id: () => `${test.id}-${++ids}`,
       ...(transitions === undefined ? {} : { transitions }),
     });
-  if (test.profile === 'owner') {
+  if (test.profile === 'owner' || test.selection !== undefined) {
     const memory = commandSessionStorage();
     const store = await CommandSessionStore.open({ ...memory, now });
     ownerStorage = memory;
@@ -758,6 +778,7 @@ async function createSessionRuntime(input: {
       },
     });
     owner.open();
+    if (test.selection !== undefined) await selectFixtureTasks(test.selection, api, owner);
   } else
     session = makeSession({
       save: async (state) => {
