@@ -45,7 +45,10 @@ export const chineseRecurrenceInput: RecurrenceInputLocale = {
     );
     if (clock === null) return undefined;
     const end = period.length + clock[0].length;
-    if (!/[点时]$/u.test(clock[0])) return end;
+    if (!/[点时]$/u.test(clock[0])) {
+      const suffix = /^[^\S\r\n]*[ap](?:m|\.m\.?)/iu.exec(source.slice(end));
+      return end + (suffix?.[0].length ?? 0);
+    }
     const minutes = /^(?:[半整]|[零〇一二三四五六七八九十\d]{1,3}分?)/u.exec(source.slice(end));
     return end + (minutes?.[0].length ?? 0);
   },

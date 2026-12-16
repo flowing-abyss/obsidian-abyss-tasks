@@ -81,6 +81,16 @@ describe('multilingual task capture', () => {
   it.each(
     (
       [
+        ['Plan day after tomorrow', 'Plan', '2026-10-15'],
+        ['Plan day after tomorrow at 14:30', 'Plan', '2026-10-15', '14:30'],
+        ['开会明天2:30pm', '开会', '2026-10-14', '14:30'],
+        ['开会明天2:30 PM', '开会', '2026-10-14', '14:30'],
+        ['明天2:30pm开会', '开会', '2026-10-14', '14:30'],
+        ['明天12:30 AM开会', '开会', '2026-10-14', '00:30'],
+        ['明天2:30pmish开会', '2:30pmish开会', '2026-10-14'],
+        ['每周一2:30 PM开会', '开会', '2026-10-19', '14:30', 'every week on Monday'],
+        ['明天买二点五公斤肉', '买二点五公斤肉', '2026-10-14'],
+        ['明天下午二点五分开会', '开会', '2026-10-14', '14:05'],
         ['明天开会', '开会', '2026-10-14'],
         ['明天三点开会', '开会', '2026-10-14', '03:00'],
         ['今天总结三点建议', '总结三点建议', '2026-10-13'],
@@ -149,6 +159,15 @@ describe('multilingual task capture', () => {
     '开会每周一和周二',
     '开会每周八',
     '我只买一点水果',
+    '买二点五公斤肉',
+    '跑三点五公里',
+    '买2点5千克牛肉',
+    '买二点五 kg',
+    '买二点五升牛奶',
+    '买2点5kg水果',
+    '每周一2:30pm除周末外开会',
+    'Plan day after tomorrow or Friday',
+    'Plan `day after tomorrow`',
     '总结三点建议',
     '总结3点建议',
     '提出六点改进意见',
@@ -210,6 +229,14 @@ describe('multilingual task capture', () => {
       protectedRanges: [],
     });
     expect(candidates).toMatchObject([{ date: '2026-10-14' }]);
+  });
+
+  it('keeps competing translations on the full phrase after dropping a contained date', async () => {
+    const { root } = await capture('Plan day after tomorrow', {
+      languages: [...enOnly.languages, { locale: 'ru', dates: { today: ['day after tomorrow'] } }],
+    });
+    expect(root.markdownTitle).toBe('Plan day after tomorrow');
+    expect(root.planning.due).toBeUndefined();
   });
 
   it('retains the source if two language packs disagree on the same alias', async () => {

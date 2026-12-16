@@ -396,13 +396,24 @@ const CHINESE_CLOCK = /[零〇一二两三四五六七八九十\d]{1,3}[点时]|
 const CHINESE_MINUTES = /^(?:[半整]|[零〇一二三四五六七八九十\d]{1,3}分?)/u;
 const CHINESE_PERIOD = /(?:上午|下午|早上|晚上|中午|凌晨|夜晚)$/u;
 
-function chineseMinutes(text: string, match: RegExpExecArray): string {
-  if (!/[点时]$/u.test(match[0])) return '';
-  return CHINESE_MINUTES.exec(text.slice(match.index + match[0].length))?.[0] ?? '';
+function chineseClockSuffix(text: string, match: RegExpExecArray): string {
+  const pattern = /[点时]$/u.test(match[0]) ? CHINESE_MINUTES : MERIDIEM;
+  return pattern.exec(text.slice(match.index + match[0].length))?.[0] ?? '';
+}
+// 点 is also a decimal separator. A trailing unit distinguishes 二点五公斤 from 二点五分.
+function decimalQuantity(text: string, match: RegExpExecArray, source: string): boolean {
+  if (!match[0].endsWith('点') || !source.startsWith(match[0])) return false;
+  if (source.length === match[0].length || /[分半整]$/u.test(source)) return false;
+  const tail = text.slice(match.index + source.length).trimStart();
+  return (
+    /^(?:[斤克吨升米度元块]|公斤|公里|公升|千克|毫升|[千厘毫]米|小时)/u.test(tail) ||
+    hasAmountUnit(tail.split(/\p{Script=Han}/u, 1)[0] ?? '')
+  );
 }
 // A bare numeral followed by 点 inside prose can count items, as in 总结三点建议.
 // Keep it literal unless a calendar expression or a time cue gives it a clock reading.
-function ambiguousPointCount(text: string, match: RegExpExecArray, source: string): boolean {
+function ambiguousChineseNumber(text: string, match: RegExpExecArray, source: string): boolean {
+  if (decimalQuantity(text, match, source)) return true;
   if (source !== match[0] || !source.endsWith('点')) return false;
   const before = text.slice(0, match.index);
   if (/(?:[天日号在于]|(?:周|星期|礼拜)[一二三四五六])$/u.test(before)) return false;
@@ -417,14 +428,15 @@ function chineseClock(
   const preceding = text.slice(Math.max(0, match.index - 2), match.index);
   const period = CHINESE_PERIOD.exec(preceding)?.[0] ?? '';
   const end = match.index + match[0].length;
-  const minutes = chineseMinutes(text, match);
-  const range = { from: match.index - period.length, to: end + minutes.length };
+  const suffix = chineseClockSuffix(text, match);
+  const range = { from: match.index - period.length, to: end + suffix.length };
   if (!/\p{Script=Han}/u.test(context.text.slice(Math.max(0, range.from - 1), range.to + 1)))
     return undefined;
   // 明晚 carries both a day and PM. Keep it in the date pass, but read it for the clock too.
   const cue = /[今明昨后前][早晚]$/u.test(preceding) ? preceding : period;
-  const source = cue + match[0] + minutes;
-  if (ambiguousPointCount(text, match, source)) return undefined;
+  const source = cue + match[0] + suffix;
+  if (ambiguousChineseNumber(text, match, source)) return undefined;
+  if (/[a-z_]/iu.test(text[range.to] ?? '')) return undefined;
   const result = zh.parse(source, new Date(context.reference.epochMs))[0];
   return clockCandidate(range, result?.text === source ? result : undefined);
 }
@@ -713,16 +725,30 @@ function relativeDates(context: Recognition, text: string, dates: TaskInputCandi
       from = lower.indexOf(word, from + word.length)
     ) {
       const day = aliasDay(context, alias, { from, to: from + word.length });
-      if (day !== undefined && !dates.some((other) => coveredDate(other, day))) dates.push(day);
+      if (day !== undefined) addAliasDay(dates, day);
     }
   }
 }
-function coveredDate(other: TaskInputCandidate, day: TaskInputCandidate): boolean {
-  // Keep different values for the same source so projection can report ambiguity.
-  const first = other.ranges[0],
-    second = day.ranges[0];
-  if (first === undefined || second === undefined) return false;
-  return sameRange(first, second) ? other.date === day.date : inputRangesOverlap(first, second);
+function containsDate(outer: TaskInputRange, inner: TaskInputRange): boolean {
+  return outer.from <= inner.from && outer.to >= inner.to && !sameRange(outer, inner);
+}
+function addAliasDay(dates: TaskInputCandidate[], day: TaskInputCandidate): void {
+  const range = day.ranges[0];
+  if (range === undefined) return;
+  const covered = dates.some((other) => {
+    const existing = other.ranges[0];
+    if (existing === undefined) return false;
+    // Keep different values for the same source so projection can report ambiguity.
+    if (sameRange(existing, range)) return other.date === day.date;
+    return inputRangesOverlap(existing, range) && !containsDate(range, existing);
+  });
+  if (covered) return;
+  // Chrono may recognize only “tomorrow” inside the complete alias “day after tomorrow”.
+  for (let index = dates.length - 1; index >= 0; index--) {
+    const existing = dates[index]?.ranges[0];
+    if (existing !== undefined && containsDate(range, existing)) dates.splice(index, 1);
+  }
+  dates.push(day);
 }
 function recognizeDays(
   context: Recognition,
