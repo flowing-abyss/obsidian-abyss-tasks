@@ -1,5 +1,10 @@
 import { Component, Menu, Notice, parseLinktext, setIcon, setTooltip, type App } from 'obsidian';
-import type { TaskDependenciesV1, TaskDependencyRelationV1, TaskDtoV1 } from '../../../api';
+import type {
+  TaskDependenciesV1,
+  TaskDependencyPreviewV1,
+  TaskDependencyRelationV1,
+  TaskDtoV1,
+} from '../../../api';
 import { discardedHistoryPreview } from '../../ai/commandHistoryMetadata';
 import { commandMessage } from '../../ai/commandMessages';
 import type { CommandSessionOwner } from '../../ai/CommandSessionOwner';
@@ -104,6 +109,19 @@ function showDependencies(host: HTMLElement, value: TaskDependenciesV1): void {
       const pair = direction === 'blockedBy' ? [other, owner] : [owner, other];
       summary.createDiv({ text: `${pair.join(' → ')}${dependencyState(relation)}` });
     }
+  }
+}
+function showDependencyPreview(host: HTMLElement, preview: TaskDependencyPreviewV1): void {
+  const summary = host.createDiv({ cls: 'abyss-command-note' });
+  for (const action of ['remove', 'add'] as const) {
+    const pairs = preview[action];
+    if (pairs.length === 0) continue;
+    summary.createDiv({
+      cls: 'abyss-command-scope-label',
+      text: commandMessage(action === 'add' ? 'Add dependency' : 'Remove dependency'),
+    });
+    for (const { blocker, dependent } of pairs)
+      summary.createDiv({ text: `${taskLabel(blocker)} → ${taskLabel(dependent)}` });
   }
 }
 function busyPhase(state: CommandSessionSnapshot): boolean {
@@ -930,21 +948,20 @@ export class CommandModeSurface implements CaptureExtension {
   private renderDependencies(state: CommandSessionSnapshot): void {
     this.dependencyHost.empty();
     const change = state.proposal.changes.find((entry) => entry.kind === 'dependencies');
-    if (change === undefined) {
-      for (const read of state.dependencyReads ?? []) showDependencies(this.dependencyHost, read);
-      return;
-    }
-    const summary = this.dependencyHost.createDiv({ cls: 'abyss-command-note' });
-    for (const action of ['remove', 'add'] as const) {
-      const pairs = change.preview[action];
-      if (pairs.length === 0) continue;
-      summary.createDiv({
+    const reads = state.dependencyReads ?? [];
+    if (change !== undefined && reads.length > 0)
+      this.dependencyHost.createDiv({
         cls: 'abyss-command-scope-label',
-        text: commandMessage(action === 'add' ? 'Add dependency' : 'Remove dependency'),
+        text: commandMessage('Current dependencies'),
       });
-      for (const { blocker, dependent } of pairs)
-        summary.createDiv({ text: `${taskLabel(blocker)} → ${taskLabel(dependent)}` });
-    }
+    for (const read of reads) showDependencies(this.dependencyHost, read);
+    if (change === undefined) return;
+    if (reads.length > 0)
+      this.dependencyHost.createDiv({
+        cls: 'abyss-command-scope-label',
+        text: commandMessage('Proposed changes'),
+      });
+    showDependencyPreview(this.dependencyHost, change.preview);
   }
   private renderLatest_abyssPrivate(state: CommandSessionSnapshot): void {
     const last = [...state.exchanges].reverse().find((entry) => entry.role === 'user');

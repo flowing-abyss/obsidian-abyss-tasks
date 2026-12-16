@@ -149,6 +149,19 @@ function journalError(
     ? { error: result.error.code, errorMessage: commandDiagnostic(result.error.message) }
     : { error: result.error.code };
 }
+function unchangedFailure(
+  change: CommandChange,
+  result: Extract<WriteResult, { ok: false }>,
+): CommandFailure {
+  return new CommandFailure(
+    change.kind === 'dependencies' && result.recovery === 'reread'
+      ? 'DEPENDENCY_REVIEW_REQUIRED'
+      : 'WRITE_STOPPED',
+    commandMessage('This change was not saved. {detail} Your proposal is retained.', {
+      detail: commandDiagnostic(result.error.message),
+    }),
+  );
+}
 function writeSucceeded(result: WriteResult): boolean {
   return (
     result.ok &&
@@ -547,12 +560,7 @@ class CommandWriteRun {
         this.unsavedProjects.push({ change, detail: commandDiagnostic(result.error.message) });
         return false;
       }
-      throw new CommandFailure(
-        'WRITE_STOPPED',
-        commandMessage('This change was not saved. {detail} Your proposal is retained.', {
-          detail: commandDiagnostic(result.error.message),
-        }),
-      );
+      throw unchangedFailure(change, result);
     }
     if (!result.ok && change.kind === 'project-create') {
       const detail = commandDiagnostic(result.error.message);

@@ -50,17 +50,30 @@ export function reviewedDependencies(preview: TaskDependencyPreviewV1): TaskDepe
   });
   return { add: preview.add.map(edge), remove: preview.remove.map(edge) };
 }
+/** Keep every edge, but send each saved task to the model only once. */
+export function compactDependencyPreview(
+  preview: TaskDependencyPreviewV1,
+  describe: (task: TaskDtoV1) => object = (task) => task,
+): object {
+  const tasks = [...new Map(dependencyTasks(preview).map((task) => [task.target, task])).values()];
+  const indexes = new Map(tasks.map((task, index) => [task.target, index]));
+  const pair = ({ blocker, dependent }: TaskDependencyPairV1): object => ({
+    blockerIndex: required(indexes.get(blocker.target)),
+    dependentIndex: required(indexes.get(dependent.target)),
+  });
+  return {
+    generation: preview.generation,
+    tasks: tasks.map((task, index) => ({ index, ...describe(task) })),
+    remove: preview.remove.map(pair),
+    add: preview.add.map(pair),
+  };
+}
 export function dependencySubjects(preview: TaskDependencyPreviewV1): object {
-  const owner = ({ title, source }: TaskDtoV1): object => ({
+  return compactDependencyPreview(preview, ({ title, source }) => ({
     title,
     path: source.path,
     line: source.line + 1,
-  });
-  const subject = ({ blocker, dependent }: TaskDependencyPairV1): object => ({
-    blocker: owner(blocker),
-    dependent: owner(dependent),
-  });
-  return { remove: preview.remove.map(subject), add: preview.add.map(subject) };
+  }));
 }
 export function dependencyResult(
   value: TaskDependenciesV1,

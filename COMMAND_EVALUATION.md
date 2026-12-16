@@ -58,6 +58,8 @@ Each case asks for a preview, then explicitly approves it in the next turn.
 - `dependency-reverse` reverses one edge in Russian. The other prerequisite and both inputs
   to the final join must stay in place.
 
+Before proposing a change, the agent must read the task that owns the existing link.
+The grader checks its revision and graph generation in `dependencyReads` against the preview.
 Check `dependencyPlans` for the added and removed edges. The grader uses zero-based source
 lines and checks the task revisions against the public readback. A blocker points to its
 dependent. The preview must leave every note untouched. Save must dispatch one journaled

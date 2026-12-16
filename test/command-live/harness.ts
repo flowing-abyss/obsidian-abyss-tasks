@@ -602,6 +602,26 @@ function observedPreparation(
     prepare: async (input) => prepareObservedInput(prepare, input, trace),
   };
 }
+function observedDependencies(
+  { dependencies, previewDependencies }: TasksApiV1['tasks'],
+  trace: Trace,
+): Pick<TasksApiV1['tasks'], 'dependencies' | 'previewDependencies'> {
+  if (dependencies === undefined || previewDependencies === undefined) return {};
+  return {
+    dependencies: async (...args) => {
+      const result = await dependencies(...args);
+      if (result.ok) {
+        const { task, generation } = result.value;
+        trace('dependency-read', { target: task.target, revision: task.revision, generation });
+      }
+      return result;
+    },
+    previewDependencies: async (...args) => {
+      trace('dependency-preview', {});
+      return await previewDependencies(...args);
+    },
+  };
+}
 function observeApi(
   api: TasksApiV1,
   test: EvalCase,
@@ -631,6 +651,7 @@ function observeApi(
     tasks: {
       ...api.tasks,
       ...observedPreparation(api.tasks.prepare, trace),
+      ...observedDependencies(api.tasks, trace),
       setStatus: wrap('tasks.setStatus', setStatus),
       ...(api.tasks.editDependencies === undefined
         ? {}

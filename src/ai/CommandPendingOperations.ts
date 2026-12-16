@@ -222,8 +222,8 @@ function subjectKeys(
   input: Record<string, unknown>,
   identity: (value: string) => string,
 ): readonly string[] {
-  if (name === 'change_dependencies')
-    return ['add', 'remove'].flatMap((action) => {
+  if (name === 'change_dependencies') {
+    const pairs = ['add', 'remove'].flatMap((action) => {
       const edges = input[action];
       if (!Array.isArray(edges)) return [];
       return edges.slice(0, 100).map((edge: unknown) => {
@@ -235,6 +235,8 @@ function subjectKeys(
         ]);
       });
     });
+    return [...new Set(pairs)];
+  }
   const normalized =
     name === 'project' && input['kind'] === undefined ? { ...input, kind: 'update' } : input;
   if (unidentifiedProject(name, normalized, identity)) return [];

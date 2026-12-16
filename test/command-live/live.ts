@@ -36,6 +36,7 @@ async function metadata() {
     'pnpm-lock.yaml',
     'package.json',
     'test/command-live/corpus.ts',
+    'test/command-live/dependencyCases.ts',
     'test/command-live/bilingual.ts',
     'test/command-live/semanticCases.ts',
     'test/command-live/pageCases.ts',

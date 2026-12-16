@@ -641,11 +641,7 @@ class CommandToolOwner {
       !['interpret', 'read', 'research', 'finish', 'expand', 'dependencies'].includes(name)
     );
   }
-  private async execute_abyssPrivate(
-    name: string,
-    id: string,
-    work: () => Promise<unknown>,
-  ): Promise<ReturnType<typeof checkedOutput>> {
+  private requireActiveTurn_abyssPrivate(): void {
     this.ctx_abyssPrivate.signal.throwIfAborted();
     if (
       this.ctx_abyssPrivate.done ||
@@ -653,6 +649,14 @@ class CommandToolOwner {
       this.ctx_abyssPrivate.now() >= this.ctx_abyssPrivate.deadline
     )
       throw new CommandFailure('PHASE', 'This turn is no longer accepting operations.');
+  }
+  private async execute_abyssPrivate(
+    name: string,
+    id: string,
+    work: () => Promise<unknown>,
+    accept?: () => void,
+  ): Promise<ReturnType<typeof checkedOutput>> {
+    this.requireActiveTurn_abyssPrivate();
     this.sealPreview_abyssPrivate(name);
     try {
       if (!['interpret', 'finish'].includes(name)) {
@@ -673,6 +677,7 @@ class CommandToolOwner {
         ),
       );
       this.ctx_abyssPrivate.signal.throwIfAborted();
+      accept?.();
       this.ctx_abyssPrivate.errors.delete(name);
       return output;
     } catch (cause) {
@@ -1373,22 +1378,25 @@ class CommandToolOwner {
       inputSchema: dependencyReadSchema,
       execute: async ({ target, offset = 0 }, { toolCallId }) => {
         let accept: (() => void) | undefined;
-        const output = await this.execute_abyssPrivate('dependencies', toolCallId, async () => {
-          const value = await this.dependencyPage(target, offset);
-          const page = dependencyResult(value, offset);
-          accept = () => {
-            const ctx = this.ctx_abyssPrivate;
-            if (page.nextOffset === undefined) this.dependencyOffsets.delete(target);
-            else this.dependencyOffsets.set(target, page.nextOffset);
-            if (offset === 0) {
-              ctx.session.observeDependencies(value);
-              ctx.evidence.acceptEntity('inspect', 'task', value.task);
-            }
-          };
-          return page;
-        });
-        accept?.();
-        return output;
+        return this.execute_abyssPrivate(
+          'dependencies',
+          toolCallId,
+          async () => {
+            const value = await this.dependencyPage(target, offset);
+            const page = dependencyResult(value, offset);
+            accept = () => {
+              const ctx = this.ctx_abyssPrivate;
+              if (offset === 0) {
+                ctx.session.observeDependencies(value);
+                ctx.evidence.acceptEntity('inspect', 'task', value.task);
+              }
+              if (page.nextOffset === undefined) this.dependencyOffsets.delete(target);
+              else this.dependencyOffsets.set(target, page.nextOffset);
+            };
+            return page;
+          },
+          () => accept?.(),
+        );
       },
     });
   }

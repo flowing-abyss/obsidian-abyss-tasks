@@ -8540,6 +8540,21 @@ it('shows both directions and source lines for a dependency reversal in the exis
   expect(content.textContent).toContain('Add dependency');
   expect(content.textContent).toContain('Publish (a.md:2) → Draft (a.md:1)');
   expect(surface.element.querySelector('[aria-label="Save proposal"]')).not.toBeNull();
+  const saved = await expectDefined(h.api.tasks.dependencies)({ target: expectDefined(b).target });
+  if (!saved.ok) throw Error(saved.error.message);
+  h.session.observeDependencies(saved.value);
+  expect(content.textContent).toContain('Current dependencies');
+  expect(content.textContent).toContain('Active blockers · 1');
+  expect(content.textContent).toContain('Remove dependency');
+  expect(content.textContent).toContain('Add dependency');
+  expect(surface.element.querySelector('[aria-label="Save proposal"]')).not.toBeNull();
+  expect(h.session.restore({ ...h.session.snapshot(), blocked: true })).toBe(true);
+  h.session.observeDependencies(saved.value);
+  expect(h.session.snapshot().recovery).toBe('uncertain');
+  expect(content.textContent).toContain('Active blockers · 1');
+  expect(content.textContent).toContain('Remove dependency');
+  expect(surface.element.querySelector('[aria-label="Save proposal"]')).toBeNull();
+  expect(await h.session.confirm()).toBe(false);
 });
 
 it('shows direct saved dependencies and unavailable IDs without enabling Save', async () => {

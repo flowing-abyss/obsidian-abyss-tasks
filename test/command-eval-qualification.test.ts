@@ -4,6 +4,7 @@ import { selectCases } from './command-live/corpus';
 import { tree } from './command-live/fixtures';
 import {
   evaluateTurn,
+  regradeRetainedTurn,
   requestedTree,
   type TurnEvidence,
   type TurnExpectation,
@@ -515,6 +516,26 @@ it.each(['dependency-insert', 'dependency-reverse'])(
     const preview = expectDefined(report.turns[0]);
     const saved = expectDefined(report.turns[1]);
     const plans = expectDefined(preview.dependencyPlans);
+    const expected = expectDefined(candidate.turns[0]).expect;
+    const withoutRead = report.trace.map((event) =>
+      event.kind === 'dependency-read' ? { ...event, kind: 'omitted-read' } : event,
+    );
+    expect(regradeRetainedTurn(expected, preview, withoutRead, 1).failures).toContain(
+      'dependency-read',
+    );
+    const unrelated = report.trace.map((event) =>
+      event.kind === 'dependency-read'
+        ? { ...event, data: { target: 'other', revision: 'r0' } }
+        : event,
+    );
+    expect(regradeRetainedTurn(expected, preview, unrelated, 1).failures).toContain(
+      'dependency-read',
+    );
+    const read = expectDefined(report.trace.find((event) => event.kind === 'dependency-read'));
+    const late = withoutRead
+      .flatMap((event) => (event.kind === 'dependency-preview' ? [event, read] : [event]))
+      .map((event, index) => ({ ...event, sequence: index + 1 }));
+    expect(regradeRetainedTurn(expected, preview, late, 1).failures).toContain('dependency-read');
     const wrong = plans.map(({ blocker, dependent, ...change }) => ({
       ...change,
       blocker: dependent,

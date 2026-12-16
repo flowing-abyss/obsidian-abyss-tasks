@@ -1,5 +1,5 @@
 import type { ContentPlanV1, TaskCommentV1, TaskPatchV1, TaskTreeV1 } from '../../api';
-import { dependencySubjects } from './commandDependencies';
+import { compactDependencyPreview, dependencySubjects } from './commandDependencies';
 import {
   CommandFailure,
   type CommandChange,
@@ -297,6 +297,8 @@ export function commandPreparedWrites(snapshot: CommandSessionSnapshot): readonl
   return snapshot.proposal.changes.map((change) => {
     const { owner } = describeChange(change, snapshot);
     if (owner === undefined) return missingScope();
+    if (change.kind === 'dependencies')
+      return { owner, change: { ...change, preview: compactDependencyPreview(change.preview) } };
     return { owner, change };
   });
 }

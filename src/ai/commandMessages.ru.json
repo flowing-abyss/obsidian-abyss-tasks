@@ -2,6 +2,9 @@
   "messages": {
     "This provider cannot edit task dependencies. Continue with another request?": "Эта версия не поддерживает изменение зависимостей задач. Перейти к другой команде?",
     "Active blockers · {count}": "Активные блокирующие задачи · {count}",
+    "Current dependencies": "Текущие зависимости",
+    "Proposed changes": "Предлагаемые изменения",
+    "The dependency graph or a task changed. Read the tasks and preview again.": "Граф зависимостей или сама задача изменились. Проверьте задачи и подготовьте изменения заново.",
     "Task unavailable": "Задача недоступна",
     "Multiple tasks use this ID": "Этот ID используют несколько задач",
     "Satisfied": "Выполнено",

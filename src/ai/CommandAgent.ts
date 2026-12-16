@@ -11,6 +11,7 @@ import {
 import * as z from 'zod';
 import type { TasksApiV1 } from '../../api';
 import { repairEncodedContainers } from './commandArgumentRepair';
+import { compactDependencyPreview } from './commandDependencies';
 import { CommandEvidence } from './CommandEvidence';
 import { commandMessage } from './commandMessages';
 import { commandEditTools } from './commandModelSchema';
@@ -564,6 +565,8 @@ export class CommandAgent implements CommandAgentPort {
         revision: snapshot.proposal.revision,
         operations: snapshot.proposal.operations,
         changes: snapshot.proposal.changes.map((change) => {
+          if (change.kind === 'dependencies')
+            return { ...change, preview: compactDependencyPreview(change.preview) };
           if (change.kind !== 'task') return change;
           return {
             ...change,

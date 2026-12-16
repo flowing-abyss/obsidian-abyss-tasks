@@ -8,6 +8,7 @@ import type {
   TaskTreePageV1,
   TaskTreeV1,
 } from '../../api';
+import { observationKey } from '../apiClient/reads';
 import { sameReviewedContent } from '../apiClient/taskContent';
 import { findTaskNode, treeTargets } from '../apiClient/taskTree';
 import { dependencyTasks } from './commandDependencies';
@@ -937,9 +938,18 @@ export class CommandSession {
     );
   }
   observeDependencies(dependencyRead: TaskDependenciesV1): void {
-    const reads = new Map(
-      this.state_abyssPrivate.dependencyReads?.map((row) => [row.task.target, row]),
-    );
+    const previous = this.state_abyssPrivate.dependencyReads ?? [];
+    if (
+      previous[0] !== undefined &&
+      observationKey(previous[0]) !== observationKey(dependencyRead)
+    ) {
+      this.publish_abyssPrivate({ dependencyReads: [] });
+      throw new CommandFailure(
+        'REVISION_CONFLICT',
+        'The dependency graph changed. Repeat all dependency reads from offset 0.',
+      );
+    }
+    const reads = new Map(previous.map((row) => [row.task.target, row]));
     reads.set(dependencyRead.task.target, dependencyRead);
     this.publish_abyssPrivate({ dependencyReads: [...reads.values()] });
   }
@@ -1687,7 +1697,8 @@ export class CommandSession {
     cause: unknown,
   ): Partial<CommandSessionSnapshot> {
     if (unsettled) return { recovery: 'uncertain' };
-    return cause instanceof CommandFailure && cause.code === 'EXPIRED'
+    return cause instanceof CommandFailure &&
+      (cause.code === 'EXPIRED' || cause.code === 'DEPENDENCY_REVIEW_REQUIRED')
       ? { recovery: 'historical' }
       : {};
   }
