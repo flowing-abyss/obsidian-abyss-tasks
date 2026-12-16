@@ -1,5 +1,7 @@
 import { Component, type App } from 'obsidian';
 import { weekStartOffset } from '../domain/weekGridOffset';
+import { displayLocale, uiText } from '../languages/messages';
+import { moment } from '../obsidianMoment';
 import type { ShowInTaskList } from '../panels/right/inspectorTypes';
 import type { ResolvedConfig, TagGroup } from '../settings/types';
 import type { StatusRegistry } from '../status/StatusRegistry';
@@ -62,7 +64,7 @@ function monthCompactSpanRole(task: TaskSnapshot, kind: MonthCompactKind): strin
   return kind === 'timed' ? 'timed-body' : 'all-day-body';
 }
 
-type MonthGridMoment = ReturnType<typeof window.moment>;
+type MonthGridMoment = ReturnType<typeof moment>;
 
 interface MonthGridRenderContext {
   readonly tasks: TaskSnapshot[];
@@ -83,9 +85,7 @@ interface MonthGridPatchContext {
 }
 
 function configuredMonth(startPosition: string): MonthGridMoment {
-  return startPosition !== ''
-    ? window.moment(startPosition, 'YYYY-MM').date(1)
-    : window.moment().date(1);
+  return startPosition !== '' ? moment(startPosition, 'YYYY-MM').date(1) : moment().date(1);
 }
 
 export interface MonthGridViewCallbacks extends ForecastInteractionCallbacks {
@@ -131,9 +131,9 @@ export class MonthGridView extends BaseView {
     this.containerEl = container;
     container.empty();
 
-    const today = window.moment().format('YYYY-MM-DD');
+    const today = moment().format('YYYY-MM-DD');
     const month = configuredMonth(config.startPosition);
-    const firstDayOfMonth = parseInt(window.moment(month).format('d'), 10);
+    const firstDayOfMonth = parseInt(moment(month).format('d'), 10);
     this.skeletonKey = this.buildSkeletonKey(month.format('YYYY-MM'), config);
 
     const monthOffset = weekStartOffset(firstDayOfMonth, config.firstDayOfWeek);
@@ -168,7 +168,10 @@ export class MonthGridView extends BaseView {
     for (let offset = monthOffset; offset < monthOffset + 7; offset++) {
       row.createDiv({
         cls: 'abyss-mg-head',
-        text: window.moment(month).add(offset, 'days').format('ddd'),
+        text: moment(month)
+          .add(offset, 'days')
+          .locale(displayLocale(moment.locale()))
+          .format('ddd'),
       });
     }
   }
@@ -189,7 +192,7 @@ export class MonthGridView extends BaseView {
   ): void {
     const startIndex = context.monthOffset + rowIndex * 7;
     const row = grid.createDiv({ cls: 'abyss-mg-row' });
-    const weekStart = window.moment(context.month).add(startIndex, 'days');
+    const weekStart = moment(context.month).add(startIndex, 'days');
     const weekNr = weekStart.format('w');
     const yearNr = weekStart.format('YYYY');
     const weekButton = row.createDiv({ cls: 'abyss-mg-week-btn', text: weekNr });
@@ -220,9 +223,9 @@ export class MonthGridView extends BaseView {
     monthRow: MonthVisibleRow,
     context: MonthGridRenderContext,
   ): void {
-    const day = window.moment(context.month).add(index, 'days');
+    const day = moment(context.month).add(index, 'days');
     const currentDate = day.format('YYYY-MM-DD');
-    const inCurrentMonth = window.moment(context.month).format('MM') === day.format('MM');
+    const inCurrentMonth = moment(context.month).format('MM') === day.format('MM');
     const cell = row.createDiv({
       cls: `abyss-mg-cell${currentDate === context.today ? ' is-today' : ''}${inCurrentMonth ? '' : ' is-outside-month'}`,
     });
@@ -251,7 +254,7 @@ export class MonthGridView extends BaseView {
     });
     const addButton = cell.createEl('button', {
       cls: 'abyss-mg-add-btn',
-      attr: { type: 'button', 'aria-label': 'Add task' },
+      attr: { type: 'button', 'aria-label': uiText('addTask') },
       text: '+',
     });
     addButton.addEventListener('click', (event) => {
@@ -341,7 +344,7 @@ export class MonthGridView extends BaseView {
   }
 
   private buildSkeletonKey(month: string, config: ResolvedConfig): string {
-    return [month, config.firstDayOfWeek, window.moment().format('YYYY-MM-DD')].join('|');
+    return [month, config.firstDayOfWeek, moment().format('YYYY-MM-DD')].join('|');
   }
 
   private buildSpanCallbacks(

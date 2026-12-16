@@ -6,8 +6,8 @@ import {
   type LocaleFailure,
   type LocaleId,
   type LocalePack,
-} from '../src/i18n/LocaleService';
-import { ObsidianLocaleStorage } from '../src/i18n/ObsidianLocaleStorage';
+} from '../src/languages/LocaleService';
+import { ObsidianLocaleStorage } from '../src/languages/ObsidianLocaleStorage';
 
 const url = 'https://raw.githubusercontent.com/flowing-abyss/obsidian-abyss-tasks/master/i18n/';
 const dir = '.custom/plugins/installed-as-alias';

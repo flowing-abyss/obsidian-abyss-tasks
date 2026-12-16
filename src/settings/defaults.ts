@@ -102,6 +102,8 @@ export function buildDefaultTaskStatuses(): TaskStatusDef[] {
 
 export const DEFAULT_SETTINGS: CalendarSettings = {
   commandMode: defaultProviderSettings(),
+  interfaceLanguage: 'auto',
+  recognitionLanguages: ['en', 'ru'],
   firstDayOfWeek: 1,
   timeTrackingReminderMinutes: DEFAULT_TIME_TRACKING_REMINDER_MINUTES,
   taskPrefix: '',

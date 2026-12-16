@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import type { TaskStatusDef } from '../../settings/types';
 import type { TaskCanvasSettings } from '../../task-lists/taskCanvasSettings';
 import type { ViewOptionsRow } from '../../ui/ViewOptionsPopover';
@@ -17,13 +18,13 @@ interface Context {
 function gridRow(context: Context): ViewOptionsRow {
   return {
     kind: 'single',
-    label: 'Grid',
+    label: uiText('grid'),
     icon: 'layout-grid',
-    displayValue: () => (context.read().showGrid ? 'Show' : 'Hidden'),
+    displayValue: () => (context.read().showGrid ? uiText('show') : uiText('hidden')),
     activeValue: () => String(context.read().showGrid),
     options: [
-      { value: 'true', label: 'Show', isDefault: true },
-      { value: 'false', label: 'Hidden' },
+      { value: 'true', label: uiText('show'), isDefault: true },
+      { value: 'false', label: uiText('hidden') },
     ],
     onSelect: (value) => {
       context.update({ showGrid: value === 'true' });
@@ -36,11 +37,11 @@ function unlinkedRow(context: Context): ViewOptionsRow {
     const settings = context.read();
     return settings.showUnlinked ? settings.unlinkedFilter : 'hidden';
   };
-  const labels = { active: 'Active', all: 'All', hidden: 'Hidden' };
-  const rows = { 1: '1 row', 2: '2 rows' };
+  const labels = { active: uiText('active'), all: uiText('all'), hidden: uiText('hidden') };
+  const rows = { 1: uiText('oneRow'), 2: uiText('twoRows') };
   return {
     kind: 'multi',
-    label: 'Unlinked tasks',
+    label: uiText('unlinkedTasks'),
     icon: 'unlink',
     displayValue: () => `${labels[mode()]} · ${rows[context.read().unlinkedRows]}`,
     presets: (['active', 'all', 'hidden'] as const).map((value) => ({

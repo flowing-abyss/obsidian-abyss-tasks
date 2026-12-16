@@ -12,7 +12,7 @@ import {
 } from 'obsidian';
 import type { ApiResultV1, TasksApiV1 } from '../api';
 import { CommandAgent } from './ai/CommandAgent';
-import { commandMessage, configureCommandLocale } from './ai/commandMessages';
+import { commandMessage } from './ai/commandMessages';
 import { CommandSession } from './ai/CommandSession';
 import { CommandSessionOwner } from './ai/CommandSessionOwner';
 import {
@@ -46,6 +46,9 @@ import {
 } from './ai/voice/ProviderTranscription';
 import { TaskApiProvider } from './integrations/TaskApiProvider';
 import { readError } from './integrations/taskApiReads';
+import { LanguageController } from './languages/LanguageController';
+import { uiFragment, uiText } from './languages/messages';
+import { ObsidianLocaleStorage } from './languages/ObsidianLocaleStorage';
 import { extractMarkdownBodyTags } from './markdown/markdownTagRename';
 import { compileNotePathPattern, type NotePathPattern } from './markdown/notePathPattern';
 import { checked } from './mcp/context';
@@ -100,6 +103,7 @@ import {
   type TaskCreatePreparationApi,
   type TaskDependencyQueryApi,
   type TaskEditPreparationApi,
+  type TaskInputLanguages,
   type TaskInputServices,
   type TaskInsertionPolicy,
   type TaskQueryApi,
@@ -193,6 +197,8 @@ export default class TaskCalendarPlugin extends Plugin {
   }
   taskStatistics!: TaskStatisticsSource;
   private taskInputServices!: TaskInputServices;
+  languages!: LanguageController;
+  private settingsTab: CalendarSettingsTab | undefined = undefined;
   private statisticsArchivePattern!: NotePathPattern;
   private taskSourcePolicy!: CompiledQuery;
   private taskSourcePathPolicy!: (path: string) => boolean;
@@ -232,8 +238,8 @@ export default class TaskCalendarPlugin extends Plugin {
   private readonly commandRuntimes = new Set<CommandSession>();
 
   override async onload(): Promise<void> {
-    configureCommandLocale(getLanguage());
     await this.loadSettings();
+    await this.initializeLanguages();
     this.providerSecrets = new ProviderSecrets(this.app.secretStorage, () =>
       providerSecretBindings(this.settings.commandMode),
     );
@@ -283,9 +289,7 @@ export default class TaskCalendarPlugin extends Plugin {
       },
       reportFailure: (error) => {
         console.warn('[abyss-tasks] Reminder sound is unavailable', error);
-        new Notice(
-          'Reminder sound is unavailable. Time tracking and text reminders will continue.',
-        );
+        new Notice(uiText('reminderSoundIsUnavailableTimeTrackingAnd'));
       },
     });
     this.timeTrackingReminder.setInterval(this.settings.timeTrackingReminderMinutes);
@@ -305,7 +309,8 @@ export default class TaskCalendarPlugin extends Plugin {
       void mcp.start().catch((error: unknown) => {
         mcp.failed(error);
       });
-    this.addSettingTab(new CalendarSettingsTab(this.app, this));
+    this.settingsTab = new CalendarSettingsTab(this.app, this);
+    this.addSettingTab(this.settingsTab);
     this.initializeIndexWhenReady();
   }
 
@@ -489,7 +494,7 @@ export default class TaskCalendarPlugin extends Plugin {
       store.dispose();
     });
     void store.load().catch((error: unknown) => {
-      report(error instanceof Error ? error.message : 'Rules could not load rules.json.');
+      report(error instanceof Error ? error.message : uiText('rulesCouldNotLoadRulesJson'));
     });
   }
 
@@ -881,6 +886,37 @@ export default class TaskCalendarPlugin extends Plugin {
     });
   }
 
+  private async initializeLanguages(): Promise<void> {
+    this.languages = new LanguageController({
+      settings: this.settings,
+      host: getLanguage(),
+      version: this.manifest.version,
+      storage: new ObsidianLocaleStorage(this.app.vault, this.manifest),
+      save: () => this.settingsPersistence.saveSettings(this.settings),
+      notice: (message) => {
+        new Notice(message);
+      },
+      refresh: (changed) => {
+        if (this.settingsTab === undefined) return;
+        Object.assign(this.taskInputServices, this.inputParsers());
+        this.settingsTab.refreshLanguages();
+        if (changed)
+          for (const leaf of this.app.workspace.getLeavesOfType(PANEL_VIEW_TYPE)) {
+            if (leaf.view instanceof PanelView) leaf.view.refreshLanguage();
+          }
+      },
+    });
+    await this.languages.start();
+  }
+
+  private inputParsers(): Pick<TaskInputServices, 'recognizer' | 'recurrence'> {
+    const snapshot: TaskInputLanguages = this.languages.inputLanguages();
+    return {
+      recognizer: new ChronoTaskInputRecognizer(snapshot),
+      recurrence: new RecurrenceTextInputParser(snapshot),
+    };
+  }
+
   private initializeTaskInputServices(): ReturnType<typeof systemClock> {
     const clock = systemClock(
       () => Date.now(),
@@ -888,8 +924,7 @@ export default class TaskCalendarPlugin extends Plugin {
       (epochMs) => localDate(window.moment(epochMs).format('YYYY-MM-DD')),
     );
     this.taskInputServices = {
-      recognizer: new ChronoTaskInputRecognizer(),
-      recurrence: new RecurrenceTextInputParser(),
+      ...this.inputParsers(),
       readReference: () => taskInputReference(clock.read()),
     };
     return clock;
@@ -938,7 +973,7 @@ export default class TaskCalendarPlugin extends Plugin {
       } catch (error) {
         console.error('[abyss-tasks] Could not open view', error);
         const message = error instanceof Error ? error.message : String(error);
-        new Notice(`Could not open task view. ${message}`);
+        new Notice(uiText('couldNotOpenTaskViewValue', { message }));
       }
     };
     const globalCapture = new GlobalQuickCapture(
@@ -964,15 +999,15 @@ export default class TaskCalendarPlugin extends Plugin {
     );
     this.addCommand({
       id: 'quick-capture',
-      name: 'Quick capture',
+      name: uiText('quickCapture'),
       callback: () => {
         globalCapture.open();
       },
     });
-    this.addRibbonIcon('list-checks', 'Open task view', openPanel);
+    this.addRibbonIcon('list-checks', uiText('openTaskView'), openPanel);
     this.addCommand({
       id: 'open-panel',
-      name: 'Open view',
+      name: uiText('openView'),
       callback: openPanel,
     });
   }
@@ -1021,7 +1056,7 @@ export default class TaskCalendarPlugin extends Plugin {
     } catch (error) {
       reportSettingsDraftSaveFailure(
         {
-          action: 'save captured project property types',
+          action: uiFragment('saveCapturedProjectPropertyTypes'),
           save: () => this.saveSettings(),
         },
         error,
@@ -1030,6 +1065,7 @@ export default class TaskCalendarPlugin extends Plugin {
   }
 
   override onunload(): void {
+    this.languages.dispose();
     // Retire Q acquisition before callbacks and runtimes; host unload owns view registrations.
     this.commandModeClosed = true;
     this.globalCapture?.destroy();
@@ -1069,15 +1105,11 @@ export default class TaskCalendarPlugin extends Plugin {
         for (const issue of loaded.issues) {
           console.error('[abyss-tasks] saved view state is unavailable', issue);
         }
-        new Notice(
-          'Saved view state could not be loaded. View preferences are using temporary defaults; view preference writes are suspended to preserve the existing file.',
-        );
+        new Notice(uiText('savedViewStateCouldNotBeLoaded'));
       }
     } catch (error) {
       console.error('[abyss-tasks] settings load failed', error);
-      new Notice(
-        'Abyss tasks settings could not be loaded. Existing settings were left unchanged.',
-      );
+      new Notice(uiText('abyssTasksSettingsCouldNotBeLoaded'));
       throw error;
     }
   }
@@ -1210,7 +1242,7 @@ export default class TaskCalendarPlugin extends Plugin {
     } catch (error) {
       if (isViewStateWritesSuspended(error)) return;
       console.error('[abyss-tasks] saved view state write failed', error);
-      new Notice('Could not save view preferences. Your current session is unchanged.');
+      new Notice(uiText('couldNotSaveViewPreferencesYourCurrent'));
       throw error;
     }
   }

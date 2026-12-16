@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import { localDate, localTime } from '../../tasks';
 import { isRealmHTMLElement } from '../../ui/domRealm';
 import type { CaptureTarget } from '../../ui/taskCapture/CaptureTargetResolver';
@@ -33,7 +34,7 @@ export function captureTargetForCalendarPlacement(
   const label =
     placement.type === 'calendar-timed'
       ? `${placement.date} · ${placement.time}`
-      : `${placement.date} · all day`;
+      : uiText('valueAllDay', { value: placement.date });
   const initial = {
     ...target.initial,
     due: { type: 'set' as const, value: localDate(placement.date) },

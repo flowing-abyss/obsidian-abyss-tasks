@@ -1,3 +1,5 @@
+import { displayLocale, uiText } from '../../languages/messages';
+import { moment } from '../../obsidianMoment';
 import { TIMED_STEP_MINUTES } from './dragGeometry';
 import { minutesToPixels, minutesToTimeString, pixelsToMinutes, snapMinutes } from './layout';
 
@@ -38,10 +40,13 @@ function renderDayHeaders(
     const cell = row.createEl(onDayHeaderClick === undefined ? 'div' : 'button', {
       cls: `abyss-tg-header-cell${date === today ? ' is-today' : ''}${onDayHeaderClick === undefined ? '' : ' is-clickable'}`,
     });
-    cell.createSpan({ cls: 'abyss-tg-header-weekday', text: window.moment(date).format('ddd') });
+    cell.createSpan({
+      cls: 'abyss-tg-header-weekday',
+      text: moment(date).locale(displayLocale(moment.locale())).format('ddd'),
+    });
     cell.createSpan({
       cls: 'abyss-tg-header-day-number',
-      text: window.moment(date).format('D'),
+      text: moment(date).format('D'),
     });
     if (onDayHeaderClick !== undefined) {
       cell.setAttribute('type', 'button');
@@ -57,7 +62,7 @@ function renderAllDayBand(root: HTMLElement, dates: readonly string[]): AllDayBa
   const row = root.createDiv({ cls: 'abyss-tg-allday-row' });
   row
     .createDiv({ cls: 'abyss-tg-allday-gutter' })
-    .createSpan({ cls: 'abyss-tg-allday-gutter-label', text: 'No-time' });
+    .createSpan({ cls: 'abyss-tg-allday-gutter-label', text: uiText('noTime') });
   const days = row.createDiv({ cls: 'abyss-tg-allday-days' });
   const cells = dates.map((date) => {
     const cell = days.createDiv({ cls: 'abyss-tg-allday-cell' });
@@ -164,7 +169,7 @@ function renderNowLine(
  * at initial render and by the periodic refresh (TodayView/WeekTimeGridView) so the line doesn't
  * silently drift out of sync while the view stays mounted for a while. */
 export function repositionNowLine(nowLineEl: HTMLElement): void {
-  const now = window.moment();
+  const now = moment();
   const nowMinutes = now.hours() * 60 + now.minutes();
   const top = `${minutesToPixels(nowMinutes)}px`;
   nowLineEl.style.top = top;
@@ -190,7 +195,7 @@ export function renderHourGrid(
   const [onDropTime, onCreateAtTime, onDayHeaderClick] = callbacks;
   container.empty();
   const root = container.createDiv({ cls: 'abyss-tg-root' });
-  const today = window.moment().format('YYYY-MM-DD');
+  const today = moment().format('YYYY-MM-DD');
   renderDayHeaders(root, dates, today, onDayHeaderClick);
   const content = root.createDiv({ cls: 'abyss-tg-content' });
   const allDay = renderAllDayBand(content, dates);

@@ -1,4 +1,5 @@
 import { Modal, Setting, type App } from 'obsidian';
+import { uiText } from '../languages/messages';
 import {
   aliasSeparator,
   buildLinkRaw,
@@ -44,9 +45,11 @@ export class LinkEditModal extends Modal {
       blocksShortcuts: true,
     });
     const { contentEl, token_abyssPrivate: token } = this;
-    contentEl.createEl('h3', { text: token.type === 'wiki' ? 'Edit wiki link' : 'Edit link' });
+    contentEl.createEl('h3', {
+      text: token.type === 'wiki' ? uiText('editWikiLink') : uiText('editLink'),
+    });
 
-    new Setting(contentEl).setName(token.type === 'wiki' ? 'Note' : 'URL').addText((t) => {
+    new Setting(contentEl).setName(token.type === 'wiki' ? uiText('note') : 'URL').addText((t) => {
       t.setValue(this.target_abyssPrivate).onChange((v) => {
         this.setTarget_abyssPrivate(v);
       });
@@ -63,7 +66,7 @@ export class LinkEditModal extends Modal {
     });
 
     new Setting(contentEl)
-      .setName(token.type === 'wiki' ? 'Display (alias)' : 'Display text')
+      .setName(token.type === 'wiki' ? uiText('displayAlias') : uiText('displayText'))
       .addText((t) => {
         t.setValue(this.display_abyssPrivate).onChange((v) => {
           this.display_abyssPrivate = v;
@@ -73,7 +76,7 @@ export class LinkEditModal extends Modal {
 
     new Setting(contentEl).addButton((b) =>
       b
-        .setButtonText('Save')
+        .setButtonText(uiText('save'))
         .setCta()
         .onClick(() => {
           const target = this.target_abyssPrivate.trim();

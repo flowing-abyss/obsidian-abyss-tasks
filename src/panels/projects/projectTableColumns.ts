@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type {
   ProjectColumn,
   ProjectColumnAlignment,
@@ -8,6 +9,7 @@ import type {
 } from '../../projects/projectFields';
 import { isImeOwnedEvent } from '../../ui/ime';
 import { showProjectColumnMenu } from './projectColumnMenu';
+import { projectFieldLabel } from './projectFieldLabel';
 
 export interface VisibleProjectColumn {
   readonly column: ProjectColumn;
@@ -86,7 +88,7 @@ function beginRename(
     attr: {
       type: 'text',
       enterkeyhint: 'enter',
-      'aria-label': `Rename ${column.field.label} column`,
+      'aria-label': uiText('renameValueColumn', { label: projectFieldLabel(column.field) }),
     },
   });
   input.value = column.column.label ?? column.field.label;
@@ -467,13 +469,19 @@ function renderHeaderColumn(
   th.dataset['configuredWidth'] = String(width);
   const button = th.createEl('button', {
     cls: 'abyss-project-table-column-button',
-    attr: { type: 'button', 'aria-label': `Sort by ${column.label ?? field.label}` },
+    attr: {
+      type: 'button',
+      'aria-label': uiText('sortByValue', { label: column.label ?? projectFieldLabel(field) }),
+    },
   });
   const icon = button.createSpan({ cls: 'abyss-project-table-column-icon' });
   const iconId = field.type === null ? 'circle-help' : TYPE_ICONS[field.type];
   icon.dataset['icon'] = iconId;
   setIcon(icon, iconId);
-  button.createSpan({ cls: 'abyss-project-table-column-label', text: column.label ?? field.label });
+  button.createSpan({
+    cls: 'abyss-project-table-column-label',
+    text: column.label ?? projectFieldLabel(field),
+  });
   if (options.sort.field === column.id) {
     const indicator = button.createSpan({ cls: 'abyss-project-table-sort-indicator' });
     setIcon(indicator, options.sort.dir === 'asc' ? 'arrow-up' : 'arrow-down');
@@ -500,7 +508,12 @@ function renderHeaderColumn(
         });
   const resize = th.createSpan({
     cls: 'abyss-project-column-resize',
-    attr: { role: 'separator', 'aria-label': `Resize ${column.label ?? field.label} column` },
+    attr: {
+      role: 'separator',
+      'aria-label': uiText('resizeValueColumn', {
+        label: column.label ?? projectFieldLabel(field),
+      }),
+    },
   });
   const resizeCleanup = bindResize({
     handle: resize,

@@ -1,4 +1,5 @@
 import { Component, Notice, setIcon, Setting, type App } from 'obsidian';
+import { uiFragment, uiText } from '../languages/messages';
 import type { ProjectPropertyCatalog } from '../projects/ObsidianProjectProperties';
 import type {
   ProjectColumn,
@@ -40,12 +41,24 @@ export interface RenderProjectTableSettingsOptions {
 }
 
 const CURATED_LABELS: Readonly<Record<string, string>> = {
-  name: 'Name',
-  status: 'Status',
-  progress: 'Progress',
-  tracked: 'Time',
-  start: 'Start',
-  end: 'End',
+  get name() {
+    return uiText('name');
+  },
+  get status() {
+    return uiText('status');
+  },
+  get progress() {
+    return uiText('progress');
+  },
+  get tracked() {
+    return uiText('time');
+  },
+  get start() {
+    return uiText('start');
+  },
+  get end() {
+    return uiText('end');
+  },
 };
 
 function sourceProperty(column: ProjectColumn): string | undefined {
@@ -91,9 +104,9 @@ export function setProjectColumnAlignment(
 }
 
 function projectColumnSourceLabel(projects: ProjectsSettings, column: ProjectColumn): string {
-  if (column.id === 'name') return 'Filename';
-  if (column.id === 'progress') return 'Tasks';
-  if (column.id === 'tracked') return 'Time entries';
+  if (column.id === 'name') return uiText('filename');
+  if (column.id === 'progress') return uiText('tasks');
+  if (column.id === 'tracked') return uiText('timeEntries');
   if (column.id === 'status') return projects.statusProperty;
   if (column.id === 'start') return projects.startProperty;
   if (column.id === 'end') return projects.endProperty;
@@ -309,12 +322,16 @@ function renderColumnSummary(summary: HTMLElement, context: ColumnRenderContext)
   if (column.id === 'progress' || column.id === 'tracked') {
     sourceElement.createSpan({
       cls: 'abyss-project-column-source-badge abyss-project-column-auto',
-      text: 'Auto',
+      text: uiText('auto'),
     });
   }
   const label = summary.createEl('input', {
     cls: 'abyss-project-column-label',
-    attr: { type: 'text', 'aria-label': `Display name for ${display}`, placeholder: display },
+    attr: {
+      type: 'text',
+      'aria-label': uiText('displayNameForValue', { display }),
+      placeholder: display,
+    },
   });
   label.value = column.label ?? '';
   const commitLabel = (): void => {
@@ -332,12 +349,12 @@ function renderColumnSummary(summary: HTMLElement, context: ColumnRenderContext)
   else options.valueCommit.register(label, commitLabel);
   const visible = summary.createEl('input', {
     cls: 'abyss-project-column-visible',
-    attr: { type: 'checkbox', 'aria-label': `Show ${source}` },
+    attr: { type: 'checkbox', 'aria-label': uiText('showValue', { source }) },
   });
   context.sourceRefreshes.push(() => {
     const currentSource = projectColumnSourceLabel(options.projects, column);
     sourceLabel.textContent = currentSource;
-    visible.setAttribute('aria-label', `Show ${currentSource}`);
+    visible.setAttribute('aria-label', uiText('showValue', { source: currentSource }));
   });
   visible.checked = column.visible;
   visible.disabled = column.id === 'name';
@@ -354,12 +371,12 @@ function renderColumnSummary(summary: HTMLElement, context: ColumnRenderContext)
   }
   createRemoveColumnAction(
     summary,
-    `Remove ${source} property`,
+    uiText('removeValueProperty', { source }),
     () => {
       if (!removeConfiguredProjectProperty(options.projects, column.id)) return;
       expanded.delete(cardId);
       saveSettingsDraft({
-        action: 'remove project property',
+        action: uiFragment('removeProjectProperty'),
         save: saveSchemaThenRefresh(options, () => {
           options.refresh();
         }),
@@ -370,10 +387,10 @@ function renderColumnSummary(summary: HTMLElement, context: ColumnRenderContext)
 }
 
 function reservedOwner(projects: ProjectsSettings, property: string): string {
-  if (sameProjectPropertyName(property, projects.statusProperty)) return 'Status';
-  if (sameProjectPropertyName(property, projects.startProperty)) return 'Start';
-  if (sameProjectPropertyName(property, projects.endProperty)) return 'End';
-  return 'Description';
+  if (sameProjectPropertyName(property, projects.statusProperty)) return uiText('status');
+  if (sameProjectPropertyName(property, projects.startProperty)) return uiText('start');
+  if (sameProjectPropertyName(property, projects.endProperty)) return uiText('end');
+  return uiText('description');
 }
 
 function columnType(
@@ -415,7 +432,9 @@ function renderColumnBody(body: HTMLElement, context: ColumnRenderContext): void
       reservation.hidden = !isReservedProjectProperty(options.projects, native);
       reservation.textContent = reservation.hidden
         ? ''
-        : `Used by ${reservedOwner(options.projects, native)}. This custom column is inactive; its type and predefined values remain saved.`;
+        : uiText('usedByValueThisCustomColumnIs', {
+            value: reservedOwner(options.projects, native),
+          });
     };
     refreshReservation();
     context.sourceRefreshes.push(refreshReservation);
@@ -495,8 +514,8 @@ function renderColumnRow(base: ColumnRowContext): void {
   if (column.id in CURATED_LABELS) {
     const grip = row.querySelector<HTMLElement>('.abyss-settings-card-grip');
     grip?.addClass('abyss-project-column-required');
-    grip?.setAttribute('aria-label', 'Required column');
-    grip?.setAttribute('title', 'Required column');
+    grip?.setAttribute('aria-label', uiText('requiredColumn'));
+    grip?.setAttribute('title', uiText('requiredColumn'));
   }
 }
 
@@ -506,11 +525,13 @@ function renderCuratedDateSource(
   context: ColumnRenderContext,
 ): void {
   const { options, persistStatic, sourceRefreshes } = context;
-  const name = key === 'startProperty' ? 'Start property' : 'End property';
+  const name = key === 'startProperty' ? uiText('startProperty') : uiText('endProperty');
   new Setting(section)
     .setName(name)
     .setDesc(
-      `The date property used by the curated ${key === 'startProperty' ? 'Start' : 'End'} column.`,
+      uiText('curatedDateProperty', {
+        column: key === 'startProperty' ? uiText('start') : uiText('end'),
+      }),
     )
     .addDropdown((dropdown) => {
       const siblingKeys = (['statusProperty', 'startProperty', 'endProperty'] as const).filter(
@@ -541,7 +562,7 @@ function renderCuratedDateSource(
           const suspended = definitionEntry(options.projects, `property:${property}`) !== undefined;
           dropdown.addOption(
             property,
-            suspended ? `${property} (suspends custom column)` : property,
+            suspended ? uiText('valueSuspendsCustomColumn', { property }) : property,
           );
         }
         dropdown.setValue(selected);
@@ -556,7 +577,7 @@ function renderCuratedDateSource(
           )
         ) {
           dropdown.selectEl.value = selected;
-          new Notice(`${name} must use a different property from the other curated fields.`);
+          new Notice(uiText('valueMustUseADifferentPropertyFrom', { value: name }));
           return;
         }
         options.projects[key] = property;
@@ -579,14 +600,14 @@ function renderAddPropertyControl(context: AddPropertyContext): () => void {
     cls: 'abyss-project-column-add-input',
     attr: {
       type: 'text',
-      placeholder: 'Add property',
-      'aria-label': 'Add project property column',
+      placeholder: uiText('addProperty'),
+      'aria-label': uiText('addProjectPropertyColumn'),
       autocomplete: 'off',
     },
   });
   const add = addRow.createEl('button', {
     cls: 'abyss-project-column-add mod-cta',
-    text: 'Add property',
+    text: uiText('addProperty'),
     attr: { type: 'button' },
   });
   const choose = (property: string): void => {
@@ -597,17 +618,17 @@ function renderAddPropertyControl(context: AddPropertyContext): () => void {
       suggest.close();
       input.value = '';
       saveSettingsDraft({
-        action: 'add project property',
+        action: uiFragment('addProjectProperty'),
         save: saveSchemaThenRefresh(options, () => {
           options.refresh(`project-property:property:${selected?.name ?? property.trim()}`);
         }),
       });
     } else if (result === 'duplicate') {
-      feedback.setText('That property is already configured.');
+      feedback.setText(uiText('thatPropertyIsAlreadyConfigured'));
     } else if (result === 'reserved') {
-      feedback.setText('That property is reserved for a curated project field or status.');
+      feedback.setText(uiText('thatPropertyIsReservedForACurated'));
     } else {
-      feedback.setText('Enter a property name to add.');
+      feedback.setText(uiText('enterAPropertyNameToAdd'));
     }
   };
   add.addEventListener('click', () => {
@@ -637,9 +658,7 @@ function renderAddPropertyControl(context: AddPropertyContext): () => void {
     },
   });
   if (!schemaEditable(options.projects)) {
-    feedback.setText(
-      'This project schema uses an unsupported version. Update the plugin before editing properties.',
-    );
+    feedback.setText(uiText('thisProjectSchemaUsesAnUnsupportedVersion'));
     input.disabled = true;
     add.disabled = true;
   }
@@ -696,7 +715,7 @@ export function renderProjectTableSettings(options: RenderProjectTableSettingsOp
     for (const refresh of sourceRefreshes) refresh();
   };
   const section = options.container.createDiv({ cls: 'abyss-project-table-settings' });
-  section.createEl('h4', { text: 'Project properties' });
+  section.createEl('h4', { text: uiText('projectProperties') });
   const feedback = section.createDiv({
     cls: 'abyss-project-table-settings-error',
     attr: { role: 'status', 'aria-live': 'polite' },
@@ -704,7 +723,7 @@ export function renderProjectTableSettings(options: RenderProjectTableSettingsOp
   const persist = (save: () => Promise<void>, refresh: boolean | string = false): void => {
     feedback.empty();
     saveSettingsDraft({
-      action: 'save project table settings',
+      action: uiFragment('saveProjectTableSettings'),
       save: async () => {
         try {
           await save();
@@ -727,11 +746,11 @@ export function renderProjectTableSettings(options: RenderProjectTableSettingsOp
   };
 
   new Setting(section)
-    .setName('Show description')
-    .setDesc('Display the description property beneath each project name.')
+    .setName(uiText('showDescription'))
+    .setDesc(uiText('displayTheDescriptionPropertyBeneathEachProject'))
     .addToggle((toggle) => {
       toggle.toggleEl.addClass('abyss-project-show-description');
-      toggle.toggleEl.setAttribute('aria-label', 'Show project descriptions');
+      toggle.toggleEl.setAttribute('aria-label', uiText('showProjectDescriptions'));
       toggle.setValue(options.projects.table.showDescription).onChange((value) => {
         options.projects.table.showDescription = value;
         persistViewState();
@@ -740,7 +759,7 @@ export function renderProjectTableSettings(options: RenderProjectTableSettingsOp
 
   const rows = section.createDiv({ cls: 'abyss-project-column-settings' });
   const headings = rows.createDiv({ cls: 'abyss-project-column-settings-header' });
-  for (const label of ['', 'Source', 'Display name', 'Show', '', '']) {
+  for (const label of ['', uiText('source'), uiText('displayName'), uiText('show'), '', '']) {
     headings.createSpan({ text: label, attr: label.length === 0 ? { 'aria-hidden': 'true' } : {} });
   }
   projectPropertyRows(options.projects).forEach((column) => {

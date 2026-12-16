@@ -9,6 +9,7 @@ import type {
 import { commandMessage } from '../../ai/commandMessages';
 import type { CommandSessionOwner } from '../../ai/CommandSessionOwner';
 import { CommandFailure, type CommandSessionSnapshot } from '../../ai/commandTypes';
+import { uiText } from '../../languages/messages';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import { isActiveTaskNode } from '../../task-lists/taskNodeMembership';
 import { runAsyncAction } from '../runAsyncAction';
@@ -172,7 +173,7 @@ export class CommandDependencyBadges {
     this.collect(bindings, previous, state, preview !== undefined);
     if (preview !== undefined) this.apply(preview);
     if (live)
-      runAsyncAction(this.load(this.controller.signal), 'Could not render dependency badges');
+      runAsyncAction(this.load(this.controller.signal), uiText('couldNotRenderDependencyBadges'));
   }
   private collect(
     bindings: Iterable<CommandTaskBinding>,

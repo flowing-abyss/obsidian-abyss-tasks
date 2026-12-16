@@ -1,4 +1,5 @@
 import { DropdownComponent, Setting } from 'obsidian';
+import { uiText } from '../languages/messages';
 import type { ProjectColumnAlignment, ProjectPropertyType } from '../projects/projectFields';
 import type {
   ProjectPropertyDefinition,
@@ -10,13 +11,27 @@ import { renderProjectValueRow, type ProjectValueRowControls } from './projectVa
 import type { SettingsValueCommitRegistrar } from './settingsValueCommit';
 
 const PROPERTY_TYPE_LABELS: Readonly<Record<ProjectPropertyType, string>> = {
-  text: 'Text',
-  list: 'List',
-  number: 'Number',
-  checkbox: 'Checkbox',
-  date: 'Date',
-  datetime: 'Date & time',
-  tags: 'Tags',
+  get text() {
+    return uiText('text');
+  },
+  get list() {
+    return uiText('list');
+  },
+  get number() {
+    return uiText('number');
+  },
+  get checkbox() {
+    return uiText('checkbox');
+  },
+  get date() {
+    return uiText('date');
+  },
+  get datetime() {
+    return uiText('dateTime');
+  },
+  get tags() {
+    return uiText('tags');
+  },
 };
 
 const PRESET_TYPES = new Set<ProjectPropertyType>(['text', 'list', 'number', 'tags']);
@@ -40,16 +55,16 @@ interface RenderProjectPropertyOptions {
 }
 
 function fixedTypeLabel(type: RenderProjectPropertyOptions['type']): string {
-  if (type === 'name') return 'Name (derived)';
-  if (type === 'progress') return 'Progress (derived)';
-  if (type === 'tracked') return 'Time (derived)';
-  if (type === 'status') return 'Status (curated)';
-  if (type === null) return 'Choose a type';
+  if (type === 'name') return uiText('nameDerived');
+  if (type === 'progress') return uiText('progressDerived');
+  if (type === 'tracked') return uiText('timeDerived');
+  if (type === 'status') return uiText('statusCurated');
+  if (type === null) return uiText('chooseAType');
   return `${PROPERTY_TYPE_LABELS[type]} (curated)`;
 }
 
 function renderType(options: RenderProjectPropertyOptions): void {
-  const setting = new Setting(options.container).setName('Type');
+  const setting = new Setting(options.container).setName(uiText('type'));
   if (options.onTypeChange === undefined || options.property === undefined) {
     setting.setDesc(fixedTypeLabel(options.type));
     return;
@@ -58,8 +73,8 @@ function renderType(options: RenderProjectPropertyOptions): void {
   const dropdown = new DropdownComponent(setting.controlEl);
   const select = dropdown.selectEl;
   select.addClass('dropdown');
-  select.setAttribute('aria-label', `Type for ${options.label}`);
-  if (options.type === null) dropdown.addOption('', 'Choose type');
+  select.setAttribute('aria-label', uiText('typeForValue', { label: options.label }));
+  if (options.type === null) dropdown.addOption('', uiText('chooseType'));
   for (const type of projectPropertyTypeChoices(options.property)) {
     dropdown.addOption(type, PROPERTY_TYPE_LABELS[type]);
   }
@@ -70,14 +85,14 @@ function renderType(options: RenderProjectPropertyOptions): void {
 }
 
 function renderAlignment(options: RenderProjectPropertyOptions): void {
-  const setting = new Setting(options.container).setName('Alignment');
+  const setting = new Setting(options.container).setName(uiText('alignment'));
   setting.settingEl.addClass('abyss-project-property-single-line-setting');
   const dropdown = new DropdownComponent(setting.controlEl)
-    .addOptions({ left: 'Left', center: 'Center', right: 'Right' })
+    .addOptions({ left: uiText('left'), center: uiText('center'), right: uiText('right') })
     .setValue(options.alignment ?? 'left');
   const select = dropdown.selectEl;
   select.addClass('dropdown');
-  select.setAttribute('aria-label', `Alignment for ${options.label}`);
+  select.setAttribute('aria-label', uiText('alignmentForValue', { label: options.label }));
   select.addEventListener('change', () => {
     options.onAlignmentChange(
       select.value === 'left' ? undefined : (select.value as ProjectColumnAlignment),
@@ -124,7 +139,9 @@ function movePreset(context: PresetRowContext, draggedId: string, targetId: stri
   context.rawPresets.splice(to, 0, preset);
   context.identities.splice(to, 0, identity);
   context.identities.forEach((id, index) => {
-    context.labelers.get(id)?.(`${context.options.label} preset ${index + 1}`);
+    context.labelers.get(id)?.(
+      uiText('valuePresetValue', { label: context.options.label, value2: index + 1 }),
+    );
   });
   context.options.onDefinitionChange();
   return true;
@@ -140,7 +157,7 @@ function createPresetRowControls(context: PresetRowContext): PresetRowControls {
     container: context.host,
     id,
     listKey,
-    label: `${options.label} preset ${index + 1}`,
+    label: uiText('valuePresetValue', { label: options.label, value2: index + 1 }),
     value: typeof rawValue === 'string' || typeof rawValue === 'number' ? String(rawValue) : '',
     valueType: definition.type === 'number' ? 'number' : 'text',
     ...(typeof record['displayName'] === 'string' ? { displayName: record['displayName'] } : {}),
@@ -279,13 +296,13 @@ function renderPresets(options: RenderProjectPropertyOptions): void {
   const definition = options.definition;
   if (definition === undefined || !PRESET_TYPES.has(definition.type)) return;
   new Setting(options.container)
-    .setName('Predefined values')
-    .setDesc('Offer configured values before values already used by this property.');
+    .setName(uiText('predefinedValues'))
+    .setDesc(uiText('offerConfiguredValuesBeforeValuesAlreadyUsed'));
   const presets = rawPresetList(definition);
   if (presets === undefined && definition.presets !== undefined) {
     options.container.createDiv({
       cls: 'abyss-project-preset-error',
-      text: 'Saved predefined values are malformed. Add a value to replace them.',
+      text: uiText('savedPredefinedValuesAreMalformedAddA'),
       attr: { role: 'status' },
     });
   }
@@ -310,7 +327,7 @@ function renderPresets(options: RenderProjectPropertyOptions): void {
   });
   const add = options.container.createEl('button', {
     cls: 'abyss-project-value-add abyss-project-preset-add',
-    text: '+ add predefined value',
+    text: uiText('addPredefinedValue'),
     attr: { type: 'button' },
   });
   add.addEventListener('click', () => {

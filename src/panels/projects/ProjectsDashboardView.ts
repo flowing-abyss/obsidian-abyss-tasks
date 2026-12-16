@@ -1,4 +1,5 @@
 import { Menu, setIcon } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import { projectStatusDisplayName } from '../../projects/status';
 import type { Project } from '../../projects/types';
 import type { ProjectStatus } from '../../settings/types';
@@ -92,7 +93,7 @@ export function renderProjectDashboard(
   const header = container.createDiv({ cls: 'abyss-project-dashboard-header' });
   const back = header.createEl('button', {
     cls: 'clickable-icon abyss-project-back',
-    attr: { 'aria-label': 'Back to projects' },
+    attr: { 'aria-label': uiText('backToProjects') },
   });
   setIcon(back, 'arrow-left');
   back.addEventListener('click', () => {
@@ -102,7 +103,7 @@ export function renderProjectDashboard(
   });
 
   if (project == null) {
-    container.createDiv({ cls: 'abyss-projects-empty', text: 'Project not found' });
+    container.createDiv({ cls: 'abyss-projects-empty', text: uiText('projectNotFound') });
     return;
   }
 
@@ -213,9 +214,8 @@ function bindStatusMenu(
     menu = next;
     pill.setAttribute('aria-expanded', 'true');
     if (projectStatus(current.project, ctx.settings.projects.statuses) === undefined) {
-      next.addItem((item) =>
-        item.setTitle(`Current: ${current.project.rawStatus ?? 'No status'}`).setDisabled(true),
-      );
+      const value = current.project.rawStatus ?? uiText('noStatus');
+      next.addItem((item) => item.setTitle(uiText('currentValue', { value })).setDisabled(true));
       next.addSeparator();
     }
     for (const status of ctx.settings.projects.statuses) {
@@ -255,9 +255,11 @@ function patchProjectDashboardStatus(
 ): void {
   applyProjectStatusPresentation(pill, status);
   const name =
-    status === undefined ? (project.rawStatus ?? 'No status') : projectStatusDisplayName(status);
+    status === undefined
+      ? (project.rawStatus ?? uiText('noStatus'))
+      : projectStatusDisplayName(status);
   pill.querySelector('.abyss-project-dashboard-status-label')?.setText(name);
-  pill.setAttribute('aria-label', `Status: ${name}`);
+  pill.setAttribute('aria-label', uiText('statusValue', { value: name }));
 }
 
 function projectStatus(

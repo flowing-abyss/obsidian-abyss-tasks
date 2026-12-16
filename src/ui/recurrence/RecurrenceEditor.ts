@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import {
   parseRecurrenceRule,
   recurrenceLabel,
@@ -90,37 +91,52 @@ const WEEKDAYS: readonly Weekday[] = [
   'Sunday',
 ];
 
-const MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-] as const;
+function weekdayLabel(weekday: Weekday, format: 'full' | 'short' = 'full'): string {
+  const keys = {
+    Monday: 'monday',
+    Tuesday: 'tuesday',
+    Wednesday: 'wednesday',
+    Thursday: 'thursday',
+    Friday: 'friday',
+    Saturday: 'saturday',
+    Sunday: 'sunday',
+  } as const;
+  return format === 'full' ? uiText(keys[weekday]) : uiText(`${keys[weekday]}Short`);
+}
 
-const PRESET_LABELS: ReadonlyArray<readonly [Preset, string]> = [
-  ['daily', 'Daily'],
-  ['weekdays', 'Weekdays'],
-  ['weekly', 'Weekly'],
-  ['monthly', 'Monthly'],
-  ['yearly', 'Yearly'],
+const months = () =>
+  [
+    uiText('january'),
+    uiText('february'),
+    uiText('march'),
+    uiText('april'),
+    uiText('may'),
+    uiText('june'),
+    uiText('july'),
+    uiText('august'),
+    uiText('september'),
+    uiText('october'),
+    uiText('november'),
+    uiText('december'),
+  ] as const;
+
+const presetLabels = (): ReadonlyArray<readonly [Preset, string]> => [
+  ['daily', uiText('daily')],
+  ['weekdays', uiText('weekdays')],
+  ['weekly', uiText('weekly')],
+  ['monthly', uiText('monthly')],
+  ['yearly', uiText('yearly')],
 ];
 
-const MONTHLY_ORDINALS = [
-  [1, 'First'],
-  [2, 'Second'],
-  [3, 'Third'],
-  [4, 'Fourth'],
-  [-1, 'Last'],
-  [-2, 'Second last'],
-] as const;
+const monthlyOrdinals = () =>
+  [
+    [1, uiText('first')],
+    [2, uiText('second')],
+    [3, uiText('third')],
+    [4, uiText('fourth')],
+    [-1, uiText('last')],
+    [-2, uiText('secondLast')],
+  ] as const;
 
 let nextEditorInstance = 0;
 
@@ -340,8 +356,8 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   focus(): void {
     const selector =
       this.state_abyssPrivate.mode === 'custom'
-        ? '[aria-label="Recurrence rule"]'
-        : '[aria-pressed="true"], [aria-label="Repeat interval"]';
+        ? '[data-recurrence-focus-key="custom"]'
+        : '[aria-pressed="true"], [data-recurrence-focus-key="interval"]';
     this.options_abyssPrivate.container.querySelector<HTMLElement>(selector)?.focus();
   }
 
@@ -494,9 +510,9 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   /** What keeps Save disabled; a failed submission is not among them, so a retry stays possible. */
   private blockingMessage_abyssPrivate(): string {
     if (this.options_abyssPrivate.ownershipConflict)
-      return 'Remove the nested repeat conflict first.';
-    if (this.reference_abyssPrivate == null) return 'Add a date before setting a repeat.';
-    if (this.hasInvalidInterval_abyssPrivate()) return 'Use a whole number greater than zero.';
+      return uiText('removeTheNestedRepeatConflictFirst');
+    if (this.reference_abyssPrivate == null) return uiText('addADateBeforeSettingARepeat');
+    if (this.hasInvalidInterval_abyssPrivate()) return uiText('useAWholeNumberGreaterThanZero');
     return '';
   }
 
@@ -504,7 +520,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     const blocking = this.blockingMessage_abyssPrivate();
     if (blocking.length > 0) return blocking;
     if (this.state_abyssPrivate.mode === 'custom' && this.customParseFailed_abyssPrivate)
-      return 'Could not read the repeat. Edit the rule and try again.';
+      return uiText('couldNotReadTheRepeatEditThe');
     return parsed.type === 'invalid' ? recurrenceIssueText(parsed.code) : '';
   }
 
@@ -563,9 +579,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     );
     if (warning === null) return;
     const deletes = this.state_abyssPrivate.onCompletion === 'delete';
-    warning.textContent = deletes
-      ? 'Completing this repeat deletes the finished task and its owned sub-tasks.'
-      : '';
+    warning.textContent = deletes ? uiText('completingThisRepeatDeletesTheFinishedTask') : '';
     warning.hidden = !deletes;
   }
 
@@ -664,7 +678,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
       recurrence: { type: 'set', value: parsed.raw },
       ...this.onCompletionPatch_abyssPrivate(),
     });
-    this.finishSubmission_abyssPrivate(succeeded, 'Could not save the repeat.');
+    this.finishSubmission_abyssPrivate(succeeded, uiText('couldNotSaveTheRepeat'));
   }
 
   private async clear_abyssPrivate(): Promise<void> {
@@ -674,7 +688,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
       recurrence: { type: 'clear' },
       onCompletion: { type: 'clear' },
     });
-    this.finishSubmission_abyssPrivate(succeeded, 'Could not clear the repeat.');
+    this.finishSubmission_abyssPrivate(succeeded, uiText('couldNotClearTheRepeat'));
   }
 
   private beginSubmission_abyssPrivate(): void {
@@ -768,7 +782,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
 
   private renderCadenceControls_abyssPrivate(parent: HTMLElement): void {
     const cadence = parent.createDiv({ cls: 'abyss-recurrence-cadence' });
-    cadence.createSpan({ cls: 'abyss-recurrence-inline-label', text: 'Every' });
+    cadence.createSpan({ cls: 'abyss-recurrence-inline-label', text: uiText('every') });
     const interval = this.createIntervalInput_abyssPrivate(cadence);
     const unit = this.createUnitSelect_abyssPrivate(cadence);
     interval.addEventListener('input', () => {
@@ -800,7 +814,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
         inputmode: 'numeric',
         pattern: '[0-9]*',
         value: this.state_abyssPrivate.intervalText,
-        'aria-label': 'Repeat interval',
+        'aria-label': uiText('repeatInterval'),
         'aria-describedby': this.diagnosticId_abyssPrivate,
         'aria-invalid': 'false',
         'data-recurrence-focus-key': 'interval',
@@ -810,19 +824,19 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
 
   private createUnitSelect_abyssPrivate(parent: HTMLElement): HTMLSelectElement {
     const unit = parent.createEl('select', {
-      attr: { 'aria-label': 'Repeat unit', 'data-recurrence-focus-key': 'unit' },
+      attr: { 'aria-label': uiText('repeatUnit'), 'data-recurrence-focus-key': 'unit' },
     });
-    addOption(unit, 'days', 'Days', this.state_abyssPrivate.unit === 'days');
-    addOption(unit, 'weeks', 'Weeks', this.state_abyssPrivate.unit === 'weeks');
-    addOption(unit, 'months', 'Months', this.state_abyssPrivate.unit === 'months');
-    addOption(unit, 'years', 'Years', this.state_abyssPrivate.unit === 'years');
+    addOption(unit, 'days', uiText('daysLabel'), this.state_abyssPrivate.unit === 'days');
+    addOption(unit, 'weeks', uiText('weeks'), this.state_abyssPrivate.unit === 'weeks');
+    addOption(unit, 'months', uiText('months'), this.state_abyssPrivate.unit === 'months');
+    addOption(unit, 'years', uiText('years'), this.state_abyssPrivate.unit === 'years');
     return unit;
   }
 
   private renderWeekdayControls_abyssPrivate(parent: HTMLElement): void {
     const days = parent.createDiv({
       cls: 'abyss-recurrence-weekdays',
-      attr: { role: 'group', 'aria-label': 'Repeat weekdays' },
+      attr: { role: 'group', 'aria-label': uiText('repeatWeekdays') },
     });
     for (const weekday of WEEKDAYS) this.renderWeekdayOption_abyssPrivate(days, weekday);
   }
@@ -833,13 +847,14 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
       attr: {
         type: 'checkbox',
         name: 'recurrence-weekday',
+        'aria-label': weekdayLabel(weekday),
         value: weekday,
         'data-recurrence-focus-key': `weekday:${weekday}`,
       },
     });
     checkbox.checked = this.state_abyssPrivate.weekdays.includes(weekday);
     label.toggleClass('is-checked', checkbox.checked);
-    label.createSpan({ text: weekday.slice(0, 2) });
+    label.createSpan({ text: weekdayLabel(weekday, 'short') });
     checkbox.addEventListener('change', () => {
       this.state_abyssPrivate.weekdays = checkbox.checked
         ? [...this.state_abyssPrivate.weekdays, weekday]
@@ -861,7 +876,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   private renderMonthlyPattern_abyssPrivate(row: HTMLElement): void {
     const pattern = row.createEl('select', {
       attr: {
-        'aria-label': 'Monthly pattern',
+        'aria-label': uiText('monthlyPattern'),
         'data-recurrence-focus-key': 'monthly-pattern',
       },
     });
@@ -869,11 +884,11 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
       this.state_abyssPrivate.monthly.type === 'edge'
         ? this.state_abyssPrivate.monthly.edge
         : this.state_abyssPrivate.monthly.type;
-    addOption(pattern, 'same-date', 'Same date', value === 'same-date');
-    addOption(pattern, 'day', 'Day of month', value === 'day');
-    addOption(pattern, 'first', 'First day', value === 'first');
-    addOption(pattern, 'last', 'Last day', value === 'last');
-    addOption(pattern, 'weekday', 'Weekday pattern', value === 'weekday');
+    addOption(pattern, 'same-date', uiText('sameDate'), value === 'same-date');
+    addOption(pattern, 'day', uiText('dayOfMonth'), value === 'day');
+    addOption(pattern, 'first', uiText('firstDay'), value === 'first');
+    addOption(pattern, 'last', uiText('lastDay'), value === 'last');
+    addOption(pattern, 'weekday', uiText('weekdayPattern'), value === 'weekday');
     pattern.addEventListener('change', () => {
       this.state_abyssPrivate.monthly = monthlyChoiceFromValue(pattern.value);
       this.markDirty_abyssPrivate();
@@ -890,7 +905,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
         min: '1',
         max: '31',
         value: String(this.state_abyssPrivate.monthly.day),
-        'aria-label': 'Month day',
+        'aria-label': uiText('monthDay'),
         'aria-describedby': this.diagnosticId_abyssPrivate,
         'aria-invalid': 'false',
         'data-recurrence-focus-key': 'monthly-day',
@@ -930,11 +945,11 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   private createOrdinalSelect_abyssPrivate(row: HTMLElement): HTMLSelectElement {
     const ordinal = row.createEl('select', {
       attr: {
-        'aria-label': 'Weekday ordinal',
+        'aria-label': uiText('weekdayOrdinal'),
         'data-recurrence-focus-key': 'monthly-ordinal',
       },
     });
-    for (const [number, label] of MONTHLY_ORDINALS) {
+    for (const [number, label] of monthlyOrdinals()) {
       const selected =
         this.state_abyssPrivate.monthly.type === 'weekday' &&
         this.state_abyssPrivate.monthly.ordinal === number;
@@ -946,7 +961,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   private createMonthlyWeekdaySelect_abyssPrivate(row: HTMLElement): HTMLSelectElement {
     const select = row.createEl('select', {
       attr: {
-        'aria-label': 'Monthly weekday',
+        'aria-label': uiText('monthlyWeekday'),
         'data-recurrence-focus-key': 'monthly-weekday',
       },
     });
@@ -954,7 +969,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
       const selected =
         this.state_abyssPrivate.monthly.type === 'weekday' &&
         this.state_abyssPrivate.monthly.weekday === value;
-      addOption(select, value, value, selected);
+      addOption(select, value, weekdayLabel(value), selected);
     }
     return select;
   }
@@ -975,17 +990,22 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   private createYearlyPatternSelect_abyssPrivate(row: HTMLElement): HTMLSelectElement {
     const pattern = row.createEl('select', {
       attr: {
-        'aria-label': 'Yearly pattern',
+        'aria-label': uiText('yearlyPattern'),
         'data-recurrence-focus-key': 'yearly-pattern',
       },
     });
     addOption(
       pattern,
       'same-date',
-      'Same date',
+      uiText('sameDate'),
       this.state_abyssPrivate.yearly.type === 'same-date',
     );
-    addOption(pattern, 'date', 'Calendar date', this.state_abyssPrivate.yearly.type === 'date');
+    addOption(
+      pattern,
+      'date',
+      uiText('calendarDate'),
+      this.state_abyssPrivate.yearly.type === 'date',
+    );
     return pattern;
   }
 
@@ -993,11 +1013,11 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     if (this.state_abyssPrivate.yearly.type !== 'date') return;
     const month = row.createEl('select', {
       attr: {
-        'aria-label': 'Yearly month',
+        'aria-label': uiText('yearlyMonth'),
         'data-recurrence-focus-key': 'yearly-month',
       },
     });
-    MONTHS.forEach((label, index) => {
+    months().forEach((label, index) => {
       const selected =
         this.state_abyssPrivate.yearly.type === 'date' &&
         this.state_abyssPrivate.yearly.month === index + 1;
@@ -1034,7 +1054,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
         min: '1',
         max: '31',
         value: String(day),
-        'aria-label': 'Yearly day',
+        'aria-label': uiText('yearlyDay'),
         'aria-describedby': this.diagnosticId_abyssPrivate,
         'aria-invalid': 'false',
         'data-recurrence-focus-key': 'yearly-day',
@@ -1070,7 +1090,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     const heading = editor.createDiv({ cls: 'abyss-recurrence-heading' });
     heading.createSpan({
       cls: 'abyss-recurrence-title',
-      text: 'Repeat',
+      text: uiText('repeatLabel'),
       attr: { id: this.titleId_abyssPrivate },
     });
     return editor;
@@ -1079,12 +1099,12 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   private renderPresets_abyssPrivate(editor: HTMLElement): void {
     const presets = editor.createDiv({
       cls: 'abyss-recurrence-presets',
-      attr: { role: 'group', 'aria-label': 'Repeat pattern' },
+      attr: { role: 'group', 'aria-label': uiText('repeatPattern') },
     });
-    for (const [preset, label] of PRESET_LABELS)
+    for (const [preset, label] of presetLabels())
       this.renderPresetButton_abyssPrivate(presets, preset, label);
     const custom = presets.createEl('button', {
-      text: 'Custom',
+      text: uiText('custom'),
       attr: {
         type: 'button',
         'data-recurrence-mode': 'custom',
@@ -1136,7 +1156,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
         type: 'text',
         enterkeyhint: 'enter',
         value: this.state_abyssPrivate.customDraft,
-        'aria-label': 'Recurrence rule',
+        'aria-label': uiText('recurrenceRule'),
         'aria-describedby': this.diagnosticId_abyssPrivate,
         'aria-invalid': 'false',
         spellcheck: 'false',
@@ -1153,23 +1173,23 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   private renderCompletionControls_abyssPrivate(editor: HTMLElement): void {
     this.renderWhenDoneControl_abyssPrivate(editor);
     const row = editor.createEl('label', { cls: 'abyss-recurrence-completed-row' });
-    row.createSpan({ text: 'Completed task' });
+    row.createSpan({ text: uiText('completedTask') });
     const completed = row.createEl('select', {
       attr: {
-        'aria-label': 'Completed task',
+        'aria-label': uiText('completedTask'),
         'data-recurrence-focus-key': 'completed-task',
       },
     });
     addOption(
       completed,
       'keep',
-      'Keep completed task',
+      uiText('keepCompletedTask'),
       this.state_abyssPrivate.onCompletion === 'keep',
     );
     addOption(
       completed,
       'delete',
-      'Delete completed task',
+      uiText('deleteCompletedTask'),
       this.state_abyssPrivate.onCompletion === 'delete',
     );
     completed.addEventListener('change', () => {
@@ -1186,7 +1206,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
       attr: { type: 'checkbox', 'data-recurrence-focus-key': 'when-done' },
     });
     input.checked = this.state_abyssPrivate.whenDone;
-    row.createSpan({ text: 'Repeat from completion date' });
+    row.createSpan({ text: uiText('repeatFromCompletionDate') });
     input.addEventListener('change', () => {
       this.state_abyssPrivate.whenDone = input.checked;
       this.syncCustomWhenDoneInput_abyssPrivate();
@@ -1206,7 +1226,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
   private renderDiagnostics_abyssPrivate(editor: HTMLElement): void {
     editor.createDiv({ cls: 'abyss-recurrence-delete-warning', attr: { role: 'note' } });
     const preview = editor.createDiv({ cls: 'abyss-recurrence-preview' });
-    preview.createSpan({ cls: 'abyss-recurrence-preview-label', text: 'Rule' });
+    preview.createSpan({ cls: 'abyss-recurrence-preview-label', text: uiText('rule') });
     preview.createSpan({ cls: 'abyss-recurrence-preview-rule' });
     editor.createDiv({
       cls: 'abyss-recurrence-status',
@@ -1225,7 +1245,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     const spacer = actions.createSpan({ cls: 'abyss-recurrence-actions-spacer' });
     spacer.setAttribute('aria-hidden', 'true');
     const cancel = actions.createEl('button', {
-      text: 'Cancel',
+      text: uiText('cancel'),
       attr: { type: 'button', 'data-recurrence-focus-key': 'cancel' },
     });
     cancel.addEventListener('click', () => {
@@ -1233,22 +1253,22 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     });
     const save = actions.createEl('button', {
       cls: 'mod-cta abyss-recurrence-save',
-      text: 'Save repeat',
+      text: uiText('saveRepeat'),
       attr: { type: 'button', 'data-recurrence-focus-key': 'save' },
     });
     save.addEventListener('click', () => {
-      runAsyncAction(this.submit_abyssPrivate(), 'Could not save recurrence');
+      runAsyncAction(this.submit_abyssPrivate(), uiText('couldNotSaveRecurrence'));
     });
   }
 
   private renderClearAction_abyssPrivate(actions: HTMLElement): void {
     const clear = actions.createEl('button', {
       cls: 'abyss-recurrence-clear',
-      text: 'Clear repeat',
+      text: uiText('clearRepeat'),
       attr: { type: 'button', 'data-recurrence-focus-key': 'clear' },
     });
     clear.addEventListener('click', () => {
-      runAsyncAction(this.clear_abyssPrivate(), 'Could not clear recurrence');
+      runAsyncAction(this.clear_abyssPrivate(), uiText('couldNotClearRecurrence'));
     });
   }
 
@@ -1262,7 +1282,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     }
     if ((event.key === 'Enter' && (event.metaKey || event.ctrlKey)) || isPlainInputEnter(event)) {
       event.preventDefault();
-      runAsyncAction(this.submit_abyssPrivate(), 'Could not save recurrence');
+      runAsyncAction(this.submit_abyssPrivate(), uiText('couldNotSaveRecurrence'));
     }
   };
 
@@ -1278,7 +1298,7 @@ class RecurrenceEditorController implements RecurrenceEditorHandle {
     }
     event.preventDefault();
     event.stopPropagation();
-    runAsyncAction(this.submit_abyssPrivate(), 'Could not save recurrence');
+    runAsyncAction(this.submit_abyssPrivate(), uiText('couldNotSaveRecurrence'));
   };
 }
 

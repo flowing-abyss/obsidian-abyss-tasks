@@ -1,6 +1,7 @@
 import type { App } from 'obsidian';
 import type { AppState, ListSelection } from '../../app/AppState';
 import { listSelectionToKey } from '../../app/listViewState';
+import { uiFragment, uiText } from '../../languages/messages';
 import type { CalendarSettings, TaskStatusDef } from '../../settings/types';
 import type {
   LocalDate,
@@ -169,12 +170,12 @@ export class CaptureSessions {
       const note =
         target.session.type === 'ready'
           ? target.session.destination.filePath
-          : 'the destination note';
+          : uiFragment('theDestinationNote');
       this.#onCreationResult(
         result,
         {
           ...description,
-          message: `Could not confirm creation. Check ${note} before retrying.`,
+          message: uiText('couldNotConfirmCreationCheckValueBefore', { note }),
         },
         undefined,
       );
@@ -327,7 +328,7 @@ export class CaptureSessions {
       preserveDraftOnBlur: (next: EventTarget | null) =>
         this.#preserveCaptureDraftOnBlur(active, next),
       ...(active.placement.type === 'calendar-timed' && {
-        placeholder: `Task at ${active.placement.time}…`,
+        placeholder: uiText('taskAtValue', { time: active.placement.time }),
       }),
       ...(feedbackHost !== undefined && { feedbackHost }),
       onEscape,

@@ -3,10 +3,10 @@ import type { TasksApiV1 } from '../api';
 import { CommandSession } from '../src/ai/CommandSession';
 import { CommandSessionOwner } from '../src/ai/CommandSessionOwner';
 import { CommandSessionStore } from '../src/ai/CommandSessionStore';
-import { configureCommandLocale } from '../src/ai/commandMessages';
 import type { CommandAgentPort, CommandSessionSnapshot } from '../src/ai/commandTypes';
 import { deferred, expectDefined } from './helpers';
 import { commandSessionStorage } from './support/commandSessionStorage';
+import { configureCommandLocale } from './support/configureCommandLocale';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';
 
 const harnesses: PublicApiHarness[] = [];

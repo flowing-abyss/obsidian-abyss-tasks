@@ -1,4 +1,5 @@
 import { Menu } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import {
   findProjectFieldById,
   projectFieldValue,
@@ -157,7 +158,7 @@ function fieldDateAction<TSettings extends ProjectCardFieldSettings>(
     )?.dateDisplay ?? 'pretty';
   return {
     label: () => projectDateDisplayLabel(active()),
-    ariaLabel: `Date display for ${labelFor(context, field.id)}`,
+    ariaLabel: uiText('dateDisplayForValue', { label: labelFor(context, field.id) }),
     onSelect: (event, run, ownChild) => {
       const trigger = event.currentTarget;
       const menu = new Menu();
@@ -244,7 +245,7 @@ export function projectCardFieldsOptionsRow<TSettings extends ProjectCardFieldSe
     label: options.label,
     displayValue: () => {
       const selectedCount = selected().length;
-      return selectedCount === 0 ? 'None' : `${selectedCount} shown`;
+      return selectedCount === 0 ? uiText('none') : uiText('valueShown', { value: selectedCount });
     },
     selected,
     options: fieldOptions,

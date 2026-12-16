@@ -1,5 +1,6 @@
 import { Component, Menu, Notice, setTooltip, TFile, type App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
+import { displayLocale, uiFragment, uiText } from '../../languages/messages';
 import { exactLinkToken, parseLinks } from '../../markdown/links';
 import { moment } from '../../obsidianMoment';
 import type { ProjectPropertyCatalog } from '../../projects/ObsidianProjectProperties';
@@ -547,7 +548,7 @@ export class ProjectsTableView {
     const footer = this.root_abyssPrivate.createDiv({ cls: 'abyss-project-table-footer' });
     const create = footer.createEl('button', {
       cls: 'abyss-projects-new',
-      text: 'New project',
+      text: uiText('newProject'),
       attr: { type: 'button' },
     });
     create.addEventListener('click', () => {
@@ -699,7 +700,7 @@ export class ProjectsTableView {
       changeViewState: (mutation) => {
         runAsyncAction(
           this.requestViewChange_abyssPrivate(mutation),
-          'Could not change project Table view',
+          uiText('couldNotChangeProjectTableView'),
         );
       },
       render: () => {
@@ -1164,7 +1165,7 @@ export class ProjectsTableView {
     if (clearFeedback) this.feedback_abyssPrivate.empty();
     runAsyncAction(
       this.context_abyssPrivate.saveViewState(),
-      'Could not save project view settings',
+      uiText('couldNotSaveProjectViewSettings'),
     );
   }
 
@@ -1222,10 +1223,10 @@ export class ProjectsTableView {
   private showExcludedCreatedProject_abyssPrivate(path: string): void {
     this.feedback_abyssPrivate.empty();
     this.feedback_abyssPrivate.createSpan({
-      text: `Created ${path}, but it is outside the current project query. `,
+      text: uiText('createdValueButItIsOutsideThe', { path }),
     });
     const open = this.feedback_abyssPrivate.createEl('button', {
-      text: 'Open note',
+      text: uiText('openNote'),
       attr: { type: 'button' },
     });
     open.addEventListener('click', () => {
@@ -1722,11 +1723,15 @@ export class ProjectsTableView {
 
   private reportRenderFailure_abyssPrivate(mode: ProjectOverviewMode, error: unknown): void {
     if (!this.mounted_abyssPrivate) return;
-    const surface = { table: 'Table', kanban: 'Kanban', timeline: 'Timeline' }[mode];
+    const surface = {
+      table: uiText('table'),
+      kanban: uiText('kanban'),
+      timeline: uiText('timeline'),
+    }[mode];
     const message = error instanceof Error ? error.message : String(error);
     this.feedback_abyssPrivate.setText(message);
     console.error(`[abyss-tasks] Could not render project ${surface}`, { cause: error });
-    new Notice(`Could not render project ${surface}: ${message}`);
+    new Notice(uiText('couldNotRenderProjectValueValue', { surface, message }));
   }
 
   private contentFailure_abyssPrivate(
@@ -1755,7 +1760,7 @@ export class ProjectsTableView {
     this.feedback_abyssPrivate.setText(message);
     if (isProjectEditValidationError(error)) return;
     console.error('[abyss-tasks] Could not move project card', { cause: error });
-    new Notice(`Could not move project card: ${message}`);
+    new Notice(uiText('couldNotMoveProjectCardValue', { message }));
   }
 
   private visibleTimelineRow_abyssPrivate(occurrenceId: string): ProjectTimelineRow | undefined {
@@ -1777,7 +1782,7 @@ export class ProjectsTableView {
   ): ProjectTimelineRangeCapture {
     const row = this.visibleTimelineRow_abyssPrivate(occurrenceId);
     return row === undefined
-      ? { kind: 'rejected', reason: 'This project range is no longer visible.' }
+      ? { kind: 'rejected', reason: uiText('thisProjectRangeIsNoLongerVisible') }
       : captureProjectTimelineRange(row.project, this.fields_abyssPrivate, occurrenceId);
   }
 
@@ -1915,7 +1920,8 @@ export class ProjectsTableView {
     options.host.addClass('abyss-project-table-cell', `abyss-project-${presentation}-cell`);
     options.host.tabIndex = 0;
     options.host.dataset['columnId'] = field.id;
-    options.host.setAttribute('aria-label', `${field.label} for ${options.project.name}`);
+    const label = uiText('valueForValue', { label: field.label, value2: options.project.name });
+    options.host.setAttribute('aria-label', label);
     options.host.toggleClass('is-editable', editableField(field));
     const descriptionLines = overviewDescriptionLines(presentation, field, () =>
       this.ensureTimelineSettings_abyssPrivate(),
@@ -2100,7 +2106,7 @@ export class ProjectsTableView {
       return;
     }
     this.refreshFields();
-    saveSettingsDraft({ action: 'save project property type', save: saveStatic });
+    saveSettingsDraft({ action: uiFragment('saveProjectPropertyType'), save: saveStatic });
   }
 
   private renameColumn_abyssPrivate(columnId: string, label: string): void {
@@ -2188,7 +2194,7 @@ export class ProjectsTableView {
         cls: 'abyss-project-table-range-warning',
         text: '!',
       });
-      setTooltip(warning, 'Project start is after its end date');
+      setTooltip(warning, uiText('projectStartIsAfterItsEndDate'));
     }
   }
 
@@ -2208,13 +2214,16 @@ export class ProjectsTableView {
     const invalidRange =
       (field.id === 'start' || field.id === 'end') &&
       this.projectHasInvalidRange_abyssPrivate(project);
-    writeOptionalAttribute(cell, 'aria-label', `${field.label} for ${project.name}`);
-    const description =
-      field.type === 'name' ? 'Use the context menu to add or edit the description' : undefined;
+    writeOptionalAttribute(
+      cell,
+      'aria-label',
+      uiText('valueForValue', { label: field.label, value2: project.name }),
+    );
+    const description = field.type === 'name' ? uiText('useTheContextMenuToAddOr') : undefined;
     writeOptionalAttribute(
       cell,
       'aria-description',
-      invalidRange ? 'Project start is after its end date' : description,
+      invalidRange ? uiText('projectStartIsAfterItsEndDate') : description,
     );
     writeOptionalAttribute(
       cell,
@@ -2357,7 +2366,7 @@ export class ProjectsTableView {
       ...cellPresentation,
       now: new Date(),
       trackedNowMs: this.trackedNowMs_abyssPrivate,
-      locale: moment.locale(),
+      locale: displayLocale(moment.locale()),
       ...(rendered.field.type !== 'name' ||
       effectiveDescription === undefined ||
       !includeNameDescription
@@ -2404,7 +2413,7 @@ export class ProjectsTableView {
       return;
     }
     const now = new Date();
-    const locale = moment.locale();
+    const locale = displayLocale(moment.locale());
     for (const text of this.root_abyssPrivate.querySelectorAll<HTMLElement>(
       '.abyss-project-relative-date',
     )) {
@@ -2484,7 +2493,7 @@ export class ProjectsTableView {
     const hasDescription = typeof value === 'string' && value.length > 0;
     menu.addItem((item) => {
       item
-        .setTitle(hasDescription ? 'Edit description' : 'Add description')
+        .setTitle(hasDescription ? uiText('editDescription') : uiText('addDescription'))
         .setIcon('pencil')
         .onClick(() => {
           this.editDescription_abyssPrivate(rendered, effective.field, effective.ownedClear);
@@ -2555,13 +2564,15 @@ export class ProjectsTableView {
       }).catch((error: unknown) => {
         restore();
         const message = error instanceof Error ? error.message : String(error);
-        this.feedback_abyssPrivate.setText(`Could not update ${field.label}: ${message}`);
+        this.feedback_abyssPrivate.setText(
+          uiText('couldNotUpdateValueValue', { label: field.label, message }),
+        );
         if (isProjectEditValidationError(error)) return;
         console.error('[abyss-tasks] Could not update project checkbox property', {
           property: field.property,
           cause: error,
         });
-        new Notice(`Could not update ${field.label}: ${message}`);
+        new Notice(uiText('couldNotUpdateValueValue', { label: field.label, message }));
       });
     });
   }
@@ -3136,7 +3147,7 @@ export class ProjectsTableView {
         };
       });
       const changes = deduplicateProjectCellAssignments(assignments).map(({ change }) => change);
-      this.runEditBatch_abyssPrivate('Could not paste project cells', changes);
+      this.runEditBatch_abyssPrivate(uiText('couldNotPasteProjectCells'), changes);
     } catch (error) {
       this.showInputFailure_abyssPrivate(error);
     }
@@ -3174,7 +3185,7 @@ export class ProjectsTableView {
       });
       if (assignments.length === 0) return;
       const changes = deduplicateProjectCellAssignments(assignments).map(({ change }) => change);
-      this.runEditBatch_abyssPrivate('Could not clear project cells', changes);
+      this.runEditBatch_abyssPrivate(uiText('couldNotClearProjectCells'), changes);
     } catch (error) {
       this.showInputFailure_abyssPrivate(error);
     }
@@ -3191,7 +3202,9 @@ export class ProjectsTableView {
 
   private runHistory_abyssPrivate(direction: 'undo' | 'redo'): void {
     this.runTableAction_abyssPrivate(
-      direction === 'undo' ? 'Could not undo project edits' : 'Could not redo project edits',
+      direction === 'undo'
+        ? uiText('couldNotUndoProjectEdits')
+        : uiText('couldNotRedoProjectEdits'),
       async () => {
         const result = await this.context_abyssPrivate.history[direction]();
         this.mutationSession_abyssPrivate.publish(result.applied);
@@ -3212,7 +3225,11 @@ export class ProjectsTableView {
         if (result.failed.length === 0) return;
         const first = result.failed[0];
         const firstFailure = first === undefined ? '' : `: ${first.message}`;
-        const message = `${result.applied.length} updated; ${result.failed.length} failed${firstFailure}`;
+        const message = uiText('valueUpdatedValueFailedValue', {
+          value: result.applied.length,
+          value2: result.failed.length,
+          firstFailure,
+        });
         this.feedback_abyssPrivate.setText(message);
         console.error(`[abyss-tasks] ${label}`, { result });
         new Notice(`${label}: ${message}`);
@@ -3360,8 +3377,8 @@ export class ProjectsTableView {
       return {
         allowed: true,
         message: clearsList
-          ? `Drop to clear the entire ${plan.cell.field.label} list`
-          : `Drop to move to ${plan.target.label}`,
+          ? uiText('dropToClearTheEntireValueList', { label: plan.cell.field.label })
+          : uiText('dropToMoveToValue', { label: plan.target.label }),
         ...(forecast === undefined ? {} : { forecast }),
       };
     } catch (error) {
@@ -3423,7 +3440,7 @@ export class ProjectsTableView {
         const plan = this.groupDropPlan_abyssPrivate(payload, targetGroupKey);
         const change = this.changeForCell_abyssPrivate(plan.cell, plan.value);
         if (equalProjectedValue(change.expectedValue, change.value)) return;
-        this.runEditBatch_abyssPrivate('Could not move project to group', [change]);
+        this.runEditBatch_abyssPrivate(uiText('couldNotMoveProjectToGroup'), [change]);
       } catch (error) {
         this.showInputFailure_abyssPrivate(error);
       }
@@ -3799,13 +3816,15 @@ export class ProjectsTableView {
       () => undefined,
       (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
-        this.feedback_abyssPrivate.setText(`Could not update ${field.label}: ${message}`);
+        this.feedback_abyssPrivate.setText(
+          uiText('couldNotUpdateValueValue', { label: field.label, message }),
+        );
         if (isProjectEditValidationError(error)) return;
         console.error('[abyss-tasks] Could not update project list property', {
           property: field.property,
           cause: error,
         });
-        new Notice(`Could not update ${field.label}: ${message}`);
+        new Notice(uiText('couldNotUpdateValueValue', { label: field.label, message }));
       },
     );
   }

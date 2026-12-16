@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiText } from '../languages/messages';
 
 export interface CardListOptions<T> {
   listKey: string;
@@ -208,7 +209,7 @@ export function renderSettingsCard<T>(options: SettingsCardOptions<T>): HTMLElem
     cls: `clickable-icon abyss-settings-card-chevron${extraToggleClass}`,
     attr: {
       type: 'button',
-      'aria-label': `Configure ${cardTitle(options, id)}`,
+      'aria-label': uiText('configureValue', { value: cardTitle(options, id) }),
       'aria-expanded': String(isOpen),
     },
   });

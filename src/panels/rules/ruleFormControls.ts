@@ -1,70 +1,100 @@
 import { setIcon } from 'obsidian';
+import { uiFragment, uiText, type UiKey } from '../../languages/messages';
 import { normalizeTag } from '../../markdown/tagSyntax';
 import { ruleCatalog, type RuleDateSource, type RuleStatusCatalog } from '../../rules/ruleSchema';
 import { TYPE_LABELS } from '../../status/statusConstants';
 import { nameRuleControl, type Choice, type RuleChoicePicker } from './ruleChoicePicker';
 
-const names: Record<string, string> = {
-  title: 'Title',
-  category: 'Status type',
-  description: 'Description',
-  comment: 'Comment',
-  filePath: 'Source path',
-  onCompletion: 'On completion',
-  childCount: 'Subtask count',
-  commentCount: 'Comment count',
-  linkedNote: 'Linked note',
-  kind: 'Task kind',
-  blocking: 'Dependency state',
-  running: 'Timer running',
-  notEquals: 'is not',
+const names: Record<string, UiKey> = {
+  recurrence: 'recurrence',
+  status: 'status',
+  priority: 'priority',
+  tags: 'tags',
+  start: 'start',
+  scheduled: 'scheduled',
+  due: 'due',
+  created: 'created',
+  completion: 'completion',
+  cancelled: 'cancelled',
+  done: 'done',
+  time: 'time',
+  duration: 'duration',
+  blocked: 'blocked',
+  unresolved: 'unresolved',
+  keep: 'keep',
+  delete: 'delete',
+  root: 'root',
+  subtask: 'subtask',
+  all: 'all',
+  any: 'any',
+  none: 'none',
+  true: 'true',
+  false: 'false',
+  title: 'title',
+  category: 'statusType',
+  description: 'description',
+  comment: 'comment',
+  filePath: 'sourcePath',
+  onCompletion: 'onCompletion',
+  childCount: 'subtaskCount',
+  commentCount: 'commentCount',
+  linkedNote: 'linkedNote',
+  kind: 'taskKind',
+  blocking: 'dependencyState',
+  running: 'timerRunning',
+  addTag: 'addTag',
+  removeTag: 'removeTag',
+  copyParentTags: 'inheritParentTags',
+  setDate: 'setDateLabel',
+  clear: 'clearField',
+  setPriority: 'setPriority',
+  setStatus: 'setStatus',
+  setTime: 'setTime',
+  setDuration: 'setDuration',
+  setText: 'setText',
+  replace: 'replaceMatchedText',
+  startTimer: 'startTimer',
+  stopTimer: 'stopTimer',
+  archive: 'archiveRootTask',
+  self: 'thisTask',
+  descendants: 'allDescendants',
+  children: 'directSubtasks',
+  parent: 'parent',
+  ancestors: 'ancestors',
+  blockers: 'blockers',
+  dependents: 'dependents',
+  latestBlockerDue: 'latestActiveBlockerDue',
+  task: 'thisTask',
+  fixed: 'fixedDate',
+  today: 'today',
+  set: 'setTo',
+  fill: 'fillIfEmpty',
+  todo: 'toDo',
+  'in-progress': 'inProgress',
+};
+const operators: Record<string, UiKey> = {
+  notEquals: 'isNot',
   equals: 'is',
   contains: 'contains',
-  regex: 'matches regex',
-  present: 'is present',
-  empty: 'is empty',
-  subtree: 'includes tag or subtag',
-  lacks: 'has no tag',
-  has: 'has tag',
-  underFolder: 'is in folder',
-  less: 'is less than',
-  greater: 'is greater than',
-  before: 'is before',
-  on: 'is on',
-  after: 'is after',
-  withinNext: 'is within the next days',
-  addTag: 'Add tag',
-  removeTag: 'Remove tag',
-  copyParentTags: 'Inherit parent tags',
-  setDate: 'Set date',
-  clear: 'Clear field',
-  setPriority: 'Set priority',
-  setStatus: 'Set status',
-  setTime: 'Set time',
-  setDuration: 'Set duration',
-  setText: 'Set text',
-  replace: 'Replace matched text',
-  startTimer: 'Start timer',
-  stopTimer: 'Stop timer',
-  archive: 'Archive root task',
-  self: 'This task',
-  descendants: 'All descendants',
-  children: 'Direct subtasks',
-  parent: 'Parent',
-  ancestors: 'Ancestors',
-  blockers: 'Blockers',
-  dependents: 'Dependents',
-  latestBlockerDue: 'Latest active blocker due',
-  task: 'This task',
-  fixed: 'Fixed date',
-  today: 'Today',
-  set: 'Set to',
-  fill: 'Fill if empty',
-  todo: 'To-do',
-  'in-progress': 'In progress',
+  regex: 'matchesRegex',
+  present: 'isPresent',
+  empty: 'isEmpty',
+  subtree: 'includesTagOrSubtag',
+  lacks: 'hasNoTag',
+  has: 'hasTag',
+  underFolder: 'isInFolder',
+  less: 'isLessThan',
+  greater: 'isGreaterThan',
+  before: 'isBefore',
+  on: 'isOn',
+  after: 'isAfter',
+  withinNext: 'isWithinTheNextDays',
 };
 export function ruleLabel(value: string): string {
-  return names[value] ?? value.charAt(0).toUpperCase() + value.slice(1);
+  const op = operators[value];
+  if (op !== undefined) return uiFragment(op);
+  const key = names[value];
+  return key === undefined ? value.charAt(0).toUpperCase() + value.slice(1) : uiText(key);
 }
 export function choices<V extends string>(values: readonly V[]): Array<Choice<V>> {
   return values.map((value) => ({ value, label: ruleLabel(value) }));
@@ -153,7 +183,7 @@ export function dateSource(
     options.change(next, structure);
   }
   const sources = options.reference ? (['today', 'fixed'] as const) : ruleCatalog.dateSources;
-  options.picker.select(host, 'Date source', {
+  options.picker.select(host, uiText('dateSource'), {
     value: source.source,
     options: choices(sources),
     change: (kind) => {
@@ -171,7 +201,7 @@ export function dateSource(
     },
   });
   if (source.source === 'fixed')
-    input(host, 'Fixed date', {
+    input(host, uiText('fixedDate'), {
       type: 'date',
       value: source.day,
       change: (day) => {
@@ -179,15 +209,15 @@ export function dateSource(
       },
     });
   if (source.source === 'parent' || source.source === 'task')
-    options.picker.select(host, 'Source date field', {
+    options.picker.select(host, uiText('sourceDateField'), {
       options: choices(ruleCatalog.dates),
       value: source.field,
       change: (field) => {
         if (source.source === 'parent' || source.source === 'task') edit({ ...source, field });
       },
     });
-  const offset = host.createEl('label', { cls: 'abyss-rule-hint', text: 'Offset (days) ' });
-  input(offset, 'Day offset', {
+  const offset = host.createEl('label', { cls: 'abyss-rule-hint', text: uiText('offsetDays') });
+  input(offset, uiText('dayOffset'), {
     type: 'number',
     value: String(source.offset ?? 0),
     change: (value) => {

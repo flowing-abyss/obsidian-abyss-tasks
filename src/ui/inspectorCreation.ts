@@ -1,3 +1,4 @@
+import { uiText } from '../languages/messages';
 import type { TaskCreateContextPreview, TaskDependencyProjection, TaskSnapshot } from '../tasks';
 
 export interface InspectorCreation {
@@ -63,7 +64,7 @@ export function ownCreationTitle(
   signal: AbortSignal,
 ): Pick<CreationEditor, 'onCreated' | 'onSubmit'> {
   root.scrollTop = 0;
-  field.setAttribute('aria-label', 'Task title');
+  field.setAttribute('aria-label', uiText('taskTitle'));
   const owner = root.ownerDocument.defaultView;
   if (owner === null) throw new Error('Inspector has no window');
   let action: (() => void) | undefined;

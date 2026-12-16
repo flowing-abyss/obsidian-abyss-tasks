@@ -11,6 +11,8 @@ import {
 import type { ChatGptPlan } from '../ai/providers/ChatGptPlan';
 import type { ProviderModelCatalog } from '../ai/providers/ProviderModelCatalog';
 import type { ProviderSecrets } from '../ai/providers/ProviderSecrets';
+import type { LanguageController } from '../languages/LanguageController';
+import { uiEnglish, uiFragment, type UiKey, uiText } from '../languages/messages';
 import { extractMarkdownBodyTags } from '../markdown/markdownTagRename';
 import type { McpService } from '../mcp/settings';
 import {
@@ -27,6 +29,7 @@ import { normalizeTaskTagInput, type TaskDependencyQueryApi } from '../tasks';
 import { runAsyncAction } from '../ui/runAsyncAction';
 import { renderProjectTableSettings } from './projectTableSettings';
 import { type ProjectValueRowControls, renderProjectValueRow } from './projectValueRow';
+import { renderLanguageSettings } from './sections/LanguageSettings';
 import { ProviderSettingsSection } from './sections/ProviderSettingsSection';
 import { ShortcutSettings } from './sections/ShortcutSettings';
 import { TaskStatusSettings } from './sections/TaskStatusSettings';
@@ -43,10 +46,10 @@ import {
 import type { CalendarSettings, ProjectStatus } from './types';
 
 const IGNORED_SOURCE_EXAMPLE = '#private';
-const IGNORED_SOURCE_DESCRIPTION =
-  'Exclude note paths, tags, or frontmatter from all task views. Example: archive/ OR #private.';
+const ignoredSourceDescription = (): string => uiText('excludeNotePathsTagsOrFrontmatterFrom');
 
 interface TaskCalendarPlugin extends Plugin {
+  languages?: LanguageController;
   mcp?: McpService | undefined;
   chatGptPlan?: ChatGptPlan;
   providerSecrets?: ProviderSecrets;
@@ -163,7 +166,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
           const reordered = this.reorderItems_abyssPrivate(items, draggedId, targetId, [
             (status) => status.id,
             () => this.plugin_abyssPrivate.saveSettings(),
-            'reorder task statuses',
+            uiFragment('reorderTaskStatuses'),
           ]);
           if (reordered) this.plugin_abyssPrivate.rebuildTaskStatusSemantics();
           return reordered;
@@ -180,7 +183,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
           this.plugin_abyssPrivate.rebuildTaskStatusSemantics();
           saveSettingsDraft({
             owner: this.plugin_abyssPrivate,
-            action: 'save task status',
+            action: uiFragment('saveTaskStatus'),
             save: () => this.plugin_abyssPrivate.saveSettings(),
           });
         },
@@ -302,6 +305,23 @@ export class CalendarSettingsTab extends PluginSettingTab {
     }
   }
 
+  refreshLanguages(): void {
+    const active = this.containerEl.ownerDocument.activeElement;
+    if (
+      active !== null &&
+      this.containerEl.contains(active) &&
+      active.matches('input,textarea,[contenteditable=true]')
+    ) {
+      active.addEventListener('blur', this.deferredLanguageRender, { once: true });
+      return;
+    }
+    this.render_abyssPrivate();
+  }
+
+  private readonly deferredLanguageRender = (): void => {
+    if (this.settingsVisible_abyssPrivate) this.render_abyssPrivate();
+  };
+
   override display(): void {
     this.settingsVisible_abyssPrivate = true;
     this.propertyCatalogSignature_abyssPrivate = this.projectCatalogSignature_abyssPrivate();
@@ -345,26 +365,26 @@ export class CalendarSettingsTab extends PluginSettingTab {
     const valueCommit = new SettingsValueCommit(containerEl);
     this.settingsValueCommit_abyssPrivate = valueCommit;
 
-    this.addSection_abyssPrivate(nextContainer, 'General', 'sliders-horizontal', (body) => {
+    this.addSection_abyssPrivate(nextContainer, 'general', 'sliders-horizontal', (body) => {
       this.renderGeneralSettings_abyssPrivate(body);
     });
-    this.addSection_abyssPrivate(nextContainer, 'Inbox', 'inbox', (body) => {
+    this.addSection_abyssPrivate(nextContainer, 'inbox', 'inbox', (body) => {
       this.renderInboxSettings_abyssPrivate(body);
     });
-    this.addSection_abyssPrivate(nextContainer, 'Tags', 'tags', (body) => {
+    this.addSection_abyssPrivate(nextContainer, 'tags', 'tags', (body) => {
       this.renderTagGroupSettings_abyssPrivate(body);
     });
-    this.addSection_abyssPrivate(nextContainer, 'Projects', 'folder-kanban', (body) => {
+    this.addSection_abyssPrivate(nextContainer, 'projects', 'folder-kanban', (body) => {
       this.renderProjectsSettings_abyssPrivate(body);
     });
-    this.addSection_abyssPrivate(nextContainer, 'Custom statuses', 'list-checks', (body) => {
+    this.addSection_abyssPrivate(nextContainer, 'customStatuses', 'list-checks', (body) => {
       this.#taskStatuses.render(body);
     });
-    this.addSection_abyssPrivate(nextContainer, 'Command mode', 'sparkles', (body) => {
+    this.addSection_abyssPrivate(nextContainer, 'commandMode', 'sparkles', (body) => {
       this.#providers?.render(body.createDiv());
       this.plugin_abyssPrivate.mcp?.render(body);
     });
-    this.addSection_abyssPrivate(nextContainer, 'Hotkeys', 'keyboard', (body) => {
+    this.addSection_abyssPrivate(nextContainer, 'hotkeys', 'keyboard', (body) => {
       this.#shortcuts.render(body);
     });
     previousCleanup?.();
@@ -378,10 +398,11 @@ export class CalendarSettingsTab extends PluginSettingTab {
 
   private addSection_abyssPrivate(
     containerEl: HTMLElement,
-    title: string,
+    key: UiKey,
     icon: string,
     renderFn: (bodyEl: HTMLElement) => void,
   ): void {
+    const title = uiEnglish(key);
     const isOpen = this.openSections_abyssPrivate.has(title);
     const section = containerEl.createDiv({
       cls: `abyss-settings-section${isOpen ? ' is-open' : ''}`,
@@ -403,7 +424,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
     const iconEl = header.createDiv({ cls: 'abyss-settings-section-icon' });
     setIcon(iconEl, icon);
 
-    header.createSpan({ cls: 'abyss-settings-section-label', text: title });
+    header.createSpan({ cls: 'abyss-settings-section-label', text: uiText(key) });
 
     const chevronEl = header.createDiv({ cls: 'abyss-settings-section-chevron' });
     setIcon(chevronEl, 'chevron-right');
@@ -427,16 +448,18 @@ export class CalendarSettingsTab extends PluginSettingTab {
   }
 
   private renderGeneralSettings_abyssPrivate(containerEl: HTMLElement): void {
-    new Setting(containerEl).setName('First day of week').addDropdown((dropdown) =>
+    const languages = this.plugin_abyssPrivate.languages;
+    if (languages !== undefined) renderLanguageSettings(containerEl, languages);
+    new Setting(containerEl).setName(uiText('firstDayOfWeek')).addDropdown((dropdown) =>
       dropdown
         .addOptions({
-          '0': 'Sunday',
-          '1': 'Monday',
-          '2': 'Tuesday',
-          '3': 'Wednesday',
-          '4': 'Thursday',
-          '5': 'Friday',
-          '6': 'Saturday',
+          '0': uiText('sunday'),
+          '1': uiText('monday'),
+          '2': uiText('tuesday'),
+          '3': uiText('wednesday'),
+          '4': uiText('thursday'),
+          '5': uiText('friday'),
+          '6': uiText('saturday'),
         })
         .setValue(String(this.plugin_abyssPrivate.settings.firstDayOfWeek))
         .onChange(async (value) => {
@@ -451,13 +474,14 @@ export class CalendarSettingsTab extends PluginSettingTab {
     this.renderTaskLifecycleSettings_abyssPrivate(containerEl);
     this.renderRecurrenceSettings_abyssPrivate(containerEl);
     new Setting(containerEl)
-      .setName('Time tracking reminder')
-      .setDesc(
-        'Play a gentle sound while tracking a task with Obsidian visible. Changing the interval previews the sound.',
-      )
+      .setName(uiText('timeTrackingReminder'))
+      .setDesc(uiText('playAGentleSoundWhileTrackingA'))
       .addDropdown((dropdown) => {
         for (const interval of TIME_TRACKING_REMINDER_INTERVALS) {
-          dropdown.addOption(String(interval), interval === 0 ? 'Off' : `${interval} minutes`);
+          dropdown.addOption(
+            String(interval),
+            interval === 0 ? uiText('off') : uiText('valueMinutes', { interval }),
+          );
         }
         dropdown
           .setValue(String(this.plugin_abyssPrivate.settings.timeTrackingReminderMinutes))
@@ -466,7 +490,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
               normalizeTimeTrackingReminderInterval(Number(value));
             this.plugin_abyssPrivate.previewTimeTrackingReminder?.();
             saveSettingsDraft({
-              action: 'save time tracking reminders',
+              action: uiFragment('saveTimeTrackingReminders'),
               save: () => this.plugin_abyssPrivate.saveSettings(),
             });
           });
@@ -478,10 +502,12 @@ export class CalendarSettingsTab extends PluginSettingTab {
       const taggedPrefixInUntaggedInbox =
         this.plugin_abyssPrivate.settings.inbox.mode === 'untagged' &&
         extractMarkdownBodyTags(this.plugin_abyssPrivate.settings.taskPrefix).length > 0;
-      return `Prepended when adding a new task. Tags in the prefix are added only when the task has no tag. Tasks added from Inbox skip this prefix.${taggedPrefixInUntaggedInbox ? ' Tasks created elsewhere with this prefix do not appear in an untagged inbox.' : ''}`;
+      return uiText('prependedWhenAddingANewTaskTags', {
+        value: taggedPrefixInUntaggedInbox ? uiText('tasksCreatedElsewhereWithThisPrefixDo') : '',
+      });
     };
     const taskPrefixSetting = new Setting(containerEl)
-      .setName('Task prefix')
+      .setName(uiText('taskPrefix'))
       .setDesc(taskPrefixDescription())
       .addText((t) =>
         t
@@ -495,10 +521,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('Apply task prefix to subtasks')
-      .setDesc(
-        'Use the task prefix for new subtasks outside inbox. Subtasks of inbox tasks never receive an automatic prefix or inbox tag.',
-      )
+      .setName(uiText('applyTaskPrefixToSubtasks'))
+      .setDesc(uiText('useTheTaskPrefixForNewSubtasks'))
       .addToggle((t) =>
         t
           .setValue(this.plugin_abyssPrivate.settings.applyTaskPrefixToSubtasks)
@@ -509,12 +533,12 @@ export class CalendarSettingsTab extends PluginSettingTab {
       );
 
     const smartDescription = containerEl.ownerDocument.adoptNode(createFragment());
-    smartDescription.append('Recognize dates, times, and repeats while adding a task with ');
+    smartDescription.append(uiText('recognizeDatesTimesAndRepeatsWhileAdding'));
     const captureKey = smartDescription.createEl('kbd');
     captureKey.textContent = 'Q';
     smartDescription.append(captureKey, '.');
     new Setting(containerEl)
-      .setName('Smart recognition in quick capture')
+      .setName(uiText('smartRecognitionInQuickCapture'))
       .setDesc(smartDescription)
       .addToggle((toggle) =>
         toggle
@@ -526,14 +550,14 @@ export class CalendarSettingsTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('Source note display')
-      .setDesc('Show which note a task comes from, before the tag chip in list view.')
+      .setName(uiText('sourceNoteDisplay'))
+      .setDesc(uiText('showWhichNoteATaskComesFrom'))
       .addDropdown((d) =>
         d
           .addOptions({
-            never: 'Never',
-            'non-default': 'Non-default notes',
-            always: 'Always',
+            never: uiText('never'),
+            'non-default': uiText('nonDefaultNotes'),
+            always: uiText('always'),
           })
           .setValue(this.plugin_abyssPrivate.settings.sourceNoteDisplay)
           .onChange(async (v) => {
@@ -546,8 +570,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
 
   private renderTaskLifecycleSettings_abyssPrivate(containerEl: HTMLElement): void {
     new Setting(containerEl)
-      .setName('Add created date')
-      .setDesc('Add a created date to newly created tasks.')
+      .setName(uiText('addCreatedDate'))
+      .setDesc(uiText('addACreatedDateToNewlyCreated'))
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin_abyssPrivate.settings.taskLifecycle.addCreatedDate)
@@ -558,8 +582,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('Add completion date')
-      .setDesc('Add a completion date when a task is completed.')
+      .setName(uiText('addCompletionDate'))
+      .setDesc(uiText('addACompletionDateWhenATask'))
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin_abyssPrivate.settings.taskLifecycle.addCompletionDate)
@@ -572,11 +596,14 @@ export class CalendarSettingsTab extends PluginSettingTab {
 
   private renderRecurrenceSettings_abyssPrivate(containerEl: HTMLElement): void {
     new Setting(containerEl)
-      .setName('New occurrence placement')
-      .setDesc('Place recurring task occurrences before or after the completed task.')
+      .setName(uiText('newOccurrencePlacement'))
+      .setDesc(uiText('placeRecurringTaskOccurrencesBeforeOrAfter'))
       .addDropdown((dropdown) =>
         dropdown
-          .addOptions({ before: 'Before completed task', after: 'After completed task' })
+          .addOptions({
+            before: uiText('beforeCompletedTask'),
+            after: uiText('afterCompletedTask'),
+          })
           .setValue(this.plugin_abyssPrivate.settings.recurrence.newOccurrencePlacement)
           .onChange(async (value) => {
             this.plugin_abyssPrivate.settings.recurrence.newOccurrencePlacement = value as
@@ -586,8 +613,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('Remove scheduled date')
-      .setDesc('Remove the scheduled date from a newly generated recurring task.')
+      .setName(uiText('removeScheduledDate'))
+      .setDesc(uiText('removeTheScheduledDateFromANewly'))
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin_abyssPrivate.settings.recurrence.removeScheduledDate)
@@ -600,8 +627,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
 
   private renderTaskDestinationSettings_abyssPrivate(containerEl: HTMLElement): void {
     new Setting(containerEl)
-      .setName('Task file')
-      .setDesc('New tasks are captured here. For dated files, use tasks/{{YYYY-MM-DD}}.md.')
+      .setName(uiText('taskFile'))
+      .setDesc(uiText('newTasksAreCapturedHereForDated'))
       .addText((text) =>
         text
           .setPlaceholder('tasks/active.md')
@@ -615,8 +642,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
     this.renderArchiveSettings_abyssPrivate(containerEl);
 
     new Setting(containerEl)
-      .setName('Note template')
-      .setDesc('Optional template for a task file created during capture.')
+      .setName(uiText('noteTemplate'))
+      .setDesc(uiText('optionalTemplateForATaskFileCreated'))
       .addText((text) =>
         text
           .setPlaceholder('templates/task.md')
@@ -634,8 +661,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
     let archiveInput!: HTMLInputElement;
     let ignoreInput!: HTMLInputElement;
     const archiveSetting = new Setting(containerEl)
-      .setName('Archive file')
-      .setDesc('Tasks are archived here. Use {{YYYY-MM-DD}} for a local date.')
+      .setName(uiText('archiveFile'))
+      .setDesc(uiText('tasksAreArchivedHereUseYyyyMm'))
       .addText((text) => {
         text
           .setPlaceholder('tasks/archive.md')
@@ -643,8 +670,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
         archiveInput = text.inputEl;
       });
     const ignoreSetting = new Setting(containerEl)
-      .setName('Ignored task sources')
-      .setDesc(IGNORED_SOURCE_DESCRIPTION)
+      .setName(uiText('ignoredTaskSources'))
+      .setDesc(ignoredSourceDescription())
       .addText((text) => {
         text
           .setPlaceholder(IGNORED_SOURCE_EXAMPLE)
@@ -656,8 +683,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
       taskIgnoreQuery: ignoreInput.value,
     });
     const commitStorage = (): boolean => {
-      archiveSetting.setDesc('Tasks are archived here. Use {{YYYY-MM-DD}} for a local date.');
-      ignoreSetting.setDesc(IGNORED_SOURCE_DESCRIPTION);
+      archiveSetting.setDesc(uiText('tasksAreArchivedHereUseYyyyMm'));
+      ignoreSetting.setDesc(ignoredSourceDescription());
       const validation = validateTaskStorageDraft(
         {
           taskArchivePath: this.plugin_abyssPrivate.settings.taskArchivePath,
@@ -671,7 +698,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
         return false;
       }
       saveSettingsDraft({
-        action: 'save task storage settings',
+        action: uiFragment('saveTaskStorageSettings'),
         save: async () => {
           if (this.plugin_abyssPrivate.saveTaskStorageSettings !== undefined) {
             await this.plugin_abyssPrivate.saveTaskStorageSettings(storageDraft());
@@ -694,14 +721,14 @@ export class CalendarSettingsTab extends PluginSettingTab {
 
   private renderTaskInsertionSettings_abyssPrivate(containerEl: HTMLElement): void {
     new Setting(containerEl)
-      .setName('Insert position')
-      .setDesc('Where in the task file to add new tasks.')
+      .setName(uiText('insertPosition'))
+      .setDesc(uiText('whereInTheTaskFileToAdd'))
       .addDropdown((dropdown) =>
         dropdown
           .addOptions({
-            append: 'End of file',
-            prepend: 'Start of file',
-            section: 'In section',
+            append: uiText('endOfFile'),
+            prepend: uiText('startOfFile'),
+            section: uiText('inSection'),
           })
           .setValue(this.plugin_abyssPrivate.settings.taskInsertionMode)
           .onChange(async (value) => {
@@ -713,8 +740,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
       );
     if (this.plugin_abyssPrivate.settings.taskInsertionMode !== 'section') return;
     new Setting(containerEl)
-      .setName('Section heading')
-      .setDesc('Tasks are inserted under this heading. Created if absent.')
+      .setName(uiText('sectionHeading'))
+      .setDesc(uiText('tasksAreInsertedUnderThisHeadingCreated'))
       .addText((text) =>
         text
           .setPlaceholder('## Tasks')
@@ -725,11 +752,11 @@ export class CalendarSettingsTab extends PluginSettingTab {
           }),
       );
     new Setting(containerEl)
-      .setName('Section position')
-      .setDesc('Place new tasks at the top or bottom of this section.')
+      .setName(uiText('sectionPosition'))
+      .setDesc(uiText('placeNewTasksAtTheTopOr'))
       .addDropdown((dropdown) =>
         dropdown
-          .addOptions({ top: 'Top of section', bottom: 'Bottom of section' })
+          .addOptions({ top: uiText('topOfSection'), bottom: uiText('bottomOfSection') })
           .setValue(this.plugin_abyssPrivate.settings.taskInsertionSectionPosition)
           .onChange(async (value) => {
             this.plugin_abyssPrivate.settings.taskInsertionSectionPosition = value as
@@ -741,14 +768,14 @@ export class CalendarSettingsTab extends PluginSettingTab {
 
   private renderInboxSettings_abyssPrivate(containerEl: HTMLElement): void {
     new Setting(containerEl)
-      .setName('Inbox source')
-      .setDesc('What appears in your inbox list. Tasks added from inbox follow this rule.')
+      .setName(uiText('inboxSource'))
+      .setDesc(uiText('whatAppearsInYourInboxListTasks'))
       .addDropdown((d) =>
         d
           .addOptions({
-            tag: 'With inbox tag',
-            untagged: 'Untagged tasks',
-            both: 'Both',
+            tag: uiText('withInboxTag'),
+            untagged: uiText('untaggedTasks'),
+            both: uiText('both'),
           })
           .setValue(this.plugin_abyssPrivate.settings.inbox.mode)
           .onChange(async (v) => {
@@ -766,8 +793,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
 
     if (this.plugin_abyssPrivate.settings.inbox.mode !== 'untagged') {
       const inboxTagSetting = new Setting(containerEl)
-        .setName('Inbox tag')
-        .setDesc('Tasks with this tag appear in inbox.');
+        .setName(uiText('inboxTag'))
+        .setDesc(uiText('tasksWithThisTagAppearInInbox'));
       const feedback = inboxTagSetting.descEl.createDiv({ cls: 'abyss-tag-input-feedback' });
       feedback.id = 'abyss-inbox-tag-feedback';
       inboxTagSetting.addText((text) => {
@@ -779,7 +806,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
             const tags = normalizeTaskTagInput(value);
             if (tags?.length !== 1) {
               text.inputEl.setAttribute('aria-invalid', 'true');
-              feedback.setText('Enter one inbox tag.');
+              feedback.setText(uiText('enterOneInboxTag'));
               return;
             }
             text.inputEl.removeAttribute('aria-invalid');
@@ -789,8 +816,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
           });
       });
       new Setting(containerEl)
-        .setName('Remove inbox tag when assigning another tag')
-        .setDesc('When another tag is assigned, the inbox tag is removed automatically.')
+        .setName(uiText('removeInboxTagWhenAssigningAnotherTag'))
+        .setDesc(uiText('whenAnotherTagIsAssignedTheInbox'))
         .addToggle((t) =>
           t
             .setValue(this.plugin_abyssPrivate.settings.inbox.removeTagOnAssign)
@@ -821,7 +848,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
           runAsyncAction(
             this.runTagSettingsAction_abyssPrivate(
               tagManager.reorderGroups(draggedId, targetId, groups),
-              'reorder tags',
+              uiFragment('reorderTags'),
               () =>
                 previousOrder.join('\0') ===
                 this.plugin_abyssPrivate.settings.tagGroups.map(({ id }) => id).join('\0'),
@@ -836,7 +863,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
           [
             (group) => group.id,
             () => this.plugin_abyssPrivate.saveSettings(),
-            'reorder tag groups',
+            uiFragment('reorderTagGroups'),
           ],
         );
       },
@@ -846,7 +873,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
 
     new Setting(containerEl).addButton((b) =>
       b
-        .setButtonText('+ add group')
+        .setButtonText(uiText('addGroupLabel'))
         .setCta()
         .onClick(() => {
           this.addTagGroup_abyssPrivate();
@@ -861,7 +888,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
     if (tagManager === undefined) {
       this.plugin_abyssPrivate.settings.tagGroups.push(group);
       this.expandedCards_abyssPrivate.add(id);
-      this.commitDraft_abyssPrivate('add tag group');
+      this.commitDraft_abyssPrivate(uiFragment('addTagGroup'));
       return;
     }
     const action = tagManager.addGroup(group);
@@ -870,7 +897,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
     runAsyncAction(
       this.runTagSettingsAction_abyssPrivate(
         action,
-        'add tag group',
+        uiFragment('addTagGroup'),
         () => !this.hasConfiguredTagGroup_abyssPrivate(id),
         { onFailure: () => this.expandedCards_abyssPrivate.delete(id) },
       ),
@@ -883,16 +910,16 @@ export class CalendarSettingsTab extends PluginSettingTab {
     );
     const archivedTags = this.plugin_abyssPrivate.settings.archivedTags;
     if (archivedGroups.length > 0 || archivedTags.length > 0) {
-      new Setting(containerEl).setName('Archived').setHeading();
+      new Setting(containerEl).setName(uiText('archived')).setHeading();
       for (const group of archivedGroups) {
         new Setting(containerEl).setName(group.name).addButton((button) =>
-          button.setButtonText('Unarchive').onClick(() => {
+          button.setButtonText(uiText('unarchive')).onClick(() => {
             const tagManager = this.plugin_abyssPrivate.tagManager;
             if (tagManager === undefined) return;
             runAsyncAction(
               this.runTagSettingsAction_abyssPrivate(
                 tagManager.unarchiveGroup(group.id),
-                'unarchive tag group',
+                uiFragment('unarchiveTagGroup'),
                 () => this.isEffectiveGroupArchived_abyssPrivate(group.id),
               ),
             );
@@ -901,13 +928,13 @@ export class CalendarSettingsTab extends PluginSettingTab {
       }
       for (const tag of archivedTags) {
         new Setting(containerEl).setName(tag).addButton((b) =>
-          b.setButtonText('Unarchive').onClick(() => {
+          b.setButtonText(uiText('unarchive')).onClick(() => {
             const tagManager = this.plugin_abyssPrivate.tagManager;
             if (tagManager === undefined) return;
             runAsyncAction(
               this.runTagSettingsAction_abyssPrivate(
                 tagManager.unarchiveTag(tag),
-                'unarchive tag',
+                uiFragment('unarchiveTag'),
                 () => this.plugin_abyssPrivate.settings.archivedTags.includes(tag),
               ),
             );
@@ -918,15 +945,15 @@ export class CalendarSettingsTab extends PluginSettingTab {
   }
 
   private renderTagGroupCard_abyssPrivate(card: HTMLElement, group: EffectiveTagGroup): void {
-    new Setting(card).setName('Group name').addText((t) =>
+    new Setting(card).setName(uiText('groupName')).addText((t) =>
       t.setValue(group.name).onChange(async (v) => {
         await this.updateTagGroup_abyssPrivate(group, { name: v });
       }),
     );
 
-    new Setting(card).setName('Mode').addDropdown((d) =>
+    new Setting(card).setName(uiText('mode')).addDropdown((d) =>
       d
-        .addOptions({ prefix: 'Prefix', manual: 'Manual' })
+        .addOptions({ prefix: uiText('prefix'), manual: uiText('manual') })
         .setValue(group.mode)
         .onChange(async (v) => {
           await this.updateTagGroup_abyssPrivate(group, { mode: v as 'prefix' | 'manual' });
@@ -934,7 +961,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
         }),
     );
 
-    new Setting(card).setName('Color').addColorPicker((cp) =>
+    new Setting(card).setName(uiText('color')).addColorPicker((cp) =>
       cp.setValue(group.color ?? '#888888').onChange(async (v) => {
         await this.updateTagGroup_abyssPrivate(group, { color: v });
       }),
@@ -944,7 +971,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
 
     new Setting(card).addButton((b) =>
       b
-        .setButtonText(group.origin === 'configured' ? 'Delete group' : 'Archive')
+        .setButtonText(group.origin === 'configured' ? uiText('deleteGroup') : uiText('archive'))
         .setClass('mod-warning')
         .onClick(() => {
           this.applyTagGroupCardAction_abyssPrivate(group);
@@ -958,20 +985,20 @@ export class CalendarSettingsTab extends PluginSettingTab {
   ): void {
     if (group.mode === 'prefix') {
       const prefixSetting = new Setting(card)
-        .setName('Prefix')
-        .setDesc('E.g. "work" matches #work and #work/dev');
+        .setName(uiText('prefix'))
+        .setDesc(uiText('eGWorkMatchesWorkAndWork'));
       const feedback = prefixSetting.descEl.createDiv({ cls: 'abyss-tag-input-feedback' });
       feedback.id = `abyss-tag-prefix-feedback-${group.id}`;
       prefixSetting.addText((t) => {
         t.inputEl.setAttribute('aria-describedby', feedback.id);
         return t
-          .setPlaceholder('Work')
+          .setPlaceholder(uiText('work'))
           .setValue(group.prefix ?? '')
           .onChange(async (v) => {
             const tags = normalizeTaskTagInput(v);
             if (tags?.length !== 1) {
               t.inputEl.setAttribute('aria-invalid', 'true');
-              feedback.setText('Enter one tag prefix.');
+              feedback.setText(uiText('enterOneTagPrefix'));
               return;
             }
             t.inputEl.removeAttribute('aria-invalid');
@@ -983,8 +1010,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
       });
     } else {
       const tagsSetting = new Setting(card)
-        .setName('Tags')
-        .setDesc('Comma-separated, e.g. #Work, #side-project');
+        .setName(uiText('tags'))
+        .setDesc(uiText('commaSeparatedEGWorkSideProject'));
       const feedback = tagsSetting.descEl.createDiv({ cls: 'abyss-tag-input-feedback' });
       feedback.id = `abyss-tag-list-feedback-${group.id}`;
       tagsSetting.addText((t) => {
@@ -1000,7 +1027,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
             const normalized = segments.map((segment) => normalizeTaskTagInput(segment));
             if (normalized.some((tags) => tags === undefined)) {
               t.inputEl.setAttribute('aria-invalid', 'true');
-              feedback.setText('Enter comma-separated task tags.');
+              feedback.setText(uiText('enterCommaSeparatedTaskTags'));
               return;
             }
             t.inputEl.removeAttribute('aria-invalid');
@@ -1023,7 +1050,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
       runAsyncAction(
         this.runTagSettingsAction_abyssPrivate(
           tagManager.archiveGroup(current),
-          'archive tag group',
+          uiFragment('archiveTagGroup'),
           () => !this.isEffectiveGroupArchived_abyssPrivate(group.id),
         ),
       );
@@ -1034,7 +1061,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
       const index = configured.findIndex((candidate) => candidate.id === group.id);
       const removed = index < 0 ? undefined : configured.splice(index, 1)[0];
       if (removed != null) this.expandedCards_abyssPrivate.delete(removed.id);
-      this.commitDraft_abyssPrivate('delete tag group');
+      this.commitDraft_abyssPrivate(uiFragment('deleteTagGroup'));
       return;
     }
     const action = tagManager.deleteGroup(group.id);
@@ -1042,7 +1069,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
     runAsyncAction(
       this.runTagSettingsAction_abyssPrivate(
         action,
-        'delete tag group',
+        uiFragment('deleteTagGroup'),
         () => this.hasConfiguredTagGroup_abyssPrivate(group.id),
         { onSuccess: () => this.expandedCards_abyssPrivate.delete(group.id) },
       ),
@@ -1087,7 +1114,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
           (candidate) => candidate.id === group.id,
         );
         const rolledBack = JSON.stringify(current) === JSON.stringify(previousSnapshot);
-        new Notice(tagSettingsFailureNotice('update tag group', rolledBack));
+        new Notice(tagSettingsFailureNotice(uiFragment('updateTagGroup'), rolledBack));
         this.render_abyssPrivate();
       }
       return;
@@ -1168,7 +1195,9 @@ export class CalendarSettingsTab extends PluginSettingTab {
           .setValue(projects[key])
           .onChange((value) => {
             projects[key] = value;
-            this.saveProjectDraft_abyssPrivate(`save project ${name.toLowerCase()}`);
+            this.saveProjectDraft_abyssPrivate(
+              uiText('saveProjectValue', { value: name.toLowerCase() }),
+            );
           }),
       );
   }
@@ -1176,20 +1205,20 @@ export class CalendarSettingsTab extends PluginSettingTab {
   private renderProjectDefinitionSettings_abyssPrivate(containerEl: HTMLElement): void {
     this.renderProjectTextSetting_abyssPrivate(containerEl, [
       'membershipQuery',
-      'Membership query',
-      'What counts as a project. Syntax: folder/, #tag, key=value, and / or / not / ( ).',
+      uiText('membershipQuery'),
+      uiText('whatCountsAsAProjectSyntaxFolder'),
       'Projects/',
     ]);
     this.renderProjectTextSetting_abyssPrivate(containerEl, [
       'createFolder',
-      'Create folder',
-      'Where new project notes are created.',
-      'Projects',
+      uiText('createFolder'),
+      uiText('whereNewProjectNotesAreCreated'),
+      uiText('projects'),
     ]);
     this.renderProjectTextSetting_abyssPrivate(containerEl, [
       'templatePath',
-      'Template path',
-      'Optional template for new projects. Templater is used when installed.',
+      uiText('templatePath'),
+      uiText('optionalTemplateForNewProjectsTemplaterIs'),
       'Templates/Project.md',
     ]);
   }
@@ -1208,7 +1237,9 @@ export class CalendarSettingsTab extends PluginSettingTab {
           .setValue(projects[key])
           .onChange((value) => {
             projects[key] = value as CalendarSettings['projects'][K];
-            this.saveProjectDraft_abyssPrivate(`save project ${name.toLowerCase()}`);
+            this.saveProjectDraft_abyssPrivate(
+              uiText('saveProjectValue', { value: name.toLowerCase() }),
+            );
             if (key === 'taskInsertionMode') this.render_abyssPrivate();
           }),
       );
@@ -1218,22 +1249,22 @@ export class CalendarSettingsTab extends PluginSettingTab {
     const projects = this.plugin_abyssPrivate.settings.projects;
     this.renderProjectTaskInsertionChoice_abyssPrivate(containerEl, [
       'taskInsertionMode',
-      'Task insert position',
-      'Where a task is placed in a project note when created there or moved in.',
-      { append: 'End of note', prepend: 'Start of note', section: 'In section' },
+      uiText('taskInsertPosition'),
+      uiText('whereATaskIsPlacedInA'),
+      { append: uiText('endOfNote'), prepend: uiText('startOfNote'), section: uiText('inSection') },
     ]);
     if (projects.taskInsertionMode === 'section') {
       this.renderProjectTextSetting_abyssPrivate(containerEl, [
         'taskInsertionSection',
-        'Task section heading',
-        'Tasks are inserted under this heading in the project note. Created if absent.',
+        uiText('taskSectionHeading'),
+        uiText('tasksAreInsertedUnderThisHeadingIn'),
         '## Tasks',
       ]);
       this.renderProjectTaskInsertionChoice_abyssPrivate(containerEl, [
         'taskInsertionSectionPosition',
-        'Task section position',
-        'Place new tasks at the top or bottom of this section.',
-        { top: 'Top of section', bottom: 'Bottom of section' },
+        uiText('taskSectionPosition'),
+        uiText('placeNewTasksAtTheTopOr'),
+        { top: uiText('topOfSection'), bottom: uiText('bottomOfSection') },
       ]);
     }
   }
@@ -1245,19 +1276,19 @@ export class CalendarSettingsTab extends PluginSettingTab {
     const resolve = (property: string): void => {
       projects.statusProperty = property;
       delete projects.statusMigration;
-      this.saveProjectDraft_abyssPrivate('resolve project status migration');
+      this.saveProjectDraft_abyssPrivate(uiFragment('resolveProjectStatusMigration'));
       this.render_abyssPrivate();
     };
     const setting = new Setting(containerEl)
-      .setName('Status migration needs attention')
+      .setName(uiText('statusMigrationNeedsAttention'))
       .setDesc(
         migration.issue === 'conflicting-properties'
-          ? 'Legacy statuses used several properties. Choose the one property that now defines every status; note properties are not renamed.'
-          : 'Some legacy status definitions were malformed or duplicated. Valid definitions remain available; discard the invalid entries to continue.',
+          ? uiText('legacyStatusesUsedSeveralPropertiesChooseThe')
+          : uiText('someLegacyStatusDefinitionsWereMalformedOr'),
       );
     if (migration.propertyCandidates.length > 0) {
       setting.addDropdown((dropdown) => {
-        dropdown.addOption('', 'Choose source');
+        dropdown.addOption('', uiText('chooseSource'));
         for (const property of migration.propertyCandidates) dropdown.addOption(property, property);
         dropdown.onChange((property) => {
           if (property.length > 0) resolve(property);
@@ -1265,7 +1296,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
       });
     } else {
       setting.addButton((button) =>
-        button.setButtonText('Discard invalid entries').onClick(() => {
+        button.setButtonText(uiText('discardInvalidEntries')).onClick(() => {
           resolve('status');
         }),
       );
@@ -1301,7 +1332,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
             this.sameProperty_abyssPrivate(projects[candidate], property),
           )
         ) {
-          new Notice(`${name} must use a different property from the other curated fields.`);
+          new Notice(uiText('valueMustUseADifferentPropertyFrom', { value: name }));
           input.value = current;
           return;
         }
@@ -1324,13 +1355,13 @@ export class CalendarSettingsTab extends PluginSettingTab {
     sourceChanged?: () => void,
   ): void {
     const projects = this.plugin_abyssPrivate.settings.projects;
-    if (includeHeading) new Setting(containerEl).setName('Statuses').setHeading();
+    if (includeHeading) new Setting(containerEl).setName(uiText('statuses')).setHeading();
     this.renderStatusMigration_abyssPrivate(containerEl);
     this.renderProjectMetadataSource_abyssPrivate(
       containerEl,
       {
-        name: 'Status property',
-        description: 'The single frontmatter property used for every project status.',
+        name: uiText('statusProperty'),
+        description: uiText('theSingleFrontmatterPropertyUsedForEvery'),
         key: 'statusProperty',
       },
       sourceChanged,
@@ -1342,8 +1373,8 @@ export class CalendarSettingsTab extends PluginSettingTab {
 
     const add = containerEl.createEl('button', {
       cls: 'abyss-project-value-add',
-      text: '+ add status',
-      attr: { type: 'button', 'aria-label': 'Add project status' },
+      text: uiText('addStatus'),
+      attr: { type: 'button', 'aria-label': uiText('addProjectStatus') },
     });
     add.addEventListener('click', () => {
       // Collision-proof id: smallest status-N not already taken.
@@ -1363,7 +1394,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
         onLeftPanel: false,
       });
       this.commitDraft_abyssPrivate(
-        'add project status',
+        uiFragment('addProjectStatusLabel'),
         () =>
           this.containerEl.querySelector<HTMLInputElement>(
             `[data-settings-item-id="${id}"] .abyss-project-value-raw`,
@@ -1383,10 +1414,11 @@ export class CalendarSettingsTab extends PluginSettingTab {
   ): void {
     const projects = this.plugin_abyssPrivate.settings.projects;
     new Setting(containerEl)
-      .setName('Default status')
-      .setDesc('Applied to newly created projects.')
+      .setName(uiText('defaultStatus'))
+      .setDesc(uiText('appliedToNewlyCreatedProjects'))
       .addDropdown((dropdown) => {
-        dropdown.selectEl.setAttribute('aria-label', 'Default status');
+        dropdown.selectEl.dataset['defaultProjectStatus'] = '';
+        dropdown.selectEl.setAttribute('aria-label', uiText('defaultStatus'));
         for (const status of projects.statuses) {
           dropdown.addOption(status.id, projectStatusDisplayName(status));
         }
@@ -1394,7 +1426,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
           .setValue(projects.defaultStatusId === '' ? firstStatus.id : projects.defaultStatusId)
           .onChange((value) => {
             projects.defaultStatusId = value;
-            this.saveProjectDraft_abyssPrivate('save default project status');
+            this.saveProjectDraft_abyssPrivate(uiFragment('saveDefaultProjectStatus'));
           });
       });
   }
@@ -1422,7 +1454,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
         this.reorderItems_abyssPrivate(statuses, draggedId, targetId, [
           (candidate) => candidate.id,
           () => this.plugin_abyssPrivate.saveSettings(),
-          'reorder project statuses',
+          uiFragment('reorderProjectStatuses'),
         ]),
     });
     const pendingRename = this.pendingProjectStatusRenames_abyssPrivate.get(status.id);
@@ -1441,7 +1473,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
       if (removed.id === projects.defaultStatusId) {
         projects.defaultStatusId = statuses[0]?.id ?? '';
       }
-      this.commitDraft_abyssPrivate('delete project status', undefined, {
+      this.commitDraft_abyssPrivate(uiFragment('deleteProjectStatus'), undefined, {
         saveViews: true,
         projectStatuses: true,
       });
@@ -1480,7 +1512,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
               requestedName,
               cause: error,
             });
-            new Notice(`Could not rename project status: ${message}`);
+            new Notice(uiText('couldNotRenameProjectStatusValue', { message }));
           },
         ),
       );
@@ -1501,14 +1533,14 @@ export class CalendarSettingsTab extends PluginSettingTab {
       controls.updateLabel(label);
       const statusCard = controls.row.closest<HTMLElement>('[data-column-id="status"]');
       const defaultStatus = statusCard?.querySelector<HTMLSelectElement>(
-        'select[aria-label="Default status"]',
+        'select[data-default-project-status]',
       );
       const defaultOption = Array.from(defaultStatus?.options ?? []).find(
         (option) => option.value === status.id,
       );
       if (defaultOption !== undefined) defaultOption.textContent = label;
       saveSettingsDraft({
-        action: 'save project status display name',
+        action: uiFragment('saveProjectStatusDisplayName'),
         save: () => this.plugin_abyssPrivate.saveSettings(),
       });
     };
@@ -1516,7 +1548,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
       if (status.color === controls.color.value) return;
       status.color = controls.color.value;
       saveSettingsDraft({
-        action: 'save project status color',
+        action: uiFragment('saveProjectStatusColor'),
         save: () => this.plugin_abyssPrivate.saveSettings(),
       });
     };
@@ -1530,7 +1562,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
       if ((status.display ?? 'badge') === display) return;
       status.display = display;
       saveSettingsDraft({
-        action: 'save project status appearance',
+        action: uiFragment('saveProjectStatusAppearance'),
         save: () => this.plugin_abyssPrivate.saveSettings(),
       });
     });
@@ -1538,7 +1570,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
     onLeftPanel?.addEventListener('change', () => {
       status.onLeftPanel = onLeftPanel.checked;
       saveSettingsDraft({
-        action: 'save project status left panel visibility',
+        action: uiFragment('saveProjectStatusLeftPanelVisibility'),
         save: () => this.plugin_abyssPrivate.saveSettings(),
       });
     });

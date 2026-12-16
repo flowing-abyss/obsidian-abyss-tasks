@@ -67,18 +67,19 @@ export function createQuickCapture(options: QuickCaptureOptions): QuickCaptureCo
     formatDate: formatDateForCapture,
     getDateClass: getDateClassForCapture,
     shouldShowSourceNote: showSource,
-    ...(taskInputServices !== undefined && {
-      smart: {
+    get smart() {
+      if (taskInputServices === undefined) return undefined;
+      return {
         ...taskInputServices,
         enabled: () => settings.parseDatesInQuickCapture,
         onRecognitionFailure: () => {
           console.error('[abyss-tasks] Quick-capture date recognition failed');
         },
-        onPreviewFailure: (phase) => {
+        onPreviewFailure: (phase: 'context' | 'draft') => {
           console.error(`[abyss-tasks] Quick-capture ${phase} preview failed`);
         },
-      },
-    }),
+      };
+    },
     ...(command !== undefined && {
       command: {
         mount: (capture, close, context) =>

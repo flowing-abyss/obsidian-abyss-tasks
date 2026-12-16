@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import {
   groupTrackedDays,
   localDayStartMs,
@@ -50,8 +51,8 @@ export interface RailTrackingWidgetHandle {
   destroy(): void;
 }
 
-const NO_RESUME_TITLE = 'The last tracked task is already finished';
-const TASK_TITLE = 'Tracked on this task today';
+const noResumeTitle = (): string => uiText('theLastTrackedTaskIsAlreadyFinished');
+const taskTitle = (): string => uiText('trackedOnThisTaskToday');
 const NO_OPEN_STARTS: readonly number[] = Object.freeze([]);
 
 /**
@@ -201,8 +202,8 @@ function extraSince(model: WidgetModel, openStartsMs: readonly number[], nowMs: 
 
 /** What the toggle will do next, or why there is nothing left for it to pick up. */
 function toggleLabel(model: WidgetModel, running: boolean, blocked: boolean): string {
-  if (blocked || model.current === undefined) return NO_RESUME_TITLE;
-  return `${running ? 'Pause' : 'Resume'} ${model.current.title}`;
+  if (blocked || model.current === undefined) return noResumeTitle();
+  return `${running ? uiText('pause') : uiText('resume')} ${model.current.title}`;
 }
 
 /** The question a timer left running half a day earns, asked on the control that would stop it. */
@@ -244,8 +245,13 @@ function paint(session: WidgetSession, context: TrackedTimeContext): void {
     model.taskBaseMs + extraSince(model, model.taskOpenStartsMs, context.nowMs),
   );
   const multiple = model.runningCount > 1;
-  const title = multiple ? `Show ${model.runningCount} running tasks` : TASK_TITLE;
-  writeText(view.task, multiple ? `${model.runningCount} active` : railNumber(task));
+  const title = multiple
+    ? uiText('showValueRunningTasks', { runningCount: model.runningCount })
+    : taskTitle();
+  writeText(
+    view.task,
+    multiple ? uiText('valueActive', { runningCount: model.runningCount }) : railNumber(task),
+  );
   writeTooltip(view.task, title);
   writeText(view.taskName, multiple ? title : `${title}, ${task}`);
   writeClass(session.options.host, 'is-tracking', model.openSinceMs !== undefined);
@@ -259,11 +265,11 @@ function toggleTracking(session: WidgetSession): void {
   const { current } = model;
   if (current === undefined) return;
   if (model.openSinceMs !== undefined) {
-    runAsyncAction(actions.pause(current.target), 'Could not change time tracking');
+    runAsyncAction(actions.pause(current.target), uiText('couldNotChangeTimeTracking'));
     return;
   }
   if (!resumable(current)) return;
-  runAsyncAction(actions.start(current.target), 'Could not change time tracking');
+  runAsyncAction(actions.start(current.target), uiText('couldNotChangeTimeTracking'));
 }
 
 function openDays(session: WidgetSession, view: WidgetElements): void {

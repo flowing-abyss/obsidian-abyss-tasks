@@ -163,6 +163,28 @@ the rule and destination copy before removing the source. If either step is unce
 elsewhere until inspection and resumption. It identifies blocks by length and SHA-256 digest.
 A missing digest or unlocatable original blocks all automatic archives.
 
+### Add a language
+
+[English](i18n/en.json) defines the UI keys, Command mode templates and input vocabulary.
+Keep one JSON file per language. The build embeds English UI and input data. English command
+literals double as keys and fallbacks. [Messages](src/languages/messages.ts) interpolate plain text
+at presentation time. Preserve command IDs, prompts, model output, note content and rule syntax.
+Run `pnpm i18n:check` to check translations and UI literals.
+
+[LanguageController](src/languages/LanguageController.ts) resolves the Obsidian language or the
+override. General settings persist `interfaceLanguage` and `recognitionLanguages` in
+`data.json` through the static settings coordinator. Existing vaults keep English and Russian
+recognition offline. [LocaleService](src/languages/LocaleService.ts) loads installed languages
+locally. [ObsidianLocaleStorage](src/languages/ObsidianLocaleStorage.ts) owns the plugin's
+`locales/<id>.json` cache and downloads JSON from the repository's master branch on first use,
+explicit retry or plugin upgrade. The cache records the attempted plugin version and the last
+valid pack. No polling, executable downloads or network calls from the parsers.
+
+[Task input](src/tasks/infrastructure/input/) gets a vocabulary snapshot when Quick Capture
+opens. The supported Chrono parsers are explicit build-time imports. Localized date and
+repeat adapters keep canonical metadata and English recurrence rules in Markdown.
+[Cache tests](test/locale-service.test.ts) · [Capture tests](test/tasks/multilingual-input.test.ts)
+
 ### Create a task or change completion behavior
 
 [GlobalQuickCapture](src/views/GlobalQuickCapture.ts) owns the palette command's draft in each
@@ -419,9 +441,8 @@ keeps the old listener.
 [CommandSessionOwner](src/ai/CommandSessionOwner.ts) shares a session across panels and
 popouts. A context menu verifies selected occurrences and opens a new session, retaining the
 previous draft and proposal in history. Submission sends the instruction, working selection
-and bounded context to the [agent](src/ai/CommandAgent.ts). The host supplies the locale for
-[messages](src/ai/commandMessages.ts). The [Russian catalog](src/ai/commandMessages.ru.json)
-also identifies translated entries in earlier chat history.
+and bounded context to the [agent](src/ai/CommandAgent.ts). [Command messages](src/ai/commandMessages.ts) use the selected language. Older history
+can identify discarded drafts by their original English or Russian status text offline.
 
 Start with a public operation. The [tool adapter](src/ai/commandTools.ts) maps model arguments
 to reads or preparations. [CommandQueries](src/ai/CommandQueries.ts) tracks cursor coverage

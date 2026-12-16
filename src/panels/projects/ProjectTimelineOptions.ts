@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import {
   findProjectFieldById,
   isGroupableProjectField,
@@ -29,7 +30,7 @@ function effectiveSettings(context: ProjectTimelineOptionsContext): ProjectTimel
 }
 
 function labelFor(context: ProjectTimelineOptionsContext, id: string): string {
-  if (id === 'none') return 'None';
+  if (id === 'none') return uiText('none');
   return (
     context.settings().fields?.find((field) => sameProjectPropertyName(field.id, id))?.label ??
     context.tableSettings().columns.find((column) => sameProjectPropertyName(column.id, id))
@@ -56,7 +57,7 @@ function fieldOptions(
   fields: readonly ProjectFieldCatalogItem[],
 ): ViewOption[] {
   return [
-    { value: 'none', label: 'None' },
+    { value: 'none', label: uiText('none') },
     ...fields.map((field) => ({ value: field.id, label: labelFor(context, field.id) })),
   ];
 }
@@ -72,7 +73,7 @@ function sortOptions(context: ProjectTimelineOptionsContext): ViewOption[] {
 
 function sortDisplay(context: ProjectTimelineOptionsContext): string {
   const { field, dir } = effectiveSettings(context).sortBy;
-  if (field === 'none') return 'None';
+  if (field === 'none') return uiText('none');
   const arrow = dir === 'asc' ? '↑' : '↓';
   return `${labelFor(context, field)} ${arrow}`;
 }
@@ -102,18 +103,28 @@ function single(
 }
 
 const SCALE_LABELS = {
-  day: 'Day',
-  week: 'Week',
-  month: 'Month',
-  quarter: 'Quarter',
-  year: 'Year',
+  get day() {
+    return uiText('day');
+  },
+  get week() {
+    return uiText('week');
+  },
+  get month() {
+    return uiText('month');
+  },
+  get quarter() {
+    return uiText('quarter');
+  },
+  get year() {
+    return uiText('year');
+  },
 } as const;
 
 function scaleRow(context: ProjectTimelineOptionsContext): ViewOptionsRow {
   return {
     kind: 'single',
     icon: 'calendar-range',
-    label: 'Scale',
+    label: uiText('scale'),
     displayValue: () => SCALE_LABELS[context.settings().scale],
     activeValue: () => context.settings().scale,
     options: Object.entries(SCALE_LABELS).map(([value, label]) => ({ value, label })),
@@ -129,12 +140,12 @@ function metadataRow(context: ProjectTimelineOptionsContext): ViewOptionsRow {
   return single(context, {
     kind: 'single',
     icon: 'list-tree',
-    label: 'Metadata',
-    displayValue: () => (context.settings().showMetadata ? 'Shown' : 'Hidden'),
+    label: uiText('metadata'),
+    displayValue: () => (context.settings().showMetadata ? uiText('shown') : uiText('hidden')),
     activeValue: () => String(context.settings().showMetadata),
     options: [
-      { value: 'true', label: 'Shown' },
-      { value: 'false', label: 'Hidden' },
+      { value: 'true', label: uiText('shown') },
+      { value: 'false', label: uiText('hidden') },
     ],
     mutate: (value) => {
       context.settings().showMetadata = value === 'true';
@@ -155,23 +166,23 @@ function descriptionLines(value: string): NonNullable<ProjectTimelineSettings['d
 
 function descriptionDisplay(context: ProjectTimelineOptionsContext): string {
   const lines = projectTimelineDescriptionLines(context.settings());
-  if (lines === 0) return 'Hidden';
-  if (lines === 1) return '1 line';
-  return lines === 2 ? '2 lines' : 'Full';
+  if (lines === 0) return uiText('hidden');
+  if (lines === 1) return uiText('oneLine');
+  return lines === 2 ? uiText('twoLines') : uiText('full');
 }
 
 function descriptionRow(context: ProjectTimelineOptionsContext): ViewOptionsRow {
   return single(context, {
     kind: 'single',
     icon: 'text',
-    label: 'Description',
+    label: uiText('description'),
     displayValue: () => descriptionDisplay(context),
     activeValue: () => String(projectTimelineDescriptionLines(context.settings())),
     options: [
-      { value: '0', label: 'Hidden', isDefault: true },
-      { value: '1', label: '1 line' },
-      { value: '2', label: '2 lines' },
-      { value: 'full', label: 'Full' },
+      { value: '0', label: uiText('hidden'), isDefault: true },
+      { value: '1', label: uiText('oneLine') },
+      { value: '2', label: uiText('twoLines') },
+      { value: 'full', label: uiText('full') },
     ],
     mutate: (value) => {
       context.settings().descriptionLines = descriptionLines(value);
@@ -183,14 +194,16 @@ function progressRow(context: ProjectTimelineOptionsContext): ViewOptionsRow {
   return single(context, {
     kind: 'single',
     icon: 'chart-no-axes-column-increasing',
-    label: 'Progress',
+    label: uiText('progress'),
     displayValue: () =>
-      ({ hidden: 'Hidden', bar: 'Bars', full: 'Bars and numbers' })[context.settings().progress],
+      ({ hidden: uiText('hidden'), bar: uiText('bars'), full: uiText('barsAndNumbers') })[
+        context.settings().progress
+      ],
     activeValue: () => context.settings().progress,
     options: [
-      { value: 'hidden', label: 'Hidden' },
-      { value: 'bar', label: 'Bars' },
-      { value: 'full', label: 'Bars and numbers' },
+      { value: 'hidden', label: uiText('hidden') },
+      { value: 'bar', label: uiText('bars') },
+      { value: 'full', label: uiText('barsAndNumbers') },
     ],
     mutate: (value) => {
       if (value === 'hidden' || value === 'bar' || value === 'full') {
@@ -204,12 +217,13 @@ function emptyFieldsRow(context: ProjectTimelineOptionsContext): ViewOptionsRow 
   return single(context, {
     kind: 'single',
     icon: 'rows-3',
-    label: 'Empty fields',
-    displayValue: () => ((context.settings().showEmptyFields ?? true) ? 'Show' : 'Hide'),
+    label: uiText('emptyFields'),
+    displayValue: () =>
+      (context.settings().showEmptyFields ?? true) ? uiText('show') : uiText('hide'),
     activeValue: () => ((context.settings().showEmptyFields ?? true) ? 'show' : 'hide'),
     options: [
-      { value: 'hide', label: 'Hide' },
-      { value: 'show', label: 'Show', isDefault: true },
+      { value: 'hide', label: uiText('hide') },
+      { value: 'show', label: uiText('show'), isDefault: true },
     ],
     mutate: (value) => {
       context.settings().showEmptyFields = value === 'show';
@@ -221,12 +235,12 @@ function unscheduledRow(context: ProjectTimelineOptionsContext): ViewOptionsRow 
   return single(context, {
     kind: 'single',
     icon: 'calendar-days',
-    label: 'Unscheduled',
-    displayValue: () => (context.settings().showUnscheduled ? 'Shown' : 'Hidden'),
+    label: uiText('unscheduled'),
+    displayValue: () => (context.settings().showUnscheduled ? uiText('shown') : uiText('hidden')),
     activeValue: () => String(context.settings().showUnscheduled),
     options: [
-      { value: 'true', label: 'Shown' },
-      { value: 'false', label: 'Hidden' },
+      { value: 'true', label: uiText('shown') },
+      { value: 'false', label: uiText('hidden') },
     ],
     mutate: (value) => {
       context.settings().showUnscheduled = value === 'true';
@@ -239,7 +253,7 @@ function timelinePresentationRows(context: ProjectTimelineOptionsContext): ViewO
     scaleRow(context),
     metadataRow(context),
     projectCardFieldsOptionsRow(context, {
-      label: 'Metadata fields',
+      label: uiText('metadataFields'),
       fallbackFields: projectTimelineFields(context.settings()),
     }),
     descriptionRow(context),
@@ -259,7 +273,7 @@ export function projectTimelineOptionsRows(
     single(context, {
       kind: 'single',
       icon: 'layout-list',
-      label: 'Group by',
+      label: uiText('groupBy'),
       displayValue: () => labelFor(context, effectiveSettings(context).groupBy),
       activeValue: () => optionFieldId(context, effectiveSettings(context).groupBy),
       options: groupingOptions,
@@ -270,7 +284,7 @@ export function projectTimelineOptionsRows(
     single(context, {
       kind: 'single',
       icon: 'arrow-up-down',
-      label: 'Sort by',
+      label: uiText('sortBy'),
       displayValue: () => sortDisplay(context),
       activeValue: () => optionFieldId(context, effectiveSettings(context).sortBy.field),
       options: sortingOptions.map((option) => ({
@@ -284,8 +298,8 @@ export function projectTimelineOptionsRows(
     {
       kind: 'group',
       icon: 'gantt-chart',
-      label: 'Timeline',
-      displayValue: '7 options',
+      label: uiText('timeline'),
+      displayValue: uiText('sevenOptions'),
       rows: timelinePresentationRows(context),
     },
   ];

@@ -407,7 +407,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['package.json'],
+    files: ['package.json', 'i18n/*.json'],
     language: 'json/json',
     plugins: { json },
     rules: {
@@ -507,6 +507,7 @@ export default defineConfig(
       'src/tasks/infrastructure/input/recurrence/RecurrenceInputLocale.ts',
       'src/tasks/infrastructure/input/recurrence/englishRecurrenceInput.ts',
       'src/tasks/infrastructure/input/recurrence/russianRecurrenceInput.ts',
+      'src/tasks/infrastructure/input/recurrence/chineseRecurrenceInput.ts',
       'src/tasks/domain/taskInputState.ts',
       'src/tasks/domain/taskInputProjection.ts',
       'src/tasks/domain/taskInputRecurrence.ts',

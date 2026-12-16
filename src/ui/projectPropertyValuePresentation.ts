@@ -1,3 +1,4 @@
+import { uiText } from '../languages/messages';
 import { exactLinkToken, linkLabel, type LinkToken } from '../markdown/links';
 
 export interface ProjectPropertyValuePresentation {
@@ -42,6 +43,6 @@ export function projectTagLabel(value: string): string {
 export function projectMetadataText(value: unknown): string {
   if (Array.isArray(value)) return value.map(projectMetadataText).filter(Boolean).join(', ');
   if (typeof value === 'string' || typeof value === 'number') return String(value);
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'boolean') return value ? uiText('yes') : uiText('no');
   return '';
 }

@@ -1,5 +1,6 @@
 import { Component, Platform, type App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
+import { uiText } from '../../languages/messages';
 import type { LinkToken } from '../../markdown/links';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import {
@@ -579,7 +580,7 @@ export class InspectorSections {
     if (description.trim().length === 0) {
       view.empty();
       view.addClass('abyss-right-desc-empty');
-      view.setText('Add a description…');
+      view.setText(uiText('addADescription'));
       return;
     }
     view.removeClass('abyss-right-desc-empty');
@@ -604,7 +605,7 @@ export class InspectorSections {
   renderDescriptionSection(task: TaskLike): void {
     const descSection = this.#host.root().createDiv({ cls: 'abyss-right-section' });
     const descHeader = descSection.createDiv({ cls: 'abyss-right-section-header' });
-    descHeader.createSpan({ cls: 'abyss-right-section-label', text: 'Description' });
+    descHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('description') });
     this.#renderDescriptionBlock(descSection, task);
   }
 
@@ -613,7 +614,7 @@ export class InspectorSections {
       cls: 'abyss-right-section abyss-subtask-section',
     });
     const subHeader = subSection.createDiv({ cls: 'abyss-right-section-header' });
-    subHeader.createSpan({ cls: 'abyss-right-section-label', text: 'Sub-tasks' });
+    subHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('subTasks') });
     const totalSubs = task.subtasks.length;
     if (totalSubs > 0) {
       const doneSubs = task.subtasks.filter((s) => s.status === 'done').length;
@@ -634,7 +635,7 @@ export class InspectorSections {
     const owner = this.#host.taskOwner(task);
     const addSubRow = subSection.createDiv({ cls: 'abyss-subtask-add-row' });
     addSubRow.createSpan({ cls: 'abyss-subtask-add-icon', text: '+' });
-    addSubRow.createSpan({ cls: 'abyss-subtask-add-label', text: 'Add sub-task' });
+    addSubRow.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('addSubTask') });
     addSubRow.addEventListener('click', () => {
       const current = owner.current;
       if (current !== undefined && subSection.querySelector('.abyss-subtask-new-input') === null)
@@ -649,7 +650,7 @@ export class InspectorSections {
     const input = section.createEl('input', {
       cls: 'abyss-subtask-new-input',
       // Android's default Next action changes focus without sending the Enter that adds the draft.
-      attr: { type: 'text', placeholder: 'New sub-task…', enterkeyhint: 'enter' },
+      attr: { type: 'text', placeholder: uiText('newSubTask'), enterkeyhint: 'enter' },
     });
     if (height > 0) input.setCssStyles({ height: `${height}px` });
     const lifecycle = new AsyncEditLifecycle();
@@ -777,7 +778,7 @@ export class InspectorSections {
     const owner = this.#host.taskOwner(task);
     const commentSection = this.#host.root().createDiv({ cls: 'abyss-right-section' });
     const commentHeader = commentSection.createDiv({ cls: 'abyss-right-section-header' });
-    commentHeader.createSpan({ cls: 'abyss-right-section-label', text: 'Comments' });
+    commentHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('comments') });
     const commentCount = task.comments.length;
     if (commentCount > 0) {
       commentHeader.createSpan({
@@ -793,7 +794,7 @@ export class InspectorSections {
     }
     const commentInput = commentSection.createEl('textarea', {
       cls: 'abyss-comment-input',
-      attr: { placeholder: 'Write a comment…', rows: '2' },
+      attr: { placeholder: uiText('writeAComment'), rows: '2' },
     });
     this.#enableWikiLinks(commentInput, task);
     this.#host.component().register(
@@ -1090,7 +1091,7 @@ export class InspectorSections {
     renderRowRemove(
       titleRow,
       'abyss-subtask-remove',
-      { label: 'Delete sub-task', failure: 'Could not delete sub-task' },
+      { label: uiText('deleteSubTask'), failure: uiText('couldNotDeleteSubTask') },
       async () => {
         const current = owner.current;
         if (current !== undefined) await this.#commands.deleteTask(current);
@@ -1217,9 +1218,12 @@ export class InspectorSections {
           showText();
         });
       }
-      disclosure.setText(entry.expanded ? 'Show less' : 'Show more');
+      disclosure.setText(entry.expanded ? uiText('showLess') : uiText('showMore'));
       disclosure.setAttribute('aria-expanded', String(entry.expanded));
-      disclosure.setAttribute('aria-label', entry.expanded ? 'Collapse comment' : 'Expand comment');
+      disclosure.setAttribute(
+        'aria-label',
+        entry.expanded ? uiText('collapseComment') : uiText('expandComment'),
+      );
       if (disclosure.parentElement !== entry.row) entry.row.appendChild(disclosure);
     } else entry.disclosure?.remove();
   }

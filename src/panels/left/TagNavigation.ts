@@ -1,6 +1,7 @@
 import { Menu, Notice, setIcon, type App } from 'obsidian';
 import type { AppState, ListSelection } from '../../app/AppState';
 import { resolveListViewStateKey } from '../../app/listViewState';
+import { uiFragment, uiText } from '../../languages/messages';
 import { sameTag } from '../../markdown/tagSyntax';
 import type { CalendarSettings } from '../../settings/types';
 import { RenameTagModal } from '../../tags/RenameTagModal';
@@ -286,19 +287,19 @@ export class TagNavigation {
     const menu = new Menu();
     menu.addItem((item) =>
       item
-        .setTitle('Unpin')
+        .setTitle(uiText('unpin'))
         .setIcon('pin-off')
         .onClick(this.#makeTagOp(() => this.#setTagPinned(tag, false))),
     );
     menu.addItem((item) =>
       item
-        .setTitle('Archive')
+        .setTitle(uiText('archive'))
         .setIcon('archive')
         .onClick(this.#makeTagOp(() => this.#archiveTagNavigation(tag))),
     );
     menu.addItem((item) =>
       item
-        .setTitle('Rename tag across vault…')
+        .setTitle(uiText('renameTagAcrossVault'))
         .setIcon('pencil')
         .onClick(() => {
           new RenameTagModal(this.#app, this.#tagManager, tag, () => {
@@ -314,19 +315,19 @@ export class TagNavigation {
     const menu = new Menu();
     menu.addItem((item) =>
       item
-        .setTitle(isPinned ? 'Unpin' : 'Pin')
+        .setTitle(isPinned ? uiText('unpin') : uiText('pin'))
         .setIcon(isPinned ? 'pin-off' : 'pin')
         .onClick(this.#makeTagOp(() => this.#setTagPinned(tag, !isPinned))),
     );
     menu.addItem((item) =>
       item
-        .setTitle('Archive')
+        .setTitle(uiText('archive'))
         .setIcon('archive')
         .onClick(this.#makeTagOp(() => this.#archiveTagNavigation(tag))),
     );
     menu.addItem((item) =>
       item
-        .setTitle('Rename tag across vault…')
+        .setTitle(uiText('renameTagAcrossVault'))
         .setIcon('pencil')
         .onClick(() => {
           new RenameTagModal(this.#app, this.#tagManager, tag, () => {
@@ -341,7 +342,7 @@ export class TagNavigation {
     const menu = new Menu();
     menu.addItem((item) =>
       item
-        .setTitle('Rename display name…')
+        .setTitle(uiText('renameDisplayName'))
         .setIcon('pencil')
         .onClick(() => {
           this.#openTagGroupAppearance(group, 'name');
@@ -349,7 +350,7 @@ export class TagNavigation {
     );
     menu.addItem((item) =>
       item
-        .setTitle('Change color…')
+        .setTitle(uiText('changeColor'))
         .setIcon('palette')
         .onClick(() => {
           this.#openTagGroupAppearance(group, 'color');
@@ -360,7 +361,7 @@ export class TagNavigation {
       const prefix = `#${group.prefix}`;
       menu.addItem((item) =>
         item
-          .setTitle('Rename prefix across vault…')
+          .setTitle(uiText('renamePrefixAcrossVault'))
           .setIcon('replace')
           .onClick(() => {
             this.#openTagGroupPrefixRename(prefix);
@@ -373,7 +374,7 @@ export class TagNavigation {
       for (const tag of tags) {
         menu.addItem((item) =>
           item
-            .setTitle(`Rename ${tag} across vault…`)
+            .setTitle(uiText('renameValueAcrossVault', { tag }))
             .setIcon('replace')
             .onClick(() => {
               new RenameTagModal(this.#app, this.#tagManager, tag, () => {
@@ -390,14 +391,14 @@ export class TagNavigation {
       );
       menu.addItem((item) =>
         item
-          .setTitle(isPinned ? 'Unpin' : 'Pin')
+          .setTitle(isPinned ? uiText('unpin') : uiText('pin'))
           .setIcon(isPinned ? 'pin-off' : 'pin')
           .onClick(this.#makeTagOp(() => this.#setTagPinned(flattenedTag, !isPinned))),
       );
     }
     menu.addItem((item) =>
       item
-        .setTitle('Archive')
+        .setTitle(uiText('archive'))
         .setIcon('archive')
         .onClick(this.#makeTagOp(() => this.#archiveGroupNavigation(group))),
     );
@@ -413,7 +414,7 @@ export class TagNavigation {
     const before = this.#settings.pinnedTags;
     await this.#runTagSettingsAction(
       pinned ? this.#tagManager.pinTag(tag) : this.#tagManager.unpinTag(tag),
-      pinned ? 'pin tag' : 'unpin tag',
+      pinned ? uiFragment('pinTag') : uiFragment('unpinTag'),
       () => this.#settings.pinnedTags === before,
     );
   }
@@ -421,7 +422,7 @@ export class TagNavigation {
   async #archiveTagNavigation(tag: string): Promise<void> {
     const saved = await this.#runTagSettingsAction(
       this.#tagManager.archiveTag(tag),
-      'archive tag',
+      uiFragment('archiveTag'),
       () => !this.#settings.archivedTags.some((candidate) => sameTag(candidate, tag)),
     );
     if (!saved) return;
@@ -434,7 +435,7 @@ export class TagNavigation {
   async #archiveGroupNavigation(group: EffectiveTagGroup): Promise<void> {
     const saved = await this.#runTagSettingsAction(
       this.#tagManager.archiveGroup(group),
-      'archive tag group',
+      uiFragment('archiveTagGroup'),
       () => !this.#isEffectiveGroupArchived(group.id),
     );
     if (!saved) return;
@@ -518,7 +519,7 @@ export class TagNavigation {
     runAsyncAction(
       this.#runTagSettingsAction(
         this.#tagManager.updateGroup(group, update),
-        'update tag group',
+        uiFragment('updateTagGroup'),
         () => {
           const current = this.#settings.tagGroups.find((candidate) => candidate.id === group.id);
           return (
@@ -583,7 +584,7 @@ export class TagNavigation {
     const previousOrder = this.#settings.tagGroups.map(({ id }) => id).join('\0');
     await this.#runTagSettingsAction(
       this.#tagManager.reorderGroups(draggedId, targetId, groups),
-      'reorder tag groups',
+      uiFragment('reorderTagGroups'),
       () => this.#settings.tagGroups.map(({ id }) => id).join('\0') === previousOrder,
     );
     this.#host.render();
@@ -658,7 +659,7 @@ export class TagNavigation {
     const before = this.#settings.pinnedTags;
     await this.#runTagSettingsAction(
       this.#tagManager.reorderPinnedTags(dragged, target, placement),
-      'reorder pinned tags',
+      uiFragment('reorderPinnedTags'),
       () => this.#settings.pinnedTags === before,
     );
     this.#host.render();

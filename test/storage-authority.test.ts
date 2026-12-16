@@ -243,7 +243,7 @@ for (const [file, className] of allowed) {
   sourceMap.set(repoFile(file), `${prelude}export class ${className} { ${methods.join('\n')} }`);
 }
 sourceMap.set(
-  repoFile('src/i18n/ObsidianLocaleStorage.ts'),
+  repoFile('src/languages/ObsidianLocaleStorage.ts'),
   `${prelude}
 export class ObsidianLocaleStorage {
   async ensureDirectory() {
@@ -386,7 +386,7 @@ describe('resolved Obsidian storage authority', () => {
           ...allowed.map(([file]) => file),
           'src/main.ts',
           'src/rules/ObsidianRuleStorage.ts',
-          'src/i18n/ObsidianLocaleStorage.ts',
+          'src/languages/ObsidianLocaleStorage.ts',
         ]),
       ].flatMap(accesses);
       expect(found).toHaveLength(36);
@@ -451,13 +451,13 @@ describe('resolved Obsidian storage authority', () => {
       'await app.vault.process(file, text => text);',
     ],
     [
-      'src/i18n/ObsidianLocaleStorage.ts',
+      'src/languages/ObsidianLocaleStorage.ts',
       'replace',
       "await app.vault.adapter.remove('locales/ru.json');",
       'ObsidianLocaleStorage',
     ],
     [
-      'src/i18n/ObsidianLocaleStorage.ts',
+      'src/languages/ObsidianLocaleStorage.ts',
       'remove',
       "await app.vault.adapter.write('locales/ru.json', '{}');",
       'ObsidianLocaleStorage',

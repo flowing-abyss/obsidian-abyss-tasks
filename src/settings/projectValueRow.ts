@@ -1,4 +1,5 @@
 import { DropdownComponent, setIcon } from 'obsidian';
+import { uiText } from '../languages/messages';
 import { registerSettingsDragHandlers } from './settingsCard';
 
 export interface ProjectValueRowOptions {
@@ -39,9 +40,9 @@ function renderGrip(row: HTMLElement, options: ProjectValueRowOptions): HTMLElem
     cls: 'abyss-settings-card-grip abyss-project-value-grip',
     attr: {
       draggable: 'true',
-      'aria-label': `Reorder ${options.label}`,
+      'aria-label': uiText('reorderValue', { label: options.label }),
       'data-settings-focus-key': 'reorder',
-      title: `Reorder ${options.label}`,
+      title: uiText('reorderValue', { label: options.label }),
     },
   });
   setIcon(grip, 'grip-vertical');
@@ -81,7 +82,7 @@ function renderColor(row: HTMLElement, options: ProjectValueRowOptions): HTMLInp
     cls: 'abyss-project-value-color',
     attr: {
       type: 'color',
-      'aria-label': `Color for ${options.label}`,
+      'aria-label': uiText('colorForValue', { label: options.label }),
       'data-settings-focus-key': 'color',
     },
   });
@@ -94,10 +95,10 @@ function renderColor(row: HTMLElement, options: ProjectValueRowOptions): HTMLInp
 
 function renderAppearance(row: HTMLElement, options: ProjectValueRowOptions): HTMLSelectElement {
   const appearance = new DropdownComponent(row)
-    .addOptions({ badge: 'Badge', text: 'Text', dot: 'Dot' })
+    .addOptions({ badge: uiText('badge'), text: uiText('text'), dot: uiText('dot') })
     .setValue(options.display ?? 'badge').selectEl;
   appearance.addClasses(['dropdown', 'abyss-project-value-appearance']);
-  appearance.setAttribute('aria-label', `Appearance for ${options.label}`);
+  appearance.setAttribute('aria-label', uiText('appearanceForValue', { label: options.label }));
   appearance.dataset['settingsFocusKey'] = 'appearance';
   return appearance;
 }
@@ -109,18 +110,18 @@ function renderLeftPanel(
   if (options.onLeftPanel === undefined) return undefined;
   const label = row.createEl('label', {
     cls: 'abyss-project-value-left-panel-label',
-    attr: { title: `Show ${options.label} on left panel` },
+    attr: { title: uiText('showValueOnLeftPanel', { label: options.label }) },
   });
   const input = label.createEl('input', {
     cls: 'abyss-project-value-left-panel',
     attr: {
       type: 'checkbox',
-      'aria-label': `Show ${options.label} on left panel`,
+      'aria-label': uiText('showValueOnLeftPanel', { label: options.label }),
       'data-settings-focus-key': 'left-panel',
     },
   });
   input.checked = options.onLeftPanel;
-  label.createSpan({ text: 'Left panel' });
+  label.createSpan({ text: uiText('leftPanel') });
   return { input, label };
 }
 
@@ -129,9 +130,9 @@ function renderRemove(row: HTMLElement, options: ProjectValueRowOptions): HTMLBu
     cls: 'clickable-icon abyss-project-value-remove',
     attr: {
       type: 'button',
-      'aria-label': `Remove ${options.label}`,
+      'aria-label': uiText('removeValue', { displayed: options.label }),
       'data-settings-focus-key': 'remove',
-      title: `Remove ${options.label}`,
+      title: uiText('removeValue', { displayed: options.label }),
     },
   });
   remove.disabled = options.removeDisabled ?? false;
@@ -152,17 +153,17 @@ export function renderProjectValueRow(options: ProjectValueRowOptions): ProjectV
   const value = renderTextControl(row, {
     className: 'abyss-project-value-raw',
     type: options.valueType,
-    label: `Value for ${options.label}`,
+    label: uiText('valueForValueLabel', { label: options.label }),
     focusKey: 'value',
-    placeholder: 'Value',
+    placeholder: uiText('value'),
     value: options.value,
   });
   const displayName = renderTextControl(row, {
     className: 'abyss-project-value-alias',
     type: 'text',
-    label: `Display name for ${options.label}`,
+    label: uiText('displayNameForValue', { display: options.label }),
     focusKey: 'display-name',
-    placeholder: 'Display name',
+    placeholder: uiText('displayName'),
     value: options.displayName ?? '',
   });
   const color = renderColor(row, options);
@@ -170,16 +171,22 @@ export function renderProjectValueRow(options: ProjectValueRowOptions): ProjectV
   const leftPanel = renderLeftPanel(row, options);
   const remove = renderRemove(row, options);
   const updateLabel = (label: string): void => {
-    grip.setAttrs({ 'aria-label': `Reorder ${label}`, title: `Reorder ${label}` });
-    value.setAttribute('aria-label', `Value for ${label}`);
-    displayName.setAttribute('aria-label', `Display name for ${label}`);
-    color.setAttribute('aria-label', `Color for ${label}`);
-    appearance.setAttribute('aria-label', `Appearance for ${label}`);
+    grip.setAttrs({
+      'aria-label': uiText('reorderValue', { label }),
+      title: uiText('reorderValue', { label }),
+    });
+    value.setAttribute('aria-label', uiText('valueForValueLabel', { label }));
+    displayName.setAttribute('aria-label', uiText('displayNameForValue', { display: label }));
+    color.setAttribute('aria-label', uiText('colorForValue', { label }));
+    appearance.setAttribute('aria-label', uiText('appearanceForValue', { label }));
     if (leftPanel !== undefined) {
-      leftPanel.label.title = `Show ${label} on left panel`;
-      leftPanel.input.setAttribute('aria-label', `Show ${label} on left panel`);
+      leftPanel.label.title = uiText('showValueOnLeftPanel', { label });
+      leftPanel.input.setAttribute('aria-label', uiText('showValueOnLeftPanel', { label }));
     }
-    remove.setAttrs({ 'aria-label': `Remove ${label}`, title: `Remove ${label}` });
+    remove.setAttrs({
+      'aria-label': uiText('removeValue', { displayed: label }),
+      title: uiText('removeValue', { displayed: label }),
+    });
   };
   return {
     row,

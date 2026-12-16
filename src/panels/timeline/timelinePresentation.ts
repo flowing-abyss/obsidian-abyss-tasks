@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import { projectCalendarDayOrdinal } from '../../projects/projectDateValue';
 import type {
   ProjectTimelineAxisCell,
@@ -6,13 +7,14 @@ import type {
 import type { ProjectTimelineWindow } from '../../projects/projectTimelineModel';
 import type { ProjectTimelineScale } from '../../projects/projectTimelineSettings';
 
-export const TIMELINE_SCALES = [
-  ['day', 'Day'],
-  ['week', 'Week'],
-  ['month', 'Month'],
-  ['quarter', 'Quarter'],
-  ['year', 'Year'],
-] as const;
+export const timelineScales = () =>
+  [
+    ['day', uiText('day')],
+    ['week', uiText('week')],
+    ['month', uiText('month')],
+    ['quarter', uiText('quarter')],
+    ['year', uiText('year')],
+  ] as const;
 
 interface TimelineRangeStateOffsets {
   readonly scrollLeft: number;
@@ -161,10 +163,10 @@ export function createTimelineNavigation(
   const navigation = host.createDiv({ cls: 'abyss-project-timeline-navigation' });
   const scales = navigation.createDiv({
     cls: 'abyss-scroll-hidden abyss-project-timeline-scale-control abyss-cal-view-switcher',
-    attr: { role: 'group', 'aria-label': 'Timeline scale' },
+    attr: { role: 'group', 'aria-label': uiText('timelineScale') },
   });
   return new Map(
-    TIMELINE_SCALES.map(([scale, label]) => {
+    timelineScales().map(([scale, label]) => {
       const button = scales.createEl('button', {
         cls: 'abyss-cal-view-btn',
         text: label,
@@ -194,7 +196,7 @@ export function patchTimelineToday(
     return;
   }
   const marker = existing ?? host.createDiv({ cls: 'abyss-project-timeline-today' });
-  const label = `Today, ${today}`;
+  const label = uiText('todayValue', { today });
   if (marker.getAttribute('aria-label') !== label) marker.setAttribute('aria-label', label);
   setPercent(marker, 'left', ((offset + 0.5) / window.dayCount) * 100);
 }

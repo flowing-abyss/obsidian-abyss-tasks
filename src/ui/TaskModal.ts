@@ -1,6 +1,7 @@
 import { Modal, Notice, Scope, type App } from 'obsidian';
 import { AppState } from '../app/AppState';
 import { createBrowserTaskScheduler } from '../browserTaskScheduler';
+import { uiText } from '../languages/messages';
 import { RightPanel, type RightPanelMutationLifecycle } from '../panels/RightPanel';
 import type { ShowInTaskList } from '../panels/right/inspectorTypes';
 import type { CalendarSettings } from '../settings/types';
@@ -90,7 +91,7 @@ class TaskModalHost extends Modal {
     this.scope = new Scope(app.scope);
     this.containerEl.addClass('abyss-modal-backdrop');
     this.modalEl.addClass('abyss-modal', 'abyss-scroll-root');
-    this.modalEl.setAttribute('aria-label', 'Task details');
+    this.modalEl.setAttribute('aria-label', uiText('taskDetails'));
     this.modalEl.setAttribute('role', 'dialog');
     this.modalEl.setAttribute('aria-modal', 'true');
   }
@@ -259,7 +260,7 @@ export class TaskModal {
       if (this.innerState_abyssPrivate !== openingState) return;
       const drafts = this.innerPanel_abyssPrivate?.captureDraftHandoff();
       if (drafts !== undefined && (isDirtyDraftBundle(drafts.live) || drafts.detached.length > 0)) {
-        new Notice('Finish editing before opening AI context.');
+        new Notice(uiText('finishEditingBeforeOpeningAiContext'));
         return;
       }
       this.close();

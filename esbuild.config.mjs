@@ -168,11 +168,19 @@ const embeddedAssets = {
       };
     });
     if (prod) {
-      build.onLoad({ filter: /[/\\]commandMessages\.ru\.json$/ }, ({ path: file }) => {
-        const { messages } = JSON.parse(readFileSync(file, 'utf8'));
-        const reader = packedReader('abyss-command-ru', JSON.stringify(messages), 'JSON.parse');
+      build.onLoad({ filter: /[/\\]i18n[/\\]en\.json$/ }, ({ path: file }) => {
+        const { ui, command, dates, recurrence } = JSON.parse(readFileSync(file, 'utf8'));
+        // Most command identifiers already contain the complete English text.
+        const overrides = Object.fromEntries(
+          Object.entries(command).filter(([key, value]) => key !== value),
+        );
+        const reader = packedReader(
+          'abyss-english',
+          JSON.stringify({ ui, command: overrides, dates, recurrence }),
+          'JSON.parse',
+        );
         return {
-          contents: `${reader} export default { get messages() { return read(); } };`,
+          contents: `${reader} export default read();`,
           resolveDir: process.cwd(),
           loader: 'js',
           watchFiles: [file],
@@ -182,10 +190,29 @@ const embeddedAssets = {
   },
 };
 
+// The plugin always supplies model instances from its configured providers. The SDK's
+// implicit provider for bare string model IDs otherwise registers a second, unused
+// network client and all of its tools. Retain the gateway error types used by the SDK.
+function explicitModelProviders(file) {
+  const { pkg } = installedPackage('@ai-sdk/gateway', file);
+  const source = readFileSync(file, 'utf8');
+  const registration = 'const gateway = createGateway();';
+  if (pkg.version !== '4.0.166' || !source.includes(registration))
+    throw new Error('Review the AI SDK default gateway registration after upgrading the SDK.');
+  const contents = source
+    .replace(registration, 'const gateway = undefined;')
+    .replace(
+      /^(const [\w$]+ = )((?:lazySchema|createProviderExecutedToolFactory)\()/gm,
+      '$1/* @__PURE__ */ $2',
+    );
+  return { contents, loader: 'js' };
+}
+
 const providerZodImports = {
   name: 'provider-zod-imports',
   setup(build) {
     build.onLoad({ filter: /[/\\]dist[/\\]index\.js$/ }, ({ path: file }) => {
+      if (file === gatewayEntry) return explicitModelProviders(file);
       if (!providerEntries.has(file)) return;
       const contents = readFileSync(file, 'utf8').replace(
         /^import \{ z(?: as (z\d+))? \} from "zod\/v4";$/gm,
@@ -269,7 +296,9 @@ function dependencyNotice(name, entry, licenseFile) {
   const modification =
     name === '@openrouter/ai-sdk-provider'
       ? '\nModified by Abyss Tasks: Zod 3 conversion uses the AI SDK peer. Legacy multiline regex flag expansion explicitly rejects unsupported lookbehind. See the pinned pnpm patch.'
-      : '';
+      : name === '@ai-sdk/gateway'
+        ? '\nModified by Abyss Tasks: implicit gateway registration removed, unused schema and tool factories marked pure.'
+        : '';
   return {
     attribution: `Package: ${name}@${pkg.version}\nLicense: ${pkg.license}${zodImportNotice}${modification}`,
     license: installedLicense(directory, licenseFile),

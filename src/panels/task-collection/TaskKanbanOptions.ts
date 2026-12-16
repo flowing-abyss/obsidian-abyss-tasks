@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import type { TaskStatusDef } from '../../settings/types';
 import { ACTIVE_STATUS_GROUPS } from '../../status/statusConstants';
 import type { TaskKanbanSettings } from '../../task-lists/taskKanbanSettings';
@@ -40,10 +41,10 @@ export function taskStatusOptionsRow(context: TaskCardOptionsContext): ViewOptio
     kind: 'multi',
     preserveOrder: true,
     icon: 'eye',
-    label: 'Show',
+    label: uiText('show'),
     displayValue: () => {
-      if (context.read().hiddenStatuses.length === 0) return 'All statuses';
-      return activeOnly() ? 'Active' : 'Custom';
+      if (context.read().hiddenStatuses.length === 0) return uiText('allStatuses');
+      return activeOnly() ? uiText('active') : uiText('custom');
     },
     selected: () =>
       context
@@ -70,14 +71,14 @@ export function taskStatusOptionsRow(context: TaskCardOptionsContext): ViewOptio
     },
     presets: [
       {
-        label: 'Active',
+        label: uiText('active'),
         active: activeOnly,
         onSelect: () => {
           context.update({ hiddenStatuses: inactive() });
         },
       },
       {
-        label: 'All',
+        label: uiText('all'),
         active: () => context.read().hiddenStatuses.length === 0,
         onSelect: () => {
           context.update({ hiddenStatuses: [] });
@@ -88,10 +89,10 @@ export function taskStatusOptionsRow(context: TaskCardOptionsContext): ViewOptio
 }
 export function taskDescriptionOptionsRow(context: TaskCardOptionsContext): ViewOptionsRow {
   const labels: Record<string, string> = {
-    '0': 'Hidden',
-    '1': '1 line',
-    '2': '2 lines',
-    full: 'Full',
+    '0': uiText('hidden'),
+    '1': uiText('oneLine'),
+    '2': uiText('twoLines'),
+    full: uiText('full'),
   };
   const values: Record<string, TaskKanbanSettings['descriptionLines']> = {
     '0': 0,
@@ -102,8 +103,8 @@ export function taskDescriptionOptionsRow(context: TaskCardOptionsContext): View
   return {
     kind: 'single',
     icon: 'text',
-    label: 'Description',
-    displayValue: () => labels[String(context.read().descriptionLines)] ?? '1 line',
+    label: uiText('description'),
+    displayValue: () => labels[String(context.read().descriptionLines)] ?? uiText('oneLine'),
     activeValue: () => String(context.read().descriptionLines),
     options: Object.entries(labels).map(([value, label]) => ({
       value,
@@ -123,12 +124,13 @@ export function taskKanbanOptionsRows(context: TaskKanbanOptionsContext): ViewOp
     {
       kind: 'single',
       icon: 'columns-3',
-      label: 'Empty columns',
-      displayValue: () => (context.read().emptyColumns === 'compact' ? 'Compact' : 'Expanded'),
+      label: uiText('emptyColumns'),
+      displayValue: () =>
+        context.read().emptyColumns === 'compact' ? uiText('compact') : uiText('expanded'),
       activeValue: () => context.read().emptyColumns,
       options: [
-        { value: 'compact', label: 'Compact', isDefault: true },
-        { value: 'expanded', label: 'Expanded' },
+        { value: 'compact', label: uiText('compact'), isDefault: true },
+        { value: 'expanded', label: uiText('expanded') },
       ],
       onSelect: (value) => {
         context.update({ emptyColumns: value === 'expanded' ? 'expanded' : 'compact' });
@@ -143,12 +145,12 @@ export function taskMetadataOptionsRow(context: TaskCardOptionsContext): ViewOpt
   return {
     kind: 'single',
     icon: 'list',
-    label: 'Task metadata',
-    displayValue: () => (context.read().showMetadata ? 'Show' : 'Hidden'),
+    label: uiText('taskMetadata'),
+    displayValue: () => (context.read().showMetadata ? uiText('show') : uiText('hidden')),
     activeValue: () => (context.read().showMetadata ? 'show' : 'hide'),
     options: [
-      { value: 'show', label: 'Show', isDefault: true },
-      { value: 'hide', label: 'Hidden' },
+      { value: 'show', label: uiText('show'), isDefault: true },
+      { value: 'hide', label: uiText('hidden') },
     ],
     onSelect: (value) => {
       context.update({ showMetadata: value === 'show' });

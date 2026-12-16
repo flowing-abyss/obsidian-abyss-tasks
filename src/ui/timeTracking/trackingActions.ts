@@ -7,7 +7,7 @@ import type {
   TimeEntryRef,
   TimeEntryRemovalRecovery,
 } from '../../tasks';
-import { SHORT_ENTRY_NOTICE } from '../taskCommandResult';
+import { shortEntryNotice } from '../taskCommandResult';
 
 /** The four writes every tracking surface shares, each already reported when it fails. */
 export interface TrackingActions {
@@ -52,7 +52,7 @@ export function createTrackingActions(
       return REPOSITORY_FAILURE;
     });
     if (result.type !== 'ok') report(result);
-    else if (discardedShortEntry(result)) new Notice(SHORT_ENTRY_NOTICE);
+    else if (discardedShortEntry(result)) new Notice(shortEntryNotice());
     return result;
   };
 

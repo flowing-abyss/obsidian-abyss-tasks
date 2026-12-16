@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { countWord, uiFragment, uiText } from '../../languages/messages';
 import {
   type ParsedShortcutAlternative,
   SHORTCUT_ACTION_IDS,
@@ -34,10 +35,13 @@ function describeShortcutIssues(
   issues: readonly ShortcutIssue[],
   active: readonly ParsedShortcutAlternative[],
 ): string {
-  let activeText = 'No alternatives remain active.';
+  let activeText = uiText('noAlternativesRemainActive');
   if (active.length > 0) {
-    const verb = active.length === 1 ? 'remains' : 'remain';
-    activeText = `${active.map((binding) => binding.fragment).join(' and ')} ${verb} active.`;
+    const verb = countWord('remains', active.length);
+    activeText = uiText('valueValueActive', {
+      value: active.map((binding) => binding.fragment).join(uiFragment('and')),
+      verb,
+    });
   }
   const labelFor = (actionId: ShortcutActionId): string =>
     SHORTCUT_ACTIONS.find((candidate) => candidate.id === actionId)?.label ?? actionId;
@@ -45,19 +49,27 @@ function describeShortcutIssues(
     let message: string;
     switch (issue.kind) {
       case 'empty':
-        message = `Alternative ${issue.fragmentIndex + 1} is empty and is disabled.`;
+        message = uiText('alternativeValueIsEmptyAndIsDisabled', {
+          value: issue.fragmentIndex + 1,
+        });
         break;
       case 'invalid':
-        message = `${issue.fragment} is invalid and is disabled.`;
+        message = uiText('valueIsInvalidAndIsDisabled', { fragment: issue.fragment });
         break;
       case 'duplicate':
-        message = `${issue.fragment} duplicates ${issue.duplicateOf} and is disabled.`;
+        message = uiText('valueDuplicatesValueAndIsDisabled', {
+          fragment: issue.fragment,
+          duplicateOf: issue.duplicateOf,
+        });
         break;
       case 'conflict':
-        message = `${issue.fragment} conflicts with ${issue.conflictingActions
-          .filter((actionId) => actionId !== action)
-          .map(labelFor)
-          .join(' and ')} and is disabled.`;
+        message = uiText('valueConflictsWithValueAndIsDisabled', {
+          fragment: issue.fragment,
+          value2: issue.conflictingActions
+            .filter((actionId) => actionId !== action)
+            .map(labelFor)
+            .join(uiFragment('and')),
+        });
         break;
     }
     return { issue, message };
@@ -94,7 +106,7 @@ export class ShortcutSettings {
     const issueEls = new Map<ShortcutActionId, HTMLElement>();
     containerEl.createDiv({
       cls: 'abyss-shortcut-help',
-      text: 'Use A–Z or 0–9 with optional Alt, Ctrl, Meta, Shift, or Mod. Separate alternatives with |, for example Q | shift 7.',
+      text: uiText('useAZOr09With', { modifier: 'Mod', example: 'Q | shift 7' }),
     });
     const validationStatus = containerEl.createDiv({
       cls: 'abyss-shortcut-validation-status abyss-sr-only',
@@ -108,7 +120,7 @@ export class ShortcutSettings {
     this.#shortcutSaveRetryEl = saveFeedback.createEl('button', {
       cls: 'abyss-shortcut-save-retry',
       attr: { type: 'button' },
-      text: 'Retry',
+      text: uiText('retry'),
     });
     this.#shortcutSaveRetryEl.addEventListener('click', () => {
       this.#queueShortcutSave();
@@ -254,7 +266,7 @@ export class ShortcutSettings {
   #updateShortcutSavePresentation(): void {
     if (this.#shortcutSaveStatusEl != null) {
       this.#shortcutSaveStatusEl.setText(
-        this.#shortcutSaveFailed ? 'Shortcut changes were not saved.' : '',
+        this.#shortcutSaveFailed ? uiText('shortcutChangesWereNotSaved') : '',
       );
     }
     if (this.#shortcutSaveRetryEl != null)

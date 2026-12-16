@@ -51,6 +51,10 @@ export class ViewModeSwitcher<T extends string> {
       this.#buttons.set(choice.value, button);
     }
   }
+  relabelIcons(label: string, names: Readonly<Record<T, string>>): void {
+    this.element.setAttribute('aria-label', label);
+    for (const [key, button] of this.#buttons) button.setAttribute('aria-label', names[key]);
+  }
   update(value: T): void {
     for (const [mode, button] of this.#buttons) {
       button.toggleClass('is-active', mode === value);

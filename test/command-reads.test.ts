@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import type { ApiEventV1, ApiResultV1 } from '../api';
-import { configureCommandLocale } from '../src/ai/commandMessages';
 import { commandRead } from '../src/ai/commandReads';
 import { CommandFailure } from '../src/ai/commandTypes';
+import { configureCommandLocale } from './support/configureCommandLocale';
 import { publicApiHarness } from './support/publicApiHarness';
 const incomplete: ApiResultV1<number> = {
   ok: false,

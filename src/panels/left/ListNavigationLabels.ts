@@ -1,5 +1,6 @@
 import type { ListSelection } from '../../app/AppState';
 import { isListViewCustomized, resolveListViewStateKey } from '../../app/listViewState';
+import { uiText } from '../../languages/messages';
 import type { CalendarSettings } from '../../settings/types';
 
 /** A label can outlive a collection view change or be replaced by a section refresh. */
@@ -37,7 +38,7 @@ export class ListNavigationLabels {
     } else if (!hasDot) {
       const indicator = createSpan({
         cls: 'abyss-left-custom-dot',
-        attr: { role: 'img', 'aria-label': 'Custom view applied' },
+        attr: { role: 'img', 'aria-label': uiText('customViewApplied') },
       });
       label.after(indicator);
     }

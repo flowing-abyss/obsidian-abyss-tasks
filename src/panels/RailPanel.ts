@@ -1,5 +1,6 @@
 import { setIcon } from 'obsidian';
 import type { AppState, ViewMode } from '../app/AppState';
+import { uiText } from '../languages/messages';
 import type { PanelNavigationActions } from '../views/panelNavigation';
 
 interface RailItem {
@@ -9,12 +10,48 @@ interface RailItem {
 }
 
 const ITEMS: RailItem[] = [
-  { mode: 'tasks', icon: 'list-checks', label: 'Tasks' },
-  { mode: 'calendar', icon: 'calendar-days', label: 'Calendar' },
-  { mode: 'projects', icon: 'folder-kanban', label: 'Projects' },
-  { mode: 'rules', icon: 'workflow', label: 'Rules' },
-  { mode: 'statistics', icon: 'chart-no-axes-combined', label: 'Analysis' },
-  { mode: 'search', icon: 'search', label: 'Search' },
+  {
+    mode: 'tasks',
+    icon: 'list-checks',
+    get label() {
+      return uiText('tasks');
+    },
+  },
+  {
+    mode: 'calendar',
+    icon: 'calendar-days',
+    get label() {
+      return uiText('calendar');
+    },
+  },
+  {
+    mode: 'projects',
+    icon: 'folder-kanban',
+    get label() {
+      return uiText('projects');
+    },
+  },
+  {
+    mode: 'rules',
+    icon: 'workflow',
+    get label() {
+      return uiText('rules');
+    },
+  },
+  {
+    mode: 'statistics',
+    icon: 'chart-no-axes-combined',
+    get label() {
+      return uiText('analysis');
+    },
+  },
+  {
+    mode: 'search',
+    icon: 'search',
+    get label() {
+      return uiText('search');
+    },
+  },
 ];
 
 export class RailPanel {
@@ -63,6 +100,10 @@ export class RailPanel {
     this.el.empty();
   }
 
+  refreshLanguage(): void {
+    this.render();
+  }
+
   private render(): void {
     this.disposeSettingsLifecycle();
     this.el.empty();
@@ -87,7 +128,7 @@ export class RailPanel {
     if (this.trackingHostEl !== undefined) bottomGroup.appendChild(this.trackingHostEl);
     const settingsBtn = bottomGroup.createEl('button', {
       cls: 'abyss-rail-btn',
-      attr: { 'aria-label': 'Settings' },
+      attr: { 'aria-label': uiText('settings') },
     });
     setIcon(settingsBtn, 'settings');
     settingsBtn.addEventListener('click', () => {

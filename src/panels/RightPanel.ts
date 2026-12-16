@@ -1,6 +1,8 @@
 import type { App } from 'obsidian';
 import { Component, Notice, setIcon } from 'obsidian';
 import type { AppState, InspectorHistoryFrame } from '../app/AppState';
+import { displayLocale, uiText } from '../languages/messages';
+import { moment } from '../obsidianMoment';
 import type { TaskSearchApi } from '../tasks';
 import {
   creationPresentation,
@@ -482,7 +484,7 @@ export class RightPanel {
         phase: 'activation',
         category: error instanceof Error ? error.name : typeof error,
       });
-      new Notice('Could not show task in task list');
+      new Notice(uiText('couldNotShowTaskInTaskList'));
     });
   }
 
@@ -1499,7 +1501,9 @@ export class RightPanel {
       id = ++this.nextDetachedDraftId_abyssPrivate;
       this.detachedDrafts_abyssPrivate.push({ id, key, draft, origin });
     }
-    this.detachedAnnouncement_abyssPrivate = `Draft preserved for ${this.detachedDraftLabel_abyssPrivate(draft, origin)}.`;
+    this.detachedAnnouncement_abyssPrivate = uiText('draftPreservedForValue', {
+      value: this.detachedDraftLabel_abyssPrivate(draft, origin),
+    });
     this.renderDetachedDraftTray_abyssPrivate();
     if (draft.hadFocus) {
       if (this.detachedFocusTimer_abyssPrivate !== undefined)
@@ -1528,7 +1532,7 @@ export class RightPanel {
     this.el_abyssPrivate.querySelector('.abyss-detached-drafts')?.remove();
     if (this.detachedDrafts_abyssPrivate.length === 0) return;
     const tray = this.el_abyssPrivate.createDiv({ cls: 'abyss-detached-drafts' });
-    tray.createDiv({ cls: 'abyss-detached-drafts-title', text: 'Unsaved drafts' });
+    tray.createDiv({ cls: 'abyss-detached-drafts-title', text: uiText('unsavedDrafts') });
     tray.createDiv({
       cls: 'abyss-detached-drafts-status',
       text: this.detachedAnnouncement_abyssPrivate,
@@ -1540,7 +1544,7 @@ export class RightPanel {
         cls: 'abyss-detached-draft',
         attr: {
           role: 'group',
-          'aria-label': `Unsaved draft for ${label}`,
+          'aria-label': uiText('unsavedDraftForValue', { label }),
           'data-abyss-detached-draft': String(entry.id),
         },
       });
@@ -1552,8 +1556,8 @@ export class RightPanel {
       const status = detached.createDiv({ attr: { 'aria-live': 'polite' } });
       const copy = detached.createEl('button', {
         cls: 'abyss-detached-draft-copy',
-        text: 'Copy',
-        attr: { 'aria-label': `Copy unsaved draft for ${label}` },
+        text: uiText('copy'),
+        attr: { 'aria-label': uiText('copyUnsavedDraftForValue', { label }) },
       });
       copy.addEventListener('click', () => {
         if (this.detachedFocusTimer_abyssPrivate !== undefined) {
@@ -1566,9 +1570,9 @@ export class RightPanel {
               const clipboard = this.el_abyssPrivate.ownerDocument.defaultView?.navigator.clipboard;
               if (clipboard == null) throw new Error('clipboard-unavailable');
               await clipboard.writeText(draftPlainText(entry.draft));
-              status.textContent = 'Copied.';
+              status.textContent = uiText('copied');
             } catch {
-              status.textContent = 'Could not copy. The draft is still available.';
+              status.textContent = uiText('couldNotCopyTheDraftIsStill');
             }
             copy.focus();
           })(),
@@ -1576,8 +1580,8 @@ export class RightPanel {
       });
       const discard = detached.createEl('button', {
         cls: 'abyss-detached-draft-discard',
-        text: 'Discard',
-        attr: { 'aria-label': `Discard unsaved draft for ${label}` },
+        text: uiText('discard'),
+        attr: { 'aria-label': uiText('discardUnsavedDraftForValue', { label }) },
       });
       discard.addEventListener('click', () => {
         this.detachedDrafts_abyssPrivate = this.detachedDrafts_abyssPrivate.filter(
@@ -1799,10 +1803,10 @@ export class RightPanel {
     const empty = this.el_abyssPrivate.createDiv({ cls: 'abyss-right-empty' });
     const icon = empty.createDiv({ cls: 'abyss-right-empty-icon' });
     setIcon(icon, 'mouse-pointer-click');
-    empty.createEl('p', { cls: 'abyss-right-empty-title', text: 'No task selected' });
+    empty.createEl('p', { cls: 'abyss-right-empty-title', text: uiText('noTaskSelected') });
     empty.createEl('p', {
       cls: 'abyss-right-empty-hint',
-      text: 'Click a task to view and edit details',
+      text: uiText('clickATaskToViewAndEdit'),
     });
   }
 
@@ -1833,11 +1837,11 @@ export class RightPanel {
         cls: 'abyss-right-action-btn abyss-inspector-back',
         attr: {
           type: 'button',
-          'aria-label': 'Back to previous task',
+          'aria-label': uiText('backToPreviousTask'),
         },
       });
       setIcon(back, 'arrow-left');
-      back.createSpan({ text: 'Back' });
+      back.createSpan({ text: uiText('back') });
       back.addEventListener('click', (event) => {
         event.stopPropagation();
         this.restoreDependencyFrame_abyssPrivate();
@@ -1905,12 +1909,20 @@ export class RightPanel {
     if (previous === undefined) return;
     const selected = this.liveHistorySelection_abyssPrivate(previous);
     if (selected === undefined) {
-      new Notice(
-        'Could not return to the previous task: it is unavailable or no longer uniquely identifiable. History was kept.',
-      );
+      new Notice(uiText('couldNotReturnToThePreviousTask'));
       return;
     }
     this.state_abyssPrivate.backInspectorDependency(selected);
+  }
+
+  refreshLanguage(): void {
+    if (
+      !this.mounted_abyssPrivate ||
+      this.creation_abyssPrivate !== undefined ||
+      this.captureDraftState() !== undefined
+    )
+      return;
+    this.render_abyssPrivate();
   }
 
   /** Points every history frame the index can prove at its task's current reference. */
@@ -1977,7 +1989,7 @@ export class RightPanel {
     const menuBtn = headerActions.createEl('button', {
       cls: 'clickable-icon abyss-right-action-btn',
       attr: {
-        'aria-label': 'More actions',
+        'aria-label': uiText('moreActions'),
         'aria-haspopup': 'menu',
         'aria-expanded': 'false',
       },
@@ -2142,9 +2154,9 @@ export class RightPanel {
     for (const tag of task.tags) this.planningSurfaces_abyssPrivate.renderTagChip(chips, task, tag);
     const addTagBtn = chips.createEl('button', {
       cls: 'abyss-chip abyss-chip-add',
-      text: '+ tag',
+      text: uiText('tag'),
       attr: {
-        'aria-label': 'Add tag',
+        'aria-label': uiText('addTag'),
         'aria-haspopup': 'listbox',
         'aria-expanded': 'false',
       },
@@ -2179,7 +2191,7 @@ export class RightPanel {
   ): Promise<DependencyPickerCommitResult> {
     const current = this.dependencyTask_abyssPrivate();
     if (current === undefined || this.tasks_abyssPrivate === undefined)
-      return { type: 'validation-error', message: 'The current task is no longer available.' };
+      return { type: 'validation-error', message: uiText('theCurrentTaskIsNoLongerAvailable') };
     const command: CreateDependencySubtaskCommand = {
       type: 'create-dependency-subtask',
       current: taskNodeRef(current),
@@ -2206,7 +2218,7 @@ export class RightPanel {
     if (result.type === 'invalid')
       return {
         type: 'validation-error',
-        message: 'The new task is invalid. Check its text and omit dependency IDs.',
+        message: uiText('theNewTaskIsInvalidCheckIts'),
       };
     presentTaskCommandResult(result);
     return { type: result.type === 'ok' ? 'committed' : 'failed' };
@@ -2813,10 +2825,10 @@ export class RightPanel {
   }
 
   private formatDate_abyssPrivate(d: string): string {
-    const today = window.moment().format('YYYY-MM-DD');
-    const tomorrow = window.moment().add(1, 'day').format('YYYY-MM-DD');
-    if (d === today) return 'Today';
-    if (d === tomorrow) return 'Tomorrow';
-    return window.moment(d, 'YYYY-MM-DD').format('D MMM');
+    const today = moment().format('YYYY-MM-DD');
+    const tomorrow = moment().add(1, 'day').format('YYYY-MM-DD');
+    if (d === today) return uiText('today');
+    if (d === tomorrow) return uiText('tomorrow');
+    return moment(d, 'YYYY-MM-DD').locale(displayLocale(moment.locale())).format('D MMM');
   }
 }

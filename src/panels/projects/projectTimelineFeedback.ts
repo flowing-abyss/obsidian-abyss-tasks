@@ -1,9 +1,10 @@
 import { Notice } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import { isProjectEditValidationError } from '../../projects/projectEditError';
 import type { ProjectEditResult } from '../../projects/projectEdits';
 
 export function reportProjectTimelineRangeFailure(failure: unknown): void {
-  const label = 'Could not update project Timeline dates';
+  const label = uiText('couldNotUpdateProjectTimelineDates');
   if (
     typeof failure === 'object' &&
     failure !== null &&
@@ -14,7 +15,11 @@ export function reportProjectTimelineRangeFailure(failure: unknown): void {
     if (result.failed.length === 0) return;
     const first = result.failed[0];
     const detail = first === undefined ? '' : `: ${first.message}`;
-    const message = `${result.applied.length} updated; ${result.failed.length} failed${detail}`;
+    const message = uiText('valueUpdatedValueFailedValue', {
+      value: result.applied.length,
+      value2: result.failed.length,
+      firstFailure: detail,
+    });
     console.error(`[abyss-tasks] ${label}`, { result });
     new Notice(`${label}: ${message}`);
     return;

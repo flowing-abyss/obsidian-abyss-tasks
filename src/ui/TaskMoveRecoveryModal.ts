@@ -1,4 +1,5 @@
 import { Modal, Notice, type App } from 'obsidian';
+import { uiText } from '../languages/messages';
 import type { MoveRecovery, TaskApplicationApi, TaskRef, TaskSnapshot } from '../tasks';
 import { runAsyncAction } from './runAsyncAction';
 
@@ -22,18 +23,21 @@ export class TaskMoveRecoveryModal extends Modal {
 
   private renderChoices_abyssPrivate(): void {
     this.contentEl.empty();
-    this.contentEl.createEl('h3', { text: 'Task move needs attention' });
+    this.contentEl.createEl('h3', { text: uiText('taskMoveNeedsAttention') });
     this.contentEl.createEl('p', {
-      text: `The task was copied to ${this.recovery_abyssPrivate.targetPath}, but the original remains in ${this.recovery_abyssPrivate.source.filePath}.`,
+      text: uiText('theTaskWasCopiedToValueBut', {
+        targetPath: this.recovery_abyssPrivate.targetPath,
+        filePath: this.recovery_abyssPrivate.source.filePath,
+      }),
     });
     const actions = this.contentEl.createDiv({ cls: 'abyss-task-move-recovery-actions' });
-    const keep = actions.createEl('button', { text: 'Keep both' });
+    const keep = actions.createEl('button', { text: uiText('keepBoth') });
     keep.addEventListener('click', () => {
       this.close();
     });
-    const remove = actions.createEl('button', { text: 'Remove original' });
+    const remove = actions.createEl('button', { text: uiText('removeOriginal') });
     remove.addEventListener('click', () => {
-      runAsyncAction(this.resolveOriginal_abyssPrivate(), 'Could not resolve original task');
+      runAsyncAction(this.resolveOriginal_abyssPrivate(), uiText('couldNotResolveOriginalTask'));
     });
   }
 
@@ -48,51 +52,45 @@ export class TaskMoveRecoveryModal extends Modal {
         break;
       case 'uncertain':
       case 'visual':
-        this.renderStopped_abyssPrivate(
-          'The original task could not be identified safely. Nothing was removed.',
-        );
+        this.renderStopped_abyssPrivate(uiText('theOriginalTaskCouldNotBeIdentified'));
         break;
       case 'not-found':
-        this.renderStopped_abyssPrivate(
-          'The original task could not be found. Nothing was removed.',
-        );
+        this.renderStopped_abyssPrivate(uiText('theOriginalTaskCouldNotBeFound'));
         break;
       case 'ambiguous':
-        this.renderStopped_abyssPrivate(
-          'Multiple possible originals were found. Nothing was removed.',
-        );
+        this.renderStopped_abyssPrivate(uiText('multiplePossibleOriginalsWereFoundNothingWas'));
         break;
     }
   }
 
   private renderConflict_abyssPrivate(current: TaskSnapshot): void {
     this.contentEl.empty();
-    this.contentEl.createEl('h3', { text: 'Original task changed' });
+    this.contentEl.createEl('h3', { text: uiText('originalTaskChanged') });
     this.contentEl.createEl('p', {
-      text: 'The original changed since the move. Review the current Markdown before removing this newer revision.',
+      text: uiText('theOriginalChangedSinceTheMoveReview'),
     });
     this.contentEl.createEl('pre', {
       text: current.source.originalBlock,
     });
     const actions = this.contentEl.createDiv({ cls: 'abyss-task-move-recovery-actions' });
-    const keep = actions.createEl('button', { text: 'Keep both' });
+    const keep = actions.createEl('button', { text: uiText('keepBoth') });
     keep.addEventListener('click', () => {
       this.close();
     });
-    const remove = actions.createEl('button', { text: 'Remove changed original' });
+    const remove = actions.createEl('button', { text: uiText('removeChangedOriginal') });
     remove.addEventListener('click', () => {
       runAsyncAction(
         this.removeOriginal_abyssPrivate(current.ref),
-        'Could not remove original task',
+        uiText('couldNotRemoveOriginalTask'),
       );
     });
   }
 
   private renderStopped_abyssPrivate(message: string): void {
     this.contentEl.empty();
-    this.contentEl.createEl('h3', { text: 'Original was not removed' });
+    this.contentEl.createEl('h3', { text: uiText('originalWasNotRemoved') });
     this.contentEl.createEl('p', { text: message });
-    const close = this.contentEl.createEl('button', { text: 'Close' });
+    const close = this.contentEl.createEl('button', { text: uiText('close') });
     close.addEventListener('click', () => {
       this.close();
     });
@@ -100,11 +98,15 @@ export class TaskMoveRecoveryModal extends Modal {
 
   private renderRemovalUnknown_abyssPrivate(path: string): void {
     this.contentEl.empty();
-    this.contentEl.createEl('h3', { text: 'Original removal state is unknown' });
+    this.contentEl.createEl('h3', { text: uiText('originalRemovalStateIsUnknown') });
     this.contentEl.createEl('p', {
-      text: `Could not confirm whether the original in ${path} was removed. Rescan and inspect ${path} and ${this.recovery_abyssPrivate.targetPath} before taking any action. Do not repeat removal until the vault state is confirmed.`,
+      text: uiText('couldNotConfirmWhetherTheOriginalIn', {
+        path,
+        path2: path,
+        targetPath: this.recovery_abyssPrivate.targetPath,
+      }),
     });
-    const close = this.contentEl.createEl('button', { text: 'Close' });
+    const close = this.contentEl.createEl('button', { text: uiText('close') });
     close.addEventListener('click', () => {
       this.close();
     });
@@ -113,7 +115,7 @@ export class TaskMoveRecoveryModal extends Modal {
   private async removeOriginal_abyssPrivate(ref: TaskRef): Promise<void> {
     const result = await this.tasks_abyssPrivate.execute({ type: 'delete', ref });
     if (result.type === 'ok') {
-      new Notice('Original task removed.');
+      new Notice(uiText('originalTaskRemoved'));
       this.close();
       return;
     }
@@ -122,13 +124,11 @@ export class TaskMoveRecoveryModal extends Modal {
       return;
     }
     if (result.type === 'not-found') {
-      this.renderStopped_abyssPrivate('The original task could not be found. Nothing was removed.');
+      this.renderStopped_abyssPrivate(uiText('theOriginalTaskCouldNotBeFound'));
       return;
     }
     if (result.type === 'ambiguous') {
-      this.renderStopped_abyssPrivate(
-        'Multiple possible originals were found. Nothing was removed.',
-      );
+      this.renderStopped_abyssPrivate(uiText('multiplePossibleOriginalsWereFoundNothingWas'));
       return;
     }
     if (result.type === 'io-error' && result.contentState === 'unknown') {
@@ -137,8 +137,6 @@ export class TaskMoveRecoveryModal extends Modal {
       );
       return;
     }
-    this.renderStopped_abyssPrivate(
-      'The original could not be removed safely. Both copies were kept.',
-    );
+    this.renderStopped_abyssPrivate(uiText('theOriginalCouldNotBeRemovedSafely'));
   }
 }

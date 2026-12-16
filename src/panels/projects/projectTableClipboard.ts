@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import { rebaseMarkdownLinks } from '../../markdown/sourceReferences';
 import type { ProjectFieldCatalogItem } from '../../projects/projectFields';
 
@@ -288,8 +289,8 @@ function validateSourceRectangle(
 }
 
 function fieldLabel(type: ProjectFieldCatalogItem['type']): string {
-  if (type === null) return 'This field';
-  if (type === 'tracked') return 'Time';
+  if (type === null) return uiText('thisField');
+  if (type === 'tracked') return uiText('time');
   return type.charAt(0).toLocaleUpperCase() + type.slice(1);
 }
 

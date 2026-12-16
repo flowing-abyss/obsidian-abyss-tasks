@@ -39,7 +39,7 @@ interface AllowedWriter {
 }
 
 const ALLOWED_WRITER_CALLS: Record<string, AllowedWriter> = {
-  'src/i18n/ObsidianLocaleStorage.ts#ObsidianLocaleStorage.replace#process#1': {
+  'src/languages/ObsidianLocaleStorage.ts#ObsidianLocaleStorage.replace#process#1': {
     mutation: 'locale cache persistence',
     reason:
       'Compare the previous locale cache before replacing a validated pack or attempt marker.',

@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiText } from '../languages/messages';
 import type {
   DependencyDirection,
   TaskDependencyRelation,
@@ -91,12 +92,12 @@ export function dependencyCountPresentation(
 ): DependencyCountPresentation {
   const blockedBy = projection.activeBlockedByCount;
   const blocks = projection.activeBlocksCount;
-  const summary = `Dependencies: blocked by ${blockedBy}; blocks ${blocks}`;
+  const summary = uiText('dependenciesBlockedByValueBlocksValue', { blockedBy, blocks });
   return { blockedBy, blocks, ariaLabel: summary, title: summary };
 }
 
 export function dependencyDirectionLabel(direction: DependencyDirection): string {
-  return direction === 'blocked-by' ? 'Blocked by' : 'Blocks';
+  return direction === 'blocked-by' ? uiText('blockedBy') : uiText('blocks');
 }
 
 export function dependencyRelationPresentation(relation: TaskDependencyRelation): {
@@ -109,7 +110,7 @@ export function dependencyRelationPresentation(relation: TaskDependencyRelation)
   if (relation.type === 'resolved') {
     return {
       title: relation.task.node.title,
-      removeLabel: `Remove dependency: ${relation.task.node.title}`,
+      removeLabel: uiText('removeDependencyValue', { title: relation.task.node.title }),
       done: relation.task.node.status === 'done',
       unavailable: false,
       state: relation.state,
@@ -117,16 +118,16 @@ export function dependencyRelationPresentation(relation: TaskDependencyRelation)
   }
   if (relation.type === 'ambiguous') {
     return {
-      title: 'Multiple tasks use this ID',
-      removeLabel: 'Remove ambiguous dependency',
+      title: uiText('multipleTasksUseThisId'),
+      removeLabel: uiText('removeAmbiguousDependency'),
       done: false,
       unavailable: true,
       state: relation.state,
     };
   }
   return {
-    title: 'Task unavailable',
-    removeLabel: 'Remove unavailable dependency',
+    title: uiText('taskUnavailable'),
+    removeLabel: uiText('removeUnavailableDependency'),
     done: false,
     unavailable: true,
     state: 'satisfied',

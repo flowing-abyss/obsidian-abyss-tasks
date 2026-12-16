@@ -1,4 +1,5 @@
 import { Menu, setIcon } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import {
   findProjectFieldById,
   isGroupableProjectField,
@@ -61,7 +62,7 @@ function fieldLabel(
   settings: ProjectTableSettings,
   id: string,
 ): string {
-  if (id === 'none') return 'None';
+  if (id === 'none') return uiText('none');
   return (
     settings.columns.find((column) => sameProjectPropertyName(column.id, id))?.label ??
     findProjectFieldById(fields, id)?.label ??
@@ -101,11 +102,11 @@ function isCustomized(settings: ProjectTableSettings): boolean {
 }
 
 function tableProgressLabel(display: ProjectTableProgressDisplay): string {
-  return display === 'bar' ? 'Bars' : 'Bars and numbers';
+  return display === 'bar' ? uiText('bars') : uiText('barsAndNumbers');
 }
 
 function tableDateDisplayLabel(display: ProjectDateDisplay | undefined): string {
-  return display === undefined ? 'Custom' : projectDateDisplayLabel(display);
+  return display === undefined ? uiText('custom') : projectDateDisplayLabel(display);
 }
 
 function searchOwnerIsVisible(owner: HTMLElement): boolean {
@@ -132,18 +133,21 @@ export class ProjectsTableToolbar {
     const toolbar = options_abyssPrivate.host.createDiv({
       cls: 'abyss-projects-toolbar abyss-center-header',
     });
-    toolbar.createEl('h2', { cls: 'abyss-projects-title abyss-center-title', text: 'Projects' });
+    toolbar.createEl('h2', {
+      cls: 'abyss-projects-title abyss-center-title',
+      text: uiText('projects'),
+    });
     toolbar.createSpan({ cls: 'abyss-projects-toolbar-spacer' });
     this.badges_abyssPrivate = toolbar.createDiv({
       cls: 'abyss-scroll-hidden abyss-project-status-filters',
-      attr: { role: 'group', 'aria-label': 'Project status filters' },
+      attr: { role: 'group', 'aria-label': uiText('projectStatusFilters') },
     });
     const controls = toolbar.createDiv({
       cls: 'abyss-center-controls abyss-project-table-controls',
     });
     this.viewButton_abyssPrivate = controls.createEl('button', {
       cls: 'abyss-view-state-btn',
-      attr: { type: 'button', 'aria-label': 'Sort & group options' },
+      attr: { type: 'button', 'aria-label': uiText('sortGroupOptions') },
     });
     setIcon(this.viewButton_abyssPrivate, 'arrow-up-down');
     this.viewButton_abyssPrivate.addEventListener('click', () => {
@@ -151,11 +155,11 @@ export class ProjectsTableToolbar {
     });
     this.modeSwitcher_abyssPrivate = new ViewModeSwitcher(
       controls,
-      'Project view',
+      uiText('projectView'),
       [
-        { value: 'table', label: 'Table view', icon: 'table-2' },
-        { value: 'kanban', label: 'Kanban view', icon: 'columns-3' },
-        { value: 'timeline', label: 'Timeline view', icon: 'gantt-chart' },
+        { value: 'table', label: uiText('tableView'), icon: 'table-2' },
+        { value: 'kanban', label: uiText('kanbanView'), icon: 'columns-3' },
+        { value: 'timeline', label: uiText('timelineView'), icon: 'gantt-chart' },
       ],
       {
         onSelect: (mode) => {
@@ -167,7 +171,7 @@ export class ProjectsTableToolbar {
     this.viewButton_abyssPrivate.before(this.modeSwitcher_abyssPrivate.element);
     this.searchInput = controls.createEl('input', {
       cls: 'abyss-center-search',
-      attr: { type: 'text', placeholder: 'Filter…', 'aria-label': 'Filter projects' },
+      attr: { type: 'text', placeholder: uiText('filter'), 'aria-label': uiText('filterProjects') },
     });
     this.searchInput.addEventListener('input', () => {
       options_abyssPrivate.onSearch(this.searchInput.value);
@@ -349,18 +353,18 @@ export class ProjectsTableToolbar {
     const sortArrow = (): string => (effective().sortBy.dir === 'asc' ? '↑' : '↓');
     const sortDisplay = (): string =>
       effective().sortBy.field === 'none'
-        ? 'None'
+        ? uiText('none')
         : `${fieldLabel(currentFields(), current(), effective().sortBy.field)} ${sortArrow()}`;
     const defaultSortField = buildDefaultProjectTableSettings().sortBy.field;
     return [
       {
         kind: 'single',
         icon: 'layout-list',
-        label: 'Group by',
+        label: uiText('groupBy'),
         displayValue: () => fieldLabel(currentFields(), current(), effective().groupBy),
         activeValue: () => optionFieldId(effective().groupBy),
         options: [
-          { value: 'none', label: 'None' },
+          { value: 'none', label: uiText('none') },
           ...groupable.map((field) => ({
             value: field.id,
             label: () => fieldLabel(currentFields(), current(), field.id),
@@ -372,11 +376,11 @@ export class ProjectsTableToolbar {
       {
         kind: 'single',
         icon: 'arrow-up-down',
-        label: 'Sort by',
+        label: uiText('sortBy'),
         displayValue: sortDisplay,
         activeValue: () => optionFieldId(effective().sortBy.field),
         options: [
-          { value: 'none', label: 'None' },
+          { value: 'none', label: uiText('none') },
           ...selectable.map((field) => ({
             value: field.id,
             label: () =>
@@ -389,8 +393,8 @@ export class ProjectsTableToolbar {
       {
         kind: 'group',
         icon: 'table-2',
-        label: 'Table',
-        displayValue: '4 options',
+        label: uiText('table'),
+        displayValue: uiText('fourOptions'),
         rows: [
           this.tableColumnsRow_abyssPrivate(fields),
           this.tableDescriptionRow_abyssPrivate(),
@@ -439,8 +443,8 @@ export class ProjectsTableToolbar {
     return {
       kind: 'multi',
       icon: 'columns-3',
-      label: 'Columns',
-      displayValue: () => `${selected().length} shown`,
+      label: uiText('columns'),
+      displayValue: () => uiText('valueShown', { value: selected().length }),
       selected,
       options,
       onToggle: (columnId) =>
@@ -470,14 +474,14 @@ export class ProjectsTableToolbar {
     return {
       kind: 'single',
       icon: 'text',
-      label: 'Description',
+      label: uiText('description'),
       displayValue: () =>
-        this.options_abyssPrivate.tableSettings().showDescription ? 'Show' : 'Hide',
+        this.options_abyssPrivate.tableSettings().showDescription ? uiText('show') : uiText('hide'),
       activeValue: () =>
         this.options_abyssPrivate.tableSettings().showDescription ? 'show' : 'hide',
       options: [
-        { value: 'hide', label: 'Hide' },
-        { value: 'show', label: 'Show', isDefault: true },
+        { value: 'hide', label: uiText('hide') },
+        { value: 'show', label: uiText('show'), isDefault: true },
       ],
       onSelect: (value) =>
         this.applyViewMutation_abyssPrivate(() => {
@@ -492,12 +496,12 @@ export class ProjectsTableToolbar {
     return {
       kind: 'single',
       icon: 'percent',
-      label: 'Progress',
+      label: uiText('progress'),
       displayValue: () => tableProgressLabel(active()),
       activeValue: active,
       options: [
-        { value: 'bar', label: 'Bars' },
-        { value: 'full', label: 'Bars and numbers', isDefault: true },
+        { value: 'bar', label: uiText('bars') },
+        { value: 'full', label: uiText('barsAndNumbers'), isDefault: true },
       ],
       onSelect: (value) =>
         this.applyViewMutation_abyssPrivate(() => {
@@ -512,14 +516,14 @@ export class ProjectsTableToolbar {
     return {
       kind: 'single',
       icon: 'calendar',
-      label: 'Date display',
+      label: uiText('dateDisplay'),
       displayValue: () => tableDateDisplayLabel(active()),
       activeValue: () => active() ?? 'custom',
       options: [
-        { value: 'custom', label: 'Custom', isDefault: true },
-        { value: 'pretty', label: 'Pretty' },
-        { value: 'raw', label: 'Raw' },
-        { value: 'relative', label: 'Relative' },
+        { value: 'custom', label: uiText('custom'), isDefault: true },
+        { value: 'pretty', label: uiText('pretty') },
+        { value: 'raw', label: uiText('raw') },
+        { value: 'relative', label: uiText('relative') },
       ],
       onSelect: (value) =>
         this.applyViewMutation_abyssPrivate(() => {
@@ -547,7 +551,7 @@ export class ProjectsTableToolbar {
       );
     return {
       label: () => projectDateDisplayLabel(active()),
-      ariaLabel: `Date display for ${label}`,
+      ariaLabel: uiText('dateDisplayForValue', { label }),
       onSelect: (event, run, ownChild) => {
         const trigger = event.currentTarget;
         const menu = new Menu();

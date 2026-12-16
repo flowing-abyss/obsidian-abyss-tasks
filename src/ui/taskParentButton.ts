@@ -1,4 +1,5 @@
 import { Component, setIcon, setTooltip } from 'obsidian';
+import { uiText } from '../languages/messages';
 import type { ShowInTaskList } from '../panels/right/inspectorTypes';
 import { taskNodeRef, type TaskSelectionNode } from './taskSelection';
 
@@ -18,7 +19,7 @@ export function renderTaskParentButton(
     controller.abort();
   });
   const current = (): boolean => !controller.signal.aborted && actions.isCurrent();
-  const label = `Show parent: ${parent.title}`;
+  const label = uiText('showParentValue', { title: parent.title });
   const button = container.createEl('button', {
     cls: 'abyss-task-parent-btn clickable-icon',
     attr: { 'aria-label': label, draggable: 'false' },

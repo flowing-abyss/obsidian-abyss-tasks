@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import type { CanvasEdge } from '../../task-lists/taskCanvasModel';
 import type { TaskDependencyProjection, TaskNodeSnapshot } from '../../tasks';
@@ -59,7 +60,7 @@ export function draftCard(
   });
   if (indicator === undefined) badges.remove();
   else title.before(badges, titleRow.createEl('wbr'));
-  title.setText('New task');
+  title.setText(uiText('newTask'));
   return title;
 }
 

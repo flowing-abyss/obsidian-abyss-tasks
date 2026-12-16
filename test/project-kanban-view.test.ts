@@ -558,7 +558,7 @@ describe('project Kanban overview', () => {
       expect(
         scroll.ownerDocument.getElementById(expectDefined(scroll.getAttribute('aria-labelledby')))
           ?.textContent,
-      ).toBe('Project Kanban board');
+      ).toBe('Project kanban board');
     }
   });
 

@@ -187,6 +187,14 @@ function transient(status: number): boolean {
   return status >= 500 || status === 408 || status === 429;
 }
 
+function parseDownload(text: string, id: LocaleId): LocalePack | 'invalid' {
+  const value = parse(text, packLimit);
+  if (object(value) && typeof value['locale'] === 'string') {
+    value['locale'] = value['locale'].toLowerCase();
+  }
+  return validPack(value, id) ? value : 'invalid';
+}
+
 async function download(
   id: LocaleId,
   signal: AbortSignal,
@@ -200,8 +208,7 @@ async function download(
     requireActive(signal);
     if (response === null || transient(response.status)) continue;
     if (response.status !== 200) return 'unavailable';
-    const value = parse(response.text, packLimit);
-    return validPack(value, id) ? value : 'invalid';
+    return parseDownload(response.text, id);
   }
   return 'network';
 }

@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import { parseLinks } from '../../markdown/links';
 import { prefixedTag, sameTag, tagHasPrefix } from '../../markdown/tagSyntax';
 import { PRIORITY_LEVELS } from '../../priority';
@@ -236,7 +237,10 @@ function renderTask(el: HTMLElement, f: RuleFact, depth: number, lane: Lane): vo
     renderToken(el.createEl('code'), path, { ...view, other: [path] });
   }
   if (otherFact !== undefined && otherFact.running !== f.running) {
-    const timer: Token = { field: 'running', value: f.running ? 'Timer running' : 'Timer stopped' };
+    const timer: Token = {
+      field: 'running',
+      value: f.running ? uiText('timerRunning') : uiText('timerStopped'),
+    };
     renderToken(el.createEl('code'), timer, view);
   }
 }
@@ -248,19 +252,18 @@ export function renderRuleComparison(
   const conditions = rulePredicates(rule.when);
   const resolve = sampleLinkResolver(result.notes ?? []);
   const view = { result, conditions, resolve };
-  renderLane(host, { ...view, after: false }, 'Before');
+  renderLane(host, { ...view, after: false }, uiText('before'));
   renderLane(
     host,
     { ...view, after: true },
-    result.firstPassOnly === true ? 'After one pass' : 'After',
+    result.firstPassOnly === true ? uiText('afterOnePass') : uiText('after'),
   );
   if (result.evaluation.matched !== true)
-    host.createEl('p', { text: 'The sample does not satisfy this rule.' });
+    host.createEl('p', { text: uiText('theSampleDoesNotSatisfyThisRule') });
   else if (result.evaluation.intents.length === 0)
-    host.createEl('p', { text: 'The sample needs no changes.' });
+    host.createEl('p', { text: uiText('theSampleNeedsNoChanges') });
   for (const skip of result.evaluation.skipped) host.createEl('p', { text: skip.message });
-  if (!result.stable)
-    host.createEl('p', { text: 'The rule did not reach a stable value on this sample.' });
+  if (!result.stable) host.createEl('p', { text: uiText('theRuleDidNotReachAStable') });
 }
 
 function renderLane(host: HTMLElement, lane: Lane, label: string): void {
@@ -275,6 +278,6 @@ function renderLane(host: HTMLElement, lane: Lane, label: string): void {
     const sample = after ? result.after.find((f) => f.id === fact.id) : fact;
     if (sample !== undefined) renderTask(el, sample, depth, lane);
     else if (result.evaluation.intents.some((i) => i.field === 'archive' && i.targetId === fact.id))
-      el.createEl('p', { text: `Archived ${fact.title}` });
+      el.createEl('p', { text: uiText('archivedValue', { title: fact.title }) });
   }
 }

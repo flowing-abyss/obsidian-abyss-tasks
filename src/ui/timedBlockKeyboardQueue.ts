@@ -1,3 +1,4 @@
+import { uiText } from '../languages/messages';
 import {
   durationMinutes,
   localTime,
@@ -334,7 +335,7 @@ export class TimedBlockKeyboardQueue {
       queued,
       this.activeSnapshot_abyssPrivate,
     );
-    runAsyncAction(this.execution_abyssPrivate, 'Could not update timed task');
+    runAsyncAction(this.execution_abyssPrivate, uiText('couldNotUpdateTimedTask'));
   }
 
   private async run_abyssPrivate(

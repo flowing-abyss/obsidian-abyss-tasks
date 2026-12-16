@@ -329,7 +329,7 @@ describe('ProjectsTimelineView', () => {
       expect(
         scroll.ownerDocument.getElementById(expectDefined(scroll.getAttribute('aria-labelledby')))
           ?.textContent,
-      ).toBe('Project Timeline');
+      ).toBe('Project timeline');
       expect(scroll.getAttribute('aria-describedby')).toMatch(
         /^abyss-project-timeline-axis-range-/u,
       );

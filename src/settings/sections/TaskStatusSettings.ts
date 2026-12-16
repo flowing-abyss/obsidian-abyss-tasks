@@ -1,4 +1,5 @@
 import { Notice, setIcon, Setting } from 'obsidian';
+import { uiFragment, uiText } from '../../languages/messages';
 import { StatusRegistry } from '../../status/StatusRegistry';
 import { TYPE_LABELS, TYPE_ORDER } from '../../status/statusConstants';
 import type { TaskStatusType } from '../../tasks';
@@ -36,9 +37,9 @@ export function validateStatusSymbol(
   // surrogate-pair emoji (2 code units) would pass validation here but then never
   // match as a task at all. Multi-codepoint icons are fine elsewhere (e.g. the
   // status icon), just not for this bracket symbol.
-  if (symbol.length !== 1) return 'Symbol must be a single character';
+  if (symbol.length !== 1) return uiText('symbolMustBeASingleCharacter');
   if (all.some((s) => s.id !== selfId && s.symbol === symbol))
-    return 'Symbol already used by another status';
+    return uiText('symbolAlreadyUsedByAnotherStatus');
   return null;
 }
 
@@ -86,7 +87,7 @@ export class TaskStatusSettings {
     if (def == null || def.type === targetType) return;
     if (def.core) return; // core cards cannot leave their own type group
     def.type = targetType;
-    this.#options.host.commitDraft('move task status');
+    this.#options.host.commitDraft(uiFragment('moveTaskStatus'));
   }
 
   #reorderStatusWithinType(type: TaskStatusType, draggedId: string, targetId: string): boolean {
@@ -148,7 +149,7 @@ export class TaskStatusSettings {
 
     new Setting(containerEl).addButton((b) =>
       b
-        .setButtonText('+ add status')
+        .setButtonText(uiText('addStatus'))
         .setCta()
         .onClick(() => {
           let n = statuses.length + 1;
@@ -167,7 +168,7 @@ export class TaskStatusSettings {
             core: false,
           });
           this.#options.host.setExpanded(id, true);
-          this.#options.host.commitDraft('add task status');
+          this.#options.host.commitDraft(uiFragment('addTaskStatus'));
         }),
     );
   }
@@ -191,7 +192,7 @@ export class TaskStatusSettings {
       header?.querySelector('.abyss-settings-card-title')?.setText(def.name);
       header
         ?.querySelector('.abyss-settings-card-chevron')
-        ?.setAttribute('aria-label', `Configure ${def.name}`);
+        ?.setAttribute('aria-label', uiText('configureValue', { value: def.name }));
       header?.querySelector('.abyss-settings-card-badge')?.setText(def.symbol);
       const marker = header?.querySelector<HTMLElement>('.abyss-status-header-preview');
       if (marker != null) this.#renderPreviewMarker(marker, def);
@@ -208,7 +209,7 @@ export class TaskStatusSettings {
   }
 
   #renderTaskStatusNameSetting(bodyEl: HTMLElement, def: TaskStatusDef, onEdit: () => void): void {
-    new Setting(bodyEl).setName('Name').addText((t) =>
+    new Setting(bodyEl).setName(uiText('name')).addText((t) =>
       t.setValue(def.name).onChange((v) => {
         def.name = v;
         onEdit();
@@ -222,12 +223,12 @@ export class TaskStatusSettings {
     statuses: TaskStatusDef[],
     onEdit: () => void,
   ): void {
-    const symbolSetting = new Setting(bodyEl).setName('Symbol');
+    const symbolSetting = new Setting(bodyEl).setName(uiText('symbol'));
     let symbolErrorEl: HTMLElement | null = null;
     if (def.core) {
       const lockEl = symbolSetting.nameEl.createSpan({ cls: 'abyss-status-symbol-lock' });
       setIcon(lockEl, 'lock');
-      symbolSetting.setTooltip('Core status — symbol is fixed');
+      symbolSetting.setTooltip(uiText('coreStatusSymbolIsFixed'));
     }
     symbolSetting.addText((t) => {
       t.setValue(def.symbol).setDisabled(def.core);
@@ -257,10 +258,10 @@ export class TaskStatusSettings {
   }
 
   #renderLockedTaskStatusIcon(bodyEl: HTMLElement, def: TaskStatusDef): void {
-    const iconSetting = new Setting(bodyEl).setName('Icon');
+    const iconSetting = new Setting(bodyEl).setName(uiText('icon'));
     const lockEl = iconSetting.nameEl.createSpan({ cls: 'abyss-status-icon-lock' });
     setIcon(lockEl, 'lock');
-    iconSetting.setTooltip('Core status — icon is fixed');
+    iconSetting.setTooltip(uiText('coreStatusIconIsFixed'));
     const lockedPreview = iconSetting.controlEl.createDiv({
       cls: 'abyss-status-icon-locked-preview',
     });
@@ -270,7 +271,7 @@ export class TaskStatusSettings {
 
   #renderEditableTaskStatusIcon(bodyEl: HTMLElement, def: TaskStatusDef, onEdit: () => void): void {
     this.#localKeyCleanups.add(
-      renderIconPicker(bodyEl, 'Search icons', def.icon, (icon) => {
+      renderIconPicker(bodyEl, uiText('searchIcons'), def.icon, (icon) => {
         def.icon = icon;
         onEdit();
       }),
@@ -278,13 +279,13 @@ export class TaskStatusSettings {
   }
 
   #renderTaskStatusPreview(bodyEl: HTMLElement, def: TaskStatusDef): () => void {
-    const previewSetting = new Setting(bodyEl).setName('Preview');
+    const previewSetting = new Setting(bodyEl).setName(uiText('preview'));
     const previewHost = previewSetting.controlEl.createDiv({ cls: 'abyss-status-preview' });
     return () => {
       this.#renderPreviewMarker(previewHost, def);
       previewHost.createSpan({
         cls: 'abyss-status-preview-title',
-        text: def.name !== '' ? def.name : 'Sample task',
+        text: def.name !== '' ? def.name : uiText('sampleTask'),
       });
     };
   }
@@ -297,19 +298,19 @@ export class TaskStatusSettings {
     let armed = false;
     new Setting(bodyEl).addButton((button) =>
       button
-        .setButtonText('Delete status')
+        .setButtonText(uiText('deleteStatus'))
         .setClass('mod-warning')
         .onClick(() => {
           if (!armed) {
             armed = true;
-            button.setButtonText('Click again to confirm');
-            new Notice('Deleting this status: tasks using it will fall back to plain to-do.');
+            button.setButtonText(uiText('clickAgainToConfirm'));
+            new Notice(uiText('deletingThisStatusTasksUsingItWill'));
             const ownerWindow = button.buttonEl.ownerDocument.defaultView;
             if (ownerWindow !== null) {
               const timer = ownerWindow.setTimeout(() => {
                 this.#deleteTimers.delete(button.buttonEl);
                 armed = false;
-                button.setButtonText('Delete status');
+                button.setButtonText(uiText('deleteStatus'));
               }, 4000);
               this.#deleteTimers.set(button.buttonEl, { ownerWindow, timer });
             }
@@ -318,7 +319,7 @@ export class TaskStatusSettings {
           const index = statuses.findIndex((status) => status.id === def.id);
           if (index >= 0) statuses.splice(index, 1);
           this.#options.host.setExpanded(def.id, false);
-          this.#options.host.commitDraft('delete task status', def);
+          this.#options.host.commitDraft(uiFragment('deleteTaskStatus'), def);
         }),
     );
   }

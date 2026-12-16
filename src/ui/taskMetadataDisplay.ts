@@ -1,5 +1,6 @@
 import type { Component } from 'obsidian';
 import { setIcon } from 'obsidian';
+import { uiText } from '../languages/messages';
 import type { TaskOccurrencePresentation } from '../task-lists/taskOccurrencePresentation';
 import {
   formatDurationMinutes,
@@ -155,7 +156,10 @@ function renderCompleteTime(
       cls: 'abyss-task-time-part',
       text: taskTimeText(undefined, planning.duration),
     });
-    part.setAttribute('aria-label', `Duration: ${String(planning.duration)} minutes`);
+    part.setAttribute(
+      'aria-label',
+      uiText('durationValueMinutes', { value: String(planning.duration) }),
+    );
     values.set(`duration:${String(planning.duration)}`, part);
   }
 }

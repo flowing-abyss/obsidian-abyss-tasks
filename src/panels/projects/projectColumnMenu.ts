@@ -1,4 +1,5 @@
 import { Menu, type MenuItem } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type {
   ProjectColumn,
   ProjectDateDisplay,
@@ -19,13 +20,27 @@ const TYPE_ICONS: Readonly<Record<ProjectPropertyType, string>> = {
 };
 
 const TYPE_LABELS: Readonly<Record<ProjectPropertyType, string>> = {
-  text: 'Text',
-  list: 'List',
-  number: 'Number',
-  checkbox: 'Checkbox',
-  date: 'Date',
-  datetime: 'Date & time',
-  tags: 'Tags',
+  get text() {
+    return uiText('text');
+  },
+  get list() {
+    return uiText('list');
+  },
+  get number() {
+    return uiText('number');
+  },
+  get checkbox() {
+    return uiText('checkbox');
+  },
+  get date() {
+    return uiText('date');
+  },
+  get datetime() {
+    return uiText('dateTime');
+  },
+  get tags() {
+    return uiText('tags');
+  },
 };
 
 export interface ProjectColumnMenuOptions {
@@ -71,9 +86,9 @@ function run(options: ProjectColumnMenuOptions, action: () => void): void {
 
 function addSortActions(menu: Menu, options: ProjectColumnMenuOptions): void {
   for (const [direction, title, icon] of [
-    ['asc', 'Sort ascending', 'arrow-up'],
-    ['desc', 'Sort descending', 'arrow-down'],
-    ['none', 'Clear sorting', 'x'],
+    ['asc', uiText('sortAscending'), 'arrow-up'],
+    ['desc', uiText('sortDescending'), 'arrow-down'],
+    ['none', uiText('clearSorting'), 'x'],
   ] as const) {
     const select = (): void => {
       options.onSort(direction);
@@ -96,9 +111,9 @@ function addSortActions(menu: Menu, options: ProjectColumnMenuOptions): void {
 
 function configureAlignment(submenu: Menu, options: ProjectColumnMenuOptions): void {
   for (const [alignment, title, icon] of [
-    ['left', 'Left', 'align-left'],
-    ['center', 'Center', 'align-center'],
-    ['right', 'Right', 'align-right'],
+    ['left', uiText('left'), 'align-left'],
+    ['center', uiText('center'), 'align-center'],
+    ['right', uiText('right'), 'align-right'],
   ] as const) {
     const select = (): void => {
       options.onAlignment(alignment);
@@ -122,7 +137,7 @@ function addAlignment(
 ): void {
   menu.addItem((item) => {
     addChoiceSubmenu(menu, item, {
-      title: 'Alignment',
+      title: uiText('alignment'),
       icon: 'align-left',
       owner: options,
       restoreFocus,
@@ -154,7 +169,7 @@ function addTypes(menu: Menu, options: ProjectColumnMenuOptions, restoreFocus: (
   if (options.typeChoices.length <= 1) return;
   menu.addItem((item) => {
     addChoiceSubmenu(menu, item, {
-      title: 'Property type',
+      title: uiText('propertyType'),
       icon: 'settings-2',
       owner: options,
       restoreFocus,
@@ -171,8 +186,8 @@ export interface ProjectDateDisplayMenuOptions {
 }
 
 export function projectDateDisplayLabel(display: ProjectDateDisplay): string {
-  if (display === 'raw') return 'Raw';
-  return display === 'relative' ? 'Relative' : 'Pretty';
+  if (display === 'raw') return uiText('raw');
+  return display === 'relative' ? uiText('relative') : uiText('pretty');
 }
 
 /** Adds shared project-date presentation choices to a native menu. */
@@ -181,9 +196,9 @@ export function configureProjectDateDisplayMenu(
   options: ProjectDateDisplayMenuOptions,
 ): void {
   for (const [display, title, icon] of [
-    ['pretty', 'Pretty', 'calendar-days'],
-    ['raw', 'Raw', 'braces'],
-    ['relative', 'Relative', 'clock'],
+    ['pretty', uiText('pretty'), 'calendar-days'],
+    ['raw', uiText('raw'), 'braces'],
+    ['relative', uiText('relative'), 'clock'],
   ] as const) {
     menu.addItem((choice) =>
       choice
@@ -216,7 +231,7 @@ function addDateDisplay(
   if (options.field.type !== 'date' && options.field.type !== 'datetime') return;
   menu.addItem((item) => {
     addChoiceSubmenu(menu, item, {
-      title: 'Date display',
+      title: uiText('dateDisplay'),
       icon: 'calendar',
       owner: options,
       restoreFocus,
@@ -284,7 +299,7 @@ export function showProjectColumnMenu(options: ProjectColumnMenuOptions): void {
   menu.addSeparator();
   menu.addItem((item) =>
     item
-      .setTitle('Rename column')
+      .setTitle(uiText('renameColumn'))
       .setIcon('pencil')
       .onClick(() => {
         run(options, options.onRename);

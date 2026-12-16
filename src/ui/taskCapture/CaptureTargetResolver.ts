@@ -1,4 +1,5 @@
 import type { ListSelection } from '../../app/AppState';
+import { uiText } from '../../languages/messages';
 import { projectTaskInsertion } from '../../projects/projectTaskInsertion';
 import { DEFAULT_SETTINGS } from '../../settings/defaults';
 import type { CalendarSettings } from '../../settings/types';
@@ -117,7 +118,10 @@ export class CaptureTargetResolver {
       context.source === 'calendar' ? (context.date ?? this.today_abyssPrivate()) : undefined;
     const session = await this.application_abyssPrivate.planCreate({ type: 'configured-default' });
     return {
-      label: calendarDate === undefined ? 'Default destination' : `Calendar · ${calendarDate}`,
+      label:
+        calendarDate === undefined
+          ? uiText('defaultDestination')
+          : uiText('calendarValue', { calendarDate }),
       context,
       session,
       markdownPrefix: '',
@@ -152,11 +156,11 @@ export class CaptureTargetResolver {
   ): Promise<CaptureTarget> {
     const policy = resolveInboxCreationPolicy(this.settings_abyssPrivate, 'inbox');
     if (policy === undefined) {
-      return unavailableTarget(context, 'Inbox · unavailable');
+      return unavailableTarget(context, uiText('inboxUnavailable'));
     }
     const tag = policy.serviceTag ?? '';
     return {
-      label: tag.length > 0 ? `Inbox · ${tag}` : 'Inbox · untagged',
+      label: tag.length > 0 ? uiText('inboxValue', { tag }) : uiText('inboxUntagged'),
       context,
       session: await this.application_abyssPrivate.planCreate(
         { type: 'configured-default' },
@@ -174,7 +178,7 @@ export class CaptureTargetResolver {
   ): Promise<CaptureTarget> {
     const today = this.today_abyssPrivate();
     const upcoming = selection === 'upcoming';
-    const label = upcoming ? 'Upcoming' : 'Today';
+    const label = upcoming ? uiText('upcoming') : uiText('today');
     const relative = upcoming ? 'tomorrow' : 'today';
     const due = upcoming ? (shiftLocalDate(today, 1) ?? today) : today;
     return {
@@ -209,10 +213,10 @@ export class CaptureTargetResolver {
       this.settings_abyssPrivate,
       collectTaskNodeTags(this.taskNodes_abyssPrivate()),
     ).find((candidate) => candidate.id === groupId);
-    const groupName = group?.name ?? 'Group';
+    const groupName = group?.name ?? uiText('group');
     const tag = group === undefined ? undefined : effectiveGroupCaptureTag(group);
     if (tag === undefined || tag.length === 0) {
-      return unavailableTarget(context, `${groupName} · unavailable`);
+      return unavailableTarget(context, uiText('valueUnavailable', { path: groupName }));
     }
     return {
       label: `${groupName} · ${tag}`,

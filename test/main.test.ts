@@ -189,6 +189,7 @@ describe('TaskCalendarPlugin loadSettings', () => {
     // With deterministic status ids, no reset needed
     const expectedDefaults: CalendarSettings = {
       ...DEFAULT_SETTINGS,
+      recognitionLanguages: ['en'],
       projects: buildDefaultProjectsSettings(),
     };
     expect(plugin.settings).toEqual(expectedDefaults);

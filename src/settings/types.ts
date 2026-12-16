@@ -1,3 +1,4 @@
+import type { InterfaceLanguage, LocaleId } from '../languages/LocaleService';
 import type { ProjectTableSettings } from '../projects/projectFields';
 import type { ProjectKanbanSettings, ProjectOverviewMode } from '../projects/projectKanbanSettings';
 import type {
@@ -82,6 +83,8 @@ export interface ProjectsSettings {
 import type { TimeTrackingReminderInterval } from './timeTrackingReminderSettings';
 
 export interface CalendarSettings {
+  interfaceLanguage: InterfaceLanguage;
+  recognitionLanguages: LocaleId[];
   /** Preserved verbatim; each provider validates the preferences it uses before execution. */
   commandMode: unknown;
   firstDayOfWeek: 0 | 1 | 2 | 3 | 4 | 5 | 6;

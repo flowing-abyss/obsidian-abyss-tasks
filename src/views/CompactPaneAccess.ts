@@ -1,4 +1,5 @@
 import type { AppStateData } from '../app/AppState';
+import { uiFragment, uiText } from '../languages/messages';
 import { isImeOwnedEvent } from '../ui/ime';
 import { nativeInteractionBlocksPanelShortcuts } from '../ui/nativeInteractionBlocker';
 import type { QuickCaptureCoordinator } from '../ui/taskCapture/QuickCaptureCoordinator';
@@ -41,14 +42,14 @@ function configureCompactPaneElements(elements: CompactPaneAccessElements): void
   elements.left.setAttribute('role', 'region');
   const listsName = elements.layout.createSpan({
     cls: 'abyss-sr-only',
-    text: 'Task lists',
+    text: uiText('taskLists'),
     attr: { id: `${elements.left.id}-label` },
   });
   elements.left.setAttribute('aria-labelledby', listsName.id);
   elements.right.setAttribute('role', 'region');
   const detailsName = elements.layout.createSpan({
     cls: 'abyss-sr-only',
-    text: 'Task details',
+    text: uiText('taskDetails'),
     attr: { id: `${elements.right.id}-label` },
   });
   elements.right.setAttribute('aria-labelledby', detailsName.id);
@@ -89,6 +90,10 @@ export class CompactPaneAccess {
     else controls.append(compact.rightButton);
     this.#syncButtonAvailability();
     this.#observeCompactHeader(header);
+  }
+
+  refreshLanguage(): void {
+    this.#syncButtonAvailability();
   }
 
   refreshWidth(): void {
@@ -370,7 +375,7 @@ export class CompactPaneAccess {
   }
 
   #setCompactPaneButtonState(button: HTMLButtonElement, label: string, expanded: boolean): void {
-    const action = expanded ? 'Hide' : 'Show';
+    const action = expanded ? uiText('hide') : uiText('show');
     const description = `${action} ${label}`;
     button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
     button.setAttribute('aria-label', description);
@@ -388,11 +393,15 @@ export class CompactPaneAccess {
   }
 
   #rightName(): string {
-    return this.#options.mode() === 'rules' ? 'task preview and chat' : 'task details';
+    return this.#options.mode() === 'rules'
+      ? uiFragment('taskPreviewAndChat')
+      : uiFragment('taskDetailsLabel');
   }
 
   #leftName(): string {
-    return this.#options.mode() === 'statistics' ? 'Analysis navigation' : 'task lists';
+    return this.#options.mode() === 'statistics'
+      ? uiText('analysisNavigation')
+      : uiFragment('taskListsLabel');
   }
 
   #syncRightLabel(elements: CompactPaneAccessElements): void {
@@ -400,7 +409,11 @@ export class CompactPaneAccess {
     if (label !== null)
       elements.layout.ownerDocument
         .getElementById(label)
-        ?.setText(this.#options.mode() === 'rules' ? 'Task preview and chat' : 'Task details');
+        ?.setText(
+          this.#options.mode() === 'rules'
+            ? uiText('taskPreviewAndChatLabel')
+            : uiText('taskDetails'),
+        );
     this.#setCompactPaneButtonState(
       elements.rightButton,
       this.#rightName(),
@@ -416,7 +429,11 @@ export class CompactPaneAccess {
       if (labelId !== null)
         elements.layout.ownerDocument
           .getElementById(labelId)
-          ?.setText(this.#options.mode() === 'statistics' ? 'Analysis navigation' : 'Task lists');
+          ?.setText(
+            this.#options.mode() === 'statistics'
+              ? uiText('analysisNavigation')
+              : uiText('taskLists'),
+          );
       this.#setCompactPaneButtonState(
         elements.leftButton,
         this.#leftName(),

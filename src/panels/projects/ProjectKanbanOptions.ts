@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import {
   findProjectFieldById,
   isGroupableProjectField,
@@ -32,7 +33,7 @@ async function applyMutation(
 }
 
 function labelFor(context: ProjectKanbanOptionsContext, fieldId: string): string {
-  if (fieldId === 'none') return 'None';
+  if (fieldId === 'none') return uiText('none');
   return (
     context.settings().fields.find(({ id }) => sameProjectPropertyName(id, fieldId))?.label ??
     context.tableSettings().columns.find(({ id }) => sameProjectPropertyName(id, fieldId))?.label ??
@@ -73,23 +74,23 @@ function descriptionLines(value: string): ProjectKanbanSettings['descriptionLine
 }
 
 function descriptionDisplay(lines: ProjectKanbanSettings['descriptionLines']): string {
-  if (lines === 0) return 'Hidden';
-  if (lines === 1) return '1 line';
-  return lines === 2 ? '2 lines' : 'Full';
+  if (lines === 0) return uiText('hidden');
+  if (lines === 1) return uiText('oneLine');
+  return lines === 2 ? uiText('twoLines') : uiText('full');
 }
 
 function descriptionRow(context: ProjectKanbanOptionsContext): ViewOptionsRow {
   return {
     kind: 'single',
     icon: 'text',
-    label: 'Description',
+    label: uiText('description'),
     displayValue: () => descriptionDisplay(context.settings().descriptionLines),
     activeValue: () => String(context.settings().descriptionLines),
     options: [
-      { value: '0', label: 'Hidden' },
-      { value: '1', label: '1 line', isDefault: true },
-      { value: '2', label: '2 lines' },
-      { value: 'full', label: 'Full' },
+      { value: '0', label: uiText('hidden') },
+      { value: '1', label: uiText('oneLine'), isDefault: true },
+      { value: '2', label: uiText('twoLines') },
+      { value: 'full', label: uiText('full') },
     ],
     onSelect: (value) =>
       applyMutation(context, () => {
@@ -99,21 +100,21 @@ function descriptionRow(context: ProjectKanbanOptionsContext): ViewOptionsRow {
 }
 
 function progressDisplay(progress: ProjectKanbanSettings['progress']): string {
-  if (progress === 'hidden') return 'Hidden';
-  return progress === 'bar' ? 'Bars' : 'Bars and numbers';
+  if (progress === 'hidden') return uiText('hidden');
+  return progress === 'bar' ? uiText('bars') : uiText('barsAndNumbers');
 }
 
 function progressRow(context: ProjectKanbanOptionsContext): ViewOptionsRow {
   return {
     kind: 'single',
     icon: 'chart-no-axes-column-increasing',
-    label: 'Progress',
+    label: uiText('progress'),
     displayValue: () => progressDisplay(context.settings().progress),
     activeValue: () => context.settings().progress,
     options: [
-      { value: 'hidden', label: 'Hidden' },
-      { value: 'bar', label: 'Bars' },
-      { value: 'full', label: 'Bars and numbers', isDefault: true },
+      { value: 'hidden', label: uiText('hidden') },
+      { value: 'bar', label: uiText('bars') },
+      { value: 'full', label: uiText('barsAndNumbers'), isDefault: true },
     ],
     onSelect: (value) =>
       applyMutation(context, () => {
@@ -132,11 +133,11 @@ function booleanRow(
     kind: 'single',
     icon,
     label,
-    displayValue: () => (context.settings()[key] ? 'Show' : 'Hide'),
+    displayValue: () => (context.settings()[key] ? uiText('show') : uiText('hide')),
     activeValue: () => (context.settings()[key] ? 'show' : 'hide'),
     options: [
-      { value: 'hide', label: 'Hide', isDefault: true },
-      { value: 'show', label: 'Show' },
+      { value: 'hide', label: uiText('hide'), isDefault: true },
+      { value: 'show', label: uiText('show') },
     ],
     onSelect: (value) =>
       applyMutation(context, () => {
@@ -149,12 +150,13 @@ function emptyColumnsRow(context: ProjectKanbanOptionsContext): ViewOptionsRow {
   return {
     kind: 'single',
     icon: 'columns-3',
-    label: 'Empty columns',
-    displayValue: () => (context.settings().emptyColumns === 'compact' ? 'Compact' : 'Expanded'),
+    label: uiText('emptyColumns'),
+    displayValue: () =>
+      context.settings().emptyColumns === 'compact' ? uiText('compact') : uiText('expanded'),
     activeValue: () => context.settings().emptyColumns,
     options: [
-      { value: 'compact', label: 'Compact', isDefault: true },
-      { value: 'expanded', label: 'Expanded' },
+      { value: 'compact', label: uiText('compact'), isDefault: true },
+      { value: 'expanded', label: uiText('expanded') },
     ],
     onSelect: (value) =>
       applyMutation(context, () => {
@@ -167,15 +169,15 @@ function groupRow(context: ProjectKanbanOptionsContext): ViewOptionsRow {
   return {
     kind: 'single',
     icon: 'layout-list',
-    label: 'Group by',
+    label: uiText('groupBy'),
     displayValue: () =>
       effectiveSettings(context).groupBy === 'status'
-        ? 'Status columns'
+        ? uiText('statusColumns')
         : labelFor(context, effectiveSettings(context).groupBy),
     activeValue: () => optionFieldId(context, effectiveSettings(context).groupBy),
     options: [
-      { value: 'none', label: 'None' },
-      { value: 'status', label: 'Status columns', isDefault: true },
+      { value: 'none', label: uiText('none') },
+      { value: 'status', label: uiText('statusColumns'), isDefault: true },
       ...groupFieldOptions(context),
     ],
     onSelect: (value) =>
@@ -201,16 +203,16 @@ function sortRow(context: ProjectKanbanOptionsContext): ViewOptionsRow {
   return {
     kind: 'single',
     icon: 'arrow-up-down',
-    label: 'Sort by',
+    label: uiText('sortBy'),
     displayValue: () => {
       const settings = effectiveSettings(context);
       const label = labelFor(context, settings.sortBy.field);
       const arrow = settings.sortBy.dir === 'asc' ? '↑' : '↓';
-      return settings.sortBy.field === 'none' ? 'Manual' : `${label} ${arrow}`;
+      return settings.sortBy.field === 'none' ? uiText('manual') : `${label} ${arrow}`;
     },
     activeValue: () => optionFieldId(context, effectiveSettings(context).sortBy.field),
     options: [
-      { value: 'none', label: 'Manual' },
+      { value: 'none', label: uiText('manual') },
       ...context.fields().map((field) => ({
         value: field.id,
         label: () => {
@@ -236,14 +238,14 @@ export function projectKanbanOptionsRows(context: ProjectKanbanOptionsContext): 
     {
       kind: 'group',
       icon: 'columns-3',
-      label: 'Kanban',
-      displayValue: '6 options',
+      label: uiText('kanban'),
+      displayValue: uiText('sixOptions'),
       rows: [
-        projectCardFieldsOptionsRow(context, { label: 'Card fields' }),
+        projectCardFieldsOptionsRow(context, { label: uiText('cardFields') }),
         descriptionRow(context),
         progressRow(context),
-        booleanRow(context, 'showEmptyFields', 'Empty fields', 'rows-3'),
-        booleanRow(context, 'showEmptyProgress', 'Progress without tasks', 'circle-slash-2'),
+        booleanRow(context, 'showEmptyFields', uiText('emptyFields'), 'rows-3'),
+        booleanRow(context, 'showEmptyProgress', uiText('progressWithoutTasks'), 'circle-slash-2'),
         emptyColumnsRow(context),
       ],
     },

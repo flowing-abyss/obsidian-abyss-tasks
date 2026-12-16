@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type { TaskStatusDef } from '../../settings/types';
 import type { TaskKanbanColumn, TaskKanbanModel } from '../../task-lists/taskKanbanModel';
 import {
@@ -253,11 +254,14 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
       setIcon(column.marker, model.status.icon);
     const collapsed = this.#collapsed(column);
     column.element.toggleClass('is-collapsed', collapsed);
-    column.toggle.setAttribute('aria-label', `${collapsed ? 'Expand' : 'Collapse'} ${model.label}`);
+    column.toggle.setAttribute(
+      'aria-label',
+      `${collapsed ? uiText('expand') : uiText('collapse')} ${model.label}`,
+    );
     column.toggle.setAttribute('aria-expanded', String(!collapsed));
     setIcon(column.toggle, collapsed ? 'chevron-right' : 'chevron-left');
     column.create.hidden = model.status === undefined || this.actions.createTask === undefined;
-    column.create.setAttribute('aria-label', `Add task in ${model.label}`);
+    column.create.setAttribute('aria-label', uiText('addTaskInValue', { label: model.label }));
   }
   #toggle(column: Column<T>): void {
     const key = column.model.key;

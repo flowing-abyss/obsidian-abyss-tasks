@@ -4,6 +4,7 @@ import {
   buildAttachmentLink,
   saveExternalFile,
 } from '../attachments/AttachmentService';
+import { countWord, uiText } from '../languages/messages';
 import { runAsyncAction } from './runAsyncAction';
 
 export interface DraggedItems {
@@ -79,7 +80,7 @@ export function enableAttachmentDrop(el: HTMLElement, opts: AttachmentDropOption
     if (captured === undefined) return;
     runAsyncAction(
       handleDrop({ app: opts.app, ...captured }, externalFiles, vaultFiles),
-      'Could not attach dropped files',
+      uiText('couldNotAttachDroppedFiles'),
     );
   };
 
@@ -124,7 +125,12 @@ export async function attachFilesAsLinks(
       const saved = await saveExternalFile(app, file, sourcePath, name);
       links.push(buildAttachmentLink(app, saved, sourcePath, aliasForName(saved.name)));
     } catch (err) {
-      new Notice(`Could not attach ${name}: ${err instanceof Error ? err.message : 'error'}`);
+      new Notice(
+        uiText('couldNotAttachValueValue', {
+          value: name,
+          value2: err instanceof Error ? err.message : 'error',
+        }),
+      );
     }
   }
   return links;
@@ -156,7 +162,12 @@ async function handleDrop(
   }
   if (links.length === 0) return;
   opts.onLinks(links.join(' '));
-  new Notice(`Attached ${links.length} file${links.length > 1 ? 's' : ''}`);
+  new Notice(
+    uiText('attachedValueFileValue', {
+      value: links.length,
+      value2: countWord('file', links.length),
+    }),
+  );
 }
 
 interface AttachmentPasteContext {
@@ -207,7 +218,12 @@ export function enableAttachmentPaste(el: HTMLElement, opts: AttachmentPasteOpti
     const done = attachFilesAsLinks(opts.app, files, captured.sourcePath).then((links) => {
       if (!active || captured.isCurrent?.() === false || links.length === 0) return;
       captured.onInsert(links.join(' '));
-      new Notice(`Attached ${links.length} file${links.length > 1 ? 's' : ''}`);
+      new Notice(
+        uiText('attachedValueFileValue', {
+          value: links.length,
+          value2: countWord('file', links.length),
+        }),
+      );
     });
     const session = pendingPastes.get(el) ?? new Set<PendingPaste>();
     const tracked = done.finally(() => {
@@ -220,7 +236,7 @@ export function enableAttachmentPaste(el: HTMLElement, opts: AttachmentPasteOpti
     };
     session.add(pending);
     pendingPastes.set(el, session);
-    runAsyncAction(tracked, 'Could not attach pasted files');
+    runAsyncAction(tracked, uiText('couldNotAttachPastedFiles'));
   };
   el.addEventListener('paste', onPaste);
   return () => {

@@ -1,4 +1,5 @@
 import { Modal, Setting, type App } from 'obsidian';
+import { uiText } from '../languages/messages';
 
 export interface TagGroupAppearanceResult {
   readonly name?: string;
@@ -33,10 +34,10 @@ export class TagGroupAppearanceModal extends Modal {
   override onOpen(): void {
     const { contentEl } = this;
     contentEl.addClass('abyss-tag-group-appearance-modal');
-    contentEl.createEl('h3', { text: 'Tag group appearance' });
+    contentEl.createEl('h3', { text: uiText('tagGroupAppearance') });
 
     let nameInput!: HTMLInputElement;
-    new Setting(contentEl).setName('Display name').addText((text) => {
+    new Setting(contentEl).setName(uiText('displayName')).addText((text) => {
       nameInput = text.inputEl;
       nameInput.setAttribute('type', 'text');
       text.setValue(this.name_abyssPrivate).onChange((value) => {
@@ -48,7 +49,7 @@ export class TagGroupAppearanceModal extends Modal {
     });
 
     let colorInput!: HTMLInputElement;
-    new Setting(contentEl).setName('Color').addColorPicker((picker) => {
+    new Setting(contentEl).setName(uiText('color')).addColorPicker((picker) => {
       picker.setValue(this.color_abyssPrivate ?? COLOR_PICKER_FALLBACK).onChange((value) => {
         this.color_abyssPrivate = value;
       });
@@ -61,9 +62,9 @@ export class TagGroupAppearanceModal extends Modal {
     });
 
     const buttonRow = contentEl.createDiv({ cls: 'abyss-tag-group-appearance-buttons' });
-    const resetButton = buttonRow.createEl('button', { text: 'Reset' });
-    const cancelButton = buttonRow.createEl('button', { text: 'Cancel' });
-    const saveButton = buttonRow.createEl('button', { text: 'Save', cls: 'mod-cta' });
+    const resetButton = buttonRow.createEl('button', { text: uiText('reset') });
+    const cancelButton = buttonRow.createEl('button', { text: uiText('cancel') });
+    const saveButton = buttonRow.createEl('button', { text: uiText('save'), cls: 'mod-cta' });
     resetButton.addEventListener('click', () => {
       this.color_abyssPrivate = null;
       colorInput.value = COLOR_PICKER_FALLBACK;

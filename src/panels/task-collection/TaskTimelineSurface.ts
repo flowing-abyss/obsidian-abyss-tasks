@@ -1,4 +1,5 @@
 import { Notice } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import {
   projectCalendarDayFromOrdinal,
   projectCalendarDayOrdinal,
@@ -405,7 +406,7 @@ export class TaskTimelineSurface<T> implements TaskCollectionSurface<T> {
     const key = this.#key(identity);
     const task = this.actions.snapshot(key);
     if (this.#destroyed || this.#suspended || task === undefined || this.rows.indexOf(key) < 0)
-      return { kind: 'rejected', reason: 'This task is no longer available in the Timeline.' };
+      return { kind: 'rejected', reason: uiText('thisTaskIsNoLongerAvailableIn') };
     const part = identity.endsWith(scheduledSuffix) ? 'scheduled' : 'range';
     const planning = task.node.planning;
     const range =
@@ -431,7 +432,7 @@ export class TaskTimelineSurface<T> implements TaskCollectionSurface<T> {
     return accept() ? this.actions.commit(source.task, plan.patch, accept) : Promise.resolve(false);
   }
   #report(failure: unknown): void {
-    new Notice(typeof failure === 'string' ? failure : 'Could not update task dates.');
+    new Notice(typeof failure === 'string' ? failure : uiText('couldNotUpdateTaskDates'));
     console.error('[abyss-tasks] Task Timeline date edit failed', failure);
   }
   #syncPins(): void {
@@ -567,7 +568,10 @@ export class TaskTimelineSurface<T> implements TaskCollectionSurface<T> {
     this.#patchBar(mount.scheduled, scheduledRange);
     mount.scheduledTrack.hidden =
       !this.actions.settings().showScheduled || dates.scheduled === undefined;
-    mount.scheduled.setAttribute('aria-label', `Scheduled ${dates.scheduled ?? ''}`);
+    mount.scheduled.setAttribute(
+      'aria-label',
+      uiText('scheduledValue', { value: dates.scheduled ?? '' }),
+    );
     mount.element.toggleClass(
       'has-scheduled-range',
       !mount.scheduledTrack.hidden &&
@@ -610,12 +614,14 @@ export class TaskTimelineSurface<T> implements TaskCollectionSurface<T> {
     mount.state.disabled = range.kind === 'unscheduled';
     if (range.kind === 'malformed') {
       mount.state.className = 'abyss-project-timeline-state is-malformed';
-      mount.state.setText(`Start ${String(range.start)} · Due ${String(range.end)}`);
+      mount.state.setText(
+        uiText('startValueDueValue', { value: String(range.start), value2: String(range.end) }),
+      );
       return;
     }
     if (range.kind === 'unscheduled') {
       mount.state.className = 'abyss-project-timeline-state is-unscheduled';
-      mount.state.setText('Unscheduled');
+      mount.state.setText(uiText('unscheduled'));
       return;
     }
     const anchor = bounds(range)[0];
@@ -629,10 +635,12 @@ export class TaskTimelineSurface<T> implements TaskCollectionSurface<T> {
     if (geometry !== undefined) applyProjectTimelineBarGeometry(bar, range, geometry);
   }
   #rangeLabel(range: ProjectTimelineRange): string {
-    if (range.kind === 'closed') return `Start ${range.startDay}, Due ${range.endDay}`;
-    if (range.kind === 'open-end') return `Start ${range.startDay}, no Due date`;
-    if (range.kind === 'open-start') return `Due ${range.endDay}, no Start date`;
-    return 'Task dates';
+    if (range.kind === 'closed')
+      return uiText('startValueDueValueLabel', { startDay: range.startDay, endDay: range.endDay });
+    if (range.kind === 'open-end')
+      return uiText('startValueNoDueDate', { startDay: range.startDay });
+    if (range.kind === 'open-start') return uiText('dueValueNoStartDate', { endDay: range.endDay });
+    return uiText('taskDates');
   }
   #stateClick(mount: TimelineMount<T>): void {
     const dates = taskTimelineDates(this.actions.planning(mount.row.task));
@@ -747,7 +755,7 @@ export class TaskTimelineSurface<T> implements TaskCollectionSurface<T> {
     for (const [scale, button] of this.#buttons) {
       button.setAttribute('aria-pressed', String(scale === this.#scale));
       button.toggleClass('is-active', scale === this.#scale);
-      button.title = scale === this.#scale ? 'Center Today' : 'Change Timeline scale';
+      button.title = scale === this.#scale ? uiText('centerToday') : uiText('changeTimelineScale');
     }
     patchTimelineToday(this.#dates, window, this.actions.now());
   }

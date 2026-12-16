@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import {
   creationFailureMessage,
   isProjectCreationError,
@@ -107,11 +108,14 @@ export class ProjectCreationComposer {
     if (anchor?.isConnected !== true) return;
     const surface = this.options_abyssPrivate.host.createDiv({
       cls: 'abyss-project-creation-composer',
-      attr: { role: 'dialog', 'aria-label': 'Create project' },
+      attr: { role: 'dialog', 'aria-label': uiText('createProject') },
     });
     this.surface_abyssPrivate = surface;
     const header = surface.createDiv({ cls: 'abyss-project-creation-header' });
-    const title = header.createDiv({ cls: 'abyss-project-creation-title', text: 'New project' });
+    const title = header.createDiv({
+      cls: 'abyss-project-creation-title',
+      text: uiText('newProject'),
+    });
     title.id = `abyss-project-creation-${String(Date.now())}`;
     surface.setAttribute('aria-labelledby', title.id);
     const input = surface.createEl('input', {
@@ -119,8 +123,8 @@ export class ProjectCreationComposer {
       attr: {
         type: 'text',
         enterkeyhint: 'enter',
-        placeholder: 'Project name…',
-        'aria-label': 'Project name',
+        placeholder: uiText('projectName'),
+        'aria-label': uiText('projectNameLabel'),
       },
     });
     input.value = this.draft_abyssPrivate.name;
@@ -162,12 +166,12 @@ export class ProjectCreationComposer {
     const actions = surface.createDiv({ cls: 'abyss-project-creation-actions' });
     const submit = actions.createEl('button', {
       cls: 'mod-cta abyss-project-creation-submit',
-      text: 'Create',
+      text: uiText('create'),
       attr: { type: 'button' },
     });
     const open = actions.createEl('button', {
       cls: 'abyss-project-creation-open',
-      text: 'Open note',
+      text: uiText('openNote'),
       attr: { type: 'button' },
     });
     open.addEventListener('click', () => {
@@ -176,7 +180,7 @@ export class ProjectCreationComposer {
     });
     const another = actions.createEl('button', {
       cls: 'abyss-project-creation-another',
-      text: 'Create another',
+      text: uiText('createAnother'),
       attr: { type: 'button' },
     });
     another.addEventListener('click', () => {
@@ -194,7 +198,7 @@ export class ProjectCreationComposer {
     });
     const cancel = actions.createEl('button', {
       cls: 'abyss-project-creation-cancel',
-      text: 'Cancel',
+      text: uiText('cancel'),
       attr: { type: 'button' },
     });
     submit.addEventListener('click', () => {
@@ -330,7 +334,7 @@ export class ProjectCreationComposer {
     if (picker === null) {
       picker = header.createEl('select', {
         cls: 'dropdown abyss-project-creation-status',
-        attr: { 'aria-label': 'Project status' },
+        attr: { 'aria-label': uiText('projectStatus') },
       });
       for (const { id, label } of this.options_abyssPrivate.statuses()) {
         picker.createEl('option', { value: id, text: label });
@@ -350,6 +354,8 @@ export class ProjectCreationComposer {
   }
 
   private submitLabel_abyssPrivate(): string {
-    return this.draft_abyssPrivate.recoveryPath === undefined ? 'Create' : 'Retry status';
+    return this.draft_abyssPrivate.recoveryPath === undefined
+      ? uiText('create')
+      : uiText('retryStatus');
   }
 }

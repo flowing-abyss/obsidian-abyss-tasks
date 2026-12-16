@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import { newRuleAction, newRulePredicate } from '../../rules/ruleDraft';
 import { moveRuleItem, type RuleOrderSide } from '../../rules/ruleOrder';
 import {
@@ -69,8 +70,8 @@ class RuleForm {
       ruleCatalog.limits.nodes - nodeCount(options_abyssPrivate.read().when);
   }
   private unavailable_abyssPrivate(depth: number): string | undefined {
-    if (depth >= ruleCatalog.limits.depth) return 'Maximum nesting depth reached.';
-    if (this.remaining_abyssPrivate <= 0) return 'Maximum condition count reached.';
+    if (depth >= ruleCatalog.limits.depth) return uiText('maximumNestingDepthReached');
+    if (this.remaining_abyssPrivate <= 0) return uiText('maximumConditionCountReached');
     return undefined;
   }
   private edit_abyssPrivate(id: string, change: Edit, structure = true): void {
@@ -129,7 +130,7 @@ class RuleForm {
     });
   }
   private remove_abyssPrivate(row: HTMLElement, c: RuleCondition): void {
-    icon(row, 'Remove condition', {
+    icon(row, uiText('removeCondition'), {
       icon: 'x',
       click: () => {
         this.edit_abyssPrivate(c.id, () => undefined);
@@ -142,12 +143,12 @@ class RuleForm {
     depth: number,
     related?: RuleRelated,
   ): void {
-    const field = choiceButton(row, 'Condition field');
+    const field = choiceButton(row, uiText('conditionField'));
     displayChoice(field, p.field, ruleLabel(p.field));
     this.fieldPicker_abyssPrivate(field, depth, { predicate: p, related }, (next) => {
       this.edit_abyssPrivate(related?.id ?? p.id, () => next);
     });
-    this.picker_abyssPrivate.select(row, 'Condition operator', {
+    this.picker_abyssPrivate.select(row, uiText('conditionOperator'), {
       options: choices(ruleCatalog.fields[p.field]),
       value: p.op,
       change: (op) => {
@@ -171,14 +172,14 @@ class RuleForm {
     });
   }
   private related(row: HTMLElement, c: RuleRelated): void {
-    this.picker_abyssPrivate.select(row, 'Matching related tasks', {
+    this.picker_abyssPrivate.select(row, uiText('matchingRelatedTasks'), {
       options: choices(ruleCatalog.quantifiers),
       value: c.quantifier,
       change: (quantifier) => {
         this.edit_abyssPrivate(c.id, (current) => ({ ...current, quantifier }));
       },
     });
-    this.picker_abyssPrivate.select(row, 'Related tasks', {
+    this.picker_abyssPrivate.select(row, uiText('relatedTasks'), {
       options: choices(ruleCatalog.relations),
       value: c.relation,
       change: (relation) => {
@@ -205,7 +206,7 @@ class RuleForm {
     const row = line.createDiv({ cls: 'abyss-rule-line' });
     if (c.kind === 'predicate') this.predicate(row, c, depth, parent);
     else this.related(row, c);
-    this.feedback.register(path, line, 'Condition issue', [
+    this.feedback.register(path, line, uiText('conditionIssue'), [
       ...row.querySelectorAll<HTMLElement>('[data-rule-control]'),
     ]);
     this.remove_abyssPrivate(line, c);
@@ -213,7 +214,11 @@ class RuleForm {
     block.addClass('abyss-rule-clauses');
     const child = block.createDiv({ cls: 'abyss-rule-nested' });
     if (c.where === undefined) {
-      const filter = addButton(child, 'Filter related tasks', this.unavailable_abyssPrivate(depth));
+      const filter = addButton(
+        child,
+        uiText('filterRelatedTasks'),
+        this.unavailable_abyssPrivate(depth),
+      );
       this.fieldPicker_abyssPrivate(filter, depth + 1, 'filter', (where) => {
         this.edit_abyssPrivate(c.id, (current) => ({ ...current, where }));
       });
@@ -226,12 +231,13 @@ class RuleForm {
       cls: root ? 'abyss-rule-section' : 'abyss-rule-nested',
       attr: { 'data-rule-node': g.id },
     });
-    if (root) section.createDiv({ cls: 'abyss-rule-heading' }).createEl('h3', { text: 'When' });
+    if (root)
+      section.createDiv({ cls: 'abyss-rule-heading' }).createEl('h3', { text: uiText('when') });
     const body = section.createDiv({ cls: 'abyss-rule-clauses' });
     const heading = body.createDiv({ cls: 'abyss-rule-clause' });
     const modes = new ViewModeSwitcher(
       heading,
-      'Match conditions',
+      uiText('matchConditions'),
       ruleCatalog.matches.map((value) => ({ value, label: ruleLabel(value) })),
       {
         family: 'abyss-rule-match',
@@ -253,7 +259,7 @@ class RuleForm {
     });
     this.order.bind(
       [...body.querySelectorAll<HTMLElement>(':scope > [data-rule-node]')],
-      'Condition',
+      uiText('condition'),
       (id, anchor, side) => {
         this.edit_abyssPrivate(g.id, (current) =>
           current.kind === 'group'
@@ -268,13 +274,17 @@ class RuleForm {
         current.kind === 'group' ? { ...current, children: [...current.children, c] } : current,
       );
     };
-    const addCondition = addButton(add, 'Add condition', this.unavailable_abyssPrivate(depth));
+    const addCondition = addButton(
+      add,
+      uiText('addCondition'),
+      this.unavailable_abyssPrivate(depth),
+    );
     this.fieldPicker_abyssPrivate(addCondition, depth + 1, 'add', append);
-    this.feedback.register(path, heading, 'Group issue', [modes.element, addCondition]);
+    this.feedback.register(path, heading, uiText('groupIssue'), [modes.element, addCondition]);
     const unavailable =
       this.unavailable_abyssPrivate(depth + 1) ??
-      (this.remaining_abyssPrivate < 2 ? 'Maximum condition count reached.' : undefined);
-    addButton(add, 'Add group', unavailable).onclick = () => {
+      (this.remaining_abyssPrivate < 2 ? uiText('maximumConditionCountReached') : undefined);
+    addButton(add, uiText('addGroup'), unavailable).onclick = () => {
       append(group(this.options_abyssPrivate.id()));
     };
   }
@@ -307,7 +317,7 @@ class RuleForm {
         structure,
       );
     };
-    this.picker_abyssPrivate.select(row, 'Action', {
+    this.picker_abyssPrivate.select(row, uiText('action'), {
       options: choices(kinds),
       value: a.kind,
       change: (kind) => {
@@ -327,12 +337,12 @@ class RuleForm {
     if (a.kind === 'archive' && index < this.options_abyssPrivate.read().then.length - 1)
       row.createSpan({
         cls: 'abyss-rule-hint',
-        text: 'Archived root tasks skip later actions. Move this action last to apply them first.',
+        text: uiText('archivedRootTasksSkipLaterActionsMove'),
       });
-    this.feedback.register(`then[${String(index)}]`, line, 'Action issue', [
+    this.feedback.register(`then[${String(index)}]`, line, uiText('actionIssue'), [
       ...row.querySelectorAll<HTMLElement>('[data-rule-control]'),
     ]);
-    icon(line, 'Remove action', {
+    icon(line, uiText('removeAction'), {
       icon: 'x',
       click: () => {
         this.actionsChanged_abyssPrivate(
@@ -343,7 +353,7 @@ class RuleForm {
   }
   actions(host: HTMLElement): void {
     const section = host.createDiv({ cls: 'abyss-rule-section' });
-    section.createDiv({ cls: 'abyss-rule-heading' }).createEl('h3', { text: 'Then' });
+    section.createDiv({ cls: 'abyss-rule-heading' }).createEl('h3', { text: uiText('then') });
     const body = section.createDiv({ cls: 'abyss-rule-clauses' });
     const actions = this.options_abyssPrivate.read().then;
     actions.forEach((a, i) => {
@@ -351,7 +361,7 @@ class RuleForm {
     });
     this.order.bind(
       [...body.querySelectorAll<HTMLElement>(':scope > [data-rule-node]')],
-      'Action',
+      uiText('action'),
       (id, anchor, side) => {
         this.actionsChanged_abyssPrivate(
           moveById(this.options_abyssPrivate.read().then, id, anchor, side),
@@ -361,14 +371,16 @@ class RuleForm {
     const addRow = body.createDiv({ cls: 'abyss-rule-line' });
     const add = addButton(
       addRow,
-      'Add action',
-      actions.length >= ruleCatalog.limits.actions ? 'Maximum action count reached.' : undefined,
+      uiText('addAction'),
+      actions.length >= ruleCatalog.limits.actions
+        ? uiText('maximumActionCountReached')
+        : undefined,
     );
-    this.feedback.register('then', addRow, 'Actions issue', [add]);
+    this.feedback.register('then', addRow, uiText('actionsIssue'), [add]);
     this.picker_abyssPrivate.bind(add, (page) => {
       page.show({
-        label: 'Add action',
-        search: { label: 'Search actions' },
+        label: uiText('addAction'),
+        search: { label: uiText('searchActions') },
         value: '',
         options: choices(kinds),
         change: (kind) => {

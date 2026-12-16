@@ -1,4 +1,5 @@
 import { Component, Notice, setIcon } from 'obsidian';
+import { displayLocale, uiFragment, uiText } from '../../languages/messages';
 import { moment } from '../../obsidianMoment';
 import { isProjectEditValidationError } from '../../projects/projectEditError';
 import {
@@ -26,6 +27,7 @@ import {
 } from './ProjectCellEditor';
 import { mountProjectCellEditorPosition } from './projectCellEditorPosition';
 import { formatProjectPrettyDate } from './projectDatePresentation';
+import { projectFieldLabel } from './projectFieldLabel';
 import { renderProjectTableCell } from './projectTableCells';
 import type { ProjectsDashboardContext } from './viewContext';
 
@@ -98,7 +100,7 @@ export class ProjectDashboardProperties {
     header.prepend(this.#dates);
     this.#plus = header.createEl('button', {
       cls: 'clickable-icon abyss-project-dashboard-details',
-      attr: { 'aria-label': 'Project properties', 'aria-expanded': 'false' },
+      attr: { 'aria-label': uiText('projectProperties'), 'aria-expanded': 'false' },
     });
     setIcon(this.#plus, 'plus');
     this.#plus.addEventListener('click', () => {
@@ -232,9 +234,9 @@ export class ProjectDashboardProperties {
     } catch (error) {
       if (this.#editor === undefined) {
         this.#releaseRows();
-        body.setText('Could not display project properties. Close and reopen to retry.');
+        body.setText(uiText('couldNotDisplayProjectPropertiesCloseAnd'));
       }
-      this.#reportFailure('render project properties', undefined, error);
+      this.#reportFailure(uiFragment('renderProjectProperties'), undefined, error);
     }
     restorePropertyFocus(body, focus);
   }
@@ -265,7 +267,7 @@ export class ProjectDashboardProperties {
     const tracked = projectTrackedDisplayValue(project.stats, nowMs);
     if (tracked !== '') {
       const time = body.createDiv({ cls: 'abyss-project-time' });
-      time.createSpan({ cls: 'abyss-project-time-label', text: 'Time' });
+      time.createSpan({ cls: 'abyss-project-time-label', text: uiText('time') });
       time.createSpan({ cls: 'abyss-project-time-value', text: tracked });
     }
   }
@@ -314,8 +316,8 @@ export class ProjectDashboardProperties {
       this.#renderValue(value, row, data);
     } catch (error) {
       component.unload();
-      value.setText('Could not display value. Close and reopen to retry.');
-      this.#reportFailure('render project property', field, error);
+      value.setText(uiText('couldNotDisplayValueCloseAndReopen'));
+      this.#reportFailure(uiFragment('renderProjectProperty'), field, error);
     }
     return element;
   }
@@ -333,7 +335,7 @@ export class ProjectDashboardProperties {
       settings.table,
       settings.table.columns.find(({ id }) => id === field.id),
     );
-    const locale = moment.locale();
+    const locale = displayLocale(moment.locale());
     return {
       project,
       field: session?.field ?? field,
@@ -349,9 +351,9 @@ export class ProjectDashboardProperties {
     const row = body.createDiv({ cls: 'abyss-project-dashboard-property' });
     row.dataset['projectField'] = field.id;
     const edit = row.createEl('button', {
-      text: field.label,
+      text: projectFieldLabel(field),
       cls: 'abyss-project-dashboard-property-label',
-      attr: { 'aria-label': `Edit ${field.label}` },
+      attr: { 'aria-label': uiText('editValue', { label: projectFieldLabel(field) }) },
     });
     const open = (): void => {
       this.finishBefore(() => {
@@ -389,7 +391,7 @@ export class ProjectDashboardProperties {
         if (!isCurrent() || reported) return;
         reported = true;
         row.signature = '';
-        this.#reportFailure('render project property', field, error);
+        this.#reportFailure(uiFragment('renderProjectProperty'), field, error);
       },
       beforeOpenLink: async () => isCurrent(),
       openProject: (path) => {
@@ -404,7 +406,7 @@ export class ProjectDashboardProperties {
             session,
             values.filter((_value, at) => at !== index),
           ),
-          'Could not update project list property',
+          uiText('couldNotUpdateProjectListProperty'),
         );
       },
       onToggleCheckbox: this.#checkboxToggle(row, isCurrent),
@@ -437,7 +439,7 @@ export class ProjectDashboardProperties {
           pending = undefined;
           input.removeAttribute('aria-disabled');
         }),
-        'Could not update project checkbox property',
+        uiText('couldNotUpdateProjectCheckboxProperty'),
       );
     };
   }
@@ -450,7 +452,7 @@ export class ProjectDashboardProperties {
       await session.save(value);
     } catch (error) {
       restore?.();
-      this.#reportFailure('update project property', session.field, error);
+      this.#reportFailure(uiFragment('updateProjectProperty'), session.field, error);
     }
   }
   #reportFailure(action: string, field: ProjectFieldCatalogItem | undefined, error: unknown): void {
@@ -461,7 +463,11 @@ export class ProjectDashboardProperties {
       });
     const label = field === undefined ? '' : ` ${field.label}`;
     new Notice(
-      `Could not ${action}${label}: ${error instanceof Error ? error.message : String(error)}`,
+      uiText('couldNotValueValueValue', {
+        action,
+        label,
+        value3: error instanceof Error ? error.message : String(error),
+      }),
     );
   }
   #edit(field: ProjectFieldCatalogItem, anchor: HTMLElement): void {

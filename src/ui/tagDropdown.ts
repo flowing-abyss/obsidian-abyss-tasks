@@ -1,4 +1,5 @@
 import { Platform } from 'obsidian';
+import { uiText } from '../languages/messages';
 import {
   createSearchWordSegmenter,
   matchesSearchText,
@@ -157,12 +158,12 @@ function tagCommitHandler(options: {
   };
   const settle = (outcome: TagCommitOutcome): void => {
     if (outcome === 'committed') close();
-    else rejectDraft('Could not add tags. Try again.');
+    else rejectDraft(uiText('couldNotAddTagsTryAgain'));
   };
   return (value): void => {
     const tags = normalizeTaskTagInput(value);
     if (tags === undefined || tags.length === 0) {
-      rejectDraft('Enter one or more valid task tags.');
+      rejectDraft(uiText('enterOneOrMoreValidTaskTags'));
       return;
     }
     input.removeAttribute('aria-invalid');
@@ -174,10 +175,10 @@ function tagCommitHandler(options: {
     }
     runAsyncAction(
       result.then(settle).catch((error: unknown) => {
-        rejectDraft('Could not add tags. Try again.');
+        rejectDraft(uiText('couldNotAddTagsTryAgain'));
         throw error;
       }),
-      'Could not assign task tags',
+      uiText('couldNotAssignTaskTags'),
     );
   };
 }
@@ -211,7 +212,7 @@ export function showTagDropdown(
   });
   const dropdown = wrap.createDiv({
     cls: 'abyss-tag-dropdown',
-    attr: { id: dropdownId, role: 'listbox', 'aria-label': 'Available tags' },
+    attr: { id: dropdownId, role: 'listbox', 'aria-label': uiText('availableTags') },
   });
   const feedback = wrap.createDiv({
     cls: 'abyss-tag-input-feedback',

@@ -1,4 +1,5 @@
 import { Component, setTooltip } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type { ProjectFieldCatalogItem, ProjectTableSettings } from '../../projects/projectFields';
 import {
   projectGroupCollapseKey,
@@ -844,7 +845,7 @@ export class ProjectsTableSurface implements ProjectsOverviewSurface<RenderedCel
       const row = body.createEl('tr');
       row.createEl('td', {
         cls: 'abyss-projects-empty',
-        text: this.#projects.length === 0 ? 'No projects yet' : 'No matching projects',
+        text: this.#projects.length === 0 ? uiText('noProjectsYet') : uiText('noMatchingProjects'),
         attr: { colspan: String(Math.max(1, this.#visibleColumns.length)) },
       });
       rows.desired.push(row);

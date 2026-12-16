@@ -1,3 +1,4 @@
+import { uiFragment, uiText } from '../languages/messages';
 import type {
   SubtaskRef,
   SubtaskSnapshot,
@@ -288,7 +289,7 @@ function structuredRecurrenceText(editor: RecurrenceEditorDraft): string {
     yearly: editor.yearly,
     whenDone: editor.whenDone,
   });
-  return parsed.type === 'valid' ? parsed.raw : 'invalid structured recurrence';
+  return parsed.type === 'valid' ? parsed.raw : uiFragment('invalidStructuredRecurrence');
 }
 
 function recurrenceDraftPlainText(editor: RecurrenceEditorDraft): string {
@@ -300,8 +301,8 @@ function recurrenceDraftPlainText(editor: RecurrenceEditorDraft): string {
     `weekdays: ${editor.weekdays.join(', ')}`,
     `monthly: ${JSON.stringify(editor.monthly)}`,
     `yearly: ${JSON.stringify(editor.yearly)}`,
-    `when done: ${editor.whenDone ? 'yes' : 'no'}`,
-    `on completion: ${editor.onCompletion}`,
+    uiText('whenDoneValue', { value: editor.whenDone ? 'yes' : 'no' }),
+    uiText('onCompletionValue', { onCompletion: editor.onCompletion }),
   ];
   return [structuredRecurrenceText(editor), ...details].join('\n');
 }

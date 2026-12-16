@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import {
   projectCalendarDayFromOrdinal,
   projectCalendarDayOrdinal,
@@ -188,8 +189,8 @@ export class ProjectDashboardTimeline implements TimelineContextOverlay {
     handle.toggleClass('is-near-start', exposedPercent < 5);
     handle.toggleClass('is-near-end', exposedPercent > 95);
     handle.style.left = `${Math.max(first, Math.min(last, percent))}%`;
-    const label = endpoint === 'start' ? 'Start' : 'End';
-    handle.setAttribute('aria-label', `${label}: ${day ?? 'Not set'}`);
+    const label = endpoint === 'start' ? uiText('start') : uiText('end');
+    handle.setAttribute('aria-label', `${label}: ${day ?? uiText('notSet')}`);
     handle.disabled = range.kind === 'malformed';
     handle.firstElementChild?.setText(`${label}${boundaryLabelSuffix(day, exposedPercent)}`);
   }
@@ -240,7 +241,7 @@ export class ProjectDashboardTimeline implements TimelineContextOverlay {
       project === undefined ||
       `project\u0000${project.path}` !== this.#identity
     )
-      return { kind: 'rejected', reason: 'This project range is no longer visible.' };
+      return { kind: 'rejected', reason: uiText('thisProjectRangeIsNoLongerVisible') };
     return captureProjectTimelineRange(project, this.context.fields(), this.#identity);
   }
   #commit(

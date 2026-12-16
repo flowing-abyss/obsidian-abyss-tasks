@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import {
   localDayStartMs,
   ownTimerRunning,
@@ -99,7 +100,7 @@ interface BadgeSession {
   destroyed: boolean;
 }
 
-const FINISHED_TITLE = 'Finished tasks cannot be tracked';
+const finishedTitle = (): string => uiText('finishedTasksCannotBeTracked');
 const DEVICE_OFFSET_AT: OffsetAt = (epochMs) => -new Date(epochMs).getTimezoneOffset();
 
 /** The wall clock a surface on this device reads its tracking labels against. */
@@ -144,11 +145,11 @@ function paintToggle(session: BadgeSession, view: BadgeElements, model: BadgeMod
     setIcon(view.toggle, wanted);
     session.icon = wanted;
   }
-  const label = running ? 'Pause tracking' : 'Start tracking';
+  const label = running ? uiText('pauseTracking') : uiText('startTracking');
   writeText(view.toggleName, label);
   const blocked = model.finished && !running;
   if (view.toggle.disabled !== blocked) view.toggle.disabled = blocked;
-  writeTooltip(view.toggle, blocked ? FINISHED_TITLE : label);
+  writeTooltip(view.toggle, blocked ? finishedTitle() : label);
 }
 
 function paint(session: BadgeSession, context = session.options.context()): void {
@@ -157,7 +158,7 @@ function paint(session: BadgeSession, context = session.options.context()): void
   if (view === undefined || model === undefined) return;
   const tracked = formatTrackedDuration(totalMs(model.total, context.nowMs));
   writeText(view.body, tracked);
-  const label = `Tracked time ${tracked}`;
+  const label = uiText('trackedTimeValue', { tracked });
   writeText(view.bodyName, label);
   writeAttribute(view.body, 'aria-expanded', String(session.popover !== undefined));
   const question =
@@ -192,7 +193,7 @@ function toggleTracking(session: BadgeSession): void {
   const running = readModel(session, node, session.options.context()).ownRunning;
   runAsyncAction(
     running ? actions.pause(node.ref) : actions.start(node.ref),
-    'Could not change time tracking',
+    uiText('couldNotChangeTimeTracking'),
   );
 }
 

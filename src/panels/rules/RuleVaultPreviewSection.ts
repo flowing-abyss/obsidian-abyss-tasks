@@ -1,3 +1,4 @@
+import { countWord, uiText } from '../../languages/messages';
 import type {
   RuleRunIssue,
   RulesRuntime,
@@ -38,11 +39,13 @@ function evidence(
         const failed = (): void => {
           if (!current() || row.querySelector('[role="alert"]') !== null) return;
           const alert = row.createDiv({
-            text: 'The task’s source changed or is unavailable. ',
+            text: uiText('theTaskSSourceChangedOrIs'),
             attr: { role: 'alert' },
           });
-          alert.createEl('button', { text: 'Refresh dry run', attr: { type: 'button' } }).onclick =
-            navigation.refresh;
+          alert.createEl('button', {
+            text: uiText('refreshDryRun'),
+            attr: { type: 'button' },
+          }).onclick = navigation.refresh;
         };
         void navigation
           .open(task, navigation.signal)
@@ -60,7 +63,7 @@ function evidence(
     if (offset >= tasks.length) return;
     const next = host.createEl('button', {
       cls: 'abyss-rule-add',
-      text: 'Load more',
+      text: uiText('loadMore'),
       attr: { type: 'button' },
     });
     next.onclick = () => {
@@ -83,10 +86,10 @@ function showResults(
       : result.issues;
   for (const text of messages) host.createDiv({ text, cls: 'abyss-statistics-context' });
   const changed = new Set(result.changes.map((task) => task.id));
-  evidence(host, 'Would change', result.changes, navigation);
+  evidence(host, uiText('wouldChange'), result.changes, navigation);
   evidence(
     host,
-    changed.size === 0 ? 'Matching tasks' : 'Other matching tasks',
+    changed.size === 0 ? uiText('matchingTasks') : uiText('otherMatchingTasks'),
     result.matches.filter((task) => !changed.has(task.id)),
     navigation,
   );
@@ -113,7 +116,7 @@ export class RuleVaultPreviewSection {
     const details = host.createEl('details', { cls: 'abyss-rule-dry-run' });
     details.open = expanded;
     const summary = details.createEl('summary');
-    summary.appendText('Dry run ');
+    summary.appendText(uiText('dryRun'));
     const status = summary.createSpan({
       cls: 'abyss-statistics-evidence-count',
       attr: { role: 'status' },
@@ -133,7 +136,7 @@ export class RuleVaultPreviewSection {
       rows.empty();
       if (!details.open) return;
       if (error !== '') {
-        const retry = rows.createEl('button', { text: 'Retry', attr: { type: 'button' } });
+        const retry = rows.createEl('button', { text: uiText('retry'), attr: { type: 'button' } });
         retry.onclick = refresh;
       }
       if (result === undefined || active === undefined) return;
@@ -149,7 +152,7 @@ export class RuleVaultPreviewSection {
       discard();
       error = '';
       rows.empty();
-      status.setText('Checking tasks…');
+      status.setText(uiText('checkingTasks'));
       timer = owner.setTimeout(() => {
         void this.source
           .previewVault(rule, controller.signal)
@@ -161,13 +164,13 @@ export class RuleVaultPreviewSection {
             );
             const matches = preview.matches.length.toLocaleString('en');
             const changes = preview.changes.length.toLocaleString('en');
-            const noun = preview.matches.length === 1 ? 'match' : 'matches';
-            status.setText(`${matches} initial ${noun} · ${changes} would change`);
+            const noun = countWord('match', preview.matches.length);
+            status.setText(uiText('valueInitialValueValueWouldChange', { matches, noun, changes }));
             display();
           })
           .catch((cause: unknown) => {
             if (controller.signal.aborted) return;
-            error = cause instanceof Error ? cause.message : 'Vault preview is unavailable.';
+            error = cause instanceof Error ? cause.message : uiText('vaultPreviewIsUnavailable');
             status.setText(error);
             display();
           });

@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import {
   formatTrackedDurationWithSeconds,
   localDayStartMs,
@@ -76,7 +77,7 @@ interface PopoverSession {
   closed: boolean;
 }
 
-const EMPTY_TEXT = 'No tracked time in the last seven days';
+const emptyText = (): string => uiText('noTrackedTimeInTheLastSeven');
 const ROW_KEY = 'rowKey';
 /** Names what a control of a row is, so focus survives a rebuild that restyled or replaced it. */
 const CONTROL = 'control';
@@ -169,7 +170,7 @@ function renderRowControl(
     return;
   }
   const { title } = row.entryOfRecord;
-  const label = running ? `Pause ${title}` : `Resume ${title}`;
+  const label = running ? uiText('pauseValue', { title }) : uiText('resumeValue', { title });
   const control = rowEl.createEl('button', {
     cls: 'abyss-tracked-row-toggle',
     attr: { type: 'button', 'aria-label': label, 'data-control': 'toggle' },
@@ -180,7 +181,7 @@ function renderRowControl(
     const { actions } = session.options;
     runAsyncAction(
       running ? actions.pause(row.entryOfRecord.target) : actions.start(row.entryOfRecord.target),
-      'Could not change time tracking',
+      uiText('couldNotChangeTimeTracking'),
     );
   });
 }
@@ -223,7 +224,7 @@ function renderRow(
     open.addClass('has-tracking-start');
     open.createSpan({
       cls: 'abyss-tracked-row-start',
-      text: `Since ${formatTrackingStart(oldest, pass.context)}`,
+      text: uiText('sinceValue', { value: formatTrackingStart(oldest, pass.context) }),
     });
   }
   open.addEventListener('click', (event) => {
@@ -278,8 +279,8 @@ function renderDay(session: PopoverSession, day: TrackedDay, pass: RenderPass): 
   let runningSection: DaySection | undefined;
   for (const row of day.rows) {
     if (row.running && runningSection === undefined) {
-      const group = rows.createDiv({ attr: { role: 'group', 'aria-label': 'Running now' } });
-      group.createDiv({ cls: 'abyss-tracked-group-heading', text: 'Running now' });
+      const group = rows.createDiv({ attr: { role: 'group', 'aria-label': uiText('runningNow') } });
+      group.createDiv({ cls: 'abyss-tracked-group-heading', text: uiText('runningNow') });
       runningSection = { day, rows: group, total };
     }
     renderRow(
@@ -311,7 +312,7 @@ function update(session: PopoverSession): void {
   const days = session.options.days();
   session.runningKeys = new Set(days[0]?.rows.filter((row) => row.running).map((row) => row.key));
   if (days.length === 0) {
-    element.createDiv({ cls: 'abyss-tracked-empty', text: EMPTY_TEXT });
+    element.createDiv({ cls: 'abyss-tracked-empty', text: emptyText() });
   }
   for (const day of days) renderDay(session, day, pass);
   element.scrollTop = scrollTop;
@@ -353,7 +354,7 @@ export function showTrackedTasksPopover(
       boundary: options.boundary,
       preferred: 'right-end',
       cls: 'abyss-time-tracking-popover abyss-time-tracking-popover--tasks',
-      attr: { role: 'dialog', 'aria-label': 'Tracked tasks' },
+      attr: { role: 'dialog', 'aria-label': uiText('trackedTasks') },
       ownership: options.ownership,
       onClose: onShellClose,
     }),

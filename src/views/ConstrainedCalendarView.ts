@@ -1,3 +1,4 @@
+import { countWord, displayLocale, uiText } from '../languages/messages';
 import { moment } from '../obsidianMoment';
 import type { ResolvedConfig } from '../settings/types';
 import type { LocalDate } from '../tasks';
@@ -70,7 +71,7 @@ export class ConstrainedCalendarView {
     for (const date of this.callbacks.dates.slice(0, 7)) {
       grid.createSpan({
         cls: 'abyss-calendar-weekday',
-        text: moment(date).format('ddd'),
+        text: moment(date).locale(displayLocale(moment.locale())).format('ddd'),
         attr: { 'aria-hidden': 'true' },
       });
     }
@@ -116,7 +117,7 @@ export class ConstrainedCalendarView {
     const { date, count, dots, overflow } = summary;
     button.setAttribute(
       'aria-label',
-      `${moment(date).format('dddd, LL')}, ${count} ${count === 1 ? 'task' : 'tasks'}`,
+      `${moment(date).locale(displayLocale(moment.locale())).format('dddd, LL')}, ${count} ${countWord('task', count)}`,
     );
     const marks = button.querySelector<HTMLElement>('.abyss-calendar-marks');
     if (marks === null) return;
@@ -139,13 +140,13 @@ export class ConstrainedCalendarView {
     const list = this.agenda.createDiv({ cls: 'abyss-calendar-agenda-list' });
     list.createEl('h3', {
       cls: 'abyss-calendar-agenda-heading',
-      text: moment(date).format('dddd, LL'),
+      text: moment(date).locale(displayLocale(moment.locale())).format('dddd, LL'),
     });
     const entries = summary.entries;
     if (entries.length === 0)
       list.createEl('p', {
         cls: 'abyss-calendar-agenda-empty',
-        text: 'No tasks for this day',
+        text: uiText('noTasksForThisDay'),
       });
     this.renderEntries(list, entries, date);
     const bottom = this.agenda.createDiv({ cls: 'abyss-add-task-bar' });
@@ -199,7 +200,7 @@ export class ConstrainedCalendarView {
             list.scrollTop = target;
         })
         .finally(pending.cancel),
-      'Could not restore calendar agenda scroll',
+      uiText('couldNotRestoreCalendarAgendaScroll'),
     );
   }
 

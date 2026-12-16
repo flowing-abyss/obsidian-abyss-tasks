@@ -1,5 +1,6 @@
 import { Menu, Notice, setIcon, type App, type TFile } from 'obsidian';
 import type { AppState, ListSelection } from '../app/AppState';
+import { uiFragment, uiText } from '../languages/messages';
 import { moment } from '../obsidianMoment';
 import type { ProjectManager } from '../projects/ProjectManager';
 import type { ProjectStore } from '../projects/ProjectStore';
@@ -236,14 +237,14 @@ export class LeftPanel {
     const focused = this.el_abyssPrivate.querySelector(':focus');
     const view = focused?.getAttribute('data-statistics-view');
     const group = focused?.getAttribute('data-statistics-group');
-    const scope = focused?.getAttribute('aria-label') === 'Scope';
+    const scope = focused?.getAttribute('aria-label') === uiText('scope');
     this.el_abyssPrivate.empty();
     this.renderSections_abyssPrivate();
     this.settleInlineAdd_abyssPrivate(hold);
     if (this.state_abyssPrivate.get('mode') === 'statistics') {
       this.el_abyssPrivate.scrollTop = scroll;
       let replacement = scope
-        ? this.el_abyssPrivate.querySelector<HTMLElement>('[aria-label="Scope"]')
+        ? this.el_abyssPrivate.querySelector<HTMLElement>('[data-statistics-scope]')
         : null;
       if (view != null)
         replacement =
@@ -274,13 +275,13 @@ export class LeftPanel {
     if (current.view !== 'allocation') return;
     const grouping = section.createDiv({
       cls: 'abyss-statistics-navigation-group',
-      attr: { 'aria-label': 'Group by' },
+      attr: { 'aria-label': uiText('groupBy') },
     });
-    grouping.createDiv({ cls: 'abyss-left-section-header', text: 'Group by' });
+    grouping.createDiv({ cls: 'abyss-left-section-header', text: uiText('groupBy') });
     for (const [key, label] of [
-      ['project', 'Projects'],
-      ['tag', 'Tags'],
-      ['priority', 'Priority'],
+      ['project', uiText('projects')],
+      ['tag', uiText('tags')],
+      ['priority', uiText('priority')],
     ] as const) {
       const choice = grouping.createEl('button', {
         cls: 'abyss-left-item',
@@ -303,10 +304,15 @@ export class LeftPanel {
     const header = this.el_abyssPrivate.createDiv({
       cls: 'abyss-left-section abyss-statistics-navigation',
     });
-    header.createEl('h2', { cls: 'abyss-center-title', text: 'Analysis' });
+    header.createEl('h2', { cls: 'abyss-center-title', text: uiText('analysis') });
     const scope = header.createEl('button', {
       cls: 'abyss-left-item',
-      attr: { type: 'button', 'aria-label': 'Scope', 'aria-haspopup': 'dialog' },
+      attr: {
+        type: 'button',
+        'aria-label': uiText('scope'),
+        'data-statistics-scope': '',
+        'aria-haspopup': 'dialog',
+      },
     });
     scope.createSpan({ cls: 'abyss-left-label', text: current.scopeLabel });
     setIcon(scope.createSpan({ cls: 'abyss-left-icon' }), 'chevrons-up-down');
@@ -315,9 +321,13 @@ export class LeftPanel {
       this.options_abyssPrivate.onAnalysisNavigate?.();
       navigation.openScope();
     });
-    for (const family of ['Flow', 'Time', 'Projects'] as const) {
+    for (const [family, key] of [
+      ['Flow', 'flow'],
+      ['Time', 'time'],
+      ['Projects', 'projects'],
+    ] as const) {
       const section = this.el_abyssPrivate.createDiv({ cls: 'abyss-left-section' });
-      section.createDiv({ cls: 'abyss-left-section-header', text: family });
+      section.createDiv({ cls: 'abyss-left-section-header', text: uiText(key) });
       for (const view of STATISTICS_VIEWS.filter((view) => view.family === family)) {
         const row = section.createEl('button', {
           cls: 'abyss-left-item',
@@ -328,7 +338,7 @@ export class LeftPanel {
         if (current.view === view.id) row.setAttribute('aria-current', 'page');
         row
           .createSpan({ cls: 'abyss-left-item-left' })
-          .createSpan({ cls: 'abyss-left-label', text: view.title });
+          .createSpan({ cls: 'abyss-left-label', text: uiText(view.id) });
         row.addEventListener('click', () => {
           navigation.selectView(view.id);
           this.options_abyssPrivate.onAnalysisNavigate?.();
@@ -366,19 +376,25 @@ export class LeftPanel {
     const todayCount = todayNodes.length - overdue;
 
     this.el_abyssPrivate.createDiv({ cls: 'abyss-left-section' }, (section) => {
-      this.renderSmartList_abyssPrivate(section, 'inbox', 'Inbox', 'inbox', countNodes('inbox'));
+      this.renderSmartList_abyssPrivate(
+        section,
+        'inbox',
+        uiText('inbox'),
+        'inbox',
+        countNodes('inbox'),
+      );
       this.renderSmartList_abyssPrivate(
         section,
         'today',
-        'Today',
+        uiText('today'),
         'calendar',
         overdue > 0 ? `${todayCount}+${overdue}` : String(todayCount),
-        `${todayCount} today, ${overdue} overdue`,
+        uiText('valueTodayValueOverdue', { todayCount, overdue }),
       );
       this.renderSmartList_abyssPrivate(
         section,
         'upcoming',
-        'Upcoming',
+        uiText('upcoming'),
         'arrow-up-right',
         countNodes('upcoming'),
       );
@@ -386,7 +402,7 @@ export class LeftPanel {
 
     // Pinned section (collapsible)
     if (this.settings_abyssPrivate.pinnedTags.length > 0) {
-      this.renderCollapsibleSection_abyssPrivate('pinned', 'Pinned', {
+      this.renderCollapsibleSection_abyssPrivate('pinned', uiText('pinned'), {
         addAction: null,
         body: (body) => {
           for (const tag of this.settings_abyssPrivate.pinnedTags) {
@@ -406,9 +422,9 @@ export class LeftPanel {
       this.settings_abyssPrivate,
       membership.observedTags,
     ).filter((group) => !group.archived);
-    this.renderCollapsibleSection_abyssPrivate('tags', 'Tags', {
+    this.renderCollapsibleSection_abyssPrivate('tags', uiText('tags'), {
       addAction: (): void => {
-        this.startInlineAdd_abyssPrivate('tags', 'Tag name…', (name) =>
+        this.startInlineAdd_abyssPrivate('tags', uiText('tagName'), (name) =>
           this.addTagGroup_abyssPrivate(name),
         );
       },
@@ -433,9 +449,12 @@ export class LeftPanel {
         this.settings_abyssPrivate.tagGroups === before
           ? {
               retryable: true,
-              notice: withFailureCause('Could not add the tag group.', error),
+              notice: withFailureCause(uiText('couldNotAddTheTagGroup'), error),
             }
-          : { retryable: false, notice: tagSettingsFailureNotice('add tag group', false) },
+          : {
+              retryable: false,
+              notice: tagSettingsFailureNotice(uiFragment('addTagGroup'), false),
+            },
     };
   }
 
@@ -465,18 +484,20 @@ export class LeftPanel {
       await this.app_abyssPrivate.workspace.getLeaf(false).openFile(file);
     } catch (error) {
       console.error('[abyss-tasks] Could not open the created project', { path: file.path, error });
-      new Notice(withFailureCause(`Created ${file.path}, but could not open it.`, error));
+      new Notice(
+        withFailureCause(uiText('createdValueButCouldNotOpenIt', { path: file.path }), error),
+      );
     }
   }
 
   private renderProjectsSection_abyssPrivate(root: HTMLElement): void {
     const activeProjects = this.projectStore_abyssPrivate?.activeForLeftPanel() ?? [];
     if (activeProjects.length === 0) return;
-    this.renderCollapsibleSection_abyssPrivate('projects', 'Projects', {
+    this.renderCollapsibleSection_abyssPrivate('projects', uiText('projects'), {
       addAction:
         this.projectManager_abyssPrivate != null
           ? (): void => {
-              this.startInlineAdd_abyssPrivate('projects', 'Project name…', (name) =>
+              this.startInlineAdd_abyssPrivate('projects', uiText('projectName'), (name) =>
                 this.addProject_abyssPrivate(name),
               );
             }
@@ -517,7 +538,7 @@ export class LeftPanel {
     if (addAction != null) {
       const add = header.createSpan({
         cls: 'abyss-left-add',
-        attr: { 'aria-label': `Add to ${title}` },
+        attr: { 'aria-label': uiText('addToValue', { title }) },
       });
       setIcon(add, 'plus');
       add.addEventListener('click', (e) => {
@@ -528,7 +549,7 @@ export class LeftPanel {
 
     header.addEventListener('click', () => {
       this.settings_abyssPrivate.sectionCollapse[key] = !collapsed;
-      runAsyncAction(this.onSaveViewState_abyssPrivate(), 'Could not save section state');
+      runAsyncAction(this.onSaveViewState_abyssPrivate(), uiText('couldNotSaveSectionState'));
       this.render_abyssPrivate();
     });
 
@@ -595,7 +616,7 @@ export class LeftPanel {
       const more = parent.createDiv({ cls: 'abyss-left-item abyss-left-showmore' });
       more.createSpan({
         cls: 'abyss-left-label',
-        text: `Show ${projects.length - PROJECTS_CAP} more…`,
+        text: uiText('showValueMore', { value: projects.length - PROJECTS_CAP }),
       });
       more.addEventListener('click', () => {
         this.showAllProjects_abyssPrivate = true;
@@ -617,7 +638,7 @@ export class LeftPanel {
     // Ensure the section is expanded so the input is visible.
     if (this.settings_abyssPrivate.sectionCollapse[key]) {
       this.settings_abyssPrivate.sectionCollapse[key] = false;
-      runAsyncAction(this.onSaveViewState_abyssPrivate(), 'Could not save section state');
+      runAsyncAction(this.onSaveViewState_abyssPrivate(), uiText('couldNotSaveSectionState'));
       this.render_abyssPrivate();
     }
     const section = this.el_abyssPrivate.querySelector(`.abyss-left-section--${key}`);
@@ -819,7 +840,7 @@ export class LeftPanel {
     const menu = new Menu();
     menu.addItem((item) =>
       item
-        .setTitle('Open project view')
+        .setTitle(uiText('openProjectView'))
         .setIcon('layout-dashboard')
         .onClick(() => {
           this.navigation_abyssPrivate.openProjects(project.path);
@@ -828,7 +849,7 @@ export class LeftPanel {
     const statuses = this.settings_abyssPrivate.projects.statuses;
     if (statuses.length > 0 && this.projectManager_abyssPrivate != null) {
       menu.addItem((item) => {
-        item.setTitle('Change status').setIcon('circle-dot');
+        item.setTitle(uiText('changeStatus')).setIcon('circle-dot');
         // setSubmenu is available at runtime but not in the public typings.
         const sub = (item as unknown as { setSubmenu: () => Menu }).setSubmenu();
         for (const s of statuses) {
@@ -852,7 +873,7 @@ export class LeftPanel {
     }
     menu.addItem((item) =>
       item
-        .setTitle('Open note')
+        .setTitle(uiText('openNote'))
         .setIcon('file-text')
         .onClick(() => {
           this.openProjectNote_abyssPrivate(project.path);

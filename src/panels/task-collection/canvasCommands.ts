@@ -1,4 +1,5 @@
 import { Notice } from 'obsidian';
+import { uiFragment, uiText } from '../../languages/messages';
 import { canvasTail, type CanvasEdge, type CanvasSite } from '../../task-lists/taskCanvasModel';
 import {
   editTaskDependencies,
@@ -43,7 +44,7 @@ interface Plan {
   change: CanvasUndo;
 }
 
-const unlinked = 'The new task was saved without its links. Check the note before retrying.';
+const unlinked = (): string => uiText('theNewTaskWasSavedWithoutIts');
 
 function difference(before: readonly CanvasEdge[], after: readonly CanvasEdge[]): CanvasEdge[] {
   const ids = new Set(after.map((edge) => JSON.stringify(edge)));
@@ -174,9 +175,10 @@ function neighborhoodGuard(
 
 function incompleteLinks(files: readonly string[]): void {
   const paths = [...new Set(files)];
-  const notes = paths.length === 0 ? 'the affected notes' : paths.slice(0, 2).join(' and ');
-  const extra = paths.length > 2 ? ` (+${paths.length - 2} more)` : '';
-  new Notice(`Some links could not be restored. Check ${notes}${extra} before retrying.`);
+  const notes =
+    paths.length === 0 ? uiFragment('theAffectedNotes') : paths.slice(0, 2).join(uiFragment('and'));
+  const extra = paths.length > 2 ? uiText('valueMore', { value: paths.length - 2 }) : '';
+  new Notice(uiText('someLinksCouldNotBeRestoredCheck', { notes, extra }));
 }
 
 async function applyLinks(
@@ -189,7 +191,7 @@ async function applyLinks(
   if (result.type === 'partial') {
     incompleteLinks(result.files);
     console.error('[abyss-tasks] Canvas dependency edit incomplete', result.files);
-  } else if (created) new Notice(unlinked);
+  } else if (created) new Notice(unlinked());
   else presentTaskCommandResult(result.result);
   // An exact inverse rejected as stale or cyclic cannot be replayed as-is.
   // Retain a retryable I/O failure, but let older independent edits be undone.
@@ -209,7 +211,7 @@ async function reportFailure(
   links: Applied | undefined,
 ): Promise<void> {
   if (result.type === 'io-error' && result.contentState === 'unknown') {
-    new Notice('Could not confirm the move. Check the task and its links before retrying.');
+    new Notice(uiText('couldNotConfirmTheMoveCheckThe'));
     return;
   }
   // With a partial transfer the task can already exist in both notes. Preserve
@@ -250,7 +252,7 @@ async function moveTask(
     const { target } = result.outcome.moved;
     return { key: location(target), target };
   }
-  new Notice('Could not confirm the moved task. Check the note before retrying.');
+  new Notice(uiText('couldNotConfirmTheMovedTaskCheck'));
   return undefined;
 }
 
@@ -258,7 +260,7 @@ function createdTask(api: TaskApplicationApi, target: TaskNodeRef): CanvasResult
   const resolved = api.queries.resolve(taskNodeRootRef(target));
   if (resolved.type === 'exact' && taskNodeAtSourcePath(resolved.task, target) !== undefined)
     return { key: location(target), target };
-  new Notice('The new task changed before it could be selected. Check the note.');
+  new Notice(uiText('theNewTaskChangedBeforeItCould'));
   return undefined;
 }
 
@@ -293,16 +295,12 @@ export async function commitCanvasEdit(
   const target = capture(api, edit);
   const guard = neighborhoodGuard(api, edit, target);
   if (guard === undefined) {
-    new Notice(
-      edit.created !== undefined
-        ? unlinked
-        : 'Some links are hidden or have changed. Check the dependencies before moving this task.',
-    );
+    new Notice(edit.created !== undefined ? unlinked() : uiText('someLinksAreHiddenOrHaveChanged'));
     return;
   }
   const plan = prepare(target, edit);
   if (plan === undefined) {
-    new Notice(edit.created === undefined ? 'This task cannot be moved there.' : unlinked);
+    new Notice(edit.created === undefined ? uiText('thisTaskCannotBeMovedThere') : unlinked());
     return;
   }
   const { change } = plan;

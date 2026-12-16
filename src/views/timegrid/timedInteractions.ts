@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import { formatDurationFromMinutes } from '../../parser/TaskParser';
 import {
   clampDurationToDay,
@@ -388,7 +389,7 @@ class TimedPreviewRenderer {
             target.startMinutes,
             movedDuration(this.binding_abyssPrivate, target.startMinutes),
           )
-        : 'All day';
+        : uiText('allDay');
     const preview = this.replace_abyssPrivate({
       target,
       className: 'abyss-tg-drag-preview',

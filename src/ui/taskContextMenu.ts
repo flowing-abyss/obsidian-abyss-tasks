@@ -1,5 +1,6 @@
 import { Menu, type MenuItem } from 'obsidian';
 import { commandMessage } from '../ai/commandMessages';
+import { priorityLabel, uiText } from '../languages/messages';
 import { sameTag } from '../markdown/tagSyntax';
 import { moment } from '../obsidianMoment';
 import { PRIORITY_LEVELS } from '../priority';
@@ -84,7 +85,7 @@ export function createTaskContextMenu(options: TaskContextMenuOptions): Menu {
 
   menu.addItem((item) =>
     item
-      .setTitle('Open in note')
+      .setTitle(uiText('openInNote'))
       .setIcon('file-text')
       .setSection('open')
       .onClick(() => {
@@ -95,7 +96,7 @@ export function createTaskContextMenu(options: TaskContextMenuOptions): Menu {
   if (target?.type === 'subtask')
     menu.addItem((item) =>
       item
-        .setTitle('Make independent task')
+        .setTitle(uiText('makeIndependentTask'))
         .setIcon('list-plus')
         .setSection('danger')
         .onClick(() => {
@@ -104,7 +105,7 @@ export function createTaskContextMenu(options: TaskContextMenuOptions): Menu {
     );
   menu.addItem((item) =>
     item
-      .setTitle('Archive')
+      .setTitle(uiText('archive'))
       .setDisabled(target?.type !== 'task')
       .setIcon('archive')
       .setSection('danger')
@@ -115,7 +116,7 @@ export function createTaskContextMenu(options: TaskContextMenuOptions): Menu {
 
   menu.addItem((item) =>
     item
-      .setTitle('Delete')
+      .setTitle(uiText('delete'))
       .setIcon('trash-2')
       .setSection('danger')
       .onClick(() => {
@@ -138,7 +139,7 @@ function addDuePresetMenuItems(menu: Menu, options: TaskContextMenuOptions): voi
   const tomorrow = shiftLocalDate(today, 1);
   menu.addItem((item) =>
     item
-      .setTitle('Today')
+      .setTitle(uiText('today'))
       .setIcon('calendar')
       .setSection('today')
       .setChecked(task.planning.due === today)
@@ -150,7 +151,7 @@ function addDuePresetMenuItems(menu: Menu, options: TaskContextMenuOptions): voi
   if (tomorrow !== undefined) {
     menu.addItem((item) =>
       item
-        .setTitle('Tomorrow')
+        .setTitle(uiText('tomorrow'))
         .setIcon('calendar-plus')
         .setSection('today')
         .setChecked(task.planning.due === tomorrow)
@@ -182,7 +183,7 @@ function addEditMenuItems(menu: Menu, options: TaskContextMenuOptions): void {
   const { anchor: card, actions } = options;
   menu.addItem((item) =>
     item
-      .setTitle('Set date…')
+      .setTitle(uiText('setDate'))
       .setIcon('calendar-cog')
       .setSection('edit')
       .onClick(() => {
@@ -192,7 +193,7 @@ function addEditMenuItems(menu: Menu, options: TaskContextMenuOptions): void {
 
   menu.addItem((item) =>
     item
-      .setTitle('Set tag…')
+      .setTitle(uiText('setTag'))
       .setIcon('hash')
       .setSection('edit')
       .onClick(() => {
@@ -202,7 +203,7 @@ function addEditMenuItems(menu: Menu, options: TaskContextMenuOptions): void {
 
   menu.addItem((item) => {
     item
-      .setTitle('Edit repeat…')
+      .setTitle(uiText('editRepeatLabel'))
       .setIcon('repeat-2')
       .setSection('edit')
       .onClick(() => {
@@ -214,11 +215,11 @@ function addEditMenuItems(menu: Menu, options: TaskContextMenuOptions): void {
 function addPropertyMenuItems(menu: Menu, options: TaskContextMenuOptions): void {
   const { node: task, actions, filters } = options;
   menu.addItem((item) => {
-    item.setTitle('Priority').setIcon('arrow-up-narrow-wide').setSection('priority');
+    item.setTitle(uiText('priority')).setIcon('arrow-up-narrow-wide').setSection('priority');
     const sub = getSubmenu(item);
     for (const level of PRIORITY_LEVELS) {
       sub.addItem((si) => {
-        si.setTitle(level.label)
+        si.setTitle(priorityLabel(level.value))
           .setIcon('flag')
           .setChecked(task.priority === level.value)
           .onClick(() => {
@@ -231,7 +232,7 @@ function addPropertyMenuItems(menu: Menu, options: TaskContextMenuOptions): void
 
   menu.addItem((item) => {
     item.setIcon('check-square').setSection('priority');
-    item.setTitle('Status');
+    item.setTitle(uiText('status'));
     buildStatusSubmenu(getSubmenu(item), task, options.statusRegistry, (c) => {
       runAsyncAction(actions.setStatus(c));
     });
@@ -240,7 +241,7 @@ function addPropertyMenuItems(menu: Menu, options: TaskContextMenuOptions): void
   if (filters !== undefined) {
     menu.addItem((item) =>
       item
-        .setTitle('Filter by this priority')
+        .setTitle(uiText('filterByThisPriority'))
         .setIcon('filter')
         .setSection('priority')
         .onClick(() => {
@@ -250,7 +251,7 @@ function addPropertyMenuItems(menu: Menu, options: TaskContextMenuOptions): void
 
     menu.addItem((item) =>
       item
-        .setTitle('Filter by this status')
+        .setTitle(uiText('filterByThisStatus'))
         .setIcon('filter')
         .setSection('priority')
         .onClick(() => {
@@ -269,13 +270,13 @@ function addTrackingMenuItem(menu: Menu, options: TaskContextMenuOptions): void 
   if (!running && (task.status === 'done' || task.status === 'cancelled')) return;
   menu.addItem((item) =>
     item
-      .setTitle(running ? 'Pause tracking' : 'Start tracking')
+      .setTitle(running ? uiText('pauseTracking') : uiText('startTracking'))
       .setIcon(running ? 'pause' : 'play')
       .setSection('tracking')
       .onClick(() => {
         runAsyncAction(
           running ? tracking.actions.pause(target) : tracking.actions.start(target),
-          'Could not change time tracking',
+          uiText('couldNotChangeTimeTracking'),
         );
       }),
   );
@@ -293,7 +294,7 @@ function addTagFilterMenuItems(
   for (const type of ['tag', 'tag-exclude'] as const) {
     menu.addItem((item) => {
       item
-        .setTitle(type === 'tag' ? 'Include tag' : 'Exclude tag')
+        .setTitle(type === 'tag' ? uiText('includeTag') : uiText('excludeTag'))
         .setIcon('filter')
         .setSection('priority');
       const add = (value: string): void => {

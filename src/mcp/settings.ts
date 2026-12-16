@@ -2,6 +2,7 @@ import type * as Http from 'node:http';
 import { Notice, Platform, Setting, type App, type ButtonComponent } from 'obsidian';
 import * as z from 'zod/v4';
 import type { TasksApiV1 } from '../../api';
+import { uiText } from '../languages/messages';
 import {
   mcpPreferencesSchema as config,
   type McpPreferences as Config,
@@ -57,9 +58,9 @@ export function desktopMcp(
 }
 function report(error: unknown): string {
   if (error instanceof Error && 'code' in error && error.code === 'EADDRINUSE')
-    return 'Port is already in use. Choose another port.';
-  if (error instanceof z.ZodError) return 'Choose a whole port number from 1024 to 65535.';
-  return error instanceof Error ? error.message : 'Check local storage and the selected port.';
+    return uiText('portIsAlreadyInUseChooseAnother');
+  if (error instanceof z.ZodError) return uiText('chooseAWholePortNumberFrom1024');
+  return error instanceof Error ? error.message : uiText('checkLocalStorageAndTheSelectedPort');
 }
 
 /** The desktop listener policy travels with the vault. Its secret and write
@@ -136,9 +137,7 @@ export class McpService {
         '[abyss-tasks] Could not clear legacy MCP settings',
         error instanceof Error ? error.name : 'unknown',
       );
-      new Notice(
-        'MCP settings are saved. Could not clear the old device copy. Cleanup will retry on reload.',
-      );
+      new Notice(uiText('mcpSettingsAreSavedCouldNotClear'));
     }
   }
   private async listen(port: number): Promise<McpPort | undefined> {
@@ -162,7 +161,9 @@ export class McpService {
         this.refreshStatus();
         if (error === undefined) return;
         console.warn('[abyss-tasks] MCP listener interrupted, retrying', port, report(error));
-        new Notice(`MCP disconnected. Retrying port ${String(port)} automatically.`);
+        new Notice(
+          uiText('mcpDisconnectedRetryingPortValueAutomatically', { value: String(port) }),
+        );
       },
     );
     this.opening = candidate;
@@ -179,8 +180,8 @@ export class McpService {
   private describePort(): string {
     const state =
       this.listener === undefined
-        ? 'Server stopped.'
-        : (this.listener.url ?? 'Reconnecting automatically.');
+        ? uiText('serverStopped')
+        : (this.listener.url ?? uiText('reconnectingAutomatically'));
     return [state, this.failure].filter(Boolean).join(' ');
   }
   private newHandler(): Promise<Handler> {
@@ -267,7 +268,7 @@ export class McpService {
   failed(error: unknown): void {
     this.failure = report(error);
     console.error('[abyss-tasks] MCP server error', this.settings.port, this.failure);
-    new Notice(`MCP server error. ${this.failure}`);
+    new Notice(uiText('mcpServerErrorValue', { failure: this.failure }));
   }
   render(parent: HTMLElement): void {
     const container = parent.createDiv({ cls: 'abyss-mcp-settings' });
@@ -288,7 +289,7 @@ export class McpService {
               this.settings.port,
               error instanceof Error ? error.name : 'unknown',
             );
-            new Notice(`Could not update MCP. ${this.failure}`);
+            new Notice(uiText('couldNotUpdateMcpValue', { failure: this.failure }));
           })
           .finally(() => {
             if (container.isConnected) draw();
@@ -297,10 +298,8 @@ export class McpService {
 
       new Setting(container).setName('MCP').setHeading();
       new Setting(container)
-        .setName('Enable MCP')
-        .setDesc(
-          'Allow local apps to read and change tasks and projects. This setting follows the vault on desktop.',
-        )
+        .setName(uiText('enableMcp'))
+        .setDesc(uiText('allowLocalAppsToReadAndChange'))
         .addToggle((toggle) =>
           toggle.setValue(enabled).onChange((on) => {
             run(() => this.configure({ ...this.settings, enabled: on }));
@@ -311,7 +310,7 @@ export class McpService {
         return;
       }
       const portSetting = new Setting(container)
-        .setName('Port')
+        .setName(uiText('port'))
         .setDesc(this.describePort())
         .addText((text) => {
           text.setValue(draft).onChange((v) => {
@@ -321,7 +320,7 @@ export class McpService {
           text.inputEl.size = 6;
         })
         .addButton((b) =>
-          b.setButtonText('Apply').onClick(() => {
+          b.setButtonText(uiText('apply')).onClick(() => {
             run(() => this.configure({ ...this.settings, enabled: true, port: Number(draft) }));
           }),
         );
@@ -343,16 +342,16 @@ export class McpService {
             const url = this.listener?.url;
             if (url === undefined) throw new Error('Wait for MCP to reconnect.');
             await container.win.navigator.clipboard.writeText(value(url));
-            new Notice('Copied to clipboard.');
+            new Notice(uiText('copiedToClipboard'));
           });
         });
     };
     new Setting(container)
-      .setName('Enable authorization')
+      .setName(uiText('enableAuthorization'))
       .setDesc(
         authorization
-          ? 'Clients need a token to connect.'
-          : 'Any process on this computer can connect without a token.',
+          ? uiText('clientsNeedATokenToConnect')
+          : uiText('anyProcessOnThisComputerCanConnect'),
       )
       .addToggle((t) =>
         t.setValue(authorization).onChange((on) => {
@@ -361,24 +360,24 @@ export class McpService {
       );
     if (authorization) {
       new Setting(container)
-        .setName('Access token')
-        .setDesc('Regenerating disconnects clients using the old token.')
+        .setName(uiText('accessToken'))
+        .setDesc(uiText('regeneratingDisconnectsClientsUsingTheOldToken'))
         .addButton((b) => {
-          copy(b, 'Copy token', () => this.token());
+          copy(b, uiText('copyToken'), () => this.token());
         })
         .addButton((b) =>
-          b.setButtonText('Regenerate').onClick(() => {
+          b.setButtonText(uiText('regenerate')).onClick(() => {
             run(() => this.configure(this.settings, true));
           }),
         );
     }
     if (this.listener !== undefined) {
       const row = new Setting(container)
-        .setName('Copy config')
+        .setName(uiText('copyConfig'))
         .setDesc(
           authorization
-            ? 'Includes your private token. Save only in local configuration files.'
-            : 'Choose your client to copy its connection settings.',
+            ? uiText('includesYourPrivateTokenSaveOnlyIn')
+            : uiText('chooseYourClientToCopyItsConnection'),
         );
       for (const client of ['Codex', 'Claude Code'] as const)
         row.addButton((b) => {

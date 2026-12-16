@@ -1,4 +1,5 @@
 import { Notice, type App, type TFile } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type { ShortcutActionId } from '../../settings/shortcuts';
 import type { TaskCommandResult } from '../../tasks';
 import type { CreationRevealAuthority } from '../creation/CreationPresentationController';
@@ -32,7 +33,7 @@ export interface QuickCaptureCoordinatorOptions {
     ) => CaptureExtension;
   };
   readonly app?: App;
-  readonly smart?: CaptureSmartOptions;
+  readonly smart?: CaptureSmartOptions | undefined;
   readonly getTagColor?: (tag: string) => string | undefined;
   readonly formatDate?: (value: string, referenceDate?: string) => string;
   readonly shouldShowSourceNote?: (path: string) => boolean;
@@ -63,7 +64,7 @@ function frozenContext(context: CaptureContext): CaptureContext {
 
 export function reportQuickCaptureFailure(): void {
   console.error('[abyss-tasks] Could not open quick capture');
-  new Notice('Could not open quick capture. Try again.');
+  new Notice(uiText('couldNotOpenQuickCaptureTryAgain'));
 }
 
 export class QuickCaptureCoordinator {
@@ -124,7 +125,7 @@ export class QuickCaptureCoordinator {
     });
     this.armOutsidePointerPolicy(generation);
 
-    runAsyncAction(this.resolveGeneration(generation), 'Could not open quick capture');
+    runAsyncAction(this.resolveGeneration(generation), uiText('couldNotOpenQuickCapture'));
   }
 
   close(): void {
@@ -155,9 +156,10 @@ export class QuickCaptureCoordinator {
   private openResolvedTarget(generation: number, target: CaptureTarget): void {
     if (!this.ownsResolvingGeneration(generation)) return;
 
+    const smart = this.options.smart;
     const controller = new TaskCaptureController({
       target,
-      ...(this.options.smart !== undefined && { smart: this.options.smart }),
+      ...(smart !== undefined && { smart }),
       describe: describeTaskCreationResult,
       onSubmit: () => {
         this.options.onSubmit?.();
@@ -304,7 +306,7 @@ export class QuickCaptureCoordinator {
     if (this.shouldCloseOutside(snapshot)) {
       controller.escape();
     } else if (ownerDocument.activeElement === surface.input) {
-      runAsyncAction(controller.submit('blur'), 'Could not add quick-capture task');
+      runAsyncAction(controller.submit('blur'), uiText('couldNotAddQuickCaptureTask'));
     }
   }
 

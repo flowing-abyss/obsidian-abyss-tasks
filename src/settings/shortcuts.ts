@@ -1,17 +1,96 @@
+import { uiText } from '../languages/messages';
 export const SHORTCUT_ACTIONS = [
-  { id: 'openQuickCapture', label: 'Quick capture', defaultValue: 'Q' },
-  { id: 'openTasks', label: 'Tasks', defaultValue: 'L' },
-  { id: 'openInbox', label: 'Inbox', defaultValue: 'I' },
-  { id: 'openToday', label: 'Today', defaultValue: 'T' },
-  { id: 'openUpcoming', label: 'Upcoming', defaultValue: 'U' },
-  { id: 'openCalendar', label: 'Calendar', defaultValue: 'C' },
-  { id: 'openCalendarToday', label: 'Calendar: today', defaultValue: 'D' },
-  { id: 'openCalendarWeek', label: 'Calendar: week', defaultValue: 'W' },
-  { id: 'openCalendarMonth', label: 'Calendar: month', defaultValue: 'M' },
-  { id: 'openProjects', label: 'Projects', defaultValue: 'P' },
-  { id: 'openRules', label: 'Rules', defaultValue: 'R' },
-  { id: 'openStatistics', label: 'Analysis', defaultValue: 'A' },
-  { id: 'openSearch', label: 'Search', defaultValue: 'S' },
+  {
+    id: 'openQuickCapture',
+    get label() {
+      return uiText('quickCapture');
+    },
+    defaultValue: 'Q',
+  },
+  {
+    id: 'openTasks',
+    get label() {
+      return uiText('tasks');
+    },
+    defaultValue: 'L',
+  },
+  {
+    id: 'openInbox',
+    get label() {
+      return uiText('inbox');
+    },
+    defaultValue: 'I',
+  },
+  {
+    id: 'openToday',
+    get label() {
+      return uiText('today');
+    },
+    defaultValue: 'T',
+  },
+  {
+    id: 'openUpcoming',
+    get label() {
+      return uiText('upcoming');
+    },
+    defaultValue: 'U',
+  },
+  {
+    id: 'openCalendar',
+    get label() {
+      return uiText('calendar');
+    },
+    defaultValue: 'C',
+  },
+  {
+    id: 'openCalendarToday',
+    get label() {
+      return uiText('calendarToday');
+    },
+    defaultValue: 'D',
+  },
+  {
+    id: 'openCalendarWeek',
+    get label() {
+      return uiText('calendarWeek');
+    },
+    defaultValue: 'W',
+  },
+  {
+    id: 'openCalendarMonth',
+    get label() {
+      return uiText('calendarMonth');
+    },
+    defaultValue: 'M',
+  },
+  {
+    id: 'openProjects',
+    get label() {
+      return uiText('projects');
+    },
+    defaultValue: 'P',
+  },
+  {
+    id: 'openRules',
+    get label() {
+      return uiText('rules');
+    },
+    defaultValue: 'R',
+  },
+  {
+    id: 'openStatistics',
+    get label() {
+      return uiText('analysis');
+    },
+    defaultValue: 'A',
+  },
+  {
+    id: 'openSearch',
+    get label() {
+      return uiText('search');
+    },
+    defaultValue: 'S',
+  },
 ] as const;
 
 export type ShortcutActionId = (typeof SHORTCUT_ACTIONS)[number]['id'];

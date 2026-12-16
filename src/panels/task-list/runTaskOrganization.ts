@@ -4,6 +4,7 @@ import {
   type BrowserTaskScheduler,
 } from '../../browserTaskScheduler';
 import type { CollectionStep, CollectionSteps } from '../../collectionSteps';
+import { uiText } from '../../languages/messages';
 export type TaskOrganizationPhase =
   'context' | 'cursor' | 'projection' | 'outgoing-links' | 'organization' | 'scheduler' | 'cleanup';
 export type TaskOrganizationFailureKind =
@@ -14,7 +15,7 @@ export class TaskOrganizationFailure extends Error {
     readonly kind: TaskOrganizationFailureKind,
     readonly cleanupFailed = false,
   ) {
-    super('Task organization failed');
+    super(uiText('taskOrganizationFailed'));
   }
 }
 export interface TaskOrganizationExecution {

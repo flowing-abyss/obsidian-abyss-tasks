@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import { matchesTaskNodeText } from '../../task-lists/TaskListSelector';
 import type { CanvasGraph } from './canvasProjection';
 
@@ -16,7 +17,7 @@ export class CanvasSearch {
     const counter = input.ownerDocument.createElement('button');
     counter.type = 'button';
     counter.className = 'clickable-icon abyss-canvas-matches';
-    counter.setAttribute('aria-label', 'Next match');
+    counter.setAttribute('aria-label', uiText('nextMatch'));
     this.#counter = counter;
     counter.addEventListener(
       'click',

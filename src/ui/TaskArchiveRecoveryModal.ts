@@ -1,4 +1,5 @@
 import { Modal, Notice, type App } from 'obsidian';
+import { uiText } from '../languages/messages';
 import type { ArchiveRecovery, TaskApplicationApi } from '../tasks';
 import { runAsyncAction } from './runAsyncAction';
 
@@ -22,21 +23,27 @@ export class TaskArchiveRecoveryModal extends Modal {
 
   private renderChoices_abyssPrivate(): void {
     this.contentEl.empty();
-    this.contentEl.createEl('h3', { text: 'Task archive needs attention' });
+    this.contentEl.createEl('h3', { text: uiText('taskArchiveNeedsAttention') });
     this.contentEl.createEl('p', {
       text:
         this.recovery_abyssPrivate.state === 'source-removal-unknown'
-          ? `The task was written to ${this.recovery_abyssPrivate.targetPath}, but removal from ${this.recovery_abyssPrivate.source.filePath} could not be confirmed.`
-          : `The archive write to ${this.recovery_abyssPrivate.targetPath} needs verification before the original in ${this.recovery_abyssPrivate.source.filePath} can be removed.`,
+          ? uiText('theTaskWasWrittenToValueBut', {
+              targetPath: this.recovery_abyssPrivate.targetPath,
+              filePath: this.recovery_abyssPrivate.source.filePath,
+            })
+          : uiText('theArchiveWriteToValueNeedsVerification', {
+              targetPath: this.recovery_abyssPrivate.targetPath,
+              filePath: this.recovery_abyssPrivate.source.filePath,
+            }),
     });
     const actions = this.contentEl.createDiv({ cls: 'abyss-task-move-recovery-actions' });
-    const close = actions.createEl('button', { text: 'Close' });
+    const close = actions.createEl('button', { text: uiText('close') });
     close.addEventListener('click', () => {
       this.close();
     });
-    const retry = actions.createEl('button', { text: 'Verify and retry' });
+    const retry = actions.createEl('button', { text: uiText('verifyAndRetry') });
     retry.addEventListener('click', () => {
-      runAsyncAction(this.retry_abyssPrivate(), 'Could not retry task archive');
+      runAsyncAction(this.retry_abyssPrivate(), uiText('couldNotRetryTaskArchive'));
     });
   }
 
@@ -46,26 +53,32 @@ export class TaskArchiveRecoveryModal extends Modal {
       ref: this.recovery_abyssPrivate.source,
     });
     if (result.type === 'ok' && result.outcome.type === 'archived') {
-      new Notice('Task archived.');
+      new Notice(uiText('taskArchived'));
       this.close();
       return;
     }
     if (result.type === 'partial' && result.operation === 'archive') {
       this.renderStopped_abyssPrivate(
-        `The archive or original changed. Inspect ${result.recovery.targetPath} and ${result.recovery.source.filePath} before retrying.`,
+        uiText('theArchiveOrOriginalChangedInspectValue', {
+          targetPath: result.recovery.targetPath,
+          filePath: result.recovery.source.filePath,
+        }),
       );
       return;
     }
     this.renderStopped_abyssPrivate(
-      `The task could not be archived safely. Inspect ${this.recovery_abyssPrivate.targetPath} and ${this.recovery_abyssPrivate.source.filePath}.`,
+      uiText('theTaskCouldNotBeArchivedSafely', {
+        targetPath: this.recovery_abyssPrivate.targetPath,
+        filePath: this.recovery_abyssPrivate.source.filePath,
+      }),
     );
   }
 
   private renderStopped_abyssPrivate(message: string): void {
     this.contentEl.empty();
-    this.contentEl.createEl('h3', { text: 'Task was not archived' });
+    this.contentEl.createEl('h3', { text: uiText('taskWasNotArchived') });
     this.contentEl.createEl('p', { text: message });
-    const close = this.contentEl.createEl('button', { text: 'Close' });
+    const close = this.contentEl.createEl('button', { text: uiText('close') });
     close.addEventListener('click', () => {
       this.close();
     });

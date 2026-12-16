@@ -1,5 +1,6 @@
 import { Notice, type App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
+import { uiText } from '../../languages/messages';
 import type { LinkToken } from '../../markdown/links';
 import type { ProjectManager } from '../../projects/ProjectManager';
 import type { TaskStatusDef } from '../../settings/types';
@@ -594,7 +595,7 @@ export class TaskCommands {
 
   #rootOnly(tasks: readonly TaskCommandSubject[]): boolean {
     if (tasks.every((task) => commandTarget(task)?.type === 'task')) return true;
-    new Notice('Promote subtasks to independent tasks before archiving or moving them.');
+    new Notice(uiText('promoteSubtasksToIndependentTasksBeforeArchiving'));
     return false;
   }
 

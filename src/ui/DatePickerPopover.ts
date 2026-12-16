@@ -1,3 +1,4 @@
+import { uiText } from '../languages/messages';
 import { anchoredPlacement } from './anchoredPlacement';
 import { isImeOwnedEvent } from './ime';
 import { noInteractionOwnership, type InteractionOwnershipPort } from './interactionOwnership';
@@ -243,7 +244,7 @@ export function showDatePickerPopover(options: DatePickerPopoverOptions): DatePi
   const input = row.createEl('input');
   input.className = 'abyss-date-input';
   input.type = 'date';
-  input.setAttribute('aria-label', 'Set date');
+  input.setAttribute('aria-label', uiText('setDateLabel'));
   input.value = options.initialValue ?? '';
 
   const position = (): void => {

@@ -1,5 +1,6 @@
 import type { App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
+import { uiText } from '../../languages/messages';
 import {
   ObsidianProjectProperties,
   type ProjectPropertyCatalog,
@@ -307,14 +308,14 @@ export class ProjectsPanel {
           return;
         throw error;
       }),
-      'Could not update project status',
+      uiText('couldNotUpdateProjectStatus'),
     );
   }
 
   private openNote_abyssPrivate(path: string, newTab = false): void {
     runAsyncAction(
       openProjectNote(this.app_abyssPrivate, path, newTab),
-      'Could not open project note',
+      uiText('couldNotOpenProjectNote'),
     );
   }
 

@@ -1,4 +1,5 @@
 import { Menu, Notice, Platform, setIcon } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import {
   canvasFocus,
@@ -289,7 +290,11 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     host.addClass('abyss-canvas');
     this.#stage = host.createDiv({
       cls: 'abyss-canvas-stage',
-      attr: { tabindex: '0', 'aria-description': 'Task dependencies', 'data-ignore-swipe': 'true' },
+      attr: {
+        tabindex: '0',
+        'aria-description': uiText('taskDependencies'),
+        'data-ignore-swipe': 'true',
+      },
     });
     this.#plane = this.#stage.createDiv({ cls: 'abyss-canvas-plane' });
     this.#lines = host.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -319,7 +324,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       },
     );
     const bar = this.#tray.createDiv({ cls: 'abyss-canvas-bar' });
-    this.#toggle = iconButton(bar, '', 'chevron-down', 'Unlinked tasks');
+    this.#toggle = iconButton(bar, '', 'chevron-down', uiText('unlinkedTasks'));
     // Obsidian turns an aria-label on the edge into a tooltip over the tray controls.
     this.#toggle.id = `abyss-canvas-tray-${owner.crypto.randomUUID()}`;
     this.#divider.setAttribute('aria-labelledby', this.#toggle.id);
@@ -336,14 +341,19 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       this.#observer.observe(this.#stage);
     }
   }
+  refreshLanguage(): void {
+    this.#stage.setAttribute('aria-description', uiText('taskDependencies'));
+    this.#stage.querySelector('.abyss-canvas-camera')?.remove();
+    this.#cameraButtons();
+  }
   #cameraButtons(): void {
     const camera = this.#stage.createDiv({ cls: 'abyss-canvas-camera' });
     for (const [name, icon, label] of [
-      ['zoom', 'plus', 'Zoom in'],
-      ['arrange', 'rotate-cw', 'Rearrange graph'],
-      ['fit', 'scan', 'Fit graph'],
-      ['focus', 'scan-eye', 'Focus on next task'],
-      ['out', 'minus', 'Zoom out'],
+      ['zoom', 'plus', uiText('zoomIn')],
+      ['arrange', 'rotate-cw', uiText('rearrangeGraph')],
+      ['fit', 'scan', uiText('fitGraph')],
+      ['focus', 'scan-eye', uiText('focusOnNextTask')],
+      ['out', 'minus', uiText('zoomOut')],
     ] as const) {
       const b = iconButton(camera, '', icon, label);
       b.dataset['camera'] = name;
@@ -569,11 +579,16 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     this.#tray.hidden = this.#unlinked.length === 0;
     this.#divider.hidden = this.#collapsed || this.#unlinked.length < 2;
     this.#divider.setAttribute('aria-valuenow', String(this.#trayRows));
-    this.#divider.setAttribute('aria-valuetext', this.#trayRows === 1 ? '1 row' : '2 rows');
+    this.#divider.setAttribute(
+      'aria-valuetext',
+      this.#trayRows === 1 ? uiText('oneRow') : uiText('twoRows'),
+    );
     this.#strip.hidden = this.#collapsed;
     this.#toggle.empty();
     setIcon(this.#toggle, this.#collapsed ? 'chevron-right' : 'chevron-down');
-    this.#toggle.createSpan({ text: `Unlinked tasks · ${String(this.#unlinked.length)}` });
+    this.#toggle.createSpan({
+      text: uiText('unlinkedTasksValue', { value: String(this.#unlinked.length) }),
+    });
     this.#toggle.setAttribute('aria-expanded', String(!this.#collapsed));
     this.#rail.setCssProps({
       width: px(Math.ceil(this.#unlinked.length / this.#trayRows) * (WIDTH + 8)),
@@ -662,7 +677,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       (k) => this.#graph.blocked.has(k),
     );
     if (key === undefined) {
-      new Notice('No unfinished tasks on the canvas');
+      new Notice(uiText('noUnfinishedTasksOnTheCanvas'));
       return;
     }
     this.#focused = key;
@@ -969,8 +984,8 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
         cls: 'abyss-canvas-warning',
         attr: {
           'aria-label': orphan
-            ? 'No links. Temporary position'
-            : 'Unresolved or filtered dependency',
+            ? uiText('noLinksTemporaryPosition')
+            : uiText('unresolvedOrFilteredDependency'),
         },
       });
       setIcon(warning, 'alert-triangle');
@@ -982,11 +997,11 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       setIcon(
         extra.createSpan({
           cls: 'abyss-canvas-outside',
-          attr: { 'aria-label': 'Prerequisite outside the current filter' },
+          attr: { 'aria-label': uiText('prerequisiteOutsideTheCurrentFilter') },
         }),
         'filter-x',
       );
-    const remove = iconButton(extra, 'abyss-canvas-remove', 'x', 'Remove from canvas');
+    const remove = iconButton(extra, 'abyss-canvas-remove', 'x', uiText('removeFromCanvas'));
     remove.onclick = () => {
       this.#perform(key, { site: { kind: 'shelf' } }, false);
     };
@@ -998,13 +1013,13 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
         extra,
         'abyss-canvas-pin',
         'circle',
-        end === 'in' ? 'Blocked by' : 'Blocks',
+        end === 'in' ? uiText('blockedBy') : uiText('blocks'),
       );
       pin.dataset['pin'] = end;
     }
   }
   #plus(site: CanvasSite, x: number, y: number, cls = ''): HTMLButtonElement {
-    const b = iconButton(this.#controls, `abyss-canvas-add ${cls}`, 'plus', 'Add task');
+    const b = iconButton(this.#controls, `abyss-canvas-add ${cls}`, 'plus', uiText('addTask'));
     place(b, x, y);
     this.#sites.set(b, site);
     b.onclick = () => {
@@ -1076,7 +1091,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     this.#menu = menu;
     menu.addItem((item) =>
       item
-        .setTitle('Remove dependency')
+        .setTitle(uiText('removeDependency'))
         .setIcon('unlink')
         .onClick(() => {
           if (this.#graph === graph) this.#perform(a, { site: { kind: 'cut', a, b } }, false);
@@ -1794,7 +1809,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
   }
   #inputField(editor: HTMLElement, card: HTMLElement, label: HTMLElement): HTMLInputElement {
     const input = editor.createEl('input', {
-      attr: { 'aria-label': 'Task title', placeholder: 'New task' },
+      attr: { 'aria-label': uiText('taskTitle'), placeholder: uiText('newTask') },
     });
     if (editor === card) {
       label.after(input);
@@ -1859,7 +1874,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       });
     };
     input.oninput = () => {
-      label.setText(input.value !== '' ? input.value : 'New task');
+      label.setText(input.value !== '' ? input.value : uiText('newTask'));
     };
     this.#draftEditor = {
       remove: () => {
@@ -1987,7 +2002,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
         await run();
       } catch (error) {
         console.error('[abyss-tasks] Canvas edit failed', error);
-        new Notice('Could not update the task graph. Check the notes before retrying.');
+        new Notice(uiText('couldNotUpdateTheTaskGraphCheck'));
       } finally {
         this.#busy = false;
         if (this.#cancelDraft === undefined) this.#finish(finish);

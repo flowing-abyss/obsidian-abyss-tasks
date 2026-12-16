@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import {
   localDayStartMs,
   shiftLocalDayStartMs,
@@ -39,21 +40,31 @@ const STALE_TRACKING_MS = 12 * MS_PER_HOUR;
  * A locale-aware formatter cannot produce it: every English locale but `en-GB` inserts a comma,
  * and ICU abbreviates September as `Sept`.
  */
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const;
+const weekdays = () =>
+  [
+    uiText('sun'),
+    uiText('mon'),
+    uiText('tue'),
+    uiText('wed'),
+    uiText('thu'),
+    uiText('fri'),
+    uiText('sat'),
+  ] as const;
+const months = () =>
+  [
+    uiText('jan'),
+    uiText('feb'),
+    uiText('mar'),
+    uiText('apr'),
+    uiText('may'),
+    uiText('jun'),
+    uiText('jul'),
+    uiText('aug'),
+    uiText('sep'),
+    uiText('oct'),
+    uiText('nov'),
+    uiText('dec'),
+  ] as const;
 
 function pad2(value: number): string {
   return value < 10 ? `0${value}` : String(value);
@@ -74,15 +85,16 @@ function clockLabel(epochMs: number, offsetAt: OffsetAt): string {
 /** `16 Sep`, optionally opened by the weekday, read off the shifted instant as if it were UTC. */
 function calendarLabel(dayStartMs: number, offsetAt: OffsetAt, weekday: boolean): string {
   const value = new Date(wallMs(dayStartMs, offsetAt));
-  const date = `${value.getUTCDate()} ${MONTHS[value.getUTCMonth()] as string}`;
-  return weekday ? `${WEEKDAYS[value.getUTCDay()] as string} ${date}` : date;
+  const date = `${value.getUTCDate()} ${months()[value.getUTCMonth()] as string}`;
+  return weekday ? `${weekdays()[value.getUTCDay()] as string} ${date}` : date;
 }
 
 /** `Today`, `Yesterday`, or the weekday and calendar date of an older local day. */
 export function formatDayHeading(dayStartMs: number, context: TrackedTimeContext): string {
   const todayStartMs = localDayStartMs(context.nowMs, context.offsetAt);
-  if (dayStartMs === todayStartMs) return 'Today';
-  if (dayStartMs === shiftLocalDayStartMs(todayStartMs, -1, context.offsetAt)) return 'Yesterday';
+  if (dayStartMs === todayStartMs) return uiText('today');
+  if (dayStartMs === shiftLocalDayStartMs(todayStartMs, -1, context.offsetAt))
+    return uiText('yesterday');
   return calendarLabel(dayStartMs, context.offsetAt, true);
 }
 
@@ -112,12 +124,13 @@ export function formatTrackingStart(startMs: number, context: TrackedTimeContext
   const startDay = localDayStartMs(startMs, offsetAt);
   const today = localDayStartMs(context.nowMs, offsetAt);
   if (startDay === today) return clock;
-  if (startDay === shiftLocalDayStartMs(today, -1, offsetAt)) return `yesterday at ${clock}`;
+  if (startDay === shiftLocalDayStartMs(today, -1, offsetAt))
+    return uiText('yesterdayAtValue', { clock });
   const year = new Date(wallMs(startDay, offsetAt)).getUTCFullYear();
   const thisYear = new Date(wallMs(today, offsetAt)).getUTCFullYear();
   const day = calendarLabel(startDay, offsetAt, false);
   const date = year === thisYear ? day : `${day} ${year}`;
-  return `${date} at ${clock}`;
+  return uiText('valueAtValue', { value: date, clock });
 }
 
 export function staleTrackingQuestion(
@@ -126,5 +139,5 @@ export function staleTrackingQuestion(
 ): string | undefined {
   return context.nowMs - startMs < STALE_TRACKING_MS
     ? undefined
-    : `Still tracking since ${formatTrackingStart(startMs, context)}?`;
+    : uiText('stillTrackingSinceValue', { value: formatTrackingStart(startMs, context) });
 }

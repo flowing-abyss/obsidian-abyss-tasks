@@ -3,6 +3,7 @@ import type { ContentPlanV1, TaskInitialV1, TaskTreeV1 } from '../../../api';
 import { discardedHistoryPreview } from '../../ai/commandHistoryMetadata';
 import { commandMessage } from '../../ai/commandMessages';
 import type { CommandSessionSnapshot } from '../../ai/commandTypes';
+import { uiText } from '../../languages/messages';
 import {
   durationMinutes,
   formatDurationMinutes,
@@ -268,6 +269,6 @@ export class CommandTreeHeader {
             plan: binding.plan.target,
             expectedPlanRevision: binding.plan.revision,
           });
-    runAsyncAction(work, 'Could not change task status');
+    runAsyncAction(work, uiText('couldNotChangeTaskStatus'));
   }
 }

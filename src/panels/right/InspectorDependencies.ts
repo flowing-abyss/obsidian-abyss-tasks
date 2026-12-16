@@ -1,4 +1,5 @@
 import type { AppState, TaskNodeDragPayload } from '../../app/AppState';
+import { uiText } from '../../languages/messages';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import {
   sameTaskNodeRef,
@@ -265,7 +266,7 @@ export class InspectorDependencies {
       const add = badge.createEl('button', {
         cls: 'abyss-dep-badge-add',
         text: '+',
-        attr: { type: 'button', 'aria-label': 'Add dependency sections' },
+        attr: { type: 'button', 'aria-label': uiText('addDependencySections') },
       });
       add.addEventListener('click', () => {
         this.#search?.close(false);
@@ -403,12 +404,12 @@ export class InspectorDependencies {
       cls: 'abyss-subtask-add-row abyss-dep-add',
       attr: {
         type: 'button',
-        'aria-label': `Add dependency: ${dependencyDirectionLabel(direction)}`,
+        'aria-label': uiText('addDependencyValue', { value: dependencyDirectionLabel(direction) }),
         'aria-haspopup': 'dialog',
       },
     });
     add.createSpan({ cls: 'abyss-subtask-add-icon', text: '+' });
-    add.createSpan({ cls: 'abyss-subtask-add-label', text: 'Add dependency' });
+    add.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('addDependency') });
     add.addEventListener('click', () => {
       this.showSearch(direction);
     });
@@ -499,7 +500,7 @@ export class InspectorDependencies {
       if (command !== undefined && this.#dependencyDropAllowed(command)) {
         event.preventDefault();
         event.stopPropagation();
-        runAsyncAction(this.#commitDependencyDrop(command), 'Could not update dependency');
+        runAsyncAction(this.#commitDependencyDrop(command), uiText('couldNotUpdateDependency'));
       }
       if (this.#state.get('draggingTaskNode') !== null) this.#state.set('draggingTaskNode', null);
     });
@@ -564,7 +565,7 @@ export class InspectorDependencies {
       {
         label: presentation.removeLabel,
         title: presentation.removeLabel,
-        failure: 'Could not remove dependency',
+        failure: uiText('couldNotRemoveDependency'),
       },
       () =>
         this.#commands.executeDependencyCommand(
@@ -658,13 +659,13 @@ export class InspectorDependencies {
       selectExisting: async (option, chosen) => {
         const current = this.#host.dependencyTask();
         if (current === undefined)
-          return { type: 'validation-error', message: 'The current task is no longer available.' };
+          return { type: 'validation-error', message: uiText('theCurrentTaskIsNoLongerAvailable') };
         const eligibility =
           chosen === 'blocked-by'
             ? this.#queries?.dependencyEligibility(option.task.target, taskNodeRef(current))
             : this.#queries?.dependencyEligibility(taskNodeRef(current), option.task.target);
         if (eligibility?.type !== 'allowed')
-          return { type: 'validation-error', message: 'Task changed. Select again or edit text.' };
+          return { type: 'validation-error', message: uiText('taskChangedSelectAgainOrEditText') };
         const committed = await this.#commands.executeDependencyCommand({
           type: 'add-dependency',
           blocker: chosen === 'blocked-by' ? option.task.target : taskNodeRef(current),

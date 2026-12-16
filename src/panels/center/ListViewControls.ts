@@ -7,6 +7,7 @@ import {
   resolveListViewStateKey,
   statusGroupsEqual,
 } from '../../app/listViewState';
+import { priorityLabel, uiText } from '../../languages/messages';
 import { noteNameOfPath } from '../../markdown/noteName';
 import { normalizeTag } from '../../markdown/tagSyntax';
 import { PRIORITY_LEVELS } from '../../priority';
@@ -170,7 +171,9 @@ export class ListViewControls {
     if (level == null) return f.value;
     // D/None has no emoji and reads as "Normal" here (distinct from the
     // "None" label used in priority-picker menus).
-    return level.emoji.length > 0 ? `${level.emoji} ${level.label}` : 'Normal';
+    return level.emoji.length > 0
+      ? `${level.emoji} ${priorityLabel(level.value)}`
+      : uiText('normal');
   }
 
   #nonPriorityFilterLabel(
@@ -226,7 +229,7 @@ export class ListViewControls {
     const viewport = this.#options.settings.listViewStates[key]?.canvasViewport;
     const next = viewport === undefined ? change : { ...change, canvasViewport: viewport };
     this.#options.settings.listViewStates[key] = next;
-    runAsyncAction(this.#options.saveViewState(), 'Could not save list view state');
+    runAsyncAction(this.#options.saveViewState(), uiText('couldNotSaveListViewState'));
     const context = this.#options.listContext?.();
     if (context === undefined) this.#options.state.set('centerListViewState', next);
     else context.changed();
@@ -243,7 +246,7 @@ export class ListViewControls {
         const current = states?.[key];
         if (states === undefined || current === undefined) return;
         states[key] = { ...current, canvasViewport };
-        runAsyncAction(saveViewState(), 'Could not save Canvas position');
+        runAsyncAction(saveViewState(), uiText('couldNotSaveCanvasPosition'));
       },
     };
   }
@@ -351,7 +354,7 @@ export class ListViewControls {
 
     const btn = container.createEl('button', {
       cls: `abyss-view-state-btn${isNonDefault ? ' abyss-view-state-btn--active' : ''}`,
-      attr: { 'aria-label': 'Sort & group options' },
+      attr: { 'aria-label': uiText('sortGroupOptions') },
     });
     setIcon(btn, 'arrow-up-down');
     btn.addEventListener('click', () => {
@@ -371,11 +374,15 @@ export class ListViewControls {
     return rows;
   }
   #dependencyRow(): ViewOptionsSingleRow {
-    const labels = { all: 'All tasks', blocked: 'Blocked', unblocked: 'Unblocked' };
+    const labels = {
+      all: uiText('allTasks'),
+      blocked: uiText('blocked'),
+      unblocked: uiText('unblocked'),
+    };
     const activeValue = (): keyof typeof labels => this.#organization().dependencyFilter ?? 'all';
     return {
       kind: 'single',
-      label: 'Dependencies',
+      label: uiText('dependencies'),
       icon: 'lock',
       displayValue: () => labels[activeValue()],
       activeValue,
@@ -459,18 +466,18 @@ export class ListViewControls {
 
   #groupByRowSpec(defaults: ListViewState): ViewOptionsSingleRow {
     const labels: Record<string, string> = {
-      none: 'None',
-      date: 'Date',
-      priority: 'Priority',
-      tag: 'Tag',
-      status: 'Status',
-      'source-note': 'Source note',
-      'outgoing-link': 'Outgoing link',
+      none: uiText('none'),
+      date: uiText('date'),
+      priority: uiText('priority'),
+      tag: uiText('tagLabel'),
+      status: uiText('status'),
+      'source-note': uiText('sourceNote'),
+      'outgoing-link': uiText('outgoingLink'),
     };
     return {
       kind: 'single',
       icon: 'layout-list',
-      label: 'Group by',
+      label: uiText('groupBy'),
       displayValue: () => {
         const groupBy = this.#organization().groupBy;
         return labels[groupBy] ?? groupBy;
@@ -513,10 +520,10 @@ export class ListViewControls {
     return {
       kind: 'single',
       icon: 'arrow-up-down',
-      label: 'Sort by',
+      label: uiText('sortBy'),
       displayValue: () => {
-        if (branches()) return 'Branches';
-        if (this.#options.statePort?.relevance() === true) return 'Relevance';
+        if (branches()) return uiText('branches');
+        if (this.#options.statePort?.relevance() === true) return uiText('relevance');
         const { sortBy } = this.#organization();
         return `${this.#capitalize(sortBy.field)} ${sortBy.dir === 'asc' ? '↑' : '↓'}`;
       },
@@ -528,9 +535,9 @@ export class ListViewControls {
       },
       options: [
         ...(this.#options.statePort?.canUseRelevance() === true
-          ? [{ label: 'Relevance', value: 'relevance' }]
+          ? [{ label: uiText('relevance'), value: 'relevance' }]
           : []),
-        ...(canvas ? [{ label: 'Branches', value: 'branches', isDefault: true }] : []),
+        ...(canvas ? [{ label: uiText('branches'), value: 'branches', isDefault: true }] : []),
         ...fields.map((field) => ({
           label: () => {
             const { sortBy } = this.#organization();
@@ -566,19 +573,19 @@ export class ListViewControls {
 
   #noteDescription(value: string): { description?: string } {
     if (value === 'source-note')
-      return { description: 'Source note: the file containing the task' };
+      return { description: uiText('sourceNoteTheFileContainingTheTask') };
     if (value === 'outgoing-link')
       return {
-        description:
-          'Outgoing link: wiki notes linked in the task title; a task appears in each linked note group',
+        description: uiText('outgoingLinkWikiNotesLinkedInThe'),
       };
     return {};
   }
 
-  #capitalize(value: string): string {
-    if (value === 'source-note') return 'Source note';
-    if (value === 'outgoing-link') return 'Outgoing link';
-    return value.charAt(0).toUpperCase() + value.slice(1);
+  #capitalize(value: ListViewState['sortBy']['field']): string {
+    if (value === 'tag') return uiText('tagLabel');
+    if (value === 'source-note') return uiText('sourceNote');
+    if (value === 'outgoing-link') return uiText('outgoingLink');
+    return uiText(value);
   }
 
   #statusGroupsRowSpec(): ViewOptionsMultiRow {
@@ -588,7 +595,7 @@ export class ListViewControls {
     return {
       kind: 'multi',
       icon: 'eye',
-      label: 'Show',
+      label: uiText('show'),
       displayValue: () => this.#statusGroupsLabel(this.#read().statusGroups),
       selected: () => this.#read().statusGroups ?? ALL_STATUS_GROUPS,
       options: ALL_STATUS_GROUPS.map((value) => ({ label: TYPE_LABELS[value], value })),
@@ -603,14 +610,14 @@ export class ListViewControls {
       },
       presets: [
         {
-          label: 'Active',
+          label: uiText('active'),
           onSelect: () => {
             apply(ACTIVE_STATUS_GROUPS);
           },
           active: () => statusGroupsEqual(this.#read().statusGroups, ACTIVE_STATUS_GROUPS),
         },
         {
-          label: 'All',
+          label: uiText('all'),
           onSelect: () => {
             apply(undefined);
           },
@@ -622,9 +629,9 @@ export class ListViewControls {
 
   #statusGroupsLabel(selected: TaskStatusType[] | undefined): string {
     const effective = normalizeStatusGroups(selected) ?? ALL_STATUS_GROUPS;
-    if (effective.length >= 4) return 'All';
-    if (statusGroupsEqual(effective, ACTIVE_STATUS_GROUPS)) return 'Active';
-    return `${effective.length} selected`;
+    if (effective.length >= 4) return uiText('all');
+    if (statusGroupsEqual(effective, ACTIVE_STATUS_GROUPS)) return uiText('active');
+    return uiText('valueSelected', { value: effective.length });
   }
 
   #applyStatusGroupsChange(groups: TaskStatusType[] | undefined): void {

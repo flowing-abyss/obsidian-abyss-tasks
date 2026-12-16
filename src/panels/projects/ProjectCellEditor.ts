@@ -1,4 +1,5 @@
 import { Notice, type App } from 'obsidian';
+import { uiFragment, uiText } from '../../languages/messages';
 import { exactLinkToken } from '../../markdown/links';
 import type { ProjectPropertyCatalog } from '../../projects/ObsidianProjectProperties';
 import { parseProjectDate, projectCalendarDayFromParsed } from '../../projects/projectDateValue';
@@ -245,7 +246,7 @@ function descriptionControl(
   label.id = 'abyss-project-description-editor-label';
   const textarea = root.createEl('textarea', {
     cls: 'abyss-project-editor-input abyss-project-description-editor',
-    attr: { 'aria-labelledby': label.id, placeholder: 'Description' },
+    attr: { 'aria-labelledby': label.id, placeholder: uiText('description') },
   });
   textarea.value = typeof options.value === 'string' ? options.value : '';
   textarea.addEventListener('input', () => {
@@ -345,7 +346,7 @@ function temporalControl(options: TemporalControlOptions): EditorControl {
   return {
     focusTarget: input,
     value: () => {
-      validNativeInput(input, label, type === 'date' ? 'date' : 'date and time');
+      validNativeInput(input, label, type === 'date' ? 'date' : uiFragment('dateAndTime'));
       return input.value;
     },
   };
@@ -684,8 +685,8 @@ class ProjectCellEditorLifecycle implements ProjectCellEditorHandle {
     const { field } = this.options_abyssPrivate;
     this.error_abyssPrivate.setText(
       field.type === null
-        ? 'Project property type is not configured. Choose a Type in project settings.'
-        : `${field.label} is not editable here.`,
+        ? uiText('projectPropertyTypeIsNotConfiguredChoose')
+        : uiText('valueIsNotEditableHere', { label: field.label }),
     );
   }
 
@@ -796,9 +797,7 @@ class ProjectCellEditorLifecycle implements ProjectCellEditorHandle {
       configured.property === field.property &&
       configured.type === field.type;
     if (matches) return true;
-    this.error_abyssPrivate.setText(
-      'This project property configuration changed. Close and reopen the editor.',
-    );
+    this.error_abyssPrivate.setText(uiText('thisProjectPropertyConfigurationChangedCloseAnd'));
     this.focusAfterFailure_abyssPrivate();
     return false;
   }
@@ -947,13 +946,15 @@ class ProjectCellEditorLifecycle implements ProjectCellEditorHandle {
       return;
     }
     this.error_abyssPrivate.setText(
-      `Could not save ${this.options_abyssPrivate.field.label}: ${message}`,
+      uiText('couldNotSaveValueValue', { label: this.options_abyssPrivate.field.label, message }),
     );
     console.error('[abyss-tasks] Could not save project property', {
       property: this.options_abyssPrivate.field.property,
       cause: error,
     });
-    new Notice(`Could not save ${this.options_abyssPrivate.field.label}: ${message}`);
+    new Notice(
+      uiText('couldNotSaveValueValue', { label: this.options_abyssPrivate.field.label, message }),
+    );
     this.focusAfterFailure_abyssPrivate();
   }
 

@@ -1,4 +1,5 @@
 import { type App, type Component } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type { ShowInTaskList } from '../../panels/right/inspectorTypes';
 import type { TagGroup } from '../../settings/types';
 import type { StatusRegistry } from '../../status/StatusRegistry';
@@ -228,7 +229,10 @@ function renderAllDayStatusControl(
     completionBlocked: dependencyCompletionBlocked(projection),
     ...(completion !== undefined && {
       completion,
-      completionHint: completion.kind === 'continuation' ? `Complete on ${completion.due}.` : '',
+      completionHint:
+        completion.kind === 'continuation'
+          ? uiText('completeOnValue', { due: completion.due })
+          : '',
     }),
     onLeftClick: () => {
       callbacks.onToggle(task);

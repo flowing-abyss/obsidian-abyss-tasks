@@ -1,4 +1,5 @@
 import { setTooltip, type App, type Component } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type {
   ProjectDateDisplay,
   ProjectFieldCatalogItem,
@@ -52,7 +53,7 @@ function renderProgress(
     attr: {
       'aria-label':
         progress.percent === null
-          ? 'No included tasks'
+          ? uiText('noIncludedTasks')
           : `${progress.percent}% (${progress.done}/${progress.total})`,
     },
   });
@@ -95,7 +96,8 @@ function renderStatus(
   const status = statusFor(project, statuses);
   const pill = cell.createSpan({
     text:
-      projectTableDisplayValues(project, field, statuses, options.trackedNowMs)[0] ?? 'No status',
+      projectTableDisplayValues(project, field, statuses, options.trackedNowMs)[0] ??
+      uiText('noStatus'),
   });
   applyProjectStatusPresentation(pill, status);
   renderUnavailableType(cell, field);
@@ -103,10 +105,10 @@ function renderStatus(
 
 function renderUnavailableType(cell: HTMLElement, field: ProjectFieldCatalogItem): void {
   if (field.type !== null) return;
-  const explanation = `${field.property} is read-only until you choose a Type in project settings`;
+  const explanation = uiText('valueIsReadOnlyUntilYouChoose', { property: field.property });
   cell.createSpan({
     cls: 'abyss-project-table-unavailable',
-    text: 'Type unavailable',
+    text: uiText('typeUnavailable'),
     attr: { role: 'note', 'aria-label': explanation },
   });
 }
@@ -261,7 +263,7 @@ function activateTag(
         if ((await options.beforeOpenLink()) === false) return;
         await openTagSearch(options.app, raw);
       })(),
-      'Could not open project tag',
+      uiText('couldNotOpenProjectTag'),
     );
   });
 }
@@ -312,7 +314,7 @@ function renderListValue(itemOptions: RenderListValueOptions): void {
   const remove = item.createEl('button', {
     cls: 'abyss-project-table-value-remove',
     text: '×',
-    attr: { type: 'button', 'aria-label': `Remove ${displayed}` },
+    attr: { type: 'button', 'aria-label': uiText('removeValue', { displayed }) },
   });
   cell.component.registerDomEvent(remove, 'click', (event) => {
     event.preventDefault();

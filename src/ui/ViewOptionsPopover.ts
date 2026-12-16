@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiText } from '../languages/messages';
 import { anchoredPlacement } from './anchoredPlacement';
 import { isRealmHTMLElement } from './domRealm';
 import { noInteractionOwnership, type InteractionOwnershipPort } from './interactionOwnership';
@@ -299,7 +300,10 @@ function syncMultiOption(rendered: RenderedMultiOption, active: boolean): void {
   if (active) setIcon(rendered.check, 'check');
   for (const move of rendered.moveButtons) {
     move.button.hidden = !active;
-    move.button.setAttribute('aria-label', `Move ${label} ${move.direction}`);
+    move.button.setAttribute(
+      'aria-label',
+      uiText('moveValueValue', { label, direction: move.direction }),
+    );
   }
   if (rendered.actionButton !== undefined && rendered.option.action !== undefined) {
     rendered.actionButton.setText(currentActionLabel(rendered.option.action));
@@ -439,7 +443,7 @@ function renderMoveButtons(
     const label = currentOptionLabel(option);
     const button = row.createEl('button', {
       cls: 'abyss-view-state-option-move',
-      attr: { type: 'button', 'aria-label': `Move ${label} ${direction}` },
+      attr: { type: 'button', 'aria-label': uiText('moveValueValue', { label, direction }) },
     });
     setIcon(button, direction === 'up' ? 'chevron-up' : 'chevron-down');
     button.addEventListener('click', () => {
@@ -464,7 +468,7 @@ function renderMultiOption(
   const button = createViewOptionButton(row, currentOptionLabel(option), false);
   button.disabled = option.disabled === true;
   if (option.required === true) {
-    button.createSpan({ cls: 'abyss-view-state-option-required', text: 'Required' });
+    button.createSpan({ cls: 'abyss-view-state-option-required', text: uiText('required') });
   }
   const check = button.querySelector<HTMLElement>('.abyss-view-state-option-check');
   const label = button.querySelector<HTMLElement>('.abyss-view-state-option-label');
@@ -537,7 +541,7 @@ function renderSingleOptions(
     button.disabled = option.disabled === true;
     if (option.description !== undefined) button.setAttribute('aria-label', option.description);
     if (option.isDefault === true) {
-      button.createSpan({ cls: 'abyss-view-state-option-default', text: 'Default' });
+      button.createSpan({ cls: 'abyss-view-state-option-default', text: uiText('default') });
     }
     const check = button.querySelector<HTMLElement>('.abyss-view-state-option-check');
     const label = button.querySelector<HTMLElement>('.abyss-view-state-option-label');
@@ -612,7 +616,7 @@ function resetControlSync(
     reset = popover.createDiv({ cls: 'abyss-view-state-reset' });
     const button = reset.createEl('button', {
       cls: 'abyss-view-state-reset-btn',
-      text: 'Reset to defaults',
+      text: uiText('resetToDefaults'),
       attr: { type: 'button' },
     });
     button.addEventListener('click', () => {
@@ -626,7 +630,7 @@ function resetControlSync(
 export function openViewOptionsPopover(options: OpenViewOptionsPopoverOptions): () => void {
   const popover = options.host.createDiv({
     cls: 'abyss-scroll-root abyss-view-state-popover abyss-popover abyss-popover-anchored',
-    attr: { role: 'dialog', 'aria-label': 'Sort and group options' },
+    attr: { role: 'dialog', 'aria-label': uiText('sortAndGroupOptions') },
   });
   const ownerDocument = popover.ownerDocument;
   const timerWindow = ownerDocument.defaultView ?? window;

@@ -1,3 +1,4 @@
+import { uiFragment, uiText } from '../../languages/messages';
 import {
   applyTaskInputAction,
   createTaskInputState,
@@ -627,8 +628,7 @@ export class TaskCaptureController {
       } catch {
         candidates = [];
         recurrences = [];
-        recognitionError =
-          'Could not recognize dates and times. Explicit choices are still available.';
+        recognitionError = uiText('couldNotRecognizeDatesAndTimesExplicit');
         if (this.recognitionFailureRevision_abyssPrivate !== state.revision) {
           this.recognitionFailureRevision_abyssPrivate = state.revision;
           smart.onRecognitionFailure();
@@ -752,14 +752,13 @@ export class TaskCaptureController {
         type: 'invalid',
         issues: [{ code: 'destination-unavailable', field: 'destination' }],
       }).message;
-    if (preview?.type === 'unavailable')
-      return 'Could not preview this task. Try again before saving.';
+    if (preview?.type === 'unavailable') return uiText('couldNotPreviewThisTaskTryAgain');
     if (
       preview?.type === 'invalid' &&
       preview.issues.some((issue) => issue.code !== 'invalid-title')
     )
       return describeTaskCreationResult(preview).message;
-    return 'Add a task title before saving.';
+    return uiText('addATaskTitleBeforeSaving');
   }
 
   private prepareSmartSubmission_abyssPrivate(): boolean {
@@ -846,7 +845,12 @@ export class TaskCaptureController {
     const description = this.needsCheckedRetry_abyssPrivate
       ? {
           kind: 'error' as const,
-          message: `Could not confirm whether the task was saved to ${this.target.session.type === 'ready' ? this.target.session.destination.filePath : 'the destination'}. Inspect it before repeating.`,
+          message: uiText('couldNotConfirmWhetherTheTaskWas', {
+            value:
+              this.target.session.type === 'ready'
+                ? this.target.session.destination.filePath
+                : uiFragment('theDestination'),
+          }),
           ariaLive: 'assertive' as const,
           requiresRecovery: true,
         }

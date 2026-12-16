@@ -1,8 +1,9 @@
+import { uiText } from '../../languages/messages';
 /** The shared bottom capture action; its owner retains the editor and return focus. */
 export function renderAddTaskTrigger(
   host: HTMLElement,
   activate: (trigger: HTMLButtonElement) => void,
-  label = 'Add task',
+  label = uiText('addTask'),
 ): HTMLButtonElement {
   const trigger = host.createEl('button', {
     cls: 'abyss-add-task-trigger',

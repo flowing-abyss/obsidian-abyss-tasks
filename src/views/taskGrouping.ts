@@ -1,4 +1,5 @@
 import { drainCollectionSteps, stableSortSteps, type CollectionSteps } from '../collectionSteps';
+import { uiText } from '../languages/messages';
 import { noteNameOfPath, withoutMarkdownExtension } from '../markdown/noteName';
 import { tagComparisonKey } from '../markdown/tagSyntax';
 import type { StatusRegistry } from '../status/StatusRegistry';
@@ -7,12 +8,24 @@ import { taskListDate } from '../task-lists/todayTaskCategory';
 import type { TaskSnapshot, TaskStatusType } from '../tasks';
 
 const PRIORITY_LABELS: Record<string, string> = {
-  A: '🔺 Highest',
-  B: '⏫ High',
-  C: '🔼 Medium',
-  D: 'Normal',
-  E: '🔽 Low',
-  F: '⏬ Lowest',
+  get A() {
+    return uiText('highestLabel');
+  },
+  get B() {
+    return uiText('highLabel');
+  },
+  get C() {
+    return uiText('mediumLabel');
+  },
+  get D() {
+    return uiText('normal');
+  },
+  get E() {
+    return uiText('lowLabel');
+  },
+  get F() {
+    return uiText('lowestLabel');
+  },
 };
 
 function compareStrings(a: string, b: string): number {
@@ -131,7 +144,7 @@ function* addStatusTask<T extends TaskGroupValue>(
   const def = registry.bySymbol(task.statusSymbol);
   if (cooperative) yield 'atom';
   const key = def?.id ?? '__other__',
-    label = def?.name ?? 'Other';
+    label = def?.name ?? uiText('other');
   const order = def != null ? registry.orderIndex(task.statusSymbol) : Number.MAX_SAFE_INTEGER;
   if (cooperative) yield 'atom';
   const bucket = buckets.get(key);
@@ -246,7 +259,7 @@ function* tagGroups<T extends TaskGroupValue>(
     for (const task of tasks) {
       const added = yield* admitTaskTags(task, buckets, selectedKey, cooperative);
       if (added === undefined) throw new Error('Tag admission ended without a result');
-      if (!added) addTagTask(buckets, 'No tag', 'No tag', task);
+      if (!added) addTagTask(buckets, 'No tag', uiText('noTag'), task);
       if (cooperative) yield 'cheap';
     }
     return yield* orderTagGroups(buckets, cooperative);
@@ -280,9 +293,15 @@ function* dateGroups<T extends TaskGroupValue>(
       appendToBucket(buckets, dateGroupLabel(task, today, tomorrow, todayList), task);
       if (cooperative) yield 'cheap';
     }
-    for (const label of ['Overdue', 'Today', 'Tomorrow', 'Upcoming', 'No date']) {
+    for (const [label, translated] of [
+      ['Overdue', uiText('overdue')],
+      ['Today', uiText('today')],
+      ['Tomorrow', uiText('tomorrow')],
+      ['Upcoming', uiText('upcoming')],
+      ['No date', uiText('noDate')],
+    ] as const) {
       const bucket = buckets.get(label);
-      if (bucket !== undefined) groups.push({ key: label, label, tasks: bucket });
+      if (bucket !== undefined) groups.push({ key: label, label: translated, tasks: bucket });
       if (cooperative) yield 'cheap';
     }
     return groups;
@@ -472,7 +491,7 @@ function* outgoingGroups<T extends TaskGroupValue>(
     const ordered = yield* orderedNoteGroups(output, paths, cooperative);
     if (ordered === undefined) throw new Error('Group ordering ended without a result');
     if (missing.length > 0)
-      ordered.push({ key: 'no-outgoing-links', label: 'No outgoing links', tasks: missing });
+      ordered.push({ key: 'no-outgoing-links', label: uiText('noOutgoingLinks'), tasks: missing });
     return ordered;
   } finally {
     groups.clear();

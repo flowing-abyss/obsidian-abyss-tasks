@@ -1,4 +1,5 @@
 import { Component, Platform, setIcon, setTooltip, type App } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import {
   createSearchWordSegmenter,
   matchesSearchText,
@@ -138,14 +139,17 @@ class ProjectCellValuePicker implements ProjectCellValuePickerControl {
     });
     this.results_abyssPrivate = this.picker_abyssPrivate.createDiv({
       cls: 'abyss-project-value-picker-results',
-      attr: { role: 'listbox', 'aria-label': `${options_abyssPrivate.label} values` },
+      attr: {
+        role: 'listbox',
+        'aria-label': uiText('valueValues', { label: options_abyssPrivate.label }),
+      },
     });
     this.results_abyssPrivate.id = `abyss-project-value-picker-${String(this.sequence_abyssPrivate)}-results`;
     this.focusTarget.setAttribute('aria-controls', this.results_abyssPrivate.id);
-    const selectedGroup = this.createGroup_abyssPrivate('Selected');
+    const selectedGroup = this.createGroup_abyssPrivate(uiText('selected'));
     this.selectedGroup_abyssPrivate = selectedGroup[0];
     this.selectedRows_abyssPrivate = selectedGroup[1];
-    const availableGroup = this.createGroup_abyssPrivate('Available');
+    const availableGroup = this.createGroup_abyssPrivate(uiText('available'));
     this.availableGroup_abyssPrivate = availableGroup[0];
     this.availableRows_abyssPrivate = availableGroup[1];
     this.picker_abyssPrivate.addEventListener('keydown', this.onLocalFind_abyssPrivate);
@@ -186,12 +190,12 @@ class ProjectCellValuePicker implements ProjectCellValuePickerControl {
         type: 'text',
         enterkeyhint: 'enter',
         role: 'combobox',
-        'aria-label': `Search ${this.options_abyssPrivate.label}`,
+        'aria-label': uiText('searchValue', { label: this.options_abyssPrivate.label }),
         'aria-autocomplete': 'list',
         'aria-expanded': 'true',
         'aria-keyshortcuts': 'Shift+Enter',
         autocomplete: 'off',
-        placeholder: 'Search or add value',
+        placeholder: uiText('searchOrAddValue'),
       },
     });
     input.addEventListener('input', () => {
@@ -391,7 +395,7 @@ class ProjectCellValuePicker implements ProjectCellValuePickerControl {
       cls: 'abyss-project-value-picker-edit',
       attr: {
         type: 'button',
-        'aria-label': `Edit ${choice.suggestion.label}`,
+        'aria-label': uiText('editValue', { label: choice.suggestion.label }),
         'aria-keyshortcuts': 'Shift+Enter',
       },
     });
@@ -423,7 +427,7 @@ class ProjectCellValuePicker implements ProjectCellValuePickerControl {
     this.actionHost_abyssPrivate.empty();
     const literal = this.actionableLiteral_abyssPrivate();
     if (literal === undefined) return;
-    const verb = this.editIndex_abyssPrivate === undefined ? 'Add' : 'Apply';
+    const verb = this.editIndex_abyssPrivate === undefined ? uiText('add') : uiText('apply');
     const label = `${verb} ${String(literal)}`;
     const action = this.actionHost_abyssPrivate.createEl('button', {
       cls: 'abyss-project-value-picker-action',
@@ -433,7 +437,7 @@ class ProjectCellValuePicker implements ProjectCellValuePickerControl {
       cls: 'abyss-project-value-picker-action-icon',
       attr: { 'aria-hidden': 'true' },
     });
-    setIcon(icon, verb === 'Add' ? 'plus' : 'pencil');
+    setIcon(icon, verb === uiText('add') ? 'plus' : 'pencil');
     action.createSpan({ cls: 'abyss-project-value-picker-action-label', text: label });
     action.addEventListener('click', this.submitLiteral_abyssPrivate);
   }

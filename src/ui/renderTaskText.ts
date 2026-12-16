@@ -1,4 +1,5 @@
 import { Component, Keymap, MarkdownRenderer, Menu, type App, type MenuItem } from 'obsidian';
+import { uiText } from '../languages/messages';
 import {
   inlineTaskTitleMarkdown,
   pairAnchorsToTokens,
@@ -159,7 +160,7 @@ function renderMarkdownText(
       if (opts.onRenderFailure !== undefined) opts.onRenderFailure(error);
       else throw error;
     }),
-    'Could not render task text',
+    uiText('couldNotRenderTaskText'),
   );
   return receipt;
 }
@@ -196,7 +197,7 @@ function wireLinks(
               return;
             await opts.app.workspace.openLinkText(href, opts.sourcePath, newLeaf);
           })(),
-          'Could not open task link',
+          uiText('couldNotOpenTaskLink'),
         );
       }
     });
@@ -295,7 +296,7 @@ function buildEditLinkItem(
   if (onEditLink === undefined) return (): void => {};
   return (item: MenuItem) =>
     item
-      .setTitle('Edit link…')
+      .setTitle(uiText('editLinkLabel'))
       .setIcon('pencil')
       .onClick(() => {
         onEditLink(occurrenceIndex, token);

@@ -1,4 +1,5 @@
 import { Menu, type App } from 'obsidian';
+import { priorityLabel, uiText } from '../../languages/messages';
 import { sameTag } from '../../markdown/tagSyntax';
 import { moment } from '../../obsidianMoment';
 import { PRIORITY_LEVELS } from '../../priority';
@@ -215,7 +216,7 @@ export class TaskMenus {
   #buildBulkPrioritySubmenu(sub: Menu, targets: TaskMenuTargets): void {
     for (const level of PRIORITY_LEVELS) {
       sub.addItem((si) => {
-        si.setTitle(level.label)
+        si.setTitle(priorityLabel(level.value))
           .setIcon('flag')
           .onClick(() => {
             this.#runTargets(targets, (tasks) =>
@@ -285,7 +286,7 @@ export class TaskMenus {
     const menu = new Menu();
     menu.addItem((item) =>
       item
-        .setTitle(`${targets.summaries.length} tasks selected`)
+        .setTitle(uiText('valueTasksSelected', { value: targets.summaries.length }))
         .setSection('header')
         .setDisabled(true),
     );
@@ -311,7 +312,7 @@ export class TaskMenus {
     const allHaveToday = targets.summaries.every((t) => t.planning.due === today);
     menu.addItem((item) =>
       item
-        .setTitle('Today')
+        .setTitle(uiText('today'))
         .setIcon('calendar')
         .setSection('today')
         .setChecked(allHaveToday)
@@ -334,7 +335,7 @@ export class TaskMenus {
       const allHaveTomorrow = targets.summaries.every((task) => task.planning.due === tomorrow);
       menu.addItem((item) =>
         item
-          .setTitle('Tomorrow')
+          .setTitle(uiText('tomorrow'))
           .setIcon('calendar-plus')
           .setSection('today')
           .setChecked(allHaveTomorrow)
@@ -355,7 +356,7 @@ export class TaskMenus {
     }
     menu.addItem((item) =>
       item
-        .setTitle('Set date…')
+        .setTitle(uiText('setDate'))
         .setIcon('calendar-cog')
         .setSection('actions')
         .onClick(() => {
@@ -376,13 +377,13 @@ export class TaskMenus {
     firstSelectedTask: TaskSearchMenuSummary,
   ): void {
     menu.addItem((item) => {
-      item.setTitle('Priority').setIcon('arrow-up-narrow-wide').setSection('priority');
+      item.setTitle(uiText('priority')).setIcon('arrow-up-narrow-wide').setSection('priority');
       const sub = getSubmenu(item);
       this.#buildBulkPrioritySubmenu(sub, targets);
     });
 
     menu.addItem((item) => {
-      item.setTitle('Status').setIcon('check-square').setSection('priority');
+      item.setTitle(uiText('status')).setIcon('check-square').setSection('priority');
       const sub = getSubmenu(item);
       buildStatusSubmenu(sub, firstSelectedTask, this.#options.statusRegistry, (c) => {
         this.#runTargets(targets, (tasks) => this.#options.commands.setBulkTaskStatus(tasks, c));
@@ -393,7 +394,7 @@ export class TaskMenus {
   #addBulkActionMenuItems(menu: Menu, targets: TaskMenuTargets): void {
     menu.addItem((item) =>
       item
-        .setTitle('Set tag…')
+        .setTitle(uiText('setTag'))
         .setIcon('hash')
         .setSection('actions')
         .onClick(() => {
@@ -403,7 +404,7 @@ export class TaskMenus {
 
     menu.addItem((item) =>
       item
-        .setTitle('Archive all')
+        .setTitle(uiText('archiveAll'))
         .setDisabled(targets.summaries.some((task) => (task.depth ?? 0) > 0))
         .setIcon('archive')
         .setSection('danger')
@@ -416,7 +417,7 @@ export class TaskMenus {
 
     menu.addItem((item) =>
       item
-        .setTitle('Delete all')
+        .setTitle(uiText('deleteAll'))
         .setIcon('trash-2')
         .setSection('danger')
         .onClick(() => {

@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import type { TaskSearchOccurrence } from '../../task-lists/taskSearchOrganization';
 import { TaskSearchError, taskSearchAddressKey } from '../../tasks';
 import type { RowViewportSource } from '../virtualization/rowViewport';
@@ -55,7 +56,7 @@ export function withTaskRevealRows(
   }
   const group = {
     key: JSON.stringify(['task-reveal-group', input.kind, input.receiptId]),
-    label: input.kind === 'creation' ? 'Created task' : 'Revealed task',
+    label: input.kind === 'creation' ? uiText('createdTask') : uiText('revealedTask'),
   };
   const occurrence: TaskSearchOccurrence = {
     ...input.occurrence,

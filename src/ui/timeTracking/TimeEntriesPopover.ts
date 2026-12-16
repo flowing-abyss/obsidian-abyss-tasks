@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiFragment, uiText } from '../../languages/messages';
 import {
   entryDurationMs,
   formatTrackedDurationWithSeconds,
@@ -115,11 +116,11 @@ interface PopoverSession {
 }
 
 const POPOVER_SELECTOR = '.abyss-time-tracking-popover--sessions';
-const EMPTY_TEXT = 'No tracked time yet';
-const BROKEN_HEADING = 'Needs attention';
+const emptyText = (): string => uiText('noTrackedTimeYet');
+const brokenHeading = (): string => uiText('needsAttention');
 const BROKEN_KEY = 'broken';
 const DAY_KEY = 'day';
-const REMOVED_LABEL = 'Removed';
+const removedLabel = (): string => uiText('removed');
 const MISSING_ENTRY = '[abyss-tasks] The tracked session to remove is no longer in the note';
 const MISSING_DAY = '[abyss-tasks] The tracked session to remove is no longer under a day';
 
@@ -204,7 +205,7 @@ function dayGroups(rows: readonly SessionRow[], context: TrackedTimeContext): Da
     const start = startMs(row);
     if (start === undefined) {
       if (open?.key !== BROKEN_KEY) {
-        open = { key: BROKEN_KEY, heading: BROKEN_HEADING, rows: [] };
+        open = { key: BROKEN_KEY, heading: brokenHeading(), rows: [] };
         groups.push(open);
       }
     } else if (open === undefined || start < dayStartMs || start >= nextDayStartMs) {
@@ -238,7 +239,7 @@ function insertHeldDay(groups: DayGroup[], key: string, context: TrackedTimeCont
   const broken = key === BROKEN_KEY;
   const restored: DayGroup = {
     key,
-    heading: broken ? BROKEN_HEADING : formatDayHeading(Number(key), context),
+    heading: broken ? brokenHeading() : formatDayHeading(Number(key), context),
     rows: [],
   };
   const at = broken
@@ -336,7 +337,7 @@ async function removeSession(
       list: `${POPOVER_SELECTOR} [data-${DAY_KEY}="${dayKey}"]`,
       index,
       title: rangeLabel(current.entry, context()),
-      label: REMOVED_LABEL,
+      label: removedLabel(),
       accessibleName: undoName(current, dayKey, section, context()),
     },
     () => actions.restore(recovery),
@@ -385,7 +386,7 @@ function redraw(session: PopoverSession): void {
 /** The arrow of a span said as the word it stands for, for a label that is read out rather than seen. */
 function spokenArrow(range: string): string {
   return range
-    .replaceAll('→', ' to ')
+    .replaceAll('→', uiFragment('toLabel'))
     .replace(/\s{2,}/gu, ' ')
     .trim();
 }
@@ -398,7 +399,7 @@ function spokenArrow(range: string): string {
 function spokenRange(row: SessionRow, context: TrackedTimeContext): string {
   const range = rangeLabel(row.entry, context);
   if (row.entry.state !== 'broken' && range.endsWith('→')) {
-    return `${range.slice(0, -1).trimEnd()} onwards`;
+    return uiText('valueOnwards', { trimEnd: range.slice(0, -1).trimEnd() });
   }
   return spokenArrow(range);
 }
@@ -414,9 +415,11 @@ function undoName(
   context: TrackedTimeContext,
 ): string {
   const spoken = spokenRange(row, context);
-  if (dayKey === BROKEN_KEY) return `Undo removing ${spoken}`;
+  if (dayKey === BROKEN_KEY) return uiText('undoRemovingValue', { spoken });
   const day = section.querySelector('.abyss-time-day-label')?.textContent ?? '';
-  return day.length === 0 ? `Undo removing ${spoken}` : `Undo removing ${spoken} on ${day}`;
+  return day.length === 0
+    ? uiText('undoRemovingValue', { spoken })
+    : uiText('undoRemovingValueOnValue', { spoken, day });
 }
 
 /**
@@ -479,12 +482,12 @@ function renderRow(
   writeTooltip(rowEl, question ?? noteLabel(row));
   const remove = rowEl.createEl('button', {
     cls: 'abyss-time-row-remove',
-    attr: { type: 'button', 'aria-label': 'Remove this session' },
+    attr: { type: 'button', 'aria-label': uiText('removeThisSession') },
   });
   setIcon(remove, 'x');
   remove.addEventListener('click', (event) => {
     event.stopPropagation();
-    runAsyncAction(removeSession(session, row, rowEl), 'Could not remove a tracked session');
+    runAsyncAction(removeSession(session, row, rowEl), uiText('couldNotRemoveATrackedSession'));
   });
 }
 
@@ -588,7 +591,7 @@ function update(session: PopoverSession): void {
   const rows = collectRows(node);
   const held = heldDays(session);
   if (rows.length === 0 && held.length === 0) {
-    element.createDiv({ cls: 'abyss-time-tracking-empty', text: EMPTY_TEXT });
+    element.createDiv({ cls: 'abyss-time-tracking-empty', text: emptyText() });
   }
   renderDays(session, withHeldDays(dayGroups(rows, context), held, context), context);
   session.undo.render(session.options.owner);
@@ -631,7 +634,7 @@ export function showTimeEntriesPopover(
       boundary: options.boundary,
       preferred: 'below-start',
       cls: 'abyss-time-tracking-popover abyss-time-tracking-popover--sessions',
-      attr: { role: 'dialog', 'aria-label': 'Tracked sessions' },
+      attr: { role: 'dialog', 'aria-label': uiText('trackedSessions') },
       ownership: options.ownership,
       onClose: onShellClose,
     }),

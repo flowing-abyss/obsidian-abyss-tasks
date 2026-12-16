@@ -520,6 +520,23 @@ function normalizeFirstDayOfWeek(
     : fallback;
 }
 
+function languagePreferences(
+  data: Record<string, unknown>,
+): Pick<CalendarSettings, 'interfaceLanguage' | 'recognitionLanguages'> {
+  const selected = data['interfaceLanguage'];
+  const saved = data['recognitionLanguages'];
+  const recognitionLanguages: CalendarSettings['recognitionLanguages'] = ['en'];
+  if (Array.isArray(saved)) {
+    if (saved.includes('ru')) recognitionLanguages.push('ru');
+    if (saved.includes('zh')) recognitionLanguages.push('zh');
+  } else if (Object.keys(data).length > 0) recognitionLanguages.push('ru');
+  return {
+    interfaceLanguage:
+      selected === 'en' || selected === 'ru' || selected === 'zh' ? selected : 'auto',
+    recognitionLanguages,
+  };
+}
+
 function composeSettings(
   rawStatic: Record<string, unknown>,
   decoded: DecodedViews,
@@ -528,7 +545,11 @@ function composeSettings(
   const staticData = detached(rawStatic);
   stripMovedFields(staticData);
   const migration = migrateSettings(staticData);
-  const settings = Object.assign(detached(defaults), staticData) as CalendarSettings;
+  const settings = Object.assign(
+    detached(defaults),
+    staticData,
+    languagePreferences(rawStatic),
+  ) as CalendarSettings;
   settings.firstDayOfWeek = normalizeFirstDayOfWeek(
     staticData['firstDayOfWeek'],
     defaults.firstDayOfWeek,

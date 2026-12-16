@@ -1,6 +1,7 @@
 import { Notice } from 'obsidian';
+import { uiText } from '../languages/messages';
 import { TaskSearchError } from '../tasks';
-const changedMessage = 'Task changed. Search again.';
+const changedMessage = (): string => uiText('taskChangedSearchAgain');
 /** Surface-owned request identity and a single failure episode; no service ownership. */
 export class SearchStatus {
   #request = 0;
@@ -29,7 +30,7 @@ export class SearchStatus {
     this.root.dataset['searchRequest'] = String(request);
     this.root.dataset['searchPhase'] = 'pending';
     this.root.setAttribute('aria-busy', 'true');
-    this.#text.setText(this.#changed ? changedMessage : 'Searching…');
+    this.#text.setText(this.#changed ? changedMessage() : uiText('searching'));
   }
   cancel(request: number): void {
     if (request !== this.#request) return;
@@ -44,7 +45,7 @@ export class SearchStatus {
     this.root.dataset['searchGeneration'] = String(generation);
     this.root.dataset['searchPhase'] = 'complete';
     this.root.setAttribute('aria-busy', 'false');
-    this.#text.setText('Search complete');
+    this.#text.setText(uiText('searchComplete'));
     if (this.#nonempty) this.#failed = false;
   }
   fail(request: number, error: unknown): void {
@@ -55,8 +56,8 @@ export class SearchStatus {
       error instanceof TaskSearchError &&
       (error.code === 'invalid-query' || error.code === 'invalid-request');
     const message = invalid
-      ? 'Search supports up to 2,048 characters and 32 distinct terms. Shorten the query and try again.'
-      : 'Could not load task results. Try again.';
+      ? uiText('searchSupportsUpTo2048Characters')
+      : uiText('couldNotLoadTaskResultsTryAgain');
     this.#changed = false;
     this.root.dataset['searchPhase'] = 'error';
     this.root.setAttribute('aria-busy', 'false');
@@ -73,7 +74,7 @@ export class SearchStatus {
   announceChanged(request: number): void {
     if (request !== this.#request) return;
     this.#changed = true;
-    this.#text.setText(changedMessage);
+    this.#text.setText(changedMessage());
   }
   dispose(): void {
     this.#request++;

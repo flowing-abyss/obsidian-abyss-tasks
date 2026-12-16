@@ -1,6 +1,7 @@
 import { ItemView, Notice, Platform, Scope, setIcon, TFile, type WorkspaceLeaf } from 'obsidian';
 import { AppState, type AppStateData } from '../app/AppState';
 import { createBrowserTaskScheduler } from '../browserTaskScheduler';
+import { uiText } from '../languages/messages';
 import { moment } from '../obsidianMoment';
 import { CenterPanel } from '../panels/CenterPanel';
 import { LeftPanel } from '../panels/LeftPanel';
@@ -341,7 +342,10 @@ export class PanelView extends ItemView {
     title.addClass('abyss-project-host-title');
     title.setAttribute('role', 'button');
     title.tabIndex = 0;
-    title.setAttribute('aria-label', `Open ${this.hostTitle_abyssPrivate} in new tab`);
+    title.setAttribute(
+      'aria-label',
+      uiText('openValueInNewTab', { value: this.hostTitle_abyssPrivate }),
+    );
     // Keep the dashboard's draft guard and note-opening command as the single action owner.
     const activate = (): void => {
       this.contentEl.querySelector<HTMLButtonElement>('.abyss-project-dashboard-title')?.click();
@@ -548,6 +552,17 @@ export class PanelView extends ItemView {
     };
   }
 
+  refreshLanguage(): void {
+    if (!this.contentEl.isConnected) return;
+    this.rail_abyssPrivate.refreshLanguage();
+    this.left_abyssPrivate.refresh();
+    this.center_abyssPrivate.refreshLanguage();
+    this.compactPaneAccess_abyssPrivate.refreshLanguage();
+    this.rulesSurface_abyssPrivate?.refreshLanguage();
+    this.right_abyssPrivate.refreshLanguage();
+    this.refreshHostHeader_abyssPrivate();
+  }
+
   refreshProjectTableSettings(): void {
     this.center_abyssPrivate.refreshProjectTableSettings();
   }
@@ -711,7 +726,7 @@ export class PanelView extends ItemView {
     compactLeftButton.addClass('abyss-compact-pane-button', 'abyss-compact-pane-button--left');
     compactLeftButton.setAttrs({
       type: 'button',
-      'aria-label': 'Show task lists',
+      'aria-label': uiText('showTaskLists'),
       'aria-expanded': 'false',
     });
     setIcon(compactLeftButton, 'panel-left');
@@ -719,7 +734,7 @@ export class PanelView extends ItemView {
     compactRightButton.addClass('abyss-compact-pane-button', 'abyss-compact-pane-button--right');
     compactRightButton.setAttrs({
       type: 'button',
-      'aria-label': 'Show task details',
+      'aria-label': uiText('showTaskDetails'),
       'aria-expanded': 'false',
     });
     setIcon(compactRightButton, 'panel-right');
@@ -789,7 +804,7 @@ export class PanelView extends ItemView {
       for (const ref of refs) {
         const task = command.commandTaskTarget?.(ref);
         if (task === undefined) {
-          new Notice('Task changed or is unavailable. Select it again.');
+          new Notice(uiText('taskChangedOrIsUnavailableSelectIt'));
           return;
         }
         tasks.push(task);
@@ -822,6 +837,17 @@ export class PanelView extends ItemView {
     };
   }
 
+  /** Panel owners survive settings changes. A new editor must see the latest parser. */
+  private recurrenceParser_abyssPrivate(): TaskInputServices['recurrence'] {
+    const services = this.taskInputServices_abyssPrivate;
+    if (services?.recurrence === undefined) return undefined;
+    const initial = services.recurrence;
+    return {
+      parse: (text) => (services.recurrence ?? initial).parse(text),
+      extract: (request) => (services.recurrence ?? initial).extract(request),
+    };
+  }
+
   private createPanels_abyssPrivate(
     selectionTasks: TaskApplicationApi & TaskCaptureApplicationApi,
     projectStore: ProjectStore,
@@ -830,7 +856,7 @@ export class PanelView extends ItemView {
     const timeTracking = this.createTrackingSurface_abyssPrivate();
     const shared = {
       aiContext: () => this.aiContext_abyssPrivate(),
-      recurrenceInput: this.taskInputServices_abyssPrivate?.recurrence,
+      recurrenceInput: this.recurrenceParser_abyssPrivate(),
       state: this.state_abyssPrivate,
       app: this.app,
       settings: this.settings_abyssPrivate,
@@ -1040,7 +1066,7 @@ export class PanelView extends ItemView {
       // The note moved on since the list was grouped, so the click reaches nothing. The reader is
       // told rather than left with a dead control, and the address goes to the console for whoever
       // has to find out which line went away.
-      new Notice('That tracked task is no longer in its note');
+      new Notice(uiText('thatTrackedTaskIsNoLongerIn'));
       console.warn('[abyss-tasks] The tracked task is no longer in its note', address);
       return;
     }

@@ -1,3 +1,4 @@
+import { uiFragment, uiText } from '../../languages/messages';
 import type {
   RuleAction,
   RuleDefinition,
@@ -23,17 +24,23 @@ import {
 import { showTextFieldPicker } from './ruleFormPicker';
 
 type Replace = Extract<RuleAction, { kind: 'replace' }>;
-const matchModes = [
-  { value: 'contains', label: 'Literal text' },
-  { value: 'equals', label: 'Whole field' },
-  { value: 'regex', label: 'Regular expression' },
-] as const;
+const matchModes = () =>
+  [
+    { value: 'contains', label: uiText('literalText') },
+    { value: 'equals', label: uiText('wholeField') },
+    { value: 'regex', label: uiText('regularExpression') },
+  ] as const;
 function location({ relations, predicate }: TextCondition): string {
   const parts = relations.map((r) => {
-    const name = r.relation === 'descendants' ? 'descendants' : ruleLabel(r.relation).toLowerCase();
+    const name =
+      r.relation === 'descendants'
+        ? uiFragment('descendantTasks')
+        : ruleLabel(r.relation).toLowerCase();
     return `${ruleLabel(r.quantifier)} ${name}`;
   });
-  return [...(parts.length > 0 ? parts : ['This task']), ruleLabel(predicate.field)].join(' › ');
+  return [...(parts.length > 0 ? parts : [uiText('thisTask')]), ruleLabel(predicate.field)].join(
+    ' › ',
+  );
 }
 function field(host: HTMLElement, label: string): HTMLElement {
   const wrapper = host.createDiv({ cls: 'abyss-rule-replacement-field' });
@@ -95,7 +102,7 @@ function showSources(page: RulePickerPage, a: Replace, options: RuleFormOptions)
     return;
   }
   page.show({
-    label: 'Find in',
+    label: uiText('findIn'),
     value: a.conditionId,
     options: captures.map((capture) => ({
       value: capture.predicate.id,
@@ -103,8 +110,8 @@ function showSources(page: RulePickerPage, a: Replace, options: RuleFormOptions)
       section: location(capture),
     })),
     controls: (host) => {
-      const unavailable = remaining > 0 ? undefined : 'Condition limit reached.';
-      addButton(host, 'Add a text condition', unavailable).onclick = add;
+      const unavailable = remaining > 0 ? undefined : uiText('conditionLimitReached');
+      addButton(host, uiText('addATextCondition'), unavailable).onclick = add;
     },
     change: (conditionId) => {
       page.close();
@@ -131,14 +138,14 @@ function renderFind(
   options: RuleFormOptions,
 ): void {
   const p = capture.predicate;
-  picker.select(field(host, 'Match mode'), 'Match mode', {
+  picker.select(field(host, uiText('matchMode')), uiText('matchMode'), {
     value: p.op,
-    options: matchModes,
+    options: matchModes(),
     change: (op) => {
       editMatch(options, p.id, { op });
     },
   });
-  const label = p.op === 'regex' ? 'Find pattern' : 'Find text';
+  const label = p.op === 'regex' ? uiText('findPattern') : uiText('findText');
   const search = input(field(host, label), label, {
     value: p.value,
     multiline: p.field !== 'title',
@@ -156,20 +163,20 @@ export function renderReplacement(
   options: RuleFormOptions,
 ): void {
   const host = row.createDiv({ cls: 'abyss-rule-replacement' });
-  const select = choiceButton(field(host, 'Find in'), 'Find in');
+  const select = choiceButton(field(host, uiText('findIn')), uiText('findIn'));
   const capture = textConditions(options.read().when).find((c) => c.predicate.id === a.conditionId);
   displayChoice(
     select,
     a.conditionId,
-    capture === undefined ? 'Choose a field…' : location(capture),
+    capture === undefined ? uiText('chooseAFieldLabel') : location(capture),
   );
   picker.bind(select, (page) => {
     showSources(page, a, options);
   });
   if (capture !== undefined) renderFind(host, capture, picker, options);
-  input(field(host, 'Replace with'), 'Replace with', {
+  input(field(host, uiText('replaceWith')), uiText('replaceWith'), {
     value: a.value,
-    placeholder: 'Leave empty to remove',
+    placeholder: uiText('leaveEmptyToRemove'),
     multiline: capture?.predicate.field !== 'title',
     change: (value) => {
       const rule = options.read();

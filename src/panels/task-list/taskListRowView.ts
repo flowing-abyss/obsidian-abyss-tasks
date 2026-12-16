@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { displayLocale, uiText } from '../../languages/messages';
 import { moment } from '../../obsidianMoment';
 import type { LocalDate, TaskSnapshot } from '../../tasks';
 import { groupCountText } from '../../ui/groupCount';
@@ -68,7 +69,12 @@ export function mountGroupHeader<T = TaskSnapshot>(
       setIcon(button, 'plus');
       button.addEventListener('click', click);
     }
-    button.setAttribute('aria-label', `Add task on ${moment(date, 'YYYY-MM-DD').format('LL')}`);
+    button.setAttribute(
+      'aria-label',
+      uiText('addTaskOnValue', {
+        value: moment(date, 'YYYY-MM-DD').locale(displayLocale(moment.locale())).format('LL'),
+      }),
+    );
   };
   update(row);
   return {

@@ -1,4 +1,5 @@
 import { Notice } from 'obsidian';
+import { uiText } from '../languages/messages';
 import { isViewStateWritesSuspended } from './persistence';
 
 export interface SettingsDraftSave {
@@ -46,10 +47,13 @@ function createDraftState(initial: SettingsDraftSave): DraftSaveState {
   }
 
   function reportFailure(error: unknown, generation: number): void {
-    const prefix = `Could not ${latest.action}`;
+    const prefix = uiText('couldNotValue', { action: latest.action });
     console.error(`[abyss-tasks] ${prefix}`, { cause: error });
     if (generation !== attempt) return;
-    const sentence = `${prefix}: ${causeSentence(error)}. Changes are kept in this session.`;
+    const sentence = uiText('valueValueChangesAreKeptInThis', {
+      prefix,
+      value2: causeSentence(error),
+    });
     if (isViewStateWritesSuspended(error)) {
       retireFailure();
       notice = new Notice(sentence);
@@ -59,7 +63,7 @@ function createDraftState(initial: SettingsDraftSave): DraftSaveState {
       retireFailure();
       const fragment = createFragment();
       message = fragment.createSpan();
-      retry = fragment.createEl('button', { text: 'Retry' });
+      retry = fragment.createEl('button', { text: uiText('retry') });
       notice = new DraftFailureNotice(fragment, 0);
       retry.onclick = (event) => {
         event.preventDefault();

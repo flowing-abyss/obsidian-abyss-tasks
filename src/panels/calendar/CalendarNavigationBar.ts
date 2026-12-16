@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { displayLocale, uiText } from '../../languages/messages';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
 import { isRealmHTMLElement } from '../../ui/domRealm';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
@@ -31,25 +32,35 @@ interface CalendarNavigationElements {
   readonly yearButton: HTMLButtonElement;
 }
 
-const VIEW_LABELS: Record<CalViewType, string> = { today: 'Day', week: 'Week', month: 'Month' };
+const VIEW_LABELS: Record<CalViewType, string> = {
+  get today() {
+    return uiText('day');
+  },
+  get week() {
+    return uiText('week');
+  },
+  get month() {
+    return uiText('month');
+  },
+};
 const VIEW_ICONS: Record<CalViewType, string> = {
   today: 'calendar',
   week: 'calendar-range',
   month: 'calendar-days',
 };
-const MONTH_NAMES = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
+const monthNames = (): string[] => [
+  uiText('jan'),
+  uiText('feb'),
+  uiText('mar'),
+  uiText('apr'),
+  uiText('may'),
+  uiText('jun'),
+  uiText('jul'),
+  uiText('aug'),
+  uiText('sep'),
+  uiText('oct'),
+  uiText('nov'),
+  uiText('dec'),
 ];
 
 /** The calendar toolbar: previous, title (month and year pickers), next, Today, view switcher. */
@@ -83,7 +94,7 @@ export class CalendarNavigationBar {
     const left = nav.createDiv({ cls: 'abyss-cal-nav-left' });
     const prevButton = left.createEl('button', {
       cls: 'abyss-cal-nav-btn',
-      attr: { 'aria-label': 'Previous' },
+      attr: { 'aria-label': uiText('previous') },
     });
     setIcon(prevButton, 'chevron-left');
     const title = left.createDiv({ cls: 'abyss-cal-nav-title-group' });
@@ -99,12 +110,12 @@ export class CalendarNavigationBar {
     });
     const nextButton = left.createEl('button', {
       cls: 'abyss-cal-nav-btn',
-      attr: { 'aria-label': 'Next' },
+      attr: { 'aria-label': uiText('next') },
     });
     setIcon(nextButton, 'chevron-right');
     const actions = nav.createDiv({ cls: 'abyss-cal-nav-right' });
     const todayButton = actions.createEl('button', { cls: 'abyss-cal-nav-today' });
-    this.labelControl_abyssPrivate(todayButton, 'Today', 'locate-fixed');
+    this.labelControl_abyssPrivate(todayButton, uiText('today'), 'locate-fixed');
     this.renderViewSwitcher_abyssPrivate(actions);
     this.elements_abyssPrivate = { monthButton, fullTitle, compactTitle, yearButton };
 
@@ -135,11 +146,19 @@ export class CalendarNavigationBar {
     elements.fullTitle.textContent = title.primary;
     const compactFormat = view === 'today' ? 'MMM D' : 'MMM';
     elements.compactTitle.textContent =
-      view === 'week' ? title.primary.replace(/^Week /u, 'W') : date.format(compactFormat);
-    elements.monthButton.setAttribute('aria-label', `Select month, ${title.primary}`);
+      view === 'week'
+        ? title.primary.replace(/^Week /u, 'W')
+        : date.clone().locale(displayLocale(date.locale())).format(compactFormat);
+    elements.monthButton.setAttribute(
+      'aria-label',
+      uiText('selectMonthValue', { primary: title.primary }),
+    );
     elements.yearButton.textContent = title.year;
     // The picker edits the anchor's calendar year even when its rendered week crosses New Year.
-    elements.yearButton.setAttribute('aria-label', `Select calendar year, ${title.year}`);
+    elements.yearButton.setAttribute(
+      'aria-label',
+      uiText('selectCalendarYearValue', { year: title.year }),
+    );
   }
 
   closePicker(restoreFocus = false): void {
@@ -234,11 +253,15 @@ export class CalendarNavigationBar {
       return;
     }
     this.closePicker();
-    const popover = this.openPicker_abyssPrivate(anchor, 'abyss-month-picker', 'Select month');
+    const popover = this.openPicker_abyssPrivate(
+      anchor,
+      'abyss-month-picker',
+      uiText('selectMonth'),
+    );
     const picker = popover.element;
     const { callbacks } = this.options_abyssPrivate;
     const currentMonth = callbacks.date().month();
-    MONTH_NAMES.forEach((name, month) => {
+    monthNames().forEach((name, month) => {
       const selected = month === currentMonth;
       const button = picker.createEl('button', {
         cls: 'abyss-month-picker-btn',
@@ -259,7 +282,7 @@ export class CalendarNavigationBar {
       return;
     }
     this.closePicker();
-    const popover = this.openPicker_abyssPrivate(anchor, 'abyss-year-picker', 'Select year');
+    const popover = this.openPicker_abyssPrivate(anchor, 'abyss-year-picker', uiText('selectYear'));
     const picker = popover.element;
     const { callbacks } = this.options_abyssPrivate;
     const currentYear = callbacks.date().year();

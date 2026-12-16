@@ -1,4 +1,5 @@
 import { setIcon, type Component } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import {
   projectCalendarDayFromOrdinal,
   projectCalendarDayOrdinal,
@@ -183,21 +184,21 @@ function rangeAnchor(range: ProjectTimelineRange): string | undefined {
 
 function timelineRangeLabel(range: ProjectTimelineRange): string {
   if (range.kind === 'open-start') {
-    return `No start date, ends ${range.endDay}`;
+    return uiText('noStartDateEndsValue', { endDay: range.endDay });
   }
   if (range.kind === 'open-end') {
-    return `Starts ${range.startDay}, no end date`;
+    return uiText('startsValueNoEndDate', { startDay: range.startDay });
   }
   if (range.kind === 'closed') {
-    return `${range.startDay} through ${range.endDay}`;
+    return uiText('valueThroughValue', { startDay: range.startDay, endDay: range.endDay });
   }
-  return 'Timeline date range';
+  return uiText('timelineDateRange');
 }
 
 function timelineRangeInstructions(range: ProjectTimelineRange): string {
   return range.kind === 'open-end'
-    ? 'Arrow keys move. Shift plus Arrow sets End.'
-    : 'Arrow keys move. Shift plus Arrow adjusts End.';
+    ? uiText('arrowKeysMoveShiftPlusArrowSets')
+    : uiText('arrowKeysMoveShiftPlusArrowAdjusts');
 }
 
 function rangeEndpoint(range: ProjectTimelineRange, endpoint: 'start' | 'end'): string | undefined {
@@ -321,7 +322,7 @@ export class ProjectsTimelineView<
     this.root = host.createDiv({ cls: 'abyss-project-timeline', attr: { tabindex: '-1' } });
     const surfaceName = this.root.createSpan({
       cls: 'abyss-sr-only',
-      text: 'Project Timeline',
+      text: uiText('projectTimeline'),
     });
     surfaceName.id = `abyss-project-timeline-surface-${String(++timelineSurfaceAccessibilitySequence)}`;
     this.scroll = this.root.createDiv({
@@ -598,7 +599,7 @@ export class ProjectsTimelineView<
       const active = candidate === scale;
       button.setAttribute('aria-pressed', String(active));
       button.toggleClass('is-active', active);
-      button.title = active ? 'Center Today' : 'Change Timeline scale';
+      button.title = active ? uiText('centerToday') : uiText('changeTimelineScale');
     }
   }
 
@@ -1322,11 +1323,14 @@ export class ProjectsTimelineView<
     row.track.setAttribute('aria-disabled', String(editReason !== undefined));
     row.bar.setAttribute('aria-disabled', String(editReason !== undefined));
     row.rangeName.setText(
-      `Timeline dates for ${row.project.name}: ${timelineRangeLabel(row.range)}`,
+      uiText('timelineDatesForValueValue', {
+        value: row.project.name,
+        value2: timelineRangeLabel(row.range),
+      }),
     );
     row.rangeDescription.setText(
       editReason ??
-        `${timelineRangeInstructions(row.range)} Click an empty track to set End or drag to draw a range. Click left of a range to set Start or right to set End.`,
+        uiText('valueClickAnEmptyTrackToSet', { value: timelineRangeInstructions(row.range) }),
     );
     row.track.removeAttribute('aria-label');
     row.bar.removeAttribute('aria-label');
@@ -1367,7 +1371,9 @@ export class ProjectsTimelineView<
       row.state.hidden = false;
       row.state.className = `abyss-project-timeline-state is-${range.kind}`;
       delete row.state.dataset['direction'];
-      row.state.setText(range.kind === 'unscheduled' ? 'Unscheduled' : 'Invalid date range');
+      row.state.setText(
+        range.kind === 'unscheduled' ? uiText('unscheduled') : uiText('invalidDateRange'),
+      );
       return;
     }
     const anchor = rangeAnchor(range) as string;
@@ -1385,7 +1391,7 @@ export class ProjectsTimelineView<
     });
     row.state.createSpan({
       cls: 'abyss-sr-only',
-      text: `Scheduled ${direction} visible range`,
+      text: uiText('scheduledValueVisibleRange', { direction }),
     });
   }
 

@@ -680,7 +680,7 @@ export class CommandModeSurface implements CaptureExtension {
     const message = status?.message ?? commandMessage('Microphone · right-click for input mode');
     const parts = [commandMessage(mode === 'continuous' ? 'Continuous' : 'Dictation'), message];
     const queued = this.owner?.queuedVoice() ?? 0;
-    if (queued > 0) parts.push(`${queued} ${commandMessage('queued')}`);
+    if (queued > 0) parts.push(commandMessage('{count} queued', { count: String(queued) }));
     const description = parts.join(' · ');
     setTooltip(this.microphone_abyssPrivate, description);
     this.microphone_abyssPrivate.setAttribute('aria-description', description);
@@ -988,7 +988,7 @@ export class CommandModeSurface implements CaptureExtension {
       (this.voiceMode() === 'continuous' ? commandMessage('Microphone stopped') : '');
     this.voicePhase.textContent = [
       message,
-      ...(queued > 0 ? [`${queued} ${commandMessage('queued')}`] : []),
+      ...(queued > 0 ? [commandMessage('{count} queued', { count: String(queued) })] : []),
     ]
       .filter(Boolean)
       .join(' · ');

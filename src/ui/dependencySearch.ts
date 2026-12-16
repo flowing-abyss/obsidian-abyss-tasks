@@ -1,5 +1,6 @@
 import { Platform, Scope } from 'obsidian';
 import { createBrowserTaskScheduler, type BrowserTaskScheduler } from '../browserTaskScheduler';
+import { uiText } from '../languages/messages';
 import { indexedRows, type TaskListRow, type TaskListRows } from '../panels/task-list/taskListRows';
 import {
   TaskListSurface,
@@ -75,13 +76,13 @@ export function rejectionLabel(
   reason: Extract<TaskDependencyEligibility, { type: 'rejected' }>['reason'],
 ): string {
   const labels = {
-    self: 'Current task',
-    duplicate: 'Already linked',
-    inverse: 'Already linked',
-    cycle: 'Would create a cycle',
-    stale: 'Task changed',
-    ambiguous: 'Multiple tasks use this ID',
-    unavailable: 'Task unavailable',
+    self: uiText('currentTask'),
+    duplicate: uiText('alreadyLinked'),
+    inverse: uiText('alreadyLinked'),
+    cycle: uiText('wouldCreateACycle'),
+    stale: uiText('taskChanged'),
+    ambiguous: uiText('multipleTasksUseThisId'),
+    unavailable: uiText('taskUnavailable'),
   };
   return labels[reason];
 }
@@ -323,8 +324,8 @@ function createSearchElements(
   callbacks: DependencySearchOptions,
 ): SearchElements {
   const dialogLabel = callbacks.canChangeDirection
-    ? 'Add dependency'
-    : `Add dependency: ${dependencyDirectionLabel(callbacks.direction)}`;
+    ? uiText('addDependency')
+    : uiText('addDependencyValue', { value: dependencyDirectionLabel(callbacks.direction) });
   const element = container.createDiv({
     cls: 'abyss-scroll-root abyss-popover abyss-popover-anchored abyss-dep-search',
     attr: { role: 'dialog', 'aria-label': dialogLabel, tabindex: '-1' },
@@ -334,8 +335,8 @@ function createSearchElements(
   const input = search.createEl('input', {
     attr: {
       type: 'search',
-      placeholder: 'Search tasks or add task',
-      'aria-label': 'Search tasks for dependency',
+      placeholder: uiText('searchTasksOrAddTask'),
+      'aria-label': uiText('searchTasksForDependency'),
       role: 'combobox',
       'aria-controls': id,
       'aria-expanded': 'true',
@@ -349,7 +350,7 @@ function createSearchElements(
   const directionControls = callbacks.canChangeDirection
     ? element.createDiv({
         cls: 'abyss-dep-search-directions',
-        attr: { role: 'group', 'aria-label': 'Dependency direction' },
+        attr: { role: 'group', 'aria-label': uiText('dependencyDirection') },
       })
     : undefined;
   const error = element.createDiv({
@@ -358,12 +359,12 @@ function createSearchElements(
   });
   const list = element.createDiv({
     cls: 'abyss-dep-search-results has-candidates',
-    attr: { id, role: 'listbox', 'aria-label': 'Tasks' },
+    attr: { id, role: 'listbox', 'aria-label': uiText('tasks') },
   });
   return { element, input, list, directionControls, createAffordance, error };
 }
 
-const changedSelection = 'Task changed. Select again or edit text.';
+const changedSelection = (): string => uiText('taskChangedSelectAgainOrEditText');
 
 class DependencySearchController {
   #options: readonly DependencySearchOption[] = [];
@@ -491,7 +492,9 @@ class DependencySearchController {
     this.view.list.empty();
     this.view.input.removeAttribute('aria-activedescendant');
     this.view.createAffordance.hidden = this.view.input.value.trim() === '';
-    this.view.createAffordance.setText(`Create “${this.view.input.value.trim()}” as sub-task`);
+    this.view.createAffordance.setText(
+      uiText('createValueAsSubTask', { value: this.view.input.value.trim() }),
+    );
     this.view.createAffordance.setAttribute('aria-disabled', 'true');
     this.view.createAffordance.setAttribute('disabled', '');
     this.#settled = false;
@@ -1125,7 +1128,7 @@ class DependencySearchController {
     this.view.list.classList.remove('has-candidates');
     this.view.list.createDiv({
       cls: 'abyss-dep-search-empty',
-      text: 'No matching tasks',
+      text: uiText('noMatchingTasks'),
       attr: { role: 'status' },
     });
     this.#settled = true;
@@ -1263,7 +1266,7 @@ class DependencySearchController {
     const option = this.#activeOption();
     if (option !== undefined && this.#releaseMovePin === undefined) this.#select(option);
     else if (this.#settled) {
-      if (this.#selectionChanged()) showError(this.view.error, changedSelection);
+      if (this.#selectionChanged()) showError(this.view.error, changedSelection());
       else if (this.#selected === undefined) this.create();
     }
   }
@@ -1390,7 +1393,7 @@ class DependencySearchController {
   #selectionFailure(request: number, error: unknown): DependencyPickerCommitResult {
     if (!this.#live(request)) return { type: 'failed' };
     if (error instanceof TaskSearchError && ['stale', 'aborted'].includes(error.code))
-      return { type: 'validation-error', message: changedSelection };
+      return { type: 'validation-error', message: changedSelection() };
     this.#status.fail(request, error);
     return { type: 'failed' };
   }
@@ -1401,8 +1404,8 @@ function refreshSearchSelection(
   active: DependencySearchOption | undefined,
   invalidSelection: boolean,
 ): void {
-  if (invalidSelection) showError(view.error, changedSelection);
-  else if (view.error.textContent === changedSelection) clearError(view.error);
+  if (invalidSelection) showError(view.error, changedSelection());
+  else if (view.error.textContent === changedSelection()) clearError(view.error);
   updateActive(view.list, view.input, active?.offset ?? -1);
 }
 
@@ -1459,7 +1462,7 @@ function createSearchCommitter(
       clearError(error);
       busy = true;
       setBusy(element, input, true);
-      runAsyncAction(commit(action, current, ++revision), 'Could not add dependency');
+      runAsyncAction(commit(action, current, ++revision), uiText('couldNotAddDependency'));
     },
   };
 }

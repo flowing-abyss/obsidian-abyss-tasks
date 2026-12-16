@@ -1,4 +1,5 @@
 import { Component, setIcon, type Menu } from 'obsidian';
+import { priorityLabel, uiText } from '../languages/messages';
 import { PRIORITY_LEVELS } from '../priority';
 import type { StatusRegistry } from '../status/StatusRegistry';
 import type { SubtaskSnapshot, TaskPriority, TaskSnapshot } from '../tasks';
@@ -27,7 +28,9 @@ export interface StatusMenuHandle {
 
 const PRIORITY_OPTIONS: Array<{ p: TaskPriority; label: string }> = PRIORITY_LEVELS.map((l) => ({
   p: l.value,
-  label: l.label,
+  get label() {
+    return priorityLabel(l.value);
+  },
 }));
 const statusPopoverClose = new WeakMap<HTMLElement, () => void>();
 
@@ -229,7 +232,7 @@ function renderPriorityRow(
     cls: 'abyss-status-popover-priority-row',
     attr: { role: 'group' },
   });
-  createControlName(row, row).setText('Priority');
+  createControlName(row, row).setText(uiText('priority'));
   for (const option of PRIORITY_OPTIONS) {
     const active = task.priority === option.p;
     const button = row.createEl('button', {
@@ -333,7 +336,7 @@ export function showStatusMenuAt(ev: MouseEvent, opts: StatusMenuOpts): StatusMe
   });
   lifecycle.initialize();
   popover.setAttribute('role', 'menu');
-  createControlName(popover, popover).setText('Task status and priority');
+  createControlName(popover, popover).setText(uiText('taskStatusAndPriority'));
   const priorityRow = renderPriorityRow(popover, opts.task, opts.onPickPriority, lifecycle.close);
   popover.createDiv({ cls: 'abyss-status-popover-divider' });
   renderStatusList(popover, opts, lifecycle.close);

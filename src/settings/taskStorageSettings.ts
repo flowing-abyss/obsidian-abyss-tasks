@@ -1,3 +1,4 @@
+import { uiText } from '../languages/messages';
 import { compileNotePathPattern } from '../markdown/notePathPattern';
 import { validateQuerySyntax } from '../query/evaluateQuery';
 
@@ -38,7 +39,7 @@ export function validateTaskStorageDraft(
     return {
       type: 'invalid',
       field: 'taskArchivePath',
-      message: error instanceof Error ? error.message : 'Invalid archive path.',
+      message: error instanceof Error ? error.message : uiText('invalidArchivePath'),
     };
   }
   const taskIgnoreQuery = draft.taskIgnoreQuery.trim();

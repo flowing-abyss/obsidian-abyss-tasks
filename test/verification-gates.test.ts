@@ -110,7 +110,7 @@ describe('verification gates', () => {
     () => {
       const result = runGate(scripts['verify'] ?? '', 'lint:regex');
       expect(result.status).not.toBe(0);
-      expect(result.commands).toEqual(['format:check', 'lint', 'lint:regex']);
+      expect(result.commands).toEqual(['i18n:check', 'format:check', 'lint', 'lint:regex']);
     },
     CHILD_PROCESS_TIMEOUT_MS,
   );
@@ -146,6 +146,7 @@ describe('verification gates', () => {
 
       expect(result.status).toBe(0);
       expect(result.commands).toEqual([
+        'i18n:check',
         'format:check',
         'lint',
         'lint:regex',

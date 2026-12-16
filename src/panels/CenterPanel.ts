@@ -2,6 +2,7 @@ import { Component, Notice, Platform, type App, type Menu } from 'obsidian';
 import type { AppState, ListSelection } from '../app/AppState';
 import { isListViewOptionsCustomized, listSelectionToKey } from '../app/listViewState';
 import { createBrowserTaskScheduler } from '../browserTaskScheduler';
+import { countWord, uiText } from '../languages/messages';
 import { moment } from '../obsidianMoment';
 import type { ProjectManager } from '../projects/ProjectManager';
 import type { ProjectStore } from '../projects/ProjectStore';
@@ -794,14 +795,14 @@ export class CenterPanel {
   private reportListActivationFailure_abyssPrivate(error: unknown): void {
     if (error instanceof TaskSearchError && error.code === 'aborted') return;
     if (error instanceof TaskSearchError && error.code === 'stale') {
-      new Notice('Task changed. Show it in the task list again.');
+      new Notice(uiText('taskChangedShowItInTheTask'));
       return;
     }
     console.error('[abyss-tasks] task list navigation failed', {
       phase: 'resolution',
       category: error instanceof Error ? error.name : typeof error,
     });
-    new Notice('Could not show task in task list');
+    new Notice(uiText('couldNotShowTaskInTaskList'));
   }
 
   private createListActivation_abyssPrivate(
@@ -840,7 +841,7 @@ export class CenterPanel {
         source.generation !== undefined &&
         (state.generation !== source.generation || state.phase !== 'ready')
       ) {
-        if (current()) new Notice('Task changed. Show it in the task list again.');
+        if (current()) new Notice(uiText('taskChangedShowItInTheTask'));
         cancel();
       }
     });
@@ -1218,7 +1219,7 @@ export class CenterPanel {
     if (selected)
       this.el
         .querySelector('.abyss-selection-live')
-        ?.setText('Selection cleared for the new query');
+        ?.setText(uiText('selectionClearedForTheNewQuery'));
   }
 
   private async mountSearchRows_abyssPrivate(
@@ -1684,7 +1685,7 @@ export class CenterPanel {
             this.taskDropReveal_abyssPrivate = undefined;
           pending.controller.abort();
         }),
-      'Could not reveal moved task',
+      uiText('couldNotRevealMovedTask'),
     );
   }
 
@@ -2276,7 +2277,7 @@ export class CenterPanel {
       {
         kind: 'group',
         key: 'creation-reveal',
-        label: 'Created task',
+        label: uiText('createdTask'),
         count: 1,
         first: rows.taskCount === 0,
       },
@@ -3076,6 +3077,24 @@ export class CenterPanel {
     this.render_abyssPrivate();
   }
 
+  refreshLanguage(): void {
+    const shell = this.taskShell_abyssPrivate;
+    if (shell !== null) {
+      shell.filterInput.placeholder = Platform.isMacOS ? uiText('searchF') : uiText('searchCtrlF');
+      shell.filterInput.setAttribute('aria-label', uiText('searchTasks'));
+      shell.addBar.querySelector('.abyss-add-task-label')?.setText(uiText('addTask'));
+      shell.viewSwitcher.relabelIcons(uiText('taskView'), {
+        list: uiText('listView'),
+        kanban: uiText('kanbanView'),
+        timeline: uiText('timelineView'),
+        canvas: uiText('canvasView'),
+      });
+    }
+    const surface = this.taskSurface_abyssPrivate?.surface;
+    if (surface instanceof TaskCanvasSurface) surface.refreshLanguage();
+    this.refresh('view');
+  }
+
   refreshProjectTableSettings(): void {
     this.projectsPanel_abyssPrivate?.refreshTableSettings();
   }
@@ -3308,7 +3327,7 @@ export class CenterPanel {
   private renderProjectsMode_abyssPrivate(): void {
     this.el.addClass('abyss-center--projects');
     if (this.projectStore_abyssPrivate == null || this.projectManager_abyssPrivate == null) {
-      this.el.createDiv({ cls: 'abyss-center-empty', text: 'Projects unavailable' });
+      this.el.createDiv({ cls: 'abyss-center-empty', text: uiText('projectsUnavailable') });
       this.onRenderComplete_abyssPrivate(this.el);
       return;
     }
@@ -3404,7 +3423,7 @@ export class CenterPanel {
     const empty = canvas ? this.renderCanvasRows_abyssPrivate(scroll, tasks) : tasks.length === 0;
     if (!canvas)
       this.renderWithGrouping_abyssPrivate(scroll, tasks, this.effectiveTagGroups_abyssPrivate());
-    this.renderTaskEmptyState_abyssPrivate(scroll, empty, 'No tasks');
+    this.renderTaskEmptyState_abyssPrivate(scroll, empty, uiText('noTasks'));
     this.updateSelectionVisuals_abyssPrivate();
     this.completeTaskCardRender_abyssPrivate();
   }
@@ -3468,12 +3487,12 @@ export class CenterPanel {
     const filterChipsHost = controls.createDiv({ cls: 'abyss-task-collection-filters' });
     const viewSwitcher = new ViewModeSwitcher<NonNullable<ListViewState['view']>>(
       controls,
-      'Task view',
+      uiText('taskView'),
       [
-        { value: 'list', label: 'List view', icon: 'list' },
-        { value: 'kanban', label: 'Kanban view', icon: 'columns-3' },
-        { value: 'timeline', label: 'Timeline view', icon: 'gantt-chart' },
-        { value: 'canvas', label: 'Canvas view', icon: 'network' },
+        { value: 'list', label: uiText('listView'), icon: 'list' },
+        { value: 'kanban', label: uiText('kanbanView'), icon: 'columns-3' },
+        { value: 'timeline', label: uiText('timelineView'), icon: 'gantt-chart' },
+        { value: 'canvas', label: uiText('canvasView'), icon: 'network' },
       ],
       {
         onSelect: (view) => {
@@ -3523,7 +3542,7 @@ export class CenterPanel {
     shell.controls.toggleClass('is-canvas', viewState.view === 'canvas');
     shell.viewButton.setAttribute(
       'aria-label',
-      viewState.view === 'canvas' ? 'Canvas options' : 'Sort & group options',
+      viewState.view === 'canvas' ? uiText('canvasOptions') : uiText('sortGroupOptions'),
     );
     shell.viewButton.toggleClass(
       'abyss-view-state-btn--active',
@@ -3552,8 +3571,8 @@ export class CenterPanel {
       cls: 'abyss-center-search',
       attr: {
         type: 'text',
-        placeholder: Platform.isMacOS ? 'Search (⌘+F)' : 'Search (Ctrl+F)',
-        'aria-label': 'Search tasks',
+        placeholder: Platform.isMacOS ? uiText('searchF') : uiText('searchCtrlF'),
+        'aria-label': uiText('searchTasks'),
       },
     });
     searchInput.value = this.taskCollectionQuery_abyssPrivate();
@@ -3590,7 +3609,7 @@ export class CenterPanel {
     if (modal == null) return;
     const context = modal.createDiv({
       cls: 'abyss-forecast-source-context',
-      text: `Forecast for ${referenceDate}`,
+      text: uiText('forecastForValue', { referenceDate }),
     });
     modal.prepend(context);
   }
@@ -4134,7 +4153,7 @@ export class CenterPanel {
       report(error);
       return;
     }
-    new Notice('Could not render task list. Refresh the view to retry.');
+    new Notice(uiText('couldNotRenderTaskListRefreshThe'));
     console.error('[abyss-tasks] Could not render task list', {
       kind: error instanceof Error ? error.name : typeof error,
     });
@@ -5092,7 +5111,10 @@ export class CenterPanel {
     const count = this.rowSelection_abyssPrivate.selectedNodes(order).length;
     if (count !== this.lastAnnouncedSelectionCount_abyssPrivate) {
       this.lastAnnouncedSelectionCount_abyssPrivate = count;
-      live.textContent = `${count} ${count === 1 ? 'task' : 'tasks'} selected`;
+      live.textContent = uiText('valueValueSelected', {
+        count,
+        value2: countWord('task', count),
+      });
     }
   }
 
@@ -5113,7 +5135,7 @@ export class CenterPanel {
       const description = selectedState ?? card.createDiv({ cls: 'abyss-selected-state' });
       description.addClass('abyss-sr-only');
       description.id = selectedStateId;
-      description.textContent = 'Selected';
+      description.textContent = uiText('selected');
       const describedBy = (card.getAttribute('aria-describedby') ?? '')
         .split(/\s+/)
         .filter(Boolean);

@@ -307,7 +307,7 @@ describe('production JavaScript artifact', () => {
 
   beforeAll(() => {
     directory = mkdtempSync(path.join(tmpdir(), 'abyss-production-artifact-'));
-    for (const file of ['src', 'tsconfig.json']) {
+    for (const file of ['src', 'i18n', 'tsconfig.json']) {
       symlinkSync(path.join(root, file), path.join(directory, file));
     }
     writeFileSync(
@@ -343,15 +343,22 @@ describe('production JavaScript artifact', () => {
     expect(Buffer.byteLength(code)).toBeLessThan(5_000_000);
     expect(code).not.toContain(suffix);
   });
-  it('packs the complete Russian message catalog with its exact keys and placeholders', () => {
-    const packed = embeddedPayload(code, 'abyss-command-ru');
-    const catalog = JSON.parse(
-      readFileSync(path.join(root, 'src/ai/commandMessages.ru.json'), 'utf8'),
-    ) as {
-      messages: Record<string, string>;
-    };
-    expect(JSON.parse(packed)).toEqual(catalog.messages);
+  it('packs English without shipping downloaded translations', () => {
+    const packed = embeddedPayload(code, 'abyss-english');
+    const { ui, command, dates, recurrence } = JSON.parse(
+      readFileSync(path.join(root, 'i18n/en.json'), 'utf8'),
+    ) as { ui: unknown; command: Record<string, string>; dates: unknown; recurrence: unknown };
+    const overrides = Object.fromEntries(
+      Object.entries(command).filter(([key, value]) => key !== value),
+    );
+    expect(JSON.parse(packed)).toEqual({ ui, command: overrides, dates, recurrence });
     expect(code).not.toContain('Сохраните API-ключ выбранного провайдера.');
+    expect(code).not.toContain('abyss-command-ru');
+    expect(code).not.toContain('任务识别语言');
+    expect(code).not.toContain('Языки распознавания задач');
+    expect(code).toContain('implicit gateway registration removed');
+    expect(code).not.toContain('https://ai-gateway.vercel.sh/v1');
+    expect(Buffer.byteLength(code)).toBeLessThan(4_662_856);
   });
   it('ships one legacy schema converter for the AI SDK and OpenRouter', () => {
     expect(code.split('Let zodToJsonSchema decide on which parser to use')).toHaveLength(2);

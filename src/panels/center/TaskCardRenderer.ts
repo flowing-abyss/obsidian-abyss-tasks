@@ -1,5 +1,6 @@
 import { Component, setIcon, type App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
+import { uiText } from '../../languages/messages';
 import { countLinksIn } from '../../markdown/links';
 import { projectSearchText } from '../../markdown/searchText';
 import type { CalendarSettings } from '../../settings/types';
@@ -811,7 +812,9 @@ export class TaskCardRenderer {
       completion: occurrence?.completion ?? { kind: 'allowed' },
       completionHint:
         occurrence?.completion.kind === 'continuation'
-          ? `Complete from the row for ${this.#host.formatDate(occurrence.completion.due)}, or in the task details.`
+          ? uiText('completeFromTheRowForValueOr', {
+              value: this.#host.formatDate(occurrence.completion.due),
+            })
           : '',
     });
   }
@@ -823,7 +826,7 @@ export class TaskCardRenderer {
     }
     runAsyncAction(
       Promise.reject(error instanceof Error ? error : new Error(String(error))),
-      'Could not render task card',
+      uiText('couldNotRenderTaskCard'),
     );
   }
 
@@ -1568,7 +1571,7 @@ export class TaskCardRenderer {
     if (existing != null) return;
     const deleteButton = mainRow.createEl('button', {
       cls: 'abyss-task-delete-btn',
-      attr: { 'aria-label': 'Delete task' },
+      attr: { 'aria-label': uiText('deleteTask') },
     });
     setIcon(deleteButton, 'x');
     deleteButton.addEventListener('click', (event) => {

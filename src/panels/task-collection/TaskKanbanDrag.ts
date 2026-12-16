@@ -1,5 +1,6 @@
 import { Notice } from 'obsidian';
 import type { AppState, TaskNodeDragPayload } from '../../app/AppState';
+import { uiText } from '../../languages/messages';
 import type { TaskStatusDef } from '../../settings/types';
 import type { TaskNodeSnapshot } from '../../tasks';
 import { isRealmHTMLElement } from '../../ui/domRealm';
@@ -125,7 +126,7 @@ export class TaskKanbanDrag {
     this.#accepted = true;
     runAsyncAction(
       this.#submit(payload, target.status, this.#captured),
-      'Could not move task to status column',
+      uiText('couldNotMoveTaskToStatusColumn'),
     );
   };
   async #submit(
@@ -150,7 +151,7 @@ export class TaskKanbanDrag {
       else if (payload.task.node.statusSymbol !== status.symbol)
         await this.options.drop(payload.task, status, accept);
     } catch (error) {
-      new Notice('Could not change task status. Try again.');
+      new Notice(uiText('couldNotChangeTaskStatusTryAgain'));
       throw error;
     } finally {
       if (this.#commit === token) this.#commit = undefined;

@@ -1,4 +1,5 @@
 import { Modal, Platform, setIcon, type App } from 'obsidian';
+import { uiText } from '../languages/messages';
 import { sameTag } from '../markdown/tagSyntax';
 import {
   createSearchWordSegmenter,
@@ -73,7 +74,7 @@ export class TagPickerModal extends Modal {
     this.onCommit_abyssPrivate = onCommit;
     this.interactionOwnership_abyssPrivate = ownership ?? noInteractionOwnership;
     this.modalEl.addClass('abyss-tag-picker-modal', 'abyss-scroll-root');
-    this.setTitle('Select tags');
+    this.setTitle(uiText('selectTags'));
     this.contentEl.addEventListener('keydown', (event) => {
       if (!this.findLocalSearch_abyssPrivate(event)) this.navigateTags_abyssPrivate(event);
     });
@@ -103,7 +104,7 @@ export class TagPickerModal extends Modal {
 
     this.searchEl_abyssPrivate = contentEl.createEl('input', {
       cls: 'abyss-tag-picker-search',
-      attr: { type: 'text', placeholder: 'Search tags…' },
+      attr: { type: 'text', placeholder: uiText('searchTagsLabel') },
     });
     this.searchEl_abyssPrivate.addEventListener('input', () => {
       this.renderList_abyssPrivate(this.searchEl_abyssPrivate.value);
@@ -219,7 +220,10 @@ export class TagPickerModal extends Modal {
     this.renderSelected_abyssPrivate(selected);
     this.renderHierarchy_abyssPrivate(filtered.filter((tag) => !selected.includes(tag)));
     if (filtered.length === 0) {
-      this.listEl_abyssPrivate.createDiv({ cls: 'abyss-tag-picker-empty', text: 'No tags found' });
+      this.listEl_abyssPrivate.createDiv({
+        cls: 'abyss-tag-picker-empty',
+        text: uiText('noTagsFound'),
+      });
     }
     this.focusTag_abyssPrivate(focusTag);
   }
@@ -245,7 +249,7 @@ export class TagPickerModal extends Modal {
     if (selected.length > 0) {
       this.listEl_abyssPrivate.createDiv({
         cls: 'abyss-tag-picker-section-label',
-        text: 'Selected',
+        text: uiText('selected'),
       });
       for (const tag of selected) this.renderItem_abyssPrivate(tag);
     }
@@ -324,7 +328,7 @@ export class TagPickerModal extends Modal {
       attr: {
         type: 'button',
         'data-remove-tag': tag,
-        'aria-label': `Remove ${tag} from all selected tasks`,
+        'aria-label': uiText('removeValueFromAllSelectedTasks', { tag }),
       },
     });
     setIcon(remove, 'x');

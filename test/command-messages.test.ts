@@ -2,10 +2,10 @@ import { afterEach, expect, it } from 'vitest';
 import {
   commandDiagnostic,
   commandMessage,
-  configureCommandLocale,
   matchesStoredCommandMessage,
 } from '../src/ai/commandMessages';
 import { ProviderFailure } from '../src/ai/providers/providerFailure';
+import { configureCommandLocale } from './support/configureCommandLocale';
 afterEach(() => {
   configureCommandLocale('en');
 });

@@ -1,4 +1,5 @@
 import { Notice, TFile, type App } from 'obsidian';
+import { uiText } from '../languages/messages';
 import { withFailureCause } from '../projects/projectCreation';
 import { isProjectEditValidationError } from '../projects/projectEditError';
 
@@ -6,7 +7,7 @@ import { isProjectEditValidationError } from '../projects/projectEditError';
 export function projectStatusFailureNotice(error: unknown): string {
   return isProjectEditValidationError(error)
     ? error.message
-    : withFailureCause('Could not change the project status.', error);
+    : withFailureCause(uiText('couldNotChangeTheProjectStatus'), error);
 }
 
 /** Sets a status from a menu without inline feedback; a failure raises one Notice. */
@@ -34,13 +35,13 @@ export async function changeProjectStatus(
 export async function openProjectNote(app: App, path: string, newTab = false): Promise<void> {
   const file = app.vault.getAbstractFileByPath(path);
   if (!(file instanceof TFile)) {
-    new Notice(`Could not find ${path}.`);
+    new Notice(uiText('couldNotFindValue', { path }));
     return;
   }
   try {
     await app.workspace.getLeaf(newTab ? 'tab' : false).openFile(file);
   } catch (error) {
     console.error('[abyss-tasks] Could not open the project note', { path, error });
-    new Notice(withFailureCause(`Could not open ${path}.`, error));
+    new Notice(withFailureCause(uiText('couldNotOpenValue', { path }), error));
   }
 }

@@ -3961,3 +3961,26 @@ it('keeps blocking options independent per layout, with all tasks visible in old
     timeline: { dependencyFilter: 'blocked' },
   });
 });
+
+it('keeps interface and recognition language choices in data.json across upgrades', async () => {
+  const fresh = await new SettingsPersistenceCoordinator(memoryPort(null, undefined)).loadSettings(
+    DEFAULT_SETTINGS,
+  );
+  expect(fresh.settings).toMatchObject({ interfaceLanguage: 'auto', recognitionLanguages: ['en'] });
+  const port = memoryPort({ firstDayOfWeek: 2, extension: 123 }, undefined);
+  const owner = new SettingsPersistenceCoordinator(port);
+  const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+  expect(settings.recognitionLanguages).toEqual(['en', 'ru']);
+  settings.interfaceLanguage = 'zh';
+  settings.recognitionLanguages = ['en', 'zh'];
+  await owner.saveSettings(settings);
+  expect(port.staticData).toMatchObject({
+    extension: 123,
+    interfaceLanguage: 'zh',
+    recognitionLanguages: ['en', 'zh'],
+  });
+  expect(port.stateText ?? '').not.toContain('recognitionLanguages');
+  const again = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+  expect(again.settings.interfaceLanguage).toBe('zh');
+  expect(again.settings.recognitionLanguages).toEqual(['en', 'zh']);
+});

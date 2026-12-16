@@ -3,7 +3,7 @@ import { MarkdownRenderer, Menu } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ContentPlanV1, ProjectDtoV1, TaskContentOperationV1, TasksApiV1 } from '../api';
 import { CommandAgent } from '../src/ai/CommandAgent';
-import { commandMessage, configureCommandLocale } from '../src/ai/commandMessages';
+import { commandMessage } from '../src/ai/commandMessages';
 import { canonicalCommandPlan } from '../src/ai/commandReads';
 import { commandReferences } from '../src/ai/commandReferences';
 import { record } from '../src/ai/commandReferenceShapes';
@@ -39,6 +39,7 @@ import {
   useRealMoment,
 } from './helpers';
 import { commandSessionStorage } from './support/commandSessionStorage';
+import { configureCommandLocale } from './support/configureCommandLocale';
 import { notices } from './support/inspectorHarness';
 import { captureMenus, mockReadingView } from './support/linkEditHarness';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';

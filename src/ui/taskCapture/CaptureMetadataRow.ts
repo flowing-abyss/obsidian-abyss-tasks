@@ -1,4 +1,5 @@
 import { Menu, setIcon } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import {
   localDate,
   recurrenceLabel,
@@ -127,7 +128,7 @@ export class CaptureMetadataRow {
           chip.body,
           destination.filePath,
           destination.inbox ? 'inbox' : 'file-text',
-          destination.inbox ? 'Inbox' : undefined,
+          destination.inbox ? uiText('inbox') : undefined,
         );
       });
     }
@@ -166,8 +167,8 @@ export class CaptureMetadataRow {
       );
       content.createSpan({ text: label });
     });
-    chip.body.setAttribute('aria-label', `Remove repeat: ${label}`);
-    chip.body.setAttribute('title', `Remove repeat: ${label}`);
+    chip.body.setAttribute('aria-label', uiText('removeRepeatValue', { label }));
+    chip.body.setAttribute('title', uiText('removeRepeatValue', { label }));
     chip.dismiss = { type: 'dismiss', role: 'recurrence' };
   }
   private renderTags(
@@ -185,8 +186,8 @@ export class CaptureMetadataRow {
         this.content(chip, `${tag}:${color ?? ''}`, () => {
           renderTaskTagContent(chip.body, tag, color);
         });
-        chip.body.setAttribute('aria-label', `Remove ${tag}`);
-        chip.body.setAttribute('title', `Remove ${tag}`);
+        chip.body.setAttribute('aria-label', uiText('removeValue', { displayed: tag }));
+        chip.body.setAttribute('title', uiText('removeValue', { displayed: tag }));
         chip.dismiss = { type: 'remove-tag', tag };
       }
     }
@@ -286,7 +287,11 @@ export class CaptureMetadataRow {
         ? binding.slices.join(' ')
         : undefined;
     const phrase = source === undefined ? '' : ` (${source})`;
-    return `Remove ${role} date: ${value}${phrase}. Right-click or Shift+F10 to edit.`;
+    return uiText('removeValueDateValueValueRightClick', {
+      role: uiText(role).toLowerCase(),
+      value,
+      phrase,
+    });
   }
   private dateLabel(value: string, referenceDate?: string): string {
     return this.options.formatDate?.(value, referenceDate) ?? value;
@@ -305,8 +310,8 @@ export class CaptureMetadataRow {
         setIcon(content.createSpan({ cls: 'abyss-date-icon' }), 'clock');
         content.createSpan({ text: time });
       });
-      chip.body.setAttribute('aria-label', `Remove time: ${value}`);
-      chip.body.setAttribute('title', `Remove time: ${value}`);
+      chip.body.setAttribute('aria-label', uiText('removeTimeValue', { value }));
+      chip.body.setAttribute('title', uiText('removeTimeValue', { value }));
       chip.dismiss = { type: 'dismiss', role: 'time' };
     }
   }
@@ -317,19 +322,19 @@ export class CaptureMetadataRow {
   ): void {
     if (metadata.projection?.ambiguity === true) {
       const chip = this.use(keys, disabled, 'ambiguity', { actionable: true });
-      this.content(chip, 'Choose date', () => {
-        chip.body.setText('Choose date');
+      this.content(chip, uiText('chooseDate'), () => {
+        chip.body.setText(uiText('chooseDate'));
       });
       chip.activate = (event) => {
         this.openChoices(event, chip.body);
       };
-      chip.body.setAttribute('aria-label', 'Choose date');
+      chip.body.setAttribute('aria-label', uiText('chooseDate'));
     }
     if (metadata.canRestore) {
       const chip = this.use(keys, disabled, 'restore', { actionable: true });
-      chip.body.setAttribute('aria-label', 'Restore');
-      this.content(chip, 'Restore', () => {
-        chip.body.setText('Restore');
+      chip.body.setAttribute('aria-label', uiText('restore'));
+      this.content(chip, uiText('restore'), () => {
+        chip.body.setText(uiText('restore'));
       });
       chip.body.onmousedown = (event) => {
         this.preserveInputFocus(event);
@@ -340,11 +345,11 @@ export class CaptureMetadataRow {
     }
     if (metadata.needsCheckedRetry) {
       const chip = this.use(keys, disabled, 'retry', { actionable: true });
-      this.content(chip, 'Checked the note; retry', () => {
-        chip.body.setText('Checked the note; retry');
+      this.content(chip, uiText('checkedTheNoteRetry'), () => {
+        chip.body.setText(uiText('checkedTheNoteRetry'));
       });
       chip.activate = () => {
-        runAsyncAction(this.options.controller.confirmCheckedRetry(), 'Could not add task');
+        runAsyncAction(this.options.controller.confirmCheckedRetry(), uiText('couldNotAddTask'));
       };
     }
   }
@@ -451,7 +456,7 @@ export class CaptureMetadataRow {
   }
   private renderFeedback(): void {
     const message = this.invalidDraft
-      ? 'Enter a complete date or clear the field.'
+      ? uiText('enterACompleteDateOrClearThe')
       : this.options.controller.snapshot().metadata?.recognitionError;
     this.feedback.setText(message ?? '');
     this.feedback.hidden = message === undefined;
@@ -562,12 +567,12 @@ export class CaptureMetadataRow {
       );
     }
     menu.addItem((item) =>
-      item.setTitle('Choose date…').onClick(() => {
+      item.setTitle(uiText('chooseDateLabel')).onClick(() => {
         this.openDate(anchor, 'due');
       }),
     );
     menu.addItem((item) =>
-      item.setTitle('Ignore date suggestions').onClick(() => {
+      item.setTitle(uiText('ignoreDateSuggestions')).onClick(() => {
         completeChoice({ type: 'dismiss-ambiguity' });
       }),
     );

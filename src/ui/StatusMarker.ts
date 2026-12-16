@@ -1,4 +1,5 @@
 import { setIcon, setTooltip } from 'obsidian';
+import { uiText } from '../languages/messages';
 import type { StatusRegistry } from '../status/StatusRegistry';
 import type { TaskOccurrenceCompletion, TaskPriority } from '../tasks';
 
@@ -62,7 +63,7 @@ function bindContextMenu(control: HTMLElement, onContextMenu: (event: MouseEvent
   };
 }
 
-const BLOCKED_HINT = 'Complete prerequisite tasks or remove the dependency first.';
+const blockedHint = (): string => uiText('completePrerequisiteTasksOrRemoveTheDependency');
 
 function setControlSemantics(
   control: HTMLElement,
@@ -71,7 +72,7 @@ function setControlSemantics(
   hints: readonly string[],
 ): void {
   const suffix = hints.length > 0 ? `. ${hints.join(' ')}` : '';
-  const name = `Task status: ${label}${suffix}`;
+  const name = uiText('taskStatusValueValue', { label, suffix });
   control.setAttrs({
     role: 'checkbox',
     'aria-checked': String(isDone),
@@ -107,7 +108,7 @@ function makeMarkerInteractive(
   const control = (): HTMLElement => wrapper ?? marker;
   const semantics = (element: HTMLElement): void => {
     setControlSemantics(element, label, isDone, [
-      ...(blocked ? [BLOCKED_HINT] : []),
+      ...(blocked ? [blockedHint()] : []),
       ...(continuation ? [completionHint] : []),
     ]);
   };

@@ -911,7 +911,7 @@ it('enforces Brave character and word boundaries without truncating or dispatchi
   for (const query of ['x'.repeat(601), Array(76).fill('word').join(' ')]) {
     await expect(h.research.search(query, signal())).rejects.toMatchObject({
       code: 'query-too-long',
-      message: 'Shorten the Brave query to 600 characters and 75 words.',
+      message: 'Brave queries support up to 600 characters and 75 words.',
     });
   }
   expect(h.requests).toHaveLength(2);

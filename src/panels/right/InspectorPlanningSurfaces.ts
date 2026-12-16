@@ -1,5 +1,6 @@
 import type { App } from 'obsidian';
 import { Platform, setIcon, setTooltip, type Component } from 'obsidian';
+import { priorityLabel, uiText } from '../../languages/messages';
 import {
   formatDurationFromMinutes,
   parseDurationInputMinutes,
@@ -86,7 +87,7 @@ type SubmitPickerEdit = (write: (task: TaskLike) => void) => void;
 function renderPickerApply(container: HTMLElement, label: string, apply: () => void): void {
   container
     .createEl('button', {
-      text: 'Apply',
+      text: uiText('apply'),
       attr: { type: 'button', 'aria-label': label },
     })
     .addEventListener('click', apply);
@@ -103,7 +104,7 @@ function iosDurationPatch(
   if (input === undefined || !pickerFieldEdited(input, clearRequested)) return {};
   const minutes = parseDurationInputMinutes(input.value);
   if (minutes === undefined || !Number.isSafeInteger(minutes)) {
-    input.setCustomValidity(`Enter a duration such as ${DURATION_INPUT_EXAMPLE}.`);
+    input.setCustomValidity(uiText('enterADurationSuchAsValue', { value: DURATION_INPUT_EXAMPLE }));
     input.reportValidity();
     return undefined;
   }
@@ -168,13 +169,16 @@ function timeChipPresentation(
   time: string | undefined,
   duration: DurationMinutes | undefined,
 ): { readonly text: string; readonly label: string } {
-  if (time == null) return { text: '⏰ Time', label: 'Set time and duration' };
+  if (time == null) return { text: uiText('timeLabel'), label: uiText('setTimeAndDuration') };
   if (duration == null) {
-    return { text: `⏰ ${time}`, label: `Change time, currently ${time}, no duration` };
+    return { text: `⏰ ${time}`, label: uiText('changeTimeCurrentlyValueNoDuration', { time }) };
   }
   return {
     text: `⏰ ${taskTimeText(time, duration)}`,
-    label: `Change time, currently ${time}, duration ${String(duration)} minutes`,
+    label: uiText('changeTimeCurrentlyValueDurationValueMinutes', {
+      time,
+      value2: String(duration),
+    }),
   };
 }
 
@@ -270,17 +274,29 @@ interface RecurrenceIntent {
 }
 
 const PRIORITY_CHIP_LABELS: Readonly<Record<string, string>> = {
-  A: '🚩 Highest',
-  B: '🚩 High',
-  C: '🚩 Medium',
-  D: 'Priority',
-  E: '🚩 Low',
-  F: '🚩 Lowest',
+  get A() {
+    return uiText('highest');
+  },
+  get B() {
+    return uiText('high');
+  },
+  get C() {
+    return uiText('medium');
+  },
+  get D() {
+    return uiText('priority');
+  },
+  get E() {
+    return uiText('low');
+  },
+  get F() {
+    return uiText('lowest');
+  },
 };
 
 /** The priority chip's label, `data-priority`, and classes, for a render and a pending change. */
 function applyPriorityChipPresentation(chip: HTMLElement, priority: string): void {
-  chip.textContent = PRIORITY_CHIP_LABELS[priority] ?? 'Priority';
+  chip.textContent = PRIORITY_CHIP_LABELS[priority] ?? uiText('priority');
   chip.setAttribute('data-priority', priority);
   chip.className = `abyss-chip abyss-priority-chip abyss-priority-chip--${priority}${priority === 'D' ? ' abyss-chip-empty' : ''}`;
 }
@@ -623,7 +639,7 @@ export class InspectorPlanningSurfaces {
     if (task.planning.due == null && task.planning.scheduled != null) field = 'scheduled';
     const chip = container.createEl('button', {
       cls: `abyss-chip${d != null ? '' : ' abyss-chip-empty'}`,
-      text: d != null ? `📅 ${this.#host.formatDate(d)}` : '📅 Date',
+      text: d != null ? `📅 ${this.#host.formatDate(d)}` : uiText('dateLabel'),
     });
     this.registerPlanningControl('date', chip);
     chip.addEventListener('click', (e) => {
@@ -640,9 +656,9 @@ export class InspectorPlanningSurfaces {
     const value = task.planning.scheduled;
     const chip = container.createEl('button', {
       cls: `abyss-chip abyss-chip-scheduled${value != null ? '' : ' abyss-chip-empty'}`,
-      text: value != null ? `⏳ ${this.#host.formatDate(value)}` : '⏳ Plan',
+      text: value != null ? `⏳ ${this.#host.formatDate(value)}` : uiText('plan'),
     });
-    setTooltip(chip, 'Set plan date');
+    setTooltip(chip, uiText('setPlanDate'));
     this.registerPlanningControl('scheduled', chip);
     chip.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -658,9 +674,9 @@ export class InspectorPlanningSurfaces {
     const value = task.planning.start;
     const chip = container.createEl('button', {
       cls: `abyss-chip abyss-chip-start${value != null ? '' : ' abyss-chip-empty'}`,
-      text: value != null ? `🛫 ${this.#host.formatDate(value)}` : '🛫 Start',
+      text: value != null ? `🛫 ${this.#host.formatDate(value)}` : uiText('startLabel'),
     });
-    setTooltip(chip, 'Set start date');
+    setTooltip(chip, uiText('setStartDate'));
     this.registerPlanningControl('start', chip);
     chip.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -679,15 +695,16 @@ export class InspectorPlanningSurfaces {
   renderAddDateMenu(container: HTMLElement, task: TaskLike): void {
     const owner = this.#host.taskOwner(task);
     const options: Array<{ field: AddDateField; label: string }> = [];
-    if (task.planning.start == null) options.push({ field: 'start', label: '🛫 Start' });
-    if (task.planning.scheduled == null) options.push({ field: 'scheduled', label: '⏳ Plan' });
+    if (task.planning.start == null) options.push({ field: 'start', label: uiText('startLabel') });
+    if (task.planning.scheduled == null)
+      options.push({ field: 'scheduled', label: uiText('plan') });
     if (options.length === 0) return;
 
     const addBtn = container.createEl('button', {
       cls: 'abyss-chip abyss-chip-add abyss-chip-add-date',
-      text: '+ date',
+      text: uiText('dateLabelAlt'),
       attr: {
-        'aria-label': 'Add start or plan date',
+        'aria-label': uiText('addStartOrPlanDate'),
         'aria-haspopup': 'menu',
         'aria-expanded': 'false',
       },
@@ -728,7 +745,7 @@ export class InspectorPlanningSurfaces {
 
     const menu = this.#host.root().createDiv({
       cls: 'abyss-scroll-root abyss-context-menu abyss-add-date-menu abyss-add-date-menu--compact abyss-popover-anchored',
-      attr: { role: 'menu', 'aria-label': 'Add date' },
+      attr: { role: 'menu', 'aria-label': uiText('addDate') },
     });
     for (const opt of options) {
       this.#createContextMenuItem(
@@ -805,13 +822,13 @@ export class InspectorPlanningSurfaces {
     const chip = container.createEl('button', {
       cls: `abyss-chip abyss-repeat-chip${hasRecurrence ? '' : ' abyss-chip-add abyss-chip-empty'}`,
     });
-    setTooltip(chip, hasRecurrence ? 'Edit repeat' : 'Add repeat');
+    setTooltip(chip, hasRecurrence ? uiText('editRepeat') : uiText('addRepeat'));
     this.registerPlanningControl('repeat', chip);
     if (hasRecurrence) {
       renderRecurrenceBadge(chip, recurrenceBadgeInput(recurrence));
       chip.createSpan({ cls: 'abyss-repeat-chip-label', text: recurrenceLabel(recurrence) });
     } else {
-      chip.setText('+ repeat');
+      chip.setText(uiText('repeat'));
     }
     chip.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -1009,7 +1026,12 @@ export class InspectorPlanningSurfaces {
     anchor.setAttribute('aria-haspopup', 'dialog');
     const pop = this.#host.root().createDiv({
       cls: 'abyss-scroll-root abyss-popover abyss-date-popover abyss-popover-anchored',
-      attr: { role: 'dialog', 'aria-label': `Set ${field === 'scheduled' ? 'plan' : field} date` },
+      attr: {
+        role: 'dialog',
+        'aria-label': uiText('setValueDate', {
+          value: uiText(field === 'scheduled' ? 'plannedRole' : field).toLowerCase(),
+        }),
+      },
     });
 
     const inputRow = pop.createDiv({ cls: 'abyss-popover-input-row' });
@@ -1033,8 +1055,8 @@ export class InspectorPlanningSurfaces {
               );
             });
           };
-          this.#renderPopoverClear(inputRow, 'Clear date', clear);
-          renderPickerApply(inputRow, 'Apply date', () => {
+          this.#renderPopoverClear(inputRow, uiText('clearDate'), clear);
+          renderPickerApply(inputRow, uiText('applyDate'), () => {
             if (input.validity.badInput) return;
             const value = input.value;
             if (value === '') clear();
@@ -1105,7 +1127,7 @@ export class InspectorPlanningSurfaces {
       }
     }, 0);
 
-    this.#renderPopoverClear(inputRow, 'Clear date', () => {
+    this.#renderPopoverClear(inputRow, uiText('clearDate'), () => {
       commitDate('');
     });
     this.positionAnchoredSurface(pop, anchor, 'below-start');
@@ -1139,7 +1161,7 @@ export class InspectorPlanningSurfaces {
 
     const pop = this.#host.root().createDiv({
       cls: 'abyss-scroll-root abyss-popover abyss-priority-popover abyss-popover-anchored',
-      attr: { role: 'listbox', 'aria-label': 'Priority' },
+      attr: { role: 'listbox', 'aria-label': uiText('priority') },
     });
 
     for (const opt of PRIORITY_LEVELS) {
@@ -1149,7 +1171,7 @@ export class InspectorPlanningSurfaces {
       });
       btn.createSpan({ cls: 'abyss-priority-option-check' });
       renderPriorityFlag(btn, opt.value);
-      btn.createSpan({ cls: 'abyss-priority-option-label', text: opt.label });
+      btn.createSpan({ cls: 'abyss-priority-option-label', text: priorityLabel(opt.value) });
       btn.addEventListener('click', () => {
         const previous = shownPriority(anchor, currentTask);
         applyPriorityChipPresentation(anchor, opt.value);
@@ -1420,7 +1442,7 @@ export class InspectorPlanningSurfaces {
 
     const pop = this.#host.root().createDiv({
       cls: 'abyss-scroll-root abyss-popover abyss-time-popover abyss-popover-anchored',
-      attr: { role: 'dialog', 'aria-label': 'Set time and duration' },
+      attr: { role: 'dialog', 'aria-label': uiText('setTimeAndDuration') },
     });
 
     const inputRow = pop.createDiv({ cls: 'abyss-popover-input-row' });
@@ -1451,7 +1473,7 @@ export class InspectorPlanningSurfaces {
       },
     });
 
-    this.#renderPopoverClear(inputRow, 'Clear time', () => {
+    this.#renderPopoverClear(inputRow, uiText('clearTime'), () => {
       draft.cancel();
       this.#finishPopoverUpdate(pop, this.#commands.updateTime(currentTask, ''));
     });
@@ -1491,7 +1513,10 @@ export class InspectorPlanningSurfaces {
       submitted: false,
     };
     this.#typedInput = entry;
-    input.setAttribute('aria-label', input.type === 'time' ? 'Set time' : 'Set date');
+    input.setAttribute(
+      'aria-label',
+      input.type === 'time' ? uiText('setTime') : uiText('setDateLabel'),
+    );
     renderActions((write) => {
       if (this.#typedInput !== entry || entry.submitted || !pop.isConnected) return;
       entry.submitted = true;
@@ -1547,7 +1572,7 @@ export class InspectorPlanningSurfaces {
           runAsyncAction(this.#commands.executePlanningPatch(current, patch));
       });
     };
-    this.#renderPopoverClear(inputRow, 'Clear time', () => {
+    this.#renderPopoverClear(inputRow, uiText('clearTime'), () => {
       clearTime = true;
       input.value = '';
       if (duration?.input.value === duration?.input.defaultValue) apply();
@@ -1556,7 +1581,7 @@ export class InspectorPlanningSurfaces {
       duration.input.addEventListener('input', () => {
         duration.input.setCustomValidity('');
       });
-      this.#renderPopoverClear(duration.row, 'Clear duration', () => {
+      this.#renderPopoverClear(duration.row, uiText('clearDuration'), () => {
         clearDuration = true;
         duration.input.value = '';
         duration.input.setCustomValidity('');
@@ -1565,7 +1590,7 @@ export class InspectorPlanningSurfaces {
     }
     renderPickerApply(
       duration === undefined ? inputRow : pop,
-      duration === undefined ? 'Apply time' : 'Apply time and duration',
+      duration === undefined ? uiText('applyTime') : uiText('applyTimeAndDuration'),
       apply,
     );
   }
@@ -1580,7 +1605,7 @@ export class InspectorPlanningSurfaces {
       attr: {
         type: 'text',
         placeholder: DURATION_INPUT_EXAMPLE,
-        'aria-label': 'Duration',
+        'aria-label': uiText('duration'),
         value:
           task.planning.duration == null ? '' : formatDurationFromMinutes(task.planning.duration),
       },
@@ -1601,7 +1626,7 @@ export class InspectorPlanningSurfaces {
           : this.#commands.updateDuration(task, minutes);
       this.#finishPopoverUpdate(popover, update);
     });
-    this.#renderPopoverClear(row, 'Clear duration', () => {
+    this.#renderPopoverClear(row, uiText('clearDuration'), () => {
       this.#finishPopoverUpdate(popover, this.#commands.clearDuration(task));
     });
     return () => {
@@ -1730,13 +1755,13 @@ export class InspectorPlanningSurfaces {
 
     const menu = this.#host.root().createDiv({
       cls: 'abyss-scroll-root abyss-context-menu abyss-task-context-menu abyss-popover-anchored',
-      attr: { role: 'menu', 'aria-label': 'Task actions' },
+      attr: { role: 'menu', 'aria-label': uiText('taskActions') },
     });
 
     const editRepeat = this.#createContextMenuItem(
       menu,
       'abyss-context-item',
-      'Edit repeat…',
+      uiText('editRepeatLabel'),
       () => {
         this.#removeAnchoredSurface(menu);
         this.#showRecurrencePopover(anchor, task, this.#recurrenceStackFor(task));
@@ -1748,14 +1773,14 @@ export class InspectorPlanningSurfaces {
     const contextOwner = this.#host.taskOwner(task);
     this.#createContextMenuSeparator(menu);
     this.#addAiContextMenuItem(menu, contextTarget);
-    this.#createContextMenuItem(menu, 'abyss-context-item', 'Open in note', () => {
+    this.#createContextMenuItem(menu, 'abyss-context-item', uiText('openInNote'), () => {
       this.#removeAnchoredSurface(menu);
       const root = this.#host.stack()[0];
       if (root != null && 'source' in root)
         runAsyncAction(openInFile(this.#app, root, taskNodeLine(root, task)));
     });
     if (this.#host.showInTaskList !== undefined)
-      this.#createContextMenuItem(menu, 'abyss-context-item', 'Show in task list', () => {
+      this.#createContextMenuItem(menu, 'abyss-context-item', uiText('showInTaskList'), () => {
         this.#removeAnchoredSurface(menu);
         if (
           contextOwner.current !== undefined &&
@@ -1765,13 +1790,13 @@ export class InspectorPlanningSurfaces {
       });
     this.#createContextMenuSeparator(menu);
     if (contextTarget.type === 'task') {
-      this.#createContextMenuItem(menu, 'abyss-context-item', 'Archive', () => {
+      this.#createContextMenuItem(menu, 'abyss-context-item', uiText('archive'), () => {
         this.#removeAnchoredSurface(menu);
         runAsyncAction(this.#commands.archiveRootTask(contextTarget.ref));
       });
     }
     if (contextTarget.type === 'subtask') {
-      this.#createContextMenuItem(menu, 'abyss-context-item', 'Make independent task', () => {
+      this.#createContextMenuItem(menu, 'abyss-context-item', uiText('makeIndependentTask'), () => {
         this.#removeAnchoredSurface(menu);
         runAsyncAction(this.#commands.promoteSubtask(task));
       });
@@ -1779,7 +1804,7 @@ export class InspectorPlanningSurfaces {
     this.#createContextMenuItem(
       menu,
       'abyss-context-item abyss-context-danger',
-      taskNodeRef(task).type === 'subtask' ? 'Delete sub-task' : 'Delete task',
+      taskNodeRef(task).type === 'subtask' ? uiText('deleteSubTask') : uiText('deleteTask'),
       () => {
         this.#removeAnchoredSurface(menu);
         runAsyncAction(this.#commands.deleteTask(task));
@@ -1812,12 +1837,12 @@ export class InspectorPlanningSurfaces {
     this.#createContextMenuItem(
       menu,
       'abyss-context-item',
-      running ? 'Pause tracking' : 'Start tracking',
+      running ? uiText('pauseTracking') : uiText('startTracking'),
       () => {
         this.#removeAnchoredSurface(menu);
         runAsyncAction(
           running ? tracking.actions.pause(target) : tracking.actions.start(target),
-          'Could not change time tracking',
+          uiText('couldNotChangeTimeTracking'),
         );
       },
     );

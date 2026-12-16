@@ -1,4 +1,5 @@
 import { Modal, Setting, type App } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type { RuleFolder } from '../../rules/ruleFile';
 import { labelWithElement } from '../../ui/guardedDomWrites';
 
@@ -12,17 +13,17 @@ export class RuleGroupModal extends Modal {
     super(app);
   }
   override onOpen(): void {
-    this.setTitle(this.existing ? 'Edit group' : 'New group');
+    this.setTitle(this.existing ? uiText('editGroup') : uiText('newGroup'));
     let name = this.group.name,
       description = this.group.description ?? '';
-    const groupName = new Setting(this.contentEl).setName('Group name');
+    const groupName = new Setting(this.contentEl).setName(uiText('groupName'));
     groupName.addText((input) => {
       labelWithElement(input.inputEl, groupName.nameEl);
       input.setValue(name).onChange((v) => {
         name = v;
       });
     });
-    const groupDescription = new Setting(this.contentEl).setName('Group description');
+    const groupDescription = new Setting(this.contentEl).setName(uiText('groupDescription'));
     groupDescription.addTextArea((input) => {
       labelWithElement(input.inputEl, groupDescription.nameEl);
       input.setValue(description).onChange((v) => {
@@ -30,7 +31,7 @@ export class RuleGroupModal extends Modal {
       });
     });
     const error = this.contentEl.createDiv({ attr: { role: 'alert' } });
-    const label = this.existing ? 'Update group' : 'Create group';
+    const label = this.existing ? uiText('updateGroup') : uiText('createGroup');
     new Setting(this.contentEl).addButton((button) => {
       button
         .setButtonText(label)
@@ -41,7 +42,7 @@ export class RuleGroupModal extends Modal {
             await this.commit({ ...this.group, name, description });
             this.close();
           } catch (cause) {
-            error.setText(cause instanceof Error ? cause.message : 'Could not save group.');
+            error.setText(cause instanceof Error ? cause.message : uiText('couldNotSaveGroup'));
             button.setDisabled(false);
           }
         });

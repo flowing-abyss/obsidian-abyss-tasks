@@ -1,4 +1,5 @@
 import { Menu } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type { RuleDefinition } from '../../rules/ruleSchema';
 import type {
   RuleChatApi,
@@ -33,15 +34,15 @@ function renderMessage(host: HTMLElement, message: RuleChatMessage): void {
 }
 
 function addPreviewNotes(host: HTMLElement): void {
-  const label = host.createSpan({ text: 'How rules run', attr: { hidden: '' } });
+  const label = host.createSpan({ text: uiText('howRulesRun'), attr: { hidden: '' } });
   const notes = host.createEl('ul', {
     cls: 'abyss-rule-notes abyss-rule-clauses abyss-rule-hint',
   });
   labelWithElement(notes, label);
   for (const [icon, text] of [
-    ['power', 'Enabled rules check existing tasks at startup.'],
-    ['list-ordered', 'Task edits run matching rules in list order.'],
-    ['scan-search', 'One rule can change many tasks. Check the dry run first.'],
+    ['power', uiText('enabledRulesCheckExistingTasksAtStartup')],
+    ['list-ordered', uiText('taskEditsRunMatchingRulesInList')],
+    ['scan-search', uiText('oneRuleCanChangeManyTasksCheck')],
   ] as const) {
     const row = notes.createEl('li', { cls: 'abyss-rule-clause' });
     writeIcon(row.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
@@ -98,11 +99,11 @@ export class RuleInspector {
     this.messages_abyssPrivate = scroll.createDiv({
       attr: { role: 'log' },
     });
-    nameRuleControl(this.messages_abyssPrivate, 'Conversation', scroll);
+    nameRuleControl(this.messages_abyssPrivate, uiText('conversation'), scroll);
     this.status = scroll.createDiv({ cls: 'abyss-command-phase', attr: { role: 'status' } });
     this.error = scroll.createDiv({ attr: { role: 'alert' } });
     this.provider_abyssPrivate = this.chatHost_abyssPrivate.createEl('button', {
-      text: 'Connect provider',
+      text: uiText('connectProvider'),
       attr: { type: 'button' },
     });
     this.provider_abyssPrivate.onclick = () => {
@@ -124,15 +125,15 @@ export class RuleInspector {
     this.prompt_abyssPrivate = composer.createEl('textarea', {
       cls: 'abyss-capture-input',
       attr: {
-        placeholder: 'Message the rule assistant…',
+        placeholder: uiText('messageTheRuleAssistant'),
         maxlength: '4000',
         rows: '2',
       },
     });
-    nameRuleControl(this.prompt_abyssPrivate, 'Message', composer);
+    nameRuleControl(this.prompt_abyssPrivate, uiText('message'), composer);
     this.send_abyssPrivate = createToolbarButton(
       composer.createDiv({ cls: 'abyss-command-toolbar' }),
-      'Send',
+      uiText('send'),
       'arrow-up',
     );
     this.send_abyssPrivate.setAttribute('aria-haspopup', 'menu');
@@ -147,10 +148,10 @@ export class RuleInspector {
   private createTabs_abyssPrivate(): ViewModeSwitcher<'preview' | 'chat'> {
     return new ViewModeSwitcher(
       this.root_abyssPrivate.createDiv({ cls: 'abyss-center-header' }),
-      'Rule details',
+      uiText('ruleDetails'),
       [
-        { value: 'preview', label: 'Task preview' },
-        { value: 'chat', label: 'Chat' },
+        { value: 'preview', label: uiText('taskPreview') },
+        { value: 'chat', label: uiText('chat') },
       ] as const,
       {
         family: 'abyss-rule-tab',
@@ -204,7 +205,7 @@ export class RuleInspector {
   private menu(event?: MouseEvent): void {
     const menu = new Menu().addItem((i) =>
       i
-        .setTitle('New session')
+        .setTitle(uiText('newSession'))
         .setIcon('message-square-plus')
         .onClick(() => {
           this.chat_abyssPrivate.reset();
@@ -222,7 +223,7 @@ export class RuleInspector {
     const value = this.prompt_abyssPrivate.value.trim();
     if (busy || !available || value === '') return;
     this.chat_abyssPrivate.send(value).catch(() => {
-      this.error.setText('Could not send this message. Try again.');
+      this.error.setText(uiText('couldNotSendThisMessageTryAgain'));
     });
   }
   private tab(tab: number): void {
@@ -242,15 +243,19 @@ export class RuleInspector {
     writeText(
       this.hint,
       ruleId !== undefined
-        ? 'Ask about this rule or describe a change.'
-        : 'Describe a rule you want to create.',
+        ? uiText('askAboutThisRuleOrDescribeA')
+        : uiText('describeARuleYouWantToCreate'),
     );
-    const idleStatus = stopped ? 'Response stopped.' : '';
-    writeText(this.status, busy ? 'Thinking…' : idleStatus);
+    const idleStatus = stopped ? uiText('responseStopped') : '';
+    writeText(this.status, busy ? uiText('thinking') : idleStatus);
     writeText(this.error, error ?? '');
     if (this.prompt_abyssPrivate.value !== draft) this.prompt_abyssPrivate.value = draft;
     this.provider_abyssPrivate.hidden = available;
-    setToolbarAction(this.send_abyssPrivate, busy ? 'Stop' : 'Send', busy ? 'square' : 'arrow-up');
+    setToolbarAction(
+      this.send_abyssPrivate,
+      busy ? uiText('stop') : uiText('send'),
+      busy ? 'square' : 'arrow-up',
+    );
     writeAttribute(
       this.send_abyssPrivate,
       'aria-disabled',
@@ -272,7 +277,7 @@ export class RuleInspector {
       const row = this.messages_abyssPrivate.createDiv({ cls: 'abyss-rule-message' });
       row.createDiv({
         cls: 'abyss-command-scope-label',
-        text: message.role === 'assistant' ? 'Assistant' : 'You',
+        text: message.role === 'assistant' ? uiText('assistant') : uiText('you'),
       });
       renderMessage(row.createDiv(), message);
     }
@@ -287,8 +292,8 @@ export class RuleInspector {
     }
     this.context_abyssPrivate.hidden = false;
     const attached = ruleId === rule.id;
-    const label = attached ? 'Remove rule from context' : 'Attach current rule';
-    const name = rule.name === '' ? 'Untitled rule' : rule.name;
+    const label = attached ? uiText('removeRuleFromContext') : uiText('attachCurrentRule');
+    const name = rule.name === '' ? uiText('untitledRule') : rule.name;
     writeText(this.contextLabel_abyssPrivate, attached ? name : label);
     writeIcon(this.contextIcon_abyssPrivate, attached ? 'x' : 'plus');
     writeOptionalAttribute(this.context_abyssPrivate, 'aria-label', attached ? label : undefined);
@@ -337,8 +342,8 @@ export class RuleInspector {
     writeAttribute(this.comparison_abyssPrivate, 'aria-busy', 'false');
     this.comparison_abyssPrivate.setText(
       rule === undefined
-        ? 'Open a rule to preview its changes.'
-        : 'Complete the highlighted fields to preview this rule.',
+        ? uiText('openARuleToPreviewItsChanges')
+        : uiText('completeTheHighlightedFieldsToPreviewThis'),
     );
   }
   private computePreview(rule: RuleDefinition): void {
@@ -356,7 +361,7 @@ export class RuleInspector {
         if (controller.signal.aborted) return;
         this.previewSignature = undefined;
         this.comparison_abyssPrivate.setText(
-          cause instanceof Error ? cause.message : 'Could not preview rule.',
+          cause instanceof Error ? cause.message : uiText('couldNotPreviewRule'),
         );
       })
       .finally(() => {

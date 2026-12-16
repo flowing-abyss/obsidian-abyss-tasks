@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import {
   normalizeProjectCellAssignment,
   type ProjectCellChange,
@@ -491,7 +492,7 @@ function plan(input: ProjectKanbanDropInput): Exclude<ProjectKanbanDropPlan, { a
     : { kind: 'none' as const, groupKey };
   return {
     allowed: true,
-    message: `Drop to move ${input.project.name}`,
+    message: uiText('dropToMoveValue', { value: input.project.name }),
     changes,
     proposedProject,
     model,

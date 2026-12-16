@@ -1,3 +1,4 @@
+import { priorityLabel, uiText } from '../../languages/messages';
 import { PRIORITY_LEVELS } from '../../priority';
 import {
   ruleCatalog,
@@ -9,7 +10,8 @@ import type { Choice, RuleChoicePicker } from './ruleChoicePicker';
 import { choices, dateSource, input, ruleLabel, statuses } from './ruleFormControls';
 import { isTextMatch } from './ruleFormModel';
 
-const priorities = PRIORITY_LEVELS.map(({ value, label }) => ({ value, label, priority: value }));
+const priorities = (): Array<Choice<(typeof PRIORITY_LEVELS)[number]['value']>> =>
+  PRIORITY_LEVELS.map(({ value }) => ({ value, label: priorityLabel(value), priority: value }));
 // Drafts require finite numbers. Keep an empty comparison outside every valid count and day range.
 const emptyComparison = -1;
 
@@ -24,7 +26,12 @@ function enumChoices(
     onCompletion: ruleCatalog.onCompletion,
     running: ['true', 'false'],
   } as const;
-  if (field === 'priority') return priorities;
+  if (field === 'priority') return priorities();
+  if (field === 'blocking')
+    return ruleCatalog.blocking.map((value) => ({
+      value,
+      label: value === 'clear' ? uiText('dependencyClear') : ruleLabel(value),
+    }));
   if (field === 'status') return statuses(catalog);
   if (!Object.prototype.hasOwnProperty.call(basic, field)) return undefined;
   return choices(basic[field as keyof typeof basic]);
@@ -48,7 +55,7 @@ export function predicateValue(
     options.change({ value } as Partial<RulePredicate>, redraw);
   };
   if (enumItems !== undefined) {
-    options.picker.select(row, 'Condition value', {
+    options.picker.select(row, uiText('conditionValue'), {
       get options() {
         return p.field === 'status' ? statuses(options.statuses()) : enumItems;
       },
@@ -67,7 +74,7 @@ export function predicateValue(
   let type = 'text';
   if (numeric) type = 'number';
   if (p.field === 'time') type = 'time';
-  const field = input(row, p.op === 'regex' ? 'Pattern' : 'Condition value', {
+  const field = input(row, p.op === 'regex' ? uiText('pattern') : uiText('conditionValue'), {
     tag: p.field === 'tags',
     multiline: ['description', 'comment'].includes(p.field),
     type,
@@ -88,14 +95,14 @@ interface ActionOptions {
   change: (patch: ActionPatch, redraw?: boolean) => void;
 }
 function defaultStatusLabel(type: string): string {
-  return `Default ${ruleLabel(type).toLowerCase()}`;
+  return uiText('defaultValue', { value: ruleLabel(type).toLowerCase() });
 }
 function statusAction(
   row: HTMLElement,
   a: Extract<RuleAction, { kind: 'setStatus' }>,
   o: ActionOptions,
 ): void {
-  o.picker.select(row, 'Status target', {
+  o.picker.select(row, uiText('statusTarget'), {
     options: choices(['self', 'descendants'] as const),
     value: a.target,
     change: (target) => {
@@ -104,7 +111,7 @@ function statusAction(
   });
   const value =
     typeof a.value === 'string' ? `symbol:${a.value}` : `category:${a.value.defaultFor}`;
-  o.picker.select(row, 'Desired status', {
+  o.picker.select(row, uiText('desiredStatus'), {
     get options() {
       const catalog = o.statuses();
       return [
@@ -112,7 +119,7 @@ function statusAction(
         ...catalog
           .filter((s) => s.defaultForType === true)
           .map(({ type }) => ({
-            section: 'Status type defaults',
+            section: uiText('statusTypeDefaults'),
             value: `category:${type}`,
             label: defaultStatusLabel(type),
           })),
@@ -138,14 +145,14 @@ function dateAction(
   a: Extract<RuleAction, { kind: 'setDate' }>,
   o: ActionOptions,
 ): void {
-  o.picker.select(row, 'Date field', {
+  o.picker.select(row, uiText('dateField'), {
     options: choices(ruleCatalog.actions.setDate.fields),
     value: a.field,
     change: (field) => {
       o.change({ kind: a.kind, field }, true);
     },
   });
-  o.picker.select(row, 'Date mode', {
+  o.picker.select(row, uiText('dateMode'), {
     options: choices(ruleCatalog.writeModes),
     value: a.mode,
     change: (mode) => {
@@ -166,7 +173,7 @@ type Plain = Exclude<
 >;
 function basicAction(row: HTMLElement, a: Plain, o: ActionOptions): void {
   if (a.kind === 'setDuration') {
-    input(row, 'Duration in minutes', {
+    input(row, uiText('durationInMinutes'), {
       type: 'number',
       value: String(a.value),
       change: (v) => {
@@ -176,7 +183,7 @@ function basicAction(row: HTMLElement, a: Plain, o: ActionOptions): void {
     return;
   }
   if (a.kind === 'setTime') {
-    input(row, 'Time', {
+    input(row, uiText('time'), {
       type: 'time',
       value: a.value,
       change: (value) => {
@@ -186,7 +193,7 @@ function basicAction(row: HTMLElement, a: Plain, o: ActionOptions): void {
     return;
   }
   if (a.kind === 'addTag' || a.kind === 'removeTag')
-    input(row, 'Tag', {
+    input(row, uiText('tagLabel'), {
       tag: true,
       value: a.value,
       change: (value) => {
@@ -208,7 +215,7 @@ export function actionValue(
     return;
   }
   if (a.kind === 'clear') {
-    o.picker.select(row, 'Field to clear', {
+    o.picker.select(row, uiText('fieldToClear'), {
       options: choices(ruleCatalog.actions.clear.fields),
       value: a.field,
       change: (field) => {
@@ -218,14 +225,14 @@ export function actionValue(
     return;
   }
   if (a.kind === 'setText') {
-    o.picker.select(row, 'Text field', {
+    o.picker.select(row, uiText('textField'), {
       options: choices(ruleCatalog.actions.setText.fields),
       value: a.field,
       change: (field) => {
         o.change({ kind: a.kind, field }, true);
       },
     });
-    input(row, 'New text', {
+    input(row, uiText('newText'), {
       multiline: true,
       value: a.value,
       change: (value) => {
@@ -235,8 +242,8 @@ export function actionValue(
     return;
   }
   if (a.kind === 'setPriority') {
-    o.picker.select(row, 'Priority', {
-      options: priorities,
+    o.picker.select(row, uiText('priority'), {
+      options: priorities(),
       value: a.value,
       change: (value) => {
         o.change({ kind: a.kind, value }, true);

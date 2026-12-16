@@ -1,4 +1,5 @@
 import { MarkdownView, type WorkspaceLeaf } from 'obsidian';
+import { uiText } from '../languages/messages';
 import { noInteractionOwnership } from '../ui/interactionOwnership';
 import { runAsyncAction } from '../ui/runAsyncAction';
 import type { CaptureContext } from '../ui/taskCapture/CaptureTargetResolver';
@@ -124,7 +125,7 @@ export class GlobalQuickCapture {
     const leaf = this.panelLeaf(doc);
     if (!(leaf?.view instanceof PanelView) || !leaf.view.revealCommandTask(target, revision))
       return false;
-    runAsyncAction(this.services.app.workspace.revealLeaf(leaf), 'Could not reveal task');
+    runAsyncAction(this.services.app.workspace.revealLeaf(leaf), uiText('couldNotRevealTask'));
     return true;
   }
 }

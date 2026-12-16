@@ -1,3 +1,4 @@
+import { uiText } from '../languages/messages';
 import type { TaskCommandResult } from '../tasks';
 import { presentTaskCommandResult } from './taskCommandResult';
 
@@ -155,13 +156,15 @@ function createUndoRow(
   const row = container.createDiv({ cls: 'abyss-subtask-row abyss-undo-row' });
   row.append(
     location.label ??
-      (location.list.includes('subtask-section') ? 'Sub-task deleted' : 'Dependency removed'),
+      (location.list.includes('subtask-section')
+        ? uiText('subTaskDeleted')
+        : uiText('dependencyRemoved')),
   );
   const button = row.createEl('button', {
-    text: 'Undo',
+    text: uiText('undo'),
     attr: {
       type: 'button',
-      'aria-label': location.accessibleName ?? `Undo: ${location.title}`,
+      'aria-label': location.accessibleName ?? uiText('undoValue', { title: location.title }),
     },
   });
   row.createSpan({ text: '(5s)' });

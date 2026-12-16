@@ -6,6 +6,8 @@ type SettingsOwner = 'static' | 'view' | 'partitioned';
 // the serializer's compatibility responsibility, never a runtime whitelist.
 export const CALENDAR_SETTINGS_OWNERS = {
   commandMode: 'static',
+  interfaceLanguage: 'static',
+  recognitionLanguages: 'static',
   firstDayOfWeek: 'static',
   timeTrackingReminderMinutes: 'static',
   taskPrefix: 'static',

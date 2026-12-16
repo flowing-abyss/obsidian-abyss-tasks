@@ -1,4 +1,5 @@
 import { Notice, type App } from 'obsidian';
+import { uiFragment, uiText } from '../languages/messages';
 import type { StatusRegistry } from '../status/StatusRegistry';
 import {
   parseRecurrenceRule,
@@ -39,19 +40,19 @@ function createCompletionConfirmationUi(ownerDocument: Document): CompletionConf
   const dialog = surface.createDiv({ cls: 'abyss-recurrence-delete-confirm-dialog' });
   dialog.createEl('h3', {
     cls: 'abyss-recurrence-delete-confirm-title',
-    text: 'Delete completed task?',
+    text: uiText('deleteCompletedTaskLabel'),
     attr: { id: 'abyss-recurrence-delete-confirm-title' },
   });
   dialog.createEl('p', {
     cls: 'abyss-recurrence-delete-confirm-description',
-    text: 'The complete task and its sub-tasks will be deleted. No next occurrence will be created.',
+    text: uiText('theCompleteTaskAndItsSubTasks'),
     attr: { id: 'abyss-recurrence-delete-confirm-description' },
   });
   const actions = dialog.createDiv({ cls: 'abyss-recurrence-delete-confirm-actions' });
-  const cancel = actions.createEl('button', { text: 'Cancel', attr: { type: 'button' } });
+  const cancel = actions.createEl('button', { text: uiText('cancel'), attr: { type: 'button' } });
   const confirm = actions.createEl('button', {
     cls: 'mod-warning abyss-recurrence-delete-confirm-button',
-    text: 'Delete completed task',
+    text: uiText('deleteCompletedTask'),
     attr: { type: 'button' },
   });
   return { surface, cancel, confirm };
@@ -196,7 +197,7 @@ function showCompletionConfirmation(
 }
 
 /** The one word a successful command still owes the reader, shared with the tracking surfaces. */
-export const SHORT_ENTRY_NOTICE = 'Tracking under a minute was not saved';
+export const shortEntryNotice = (): string => uiText('trackingUnderAMinuteWasNotSaved');
 
 function droppedShortSession(result: TaskCommandResult): boolean {
   if (result.type !== 'ok') return false;
@@ -208,13 +209,13 @@ function droppedShortSession(result: TaskCommandResult): boolean {
 
 export function presentTaskCommandResult(result: TaskCommandResult): void {
   if (result.type === 'ok') {
-    if (droppedShortSession(result)) new Notice(SHORT_ENTRY_NOTICE);
+    if (droppedShortSession(result)) new Notice(shortEntryNotice());
     if (result.outcome.type === 'deleted' && result.outcome.noteCleanupWarning !== undefined) {
       const { cause, path } = result.outcome.noteCleanupWarning;
       new Notice(
         cause === 'read-failed'
-          ? `Task deleted, but the empty note could not be removed: ${path}.`
-          : `Task deleted, but note cleanup could not be confirmed. Check ${path}.`,
+          ? uiText('taskDeletedButTheEmptyNoteCould', { path })
+          : uiText('taskDeletedButNoteCleanupCouldNot', { path }),
       );
     }
     return;
@@ -239,30 +240,36 @@ export const PENDING_TASK_EDIT_RESULT: TaskCommandResult = {
 function describeIoError(cause: string): CommandErrorDescription {
   if (cause === PENDING_TASK_EDIT_CAUSE)
     return {
-      message: 'Another change to this task is still being saved. Try again in a moment.',
+      message: uiText('anotherChangeToThisTaskIsStill'),
       requiresRecovery: false,
     };
-  return { message: 'Failed to update task. Please try again.', requiresRecovery: true };
+  return { message: uiText('failedToUpdateTaskPleaseTryAgain'), requiresRecovery: true };
 }
 
 function describeBlocked(result: Extract<TaskCommandResult, { readonly type: 'blocked' }>): string {
   const first = result.blockers[0];
-  if (first === undefined) return 'Complete the prerequisites or remove the dependencies first.';
+  if (first === undefined) return uiText('completeThePrerequisitesOrRemoveTheDependencies');
   const action =
     first.type === 'resolved'
-      ? `Complete “${first.task.node.title}”`
-      : `Resolve duplicate dependency ID “${first.dependencyId}”`;
+      ? uiText('completeValue', { title: first.task.node.title })
+      : uiText('resolveDuplicateDependencyIdValue', { dependencyId: first.dependencyId });
   const remaining = result.blockers.length - 1;
-  const suffix = remaining > 0 ? ` (+${remaining} more)` : '';
-  return `${action} or remove the dependency first${suffix}`;
+  const suffix = remaining > 0 ? uiText('valueMore', { value: remaining }) : '';
+  return uiText('valueOrRemoveTheDependencyFirstValue', { action, suffix });
 }
 
 function describeHierarchyPartial(recovery: TaskHierarchyRecovery): CommandErrorDescription {
   return {
     message:
       recovery.state === 'unknown'
-        ? `The hierarchy transfer's final state is unconfirmed. Inspect ${recovery.sourcePath} and ${recovery.destinationPath} before taking further action.`
-        : `The task was copied to ${recovery.destinationPath}, but the original remains in ${recovery.sourcePath}. Inspect both notes before taking further action.`,
+        ? uiText('theHierarchyTransferSFinalStateIs', {
+            sourcePath: recovery.sourcePath,
+            destinationPath: recovery.destinationPath,
+          })
+        : uiText('theTaskWasCopiedToValueButTheOriginalRemainsInValue', {
+            destinationPath: recovery.destinationPath,
+            sourcePath: recovery.sourcePath,
+          }),
     requiresRecovery: true,
   };
 }
@@ -278,21 +285,21 @@ function describeCommandError(
       };
     case 'conflict':
       return {
-        message: 'This task changed before the update could be applied.',
+        message: uiText('thisTaskChangedBeforeTheUpdateCould'),
         requiresRecovery: true,
       };
     case 'ambiguous':
       return {
-        message: 'Multiple matching tasks were found. Reopen the task and try again.',
+        message: uiText('multipleMatchingTasksWereFoundReopenThe'),
         requiresRecovery: true,
       };
     case 'not-found':
-      return { message: 'This task no longer exists.', requiresRecovery: true };
+      return { message: uiText('thisTaskNoLongerExists'), requiresRecovery: true };
     case 'invalid':
       return {
         message: result.issues.some((issue) => issue.code === 'unsafe-comment-continuation')
-          ? 'Could not save comment: a structural marker inside multiline code cannot be escaped safely. Use a separate inline-code span on each line.'
-          : 'The task update is invalid and was not saved.',
+          ? uiText('couldNotSaveCommentAStructuralMarker')
+          : uiText('theTaskUpdateIsInvalidAndWas'),
         requiresRecovery: false,
       };
     case 'io-error':
@@ -300,7 +307,7 @@ function describeCommandError(
     case 'partial':
       if (result.operation === 'hierarchy') return describeHierarchyPartial(result.recovery);
       return {
-        message: 'The task was copied, but the original could not be removed.',
+        message: uiText('theTaskWasCopiedButTheOriginal'),
         requiresRecovery: true,
       };
   }
@@ -316,10 +323,8 @@ export function presentTaskMoveResult(
     return;
   }
   if (result.type === 'io-error' && result.contentState === 'unknown') {
-    const target = result.path ?? 'the target file';
-    new Notice(
-      `Could not confirm whether the move to ${target} was saved. Rescan and inspect the target and original task before taking any action. Do not retry the move.`,
-    );
+    const target = result.path ?? uiFragment('theTargetFile');
+    new Notice(uiText('couldNotConfirmWhetherTheMoveTo', { target }));
     return;
   }
   presentTaskCommandResult(result);
@@ -335,10 +340,8 @@ export function presentTaskArchiveResult(
     return;
   }
   if (result.type === 'io-error' && result.contentState === 'unknown') {
-    const target = result.path ?? 'the archive file';
-    new Notice(
-      `Could not confirm whether the archive write to ${target} was saved. Inspect the archive and original task before retrying.`,
-    );
+    const target = result.path ?? uiFragment('theArchiveFile');
+    new Notice(uiText('couldNotConfirmWhetherTheArchiveWrite', { target }));
     return;
   }
   presentTaskCommandResult(result);
@@ -378,7 +381,7 @@ export function describeTaskCreationResult(result: TaskCommandResult): CreationR
     const path = result.outcome.task.source.filePath;
     return {
       kind: 'success',
-      message: `Task added to ${path.split('/').pop() ?? path}`,
+      message: uiText('taskAddedToValue', { value: path.split('/').pop() ?? path }),
       ariaLive: 'polite',
       task: result.outcome.task,
       requiresRecovery: false,
@@ -390,8 +393,8 @@ export function describeTaskCreationResult(result: TaskCommandResult): CreationR
     return {
       kind: 'error',
       message: unavailable
-        ? 'No target file found for task.'
-        : 'The new task is invalid and was not created.',
+        ? uiText('noTargetFileFoundForTask')
+        : uiText('theNewTaskIsInvalidAndWas'),
       ariaLive: 'assertive',
       requiresRecovery: unavailable,
     };
@@ -400,7 +403,7 @@ export function describeTaskCreationResult(result: TaskCommandResult): CreationR
   if (result.type === 'io-error') {
     return {
       kind: 'error',
-      message: 'Failed to create task. Please try again.',
+      message: uiText('failedToCreateTaskPleaseTryAgain'),
       ariaLive: 'assertive',
       requiresRecovery: true,
     };

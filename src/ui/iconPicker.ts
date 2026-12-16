@@ -1,4 +1,5 @@
 import { getIconIds, Platform, setIcon, Setting } from 'obsidian';
+import { uiText } from '../languages/messages';
 import {
   createSearchWordSegmenter,
   matchesSearchText,
@@ -54,7 +55,7 @@ export function renderIconPicker(
   setting.addText((text) => {
     input = text.inputEl;
     labelWithElement(input, setting.nameEl);
-    text.setPlaceholder('Search lucide icons…').onChange(render);
+    text.setPlaceholder(uiText('searchLucideIcons')).onChange(render);
   });
 
   function addChoice(icon: string, query: string): HTMLButtonElement {
@@ -64,7 +65,7 @@ export function renderIconPicker(
       attr: {
         type: 'button',
         'data-icon': icon,
-        'aria-label': clear ? 'Clear icon' : `Select icon ${icon}`,
+        'aria-label': clear ? uiText('clearIcon') : uiText('selectIconValue', { icon }),
         'aria-pressed': String(icon === selected),
       },
     });
@@ -86,7 +87,7 @@ export function renderIconPicker(
     const clear = addChoice('', query);
     const matches = matchingIcons(iconIds, selected, query, segment);
     if (matches.length === 0)
-      results.createDiv({ cls: 'abyss-status-icon-empty', text: 'No icons found' });
+      results.createDiv({ cls: 'abyss-status-icon-empty', text: uiText('noIconsFound') });
     for (const id of matches) {
       const cell = addChoice(id, query);
       if (id === focusIcon) cell.focus({ preventScroll: true });

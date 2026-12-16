@@ -1,4 +1,5 @@
-import catalog from './commandMessages.ru.json';
+import type catalog from '../../i18n/en.json';
+import { commandText } from '../languages/messages';
 
 export const partialWriteReviewMessage =
   'The request may be partly saved. Review the actual result before continuing.';
@@ -36,29 +37,24 @@ export const changedProposalMessage =
 export const microphoneUnavailableMessage = 'Microphone unavailable. Try the microphone again.';
 export const recordingFailedMessage = 'Recording failed. Try the microphone again.';
 
-export type CommandMessage = keyof typeof catalog.messages;
+export type CommandMessage = keyof typeof catalog.command;
 /** Older history files stored translated status text without a disposition. */
 export function matchesStoredCommandMessage(text: string, message: CommandMessage): boolean {
-  return text === message || text === catalog.messages[message];
+  return (
+    text === message ||
+    (message === 'Draft discarded.' && text === 'Черновик удалён.') ||
+    (message === 'Saved.' && text === 'Сохранено.')
+  );
 }
-let russianLocale = false;
-export function configureCommandLocale(locale: string): void {
-  russianLocale = locale.toLowerCase().split(/[-_]/)[0] === 'ru';
-}
+
 export function commandMessage(
   message: CommandMessage,
-  values: Readonly<Record<string, string>> = {},
+  values?: Readonly<Record<string, string>>,
 ): string {
-  const translated = russianLocale ? catalog.messages[message] : message;
-  return translated.replace(
-    /\{([a-z]+)\}/g,
-    (literal: string, key: string) => values[key] ?? literal,
-  );
+  return commandText(message, values);
 }
 
 /** Used only for application diagnostics, never user or model messages. */
 export function commandDiagnostic(message: string): string {
-  return russianLocale && Object.prototype.hasOwnProperty.call(catalog.messages, message)
-    ? commandMessage(message as CommandMessage)
-    : message;
+  return commandText(message);
 }

@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import {
   ruleCatalog,
   type RuleField,
@@ -8,16 +9,16 @@ import { choiceButton, displayChoice, type RulePickerPage } from './ruleChoicePi
 import { choices, ruleLabel } from './ruleFormControls';
 
 type Entry = RuleField | 'related' | 'group';
-const sections: ReadonlyArray<readonly [string, readonly Entry[]]> = [
-  ['Task', ['title', 'status', 'category', 'priority', 'tags', 'kind', 'onCompletion']],
-  ['Text and links', ['description', 'comment', 'commentCount', 'filePath', 'linkedNote']],
-  ['Dates', ruleCatalog.dates],
-  ['Time and recurrence', ['time', 'duration', 'running', 'recurrence']],
-  ['Relationships', ['blocking', 'childCount', 'related', 'group']],
+const sections = (): ReadonlyArray<readonly [string, readonly Entry[]]> => [
+  [uiText('task'), ['title', 'status', 'category', 'priority', 'tags', 'kind', 'onCompletion']],
+  [uiText('textAndLinks'), ['description', 'comment', 'commentCount', 'filePath', 'linkedNote']],
+  [uiText('dates'), ruleCatalog.dates],
+  [uiText('timeAndRecurrence'), ['time', 'duration', 'running', 'recurrence']],
+  [uiText('relationships'), ['blocking', 'childCount', 'related', 'group']],
 ];
 function label(entry: Entry): string {
-  if (entry === 'related') return 'Related tasks';
-  if (entry === 'group') return 'Group of conditions';
+  if (entry === 'related') return uiText('relatedTasks');
+  if (entry === 'group') return uiText('groupOfConditions');
   return ruleLabel(entry);
 }
 
@@ -35,8 +36,8 @@ export function showFieldPicker(page: RulePickerPage, options: FieldPickerOption
   const fields = (query = ''): void => {
     const available =
       options.textOnly === true
-        ? [['Text fields', ruleCatalog.actions.replace.fields] as const]
-        : sections;
+        ? [[uiText('textFields'), ruleCatalog.actions.replace.fields] as const]
+        : sections();
     const entries = available.flatMap(([section, group]) =>
       group
         .filter(
@@ -49,18 +50,18 @@ export function showFieldPicker(page: RulePickerPage, options: FieldPickerOption
         .map((entry) => ({ value: entry, label: label(entry), section })),
     );
     page.show({
-      label: options.textOnly === true ? 'Add a text condition' : 'Choose a field',
-      search: { label: 'Search fields', query },
+      label: options.textOnly === true ? uiText('addATextCondition') : uiText('chooseAField'),
+      search: { label: uiText('searchFields'), query },
       value: scope === options.source ? (options.field ?? '') : '',
       options: entries,
       ...(options.canScope && {
         controls: (row: HTMLElement, search: HTMLInputElement | undefined) => {
-          const button = choiceButton(row, 'Task source');
+          const button = choiceButton(row, uiText('taskSource'));
           displayChoice(button, scope, ruleLabel(scope));
           button.onclick = () => {
             const retained = search?.value ?? '';
             page.show({
-              label: 'Task source',
+              label: uiText('taskSource'),
               value: scope,
               options: choices(['self', ...ruleCatalog.relations] as const),
               change: (choice) => {

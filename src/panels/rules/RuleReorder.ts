@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import type { RuleOrderSide } from '../../rules/ruleOrder';
 import { isRealmNode } from '../../ui/domRealm';
 import { scrollAtDragEdge } from '../../ui/dragScroll';
@@ -92,7 +93,7 @@ export class RuleReorder {
     host.addEventListener('pointerdown', this.#press);
   }
 
-  bind(rows: HTMLElement[], kind: 'Rule' | 'Action' | 'Condition', move: Move): void {
+  bind(rows: HTMLElement[], kind: string, move: Move): void {
     if (rows.length < 2) return;
     const siblings = { rows, move };
     for (const [i, row] of rows.entries()) {
@@ -106,7 +107,11 @@ export class RuleReorder {
         tabindex: '0',
         role: 'group',
         'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
-        'aria-description': `${kind} ${String(i + 1)} of ${String(rows.length)}. Drag or use Alt+Up or Alt+Down to reorder.`,
+        'aria-description': uiText('valueValueOfValueDragOrUse', {
+          kind,
+          value2: String(i + 1),
+          value3: String(rows.length),
+        }),
       });
     }
   }

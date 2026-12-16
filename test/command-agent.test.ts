@@ -12,7 +12,6 @@ import type {
 import type { ResearchReviewer } from '../src/ai/CommandAgent';
 import { CommandAgent } from '../src/ai/CommandAgent';
 import { CommandEvidence } from '../src/ai/CommandEvidence';
-import { configureCommandLocale } from '../src/ai/commandMessages';
 import { CommandPendingOperations } from '../src/ai/CommandPendingOperations';
 import { canonicalCommandPlan, canonicalCommandTree } from '../src/ai/commandReads';
 import { projectCommandSnapshot } from '../src/ai/commandRecovery';
@@ -40,6 +39,7 @@ import {
   buildNativeTraceRestoreEval,
 } from '../tooling/native-command-trace.mjs';
 import { deferred, expectDefined, methodOf } from './helpers';
+import { configureCommandLocale } from './support/configureCommandLocale';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';
 import { scriptedWriteReview } from './support/scriptedWriteReview';
 const testAllowResearch: ResearchReviewer = async () => ({

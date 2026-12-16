@@ -1,5 +1,6 @@
 import type { App, TFile } from 'obsidian';
 import type { CommandTaskTarget as CaptureTaskTarget } from '../../ai/commandTypes';
+import { uiText } from '../../languages/messages';
 import { createControlName, writeText } from '../guardedDomWrites';
 import { isImeOwnedEvent } from '../ime';
 import type { InteractionOwnershipPort } from '../interactionOwnership';
@@ -109,7 +110,7 @@ export class CaptureSurface {
     });
     this.pending_abyssPrivate = this.element.createSpan({
       cls: 'abyss-capture-pending',
-      text: 'Adding task…',
+      text: uiText('addingTask'),
     });
     this.error_abyssPrivate = this.element.createDiv({
       cls: 'abyss-capture-error',
@@ -175,13 +176,13 @@ export class CaptureSurface {
         ? shell.createEl('input', { type: 'text', attr: { enterkeyhint: 'enter' } })
         : shell.createEl('textarea', { attr: { enterkeyhint: 'enter', rows: '1' } });
     input.className = 'abyss-capture-input abyss-quick-capture-input';
-    input.placeholder = options.placeholder ?? 'Task name…';
+    input.placeholder = options.placeholder ?? uiText('taskName');
     // Obsidian turns aria-label on a hovered input into a visible tooltip.
     const name = createControlName(input, shell);
     const setInputLabel = (label: string): void => {
       writeText(name, label);
     };
-    setInputLabel(options.inputLabel ?? 'Add task');
+    setInputLabel(options.inputLabel ?? uiText('addTask'));
     return { shell, input, setInputLabel };
   }
   private commandActive_abyssPrivate(): boolean {
@@ -238,7 +239,7 @@ export class CaptureSurface {
       isLive: () => !this.destroyed_abyssPrivate && (options.isLive?.() ?? true),
       submit: (trigger) => {
         if (this.prepareOrdinarySubmit_abyssPrivate())
-          runAsyncAction(this.controller_abyssPrivate.submit(trigger), 'Could not add task');
+          runAsyncAction(this.controller_abyssPrivate.submit(trigger), uiText('couldNotAddTask'));
       },
     });
   }
@@ -308,7 +309,7 @@ export class CaptureSurface {
       ) {
         return;
       }
-      runAsyncAction(this.controller_abyssPrivate.submit('blur'), 'Could not add task');
+      runAsyncAction(this.controller_abyssPrivate.submit('blur'), uiText('couldNotAddTask'));
     };
 
     const onSurfaceKeyDown = (event: KeyboardEvent): void => {
@@ -405,7 +406,7 @@ export class CaptureSurface {
   private submit_abyssPrivate(): void {
     if (this.boundary_abyssPrivate !== undefined) this.boundary_abyssPrivate.requestSubmit();
     else if (this.flushInput_abyssPrivate() === 'ready')
-      runAsyncAction(this.controller_abyssPrivate.submit('enter'), 'Could not add task');
+      runAsyncAction(this.controller_abyssPrivate.submit('enter'), uiText('couldNotAddTask'));
   }
   private bindComposition_abyssPrivate(): void {
     const onCompositionStart = (): void => {

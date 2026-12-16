@@ -1,4 +1,5 @@
 import { Modal, Notice, type App } from 'obsidian';
+import { countWord, uiText } from '../languages/messages';
 import { isImeOwnedEvent } from '../ui/ime';
 import type { TagManager, VaultTagRenameResult } from './TagManager';
 
@@ -17,35 +18,41 @@ function displayTag(value: string): string {
 }
 
 function fileLabel(count: number): string {
-  return `${count} file${count === 1 ? '' : 's'}`;
+  return uiText('valueFileValue', { count, value2: countWord('file', count) });
 }
 
 function presentResult(result: VaultTagRenameResult): boolean {
   if (result.type === 'invalid') {
     const messages = {
-      'view-state-conflict': 'Choose another tag; saved view preferences would conflict.',
-      'view-state-unavailable': 'Saved view state is unavailable; tag rename was not started.',
-      'same-tag': 'Choose a different tag.',
-      'invalid-tag': 'Enter a valid tag without spaces, empty segments, or a trailing slash.',
+      'view-state-conflict': uiText('chooseAnotherTagSavedViewPreferencesWould'),
+      'view-state-unavailable': uiText('savedViewStateIsUnavailableTagRename'),
+      'same-tag': uiText('chooseADifferentTag'),
+      'invalid-tag': uiText('enterAValidTagWithoutSpacesEmpty'),
     };
     new Notice(messages[result.reason]);
     return false;
   }
   if (result.type === 'settings-error') {
     new Notice(
-      `Warning: vault tags changed in ${fileLabel(result.changedFiles.length)}, but tag/view preferences were not fully saved. ${fileLabel(result.failedFiles.length)} also failed.`,
+      uiText('warningVaultTagsChangedInValueBut', {
+        value: fileLabel(result.changedFiles.length),
+        value2: fileLabel(result.failedFiles.length),
+      }),
       8000,
     );
     return true;
   }
   if (result.type === 'partial') {
     new Notice(
-      `Warning: tag rename incomplete. ${fileLabel(result.changedFiles.length)} changed; ${fileLabel(result.failedFiles.length)} failed.`,
+      uiText('warningTagRenameIncompleteValueChangedValue', {
+        value: fileLabel(result.changedFiles.length),
+        value2: fileLabel(result.failedFiles.length),
+      }),
       8000,
     );
     return true;
   }
-  new Notice(`Tag renamed across ${fileLabel(result.changedFiles.length)}.`);
+  new Notice(uiText('tagRenamedAcrossValue', { value: fileLabel(result.changedFiles.length) }));
   return true;
 }
 
@@ -72,8 +79,8 @@ export class RenameTagModal extends Modal {
     contentEl.createEl('h3', {
       text:
         this.renameScope === 'prefix'
-          ? 'Rename tag prefix across vault'
-          : 'Rename tag across vault',
+          ? uiText('renameTagPrefixAcrossVault')
+          : uiText('renameTagAcrossVaultLabel'),
     });
     const confirmation = contentEl.createEl('p');
 
@@ -84,8 +91,8 @@ export class RenameTagModal extends Modal {
     this.input.select();
 
     const btnRow = contentEl.createDiv({ cls: 'abyss-rename-btn-row' });
-    const okBtn = btnRow.createEl('button', { text: 'Rename across vault', cls: 'mod-cta' });
-    const cancelBtn = btnRow.createEl('button', { text: 'Cancel' });
+    const okBtn = btnRow.createEl('button', { text: uiText('renameAcrossVault'), cls: 'mod-cta' });
+    const cancelBtn = btnRow.createEl('button', { text: uiText('cancel') });
     let pending = false;
 
     const setPending = (value: boolean): void => {
@@ -100,8 +107,8 @@ export class RenameTagModal extends Modal {
       const newTag = displayTag(this.input.value);
       confirmation.setText(
         this.renameScope === 'prefix'
-          ? `Rename ${oldTag} and its subtags → ${newTag} and its subtags across the vault.`
-          : `Rename the exact tag ${oldTag} → ${newTag} across the vault.`,
+          ? uiText('renameValueAndItsSubtagsValueAnd', { oldTag, newTag })
+          : uiText('renameTheExactTagValueValueAcross', { oldTag, newTag }),
       );
     };
 
@@ -123,7 +130,7 @@ export class RenameTagModal extends Modal {
           this.close();
         })
         .catch(() => {
-          new Notice('Tag rename failed unexpectedly. No success was reported.', 8000);
+          new Notice(uiText('tagRenameFailedUnexpectedlyNoSuccessWas'), 8000);
           setPending(false);
         });
     };

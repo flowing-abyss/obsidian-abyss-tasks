@@ -1,4 +1,5 @@
 import { firstVisibleWeekDate } from '../../domain/weekGridOffset';
+import { displayLocale, uiText } from '../../languages/messages';
 import { moment } from '../../obsidianMoment';
 import type { CalViewType } from './calendarViewType';
 
@@ -38,10 +39,11 @@ export function calendarTitle(
   const year = date.format('YYYY');
   if (view === 'week') {
     const start = moment(firstVisibleWeekDate(date, firstDayOfWeek)).locale(date.locale());
-    return { primary: `Week ${start.format('w')}`, year };
+    return { primary: uiText('weekValue', { value: start.format('w') }), year };
   }
-  if (view === 'today') return { primary: date.format('MMMM D'), year };
-  return { primary: date.format('MMMM'), year };
+  if (view === 'today')
+    return { primary: date.clone().locale(displayLocale(date.locale())).format('MMMM D'), year };
+  return { primary: date.clone().locale(displayLocale(date.locale())).format('MMMM'), year };
 }
 
 /** Identity of a (view, date) pair for the once-per-visit scroll-to-now. */

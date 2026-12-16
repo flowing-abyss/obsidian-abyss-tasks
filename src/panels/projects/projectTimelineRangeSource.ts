@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import { ProjectEditValidationError } from '../../projects/projectEditError';
 import type { ProjectCellChange } from '../../projects/projectEdits';
 import {
@@ -88,15 +89,14 @@ export function captureProjectTimelineRange(
   if (start === undefined || end === undefined || sameTimelineProperty(start, end)) {
     return {
       kind: 'rejected',
-      reason:
-        'Configure distinct available date properties for Start and End before Timeline editing.',
+      reason: uiText('configureDistinctAvailableDatePropertiesForStart'),
     };
   }
   const ambiguous = ambiguousTimelineSource(project, [start, end]);
   if (ambiguous !== undefined) {
     return {
       kind: 'rejected',
-      reason: `${ambiguous.label} has ambiguous source spelling. Repair the duplicate properties before Timeline editing.`,
+      reason: uiText('valueHasAmbiguousSourceSpellingRepairThe', { label: ambiguous.label }),
     };
   }
   const source: FrozenProjectTimelineRangeSource = {

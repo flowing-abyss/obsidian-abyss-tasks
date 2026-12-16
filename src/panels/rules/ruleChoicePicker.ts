@@ -1,3 +1,4 @@
+import { uiText } from '../../languages/messages';
 import type { RuleDefinition } from '../../rules/ruleSchema';
 import type { TaskPriority } from '../../tasks';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
@@ -78,8 +79,8 @@ export class RulePickerPage {
   chooseIcon(current: string, change: (icon: string) => void): () => void {
     const host = this.popup.element;
     host.addClass('abyss-rule-icon-picker');
-    createControlName(host, host).setText('Rule icon');
-    const dispose = renderIconPicker(host, 'Search icons', current, (icon) => {
+    createControlName(host, host).setText(uiText('ruleIcon'));
+    const dispose = renderIconPicker(host, uiText('searchIcons'), current, (icon) => {
       this.close();
       change(icon);
     });
@@ -125,7 +126,8 @@ export class RulePickerPage {
           spec.change(option.value);
         };
       }
-      if (!list.hasChildNodes()) list.createDiv({ cls: 'abyss-rule-hint', text: 'No matches' });
+      if (!list.hasChildNodes())
+        list.createDiv({ cls: 'abyss-rule-hint', text: uiText('noMatches') });
       this.popup.reposition();
     };
     render();
@@ -213,7 +215,7 @@ export class RuleChoicePicker {
       page.show({
         options,
         label,
-        ...(options.length > 10 && { search: { label: 'Search options' } }),
+        ...(options.length > 10 && { search: { label: uiText('searchOptions') } }),
         value: button.value,
         change: (value) => {
           page.close();
