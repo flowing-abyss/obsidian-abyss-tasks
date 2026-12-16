@@ -183,7 +183,9 @@ fr: { name: 'Français', parse: parseFrench, recurrence: frenchRecurrenceInput }
 
 By default, `fr` also matches regional tags like `fr-CA`. Use `hostLocales` for an explicit
 list of supported variants and `chronoLocale` if the Chrono import path differs from the ID.
-Test dates and repeats alone and alongside other languages, then run `pnpm verify`.
+New languages keep Chrono's weekday interpretation by default. Include clock prepositions
+in the grammar's `clockCues`. Test previous and next weekdays, the text left after removing
+dates and times, and repeats alone and alongside other languages. Run `pnpm verify`.
 Users need a build containing the registration to select the language.
 
 [LanguageController](src/languages/LanguageController.ts) resolves the Obsidian language or the

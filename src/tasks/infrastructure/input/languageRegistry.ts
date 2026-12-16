@@ -15,16 +15,24 @@ interface Language {
   readonly hostLocales?: readonly string[];
   readonly legacyOffline?: boolean;
   readonly datePriority?: number;
+  /** Opt into the existing calendar-week rules instead of Chrono's inferred day. */
+  readonly calendarWeekdays?: boolean;
 }
 
 // Declaration order is the order in General. Only these static imports ship as executable code.
 const definitions = {
-  en: { name: 'English', parse: parseEnglish, recurrence: englishRecurrenceInput },
+  en: {
+    name: 'English',
+    parse: parseEnglish,
+    recurrence: englishRecurrenceInput,
+    calendarWeekdays: true,
+  },
   ru: {
     name: 'Русский',
     parse: parseRussian,
     recurrence: russianRecurrenceInput,
     legacyOffline: true,
+    calendarWeekdays: true,
     datePriority: -1,
   },
   zh: {
@@ -32,6 +40,7 @@ const definitions = {
     parse: parseChinese,
     recurrence: chineseRecurrenceInput,
     chronoLocale: 'zh/hans',
+    calendarWeekdays: true,
     hostLocales: ['zh', 'zh-hans', 'zh-cn', 'zh-sg', 'zh-hans-cn', 'zh-hans-sg'],
   },
 } satisfies Record<string, Language>;

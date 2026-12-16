@@ -102,9 +102,9 @@ it('keeps every translation complete, parameter-compatible and loadable by the p
     errors.push(...issues);
     expect(String(data['locale']).toLowerCase(), file).toBe(id);
     expect(data['schemaVersion'], file).toBe(1);
-    if (id === 'en' || issues.length > 0) continue;
+    if (issues.length > 0) continue;
     // A proposed pack must be safe to load even before its parser ships.
-    if (isLocaleId(id)) await verifyDownload(id, text);
+    if (isLocaleId(id) && id !== 'en') await verifyDownload(id, text);
     else expect(parseDownload(text, id), file).not.toBe('invalid');
   }
   expect(errors.join('\n')).toBe('');
