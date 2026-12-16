@@ -5,6 +5,7 @@ import type {
   TaskApplicationApi,
   TaskCaptureApplicationApi,
   TaskDependencyQueryApi,
+  TaskInputServices,
   TaskQueryApi,
   TaskSearchApi,
   TaskStatisticsSource,
@@ -13,6 +14,7 @@ import type {
 import type { CommandProfile, FixtureKind } from './types.ts';
 
 export interface ProfilePlugin {
+  readonly taskInputServices: TaskInputServices;
   createCommandSession(journal: CommandJournalPort): CommandSession;
   queries: TaskQueryApi & TaskDependencyQueryApi & TimeTrackingQueryApi;
   tasks: TaskApplicationApi & TaskCaptureApplicationApi;

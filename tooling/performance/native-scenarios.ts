@@ -70,6 +70,27 @@ export async function taskTextTyping(input: HTMLInputElement | HTMLTextAreaEleme
     await frames();
   }
 }
+async function multilingualInput(host: Host, measure: Measure): Promise<void> {
+  await measure('input.multilingual', () => {
+    const { recognizer, recurrence, readReference } = plugin(host).taskInputServices;
+    const reference = readReference();
+    const samples = ['Call завтра at 12:00', 'Встреча tomorrow в 12:00'];
+    for (const text of samples) {
+      const points = recognizer.recognize({ text, reference, protectedRanges: [] });
+      if (
+        points.length !== 1 ||
+        points[0]?.date === undefined ||
+        String(points[0].time) !== '12:00'
+      )
+        throw new Error('Mixed-language date or time lost');
+    }
+    const repeats = recurrence?.extract({ text: 'Call каждый день at 12:00', protectedRanges: [] });
+    if (repeats?.candidates[0]?.rule !== 'every day')
+      throw new Error('Mixed-language recurrence lost');
+    return Promise.resolve({ dates: samples.length, recurrences: repeats.candidates.length });
+  });
+}
+
 export async function queryScenarios(
   host: Host,
   options: NativeOptions,
@@ -119,6 +140,7 @@ export async function queryScenarios(
     if (nodes !== 0) throw new Error('Unexpected nodes for an absent tag');
     return Promise.resolve({ nodes });
   });
+  await multilingualInput(host, measure);
   await measure('search.cold', async () => {
     await plugin(host).search.prepare(new AbortController().signal);
     return { prepared: true };

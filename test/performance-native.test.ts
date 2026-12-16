@@ -66,6 +66,7 @@ const originalStandardRoster = [
   'query.tag',
   'query.project-tag',
   'query.nodes-no-tag',
+  'input.multilingual',
   'search.cold',
   'search.warm',
   'search.no-results',
