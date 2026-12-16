@@ -1963,7 +1963,7 @@ describe('ProjectsTableView', () => {
     expect(updatedBar.hasAttribute('aria-label')).toBe(false);
     const descriptionId = expectDefined(updatedBar.getAttribute('aria-describedby'));
     expect(expectDefined(activeDocument.getElementById(descriptionId)).textContent).toContain(
-      'Arrow keys move. Shift plus Arrow adjusts End.',
+      'Arrow keys move. Shift plus arrow adjusts end.',
     );
     expect(activeDocument.activeElement).toBe(updatedBar);
     expect(history.canUndo).toBe(true);
@@ -2160,13 +2160,13 @@ describe('ProjectsTableView', () => {
     [
       'unexpected',
       new Error('disk stopped'),
-      'Could not update project Timeline dates: disk stopped',
+      'Could not update project timeline dates: disk stopped',
       'cause',
     ],
     [
       'partial',
       { applied: [], failed: [{ path: 'Projects/A.md', message: 'source changed' }] },
-      'Could not update project Timeline dates: 0 updated; 1 failed: source changed',
+      'Could not update project timeline dates: 0 updated; 1 failed: source changed',
       'result',
     ],
   ] as const)(
@@ -2189,7 +2189,7 @@ describe('ProjectsTableView', () => {
       expect(noticeSpy.mock.calls[0]?.[0]).toBe(message);
       // An unexpected error is the cause; a partial edit result is logged whole.
       expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
-        '[abyss-tasks] Could not update project Timeline dates',
+        '[abyss-tasks] Could not update project timeline dates',
         { [key]: failure },
       );
     },

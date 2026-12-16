@@ -1797,12 +1797,12 @@ describe('shared project mutation session', () => {
         expect(writes).toHaveBeenCalledOnce();
         expect(notice).toHaveBeenCalledExactlyOnceWith(
           failure === 'io'
-            ? 'Could not update project Timeline dates: disk stopped'
-            : 'Could not update project Timeline dates: 1 updated; 1 failed: End write failed',
+            ? 'Could not update project timeline dates: disk stopped'
+            : 'Could not update project timeline dates: 1 updated; 1 failed: End write failed',
           undefined,
         );
         expect(logged).toHaveBeenCalledExactlyOnceWith(
-          '[abyss-tasks] Could not update project Timeline dates',
+          '[abyss-tasks] Could not update project timeline dates',
           failure === 'io' ? { cause: error } : { result: partialResult },
         );
         expect(await h.metadata()).toMatchObject({

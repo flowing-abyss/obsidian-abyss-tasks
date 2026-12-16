@@ -428,7 +428,7 @@ it('centers Today, keeps a fractional zoom center, and centers active scales wit
     h.button('Day').click();
     expect(h.todayX()).toBeCloseTo(540, 1);
     expect(h.changeScale).toHaveBeenCalledTimes(1);
-    expect(h.button('Day').title).toContain('Today');
+    expect(h.button('Day').title).toBe('Center today');
     h.host.scrollTop = 83.5;
     h.resize(550);
     expect(h.todayX()).toBeCloseTo(365, 1);
