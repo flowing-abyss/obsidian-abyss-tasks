@@ -400,6 +400,15 @@ function chineseMinutes(text: string, match: RegExpExecArray): string {
   if (!/[点时]$/u.test(match[0])) return '';
   return CHINESE_MINUTES.exec(text.slice(match.index + match[0].length))?.[0] ?? '';
 }
+// A bare numeral followed by 点 inside prose can count items, as in 总结三点建议.
+// Keep it literal unless a calendar expression or a time cue gives it a clock reading.
+function ambiguousPointCount(text: string, match: RegExpExecArray, source: string): boolean {
+  if (source !== match[0] || !source.endsWith('点')) return false;
+  const before = text.slice(0, match.index);
+  if (/(?:[天日号在于]|(?:周|星期|礼拜)[一二三四五六])$/u.test(before)) return false;
+  const after = text[match.index + source.length] ?? '';
+  return source === '一点' || (/\p{Script=Han}$/u.test(before) && /\p{Script=Han}/u.test(after));
+}
 function chineseClock(
   text: string,
   match: RegExpExecArray,
@@ -415,7 +424,7 @@ function chineseClock(
   // 明晚 carries both a day and PM. Keep it in the date pass, but read it for the clock too.
   const cue = /[今明昨后前][早晚]$/u.test(preceding) ? preceding : period;
   const source = cue + match[0] + minutes;
-  if (source === '一点') return undefined;
+  if (ambiguousPointCount(text, match, source)) return undefined;
   const result = zh.parse(source, new Date(context.reference.epochMs))[0];
   return clockCandidate(range, result?.text === source ? result : undefined);
 }

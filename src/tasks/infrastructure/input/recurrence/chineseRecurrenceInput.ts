@@ -31,6 +31,7 @@ export const chineseRecurrenceInput: RecurrenceInputLocale = {
     ),
   toEnglish: chineseRule,
   isContinuation: (tail) =>
+    /^(?:[第首末底初的]|最后|最初|倒数|[上中下]旬)/u.test(tail) ||
     /^(?:[到至和或、除不仅只从次周一二三四五六七八九十]|截[至止]|开始|结束|[以之][前后]|星期)/u.test(
       tail,
     ),
