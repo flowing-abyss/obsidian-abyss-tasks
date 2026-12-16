@@ -165,12 +165,26 @@ A missing digest or unlocatable original blocks all automatic archives.
 
 ### Add a language
 
-[English](i18n/en.json) defines the UI keys, Command mode templates and input vocabulary.
-Keep one JSON file per language. The build embeds the English catalog. Use stable keys such
-as `t('command.saved')` and `t('ui.today')`. The scoped `uiText` helper uses the same
-[renderer](src/languages/messages.ts). Missing translations and inconsistent placeholders
-fall back to English. Preserve command IDs, prompts, model output, note content and rule syntax.
-Run `pnpm i18n:check` to check translations, placeholders and user-facing literals.
+A translation PR can contain just `i18n/<id>.json`. Copy [English](i18n/en.json), set
+`locale` to the lowercase filename stem and translate `ui`, `command`, `dates` and
+`recurrence`. Keep the keys and placeholders. Run `pnpm i18n:check` to check every catalog,
+including proposed languages. The [renderer](src/languages/messages.ts) falls back to
+embedded English for missing strings and inconsistent placeholders. Keep command IDs,
+prompts, model output, note content and rule syntax unchanged.
+
+Only languages in the [registry](src/tasks/infrastructure/input/languageRegistry.ts)
+appear in settings or download at runtime. To enable French, for example, implement its
+[recurrence grammar](src/tasks/infrastructure/input/recurrence/), import it and the
+`parse` function from `chrono-node/fr` in the registry, and add one entry there.
+
+```ts
+fr: { name: 'Français', parse: parseFrench, recurrence: frenchRecurrenceInput },
+```
+
+By default, `fr` also matches regional tags like `fr-CA`. Use `hostLocales` for an explicit
+list of supported variants and `chronoLocale` if the Chrono import path differs from the ID.
+Test dates and repeats alone and alongside other languages, then run `pnpm verify`.
+Users need a build containing the registration to select the language.
 
 [LanguageController](src/languages/LanguageController.ts) resolves the Obsidian language or the
 override. General settings persist `interfaceLanguage` and `recognitionLanguages` in

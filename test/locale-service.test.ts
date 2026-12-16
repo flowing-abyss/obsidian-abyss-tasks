@@ -8,6 +8,7 @@ import {
   type LocalePack,
 } from '../src/languages/LocaleService';
 import { ObsidianLocaleStorage } from '../src/languages/ObsidianLocaleStorage';
+import { isLocaleId } from '../src/tasks/infrastructure/input/languageRegistry';
 
 const url = 'https://raw.githubusercontent.com/flowing-abyss/obsidian-abyss-tasks/master/i18n/';
 const dir = '.custom/plugins/installed-as-alias';
@@ -603,4 +604,19 @@ describe('Obsidian locale paths', () => {
       await expect(storage.read('ru')).rejects.toThrow();
     },
   );
+});
+
+it('rejects unsafe and unknown keys at the registry boundary', () => {
+  for (const value of [
+    'constructor',
+    '__proto__',
+    '../ru',
+    'ru.json',
+    'auto',
+    'zh-TW',
+    ['ru'],
+    null,
+  ])
+    expect(isLocaleId(value)).toBe(false);
+  expect(isLocaleId('en')).toBe(true);
 });

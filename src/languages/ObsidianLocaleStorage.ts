@@ -6,13 +6,13 @@ import {
   type RequestUrlParam,
   type RequestUrlResponse,
 } from 'obsidian';
-import type { LocaleId, LocaleStorage } from './LocaleService';
+import { isLocaleId, type LocaleId, type LocaleStorage } from './LocaleService';
 
 type Adapter = Pick<DataAdapter, 'exists' | 'read' | 'write' | 'process' | 'remove' | 'mkdir'>;
 type Request = (request: RequestUrlParam) => Promise<Pick<RequestUrlResponse, 'status' | 'text'>>;
 
 function filename(id: LocaleId): string {
-  if (id !== 'ru' && id !== 'zh') throw Error('Unsupported language pack');
+  if (!isLocaleId(id) || id === 'en') throw Error('Unsupported language pack');
   return `${id}.json`;
 }
 

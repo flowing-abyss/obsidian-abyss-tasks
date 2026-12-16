@@ -1,4 +1,5 @@
 import { defaultProviderSettings } from '../ai/providers/providerSettings';
+import { legacyRecognition } from '../languages/LocaleService';
 import { buildDefaultProjectTableSettings } from '../projects/projectTableSettings';
 import { ACTIVE_STATUS_GROUPS } from '../status/statusConstants';
 import { defaultShortcuts } from './shortcuts';
@@ -103,7 +104,7 @@ export function buildDefaultTaskStatuses(): TaskStatusDef[] {
 export const DEFAULT_SETTINGS: CalendarSettings = {
   commandMode: defaultProviderSettings(),
   interfaceLanguage: 'auto',
-  recognitionLanguages: ['en', 'ru'],
+  recognitionLanguages: [...legacyRecognition],
   firstDayOfWeek: 1,
   timeTrackingReminderMinutes: DEFAULT_TIME_TRACKING_REMINDER_MINUTES,
   taskPrefix: '',

@@ -1,3 +1,4 @@
+import { isLocaleId, legacyRecognition, localeIds } from '../languages/LocaleService';
 import { normalizeTag, type TagRenameChange } from '../markdown/tagSyntax';
 import {
   isMalformedProjectKanbanSettings,
@@ -525,15 +526,11 @@ function languagePreferences(
 ): Pick<CalendarSettings, 'interfaceLanguage' | 'recognitionLanguages'> {
   const selected = data['interfaceLanguage'];
   const saved = data['recognitionLanguages'];
-  const recognitionLanguages: CalendarSettings['recognitionLanguages'] = ['en'];
-  if (Array.isArray(saved)) {
-    if (saved.includes('ru')) recognitionLanguages.push('ru');
-    if (saved.includes('zh')) recognitionLanguages.push('zh');
-  } else if (Object.keys(data).length > 0) recognitionLanguages.push('ru');
+  const inherited = Object.keys(data).length > 0 ? legacyRecognition : [];
+  const previous: readonly unknown[] = Array.isArray(saved) ? saved : inherited;
   return {
-    interfaceLanguage:
-      selected === 'en' || selected === 'ru' || selected === 'zh' ? selected : 'auto',
-    recognitionLanguages,
+    interfaceLanguage: isLocaleId(selected) ? selected : 'auto',
+    recognitionLanguages: localeIds.filter((id) => id === 'en' || previous.includes(id)),
   };
 }
 

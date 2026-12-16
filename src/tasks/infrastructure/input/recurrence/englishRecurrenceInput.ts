@@ -3,7 +3,7 @@ import {
   recurrenceHead,
   recurrenceStarts,
   type RecurrenceInputLocale,
-} from './RecurrenceInputLocale';
+} from './RecurrenceInputLocale.ts';
 
 const DAYS = new Set([
   'monday',

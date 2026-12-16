@@ -1,6 +1,7 @@
 // @vitest-environment node
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { chronoLocales } from '../src/tasks/infrastructure/input/languageRegistry';
 import { SOURCE_WALK_TIMEOUT_MS } from './support/timeouts';
 
 const ROOT = ts.sys.resolvePath(`${import.meta.dirname}/..`);
@@ -785,16 +786,14 @@ function importsFromSyntax(module: ts.SourceFile): ImportRecord[] {
   return result;
 }
 
-const CHRONO_INPUT_ADAPTER = 'src/tasks/infrastructure/input/ChronoTaskInputRecognizer.ts';
+const CHRONO_INPUT_ADAPTER = 'src/tasks/infrastructure/input/languageRegistry.ts';
+const chronoImports = chronoLocales.map((id) => `chrono-node/${id}`);
 function chronoImportViolationsFor(path: string, records: readonly ImportRecord[]): string[] {
   return records
     .filter(
       ({ specifier }) =>
         (specifier === 'chrono-node' || specifier.startsWith('chrono-node/')) &&
-        !(
-          path === CHRONO_INPUT_ADAPTER &&
-          ['chrono-node/en', 'chrono-node/ru', 'chrono-node/zh/hans'].includes(specifier)
-        ),
+        !(path === CHRONO_INPUT_ADAPTER && chronoImports.includes(specifier)),
     )
     .map(({ specifier }) => `${path} -> ${specifier}`);
 }
@@ -1372,7 +1371,13 @@ describe('task architecture boundaries', () => {
           return chronoImportViolationsFor(path, imports(path));
         }),
       ).toEqual([]);
-      for (const locale of ['chrono-node/en', 'chrono-node/ru', 'chrono-node/zh/hans']) {
+      expect(
+        imports(CHRONO_INPUT_ADAPTER)
+          .map(({ specifier }) => specifier)
+          .filter((value) => value.startsWith('chrono-node/'))
+          .sort((a, b) => a.localeCompare(b)),
+      ).toEqual([...chronoImports].sort((a, b) => a.localeCompare(b)));
+      for (const locale of chronoImports) {
         const records = importsFromSyntax(
           syntaxFromText(CHRONO_INPUT_ADAPTER, `import * as locale from '${locale}';`),
         );
@@ -1383,9 +1388,10 @@ describe('task architecture boundaries', () => {
       }
       for (const specifier of [
         'chrono-node',
-        'chrono-node/ja',
-        'chrono-node/zh',
-        'chrono-node/zh/hant',
+        'chrono-node/unsupported',
+        ...['chrono-node/ja', 'chrono-node/zh', 'chrono-node/zh/hant'].filter(
+          (path) => !chronoImports.includes(path),
+        ),
         'chrono-node/en/parsers',
       ]) {
         const records = importsFromSyntax(

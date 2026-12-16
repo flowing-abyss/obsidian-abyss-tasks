@@ -1,8 +1,4 @@
-import * as en from 'chrono-node/en';
-import * as ru from 'chrono-node/ru';
-import * as zh from 'chrono-node/zh/hans';
 import type {
-  TaskInputLanguages,
   TaskInputRecognizer,
   TaskInputRecognizerRequest,
 } from '../../application/TaskInputRecognizer';
@@ -23,6 +19,12 @@ import type {
 } from '../../domain/taskInputTypes';
 import type { LocalDate } from '../../domain/types';
 import { localDate, localTime } from '../../domain/validation';
+import {
+  activeInputLocales,
+  languageRegistry,
+  type LocaleId,
+  type TaskInputLanguages,
+} from './languageRegistry';
 
 const CLOCK = /\d{1,2}(?::\d{2}(?::\d{2})?(?:[^\S\r\n]*[ap]m)?|\s?[ap]m)/giu;
 const CUED_DOTTED_CLOCK = /(?:^|\s)(?:at|в)[^\S\r\n]+\d{1,2}\.\d{2}(?!\d|\.[\p{L}\p{N}_])/giu;
@@ -108,23 +110,20 @@ function candidate(range: TaskInputRange, fields: Partial<TaskInputCandidate>): 
     ...fields,
   };
 }
-type LocaleResult = ReturnType<typeof en.parse>[number];
+type LocaleResult = ReturnType<typeof languageRegistry.en.parse>[number];
 interface RelativeAlias {
   readonly word: string;
   readonly offset: number;
   readonly chinese: boolean;
 }
 interface DateLanguages {
-  readonly russian: boolean;
-  readonly chinese: boolean;
+  readonly ids: readonly LocaleId[];
   readonly aliases: readonly RelativeAlias[];
 }
-function dateLanguages(
-  input: TaskInputLanguages = { languages: [{ locale: 'ru' }] },
-): DateLanguages {
+function dateLanguages(input?: TaskInputLanguages): DateLanguages {
   const aliases: RelativeAlias[] = [];
   const offsets = { yesterday: -1, today: 0, tomorrow: 1, dayAfterTomorrow: 2 };
-  for (const language of input.languages) {
+  for (const language of input?.languages ?? []) {
     for (const [key, offset] of Object.entries(offsets)) {
       for (const word of language.dates?.[key] ?? []) {
         if (word.length === 0) continue;
@@ -133,11 +132,11 @@ function dateLanguages(
     }
   }
   aliases.sort((a, b) => b.word.length - a.word.length);
-  return {
-    russian: input.languages.some((language) => language.locale === 'ru'),
-    chinese: input.languages.some((language) => language.locale === 'zh'),
-    aliases,
-  };
+  // Keep the original Russian-first tie breaking independent of the settings order.
+  const ids = [...activeInputLocales(input)].sort(
+    (a, b) => (languageRegistry[a].datePriority ?? 0) - (languageRegistry[b].datePriority ?? 0),
+  );
+  return { ids, aliases };
 }
 interface Recognition {
   readonly languages: DateLanguages;
@@ -158,10 +157,13 @@ function parseLocales(
   // Mask non-token fragments without making ordinary title IDs into join barriers.
   const excludedFragments = fragments ?? namedDateSafeFragments(text, context);
   const masked = maskInputRanges(text, excludedFragments);
-  const parsed = languages.russian ? ru.parse(masked, ref, { forwardDate: false }) : [];
-  parsed.push(...en.parse(masked, ref, { forwardDate: false }));
-  if (languages.chinese && /\p{Script=Han}/u.test(masked)) {
-    parsed.push(...parseChinese(masked, reference));
+  const parsed: LocaleResult[] = [];
+  for (const id of languages.ids) {
+    if (id === 'zh') {
+      if (/\p{Script=Han}/u.test(masked)) parsed.push(...parseChinese(masked, reference));
+    } else {
+      parsed.push(...languageRegistry[id].parse(masked, ref, { forwardDate: false }));
+    }
   }
   return parsed.filter((result) => {
     const range = {
@@ -175,7 +177,9 @@ function parseChinese(text: string, reference: TaskInputReference): LocaleResult
   // The Hans parser reads host-local date fields and treats tomorrow differently before 2am.
   // Anchor civil days at noon, leaving exact clock interpretation to the clock pass.
   const day = new Date(`${reference.localDate}T12:00:00`);
-  return zh.parse(text, day).filter((result) => /\p{Script=Han}/u.test(result.text));
+  return languageRegistry.zh
+    .parse(text, day)
+    .filter((result) => /\p{Script=Han}/u.test(result.text));
 }
 function namedDateSafeFragments(text: string, context: Recognition): TaskInputRange[] {
   const fragments = nonTimezoneNumericRanges(text);
@@ -280,7 +284,7 @@ function languageExclusion(
   languages: DateLanguages,
 ): TaskInputCandidate['reason'] | undefined {
   if (negatedAlias(text, languages.aliases)) return 'negation';
-  if (!languages.chinese) return undefined;
+  if (!languages.ids.includes('zh')) return undefined;
   if (conflictingClockCues(text)) return 'invalid-time';
   if (/(?:不是|并非|不要|别在|不在|不去|从不)/u.test(text)) return 'negation';
   if (/(?:2[4-9]|[3-9]\d|\d{3})[点时]|[点时][6-9]\d分/u.test(text)) return 'invalid-time';
@@ -390,7 +394,7 @@ function recognizedClock(context: Recognition, range: TaskInputRange): TaskInput
   if (clockWordEdge(context.text, range))
     return candidate(range, { status: 'unsupported', reason: 'content' });
   const source = context.text.slice(range.from, range.to);
-  if (!context.languages.russian && /\p{Script=Cyrillic}/u.test(source))
+  if (!context.languages.ids.includes('ru') && /\p{Script=Cyrillic}/u.test(source))
     return candidate(range, { status: 'unsupported', reason: 'content' });
   const value = parseLocales(source, context).find(
     (result) =>
@@ -451,12 +455,12 @@ function chineseClock(
   const source = cue + match[0] + suffix;
   if (ambiguousChineseNumber(text, match, source)) return undefined;
   if (/[a-z_]/iu.test(text[range.to] ?? '')) return undefined;
-  const result = zh.parse(source, new Date(context.reference.epochMs))[0];
+  const result = languageRegistry.zh.parse(source, new Date(context.reference.epochMs))[0];
   return clockCandidate(range, result?.text === source ? result : undefined);
 }
 function chineseClocks(context: Recognition, text: string): TaskInputCandidate[] {
   const clocks: TaskInputCandidate[] = [];
-  if (!context.languages.chinese || !/\p{Script=Han}/u.test(context.text)) return clocks;
+  if (!context.languages.ids.includes('zh') || !/\p{Script=Han}/u.test(context.text)) return clocks;
   // In 周一九点 the first numeral belongs to the weekday, not the clock.
   const source = text.replace(/(?:周|星期|礼拜)[一二三四五六]/gu, (word) =>
     ' '.repeat(word.length),
@@ -525,7 +529,7 @@ function numericDate(
       yearExplicit: true,
     };
   if (
-    !context.languages.russian ||
+    !context.languages.ids.includes('ru') ||
     !/(?:^|\s)(?:на|к|до) $/iu.test(context.text.slice(0, range.from))
   )
     return { yearExplicit: false };
@@ -810,7 +814,7 @@ function mergePair(
     )
   )
     return undefined;
-  if (context.languages.chinese && /或/u.test(gap)) return undefined;
+  if (context.languages.ids.includes('zh') && /或/u.test(gap)) return undefined;
   if (/(?:^|[^\p{L}\p{N}_])(?:or|или)(?=$|[^\p{L}\p{N}_])/iu.test(gap)) return undefined;
   const isTag = (range: TaskInputRange): boolean =>
     tags.some((tag) => tag.from === range.from && tag.to === range.to);

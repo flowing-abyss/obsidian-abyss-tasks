@@ -2,7 +2,15 @@ import { Platform } from 'obsidian';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
 import en from '../i18n/en.json';
-import { LocaleService, type LocaleId } from '../src/languages/LocaleService';
+import {
+  LocaleService,
+  isLocaleId,
+  languageRegistry,
+  localeIds,
+  parseDownload,
+  resolveLocale,
+  type LocaleId,
+} from '../src/languages/LocaleService';
 import { SOURCE_WALK_TIMEOUT_MS } from './support/timeouts';
 
 async function nodeFiles() {
@@ -79,15 +87,25 @@ it('keeps every translation complete, parameter-compatible and loadable by the p
   const files = readdirSync(`${root}i18n`)
     .filter((name) => name.endsWith('.json'))
     .sort((a, b) => a.localeCompare(b));
-  expect(files).toEqual(['en.json', 'ru.json', 'zh.json']);
-  for (const id of ['en', 'ru', 'zh'] as const) {
-    const file = `i18n/${id}.json`;
+  for (const id of localeIds) {
+    expect(files, `Missing i18n/${id}.json`).toContain(`${id}.json`);
+    expect(resolveLocale(id)).toBe(id);
+    expect(languageRegistry[id].recurrence.id).toBe(id);
+  }
+  for (const name of files) {
+    const file = `i18n/${name}`;
+    const id = name.slice(0, -5);
+    expect(id, file).toMatch(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/u);
     const text = readFileSync(root + file, 'utf8');
     const data = record(JSON.parse(text));
-    errors.push(...checkCatalog(file, data));
+    const issues = checkCatalog(file, data);
+    errors.push(...issues);
     expect(String(data['locale']).toLowerCase(), file).toBe(id);
     expect(data['schemaVersion'], file).toBe(1);
-    if (id !== 'en') await verifyDownload(id, text);
+    if (id === 'en' || issues.length > 0) continue;
+    // A proposed pack must be safe to load even before its parser ships.
+    if (isLocaleId(id)) await verifyDownload(id, text);
+    else expect(parseDownload(text, id), file).not.toBe('invalid');
   }
   expect(errors.join('\n')).toBe('');
 });

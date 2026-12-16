@@ -4,7 +4,7 @@ import {
   recurrenceHead,
   recurrenceStarts,
   type RecurrenceInputLocale,
-} from './RecurrenceInputLocale';
+} from './RecurrenceInputLocale.ts';
 
 const UNITS: Readonly<Record<string, string>> = {
   день: 'day',

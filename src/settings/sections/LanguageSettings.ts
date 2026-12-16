@@ -1,10 +1,11 @@
 import { ExtraButtonComponent, Menu, Setting } from 'obsidian';
+import { languageFailure, type LanguageController } from '../../languages/LanguageController';
 import {
-  languageFailure,
-  languageNames,
-  type LanguageController,
-} from '../../languages/LanguageController';
-import type { LocaleId } from '../../languages/LocaleService';
+  isLocaleId,
+  languageRegistry,
+  localeIds,
+  type LocaleId,
+} from '../../languages/LocaleService';
 import { uiText } from '../../languages/messages';
 
 function renderLanguage(
@@ -14,7 +15,7 @@ function renderLanguage(
   controller: LanguageController,
 ): void {
   const { service } = controller;
-  const language = languageNames[id];
+  const language = languageRegistry[id].name;
   const pending = service.pending.has(id);
   const failure = pending ? undefined : service.errors.get(id);
   let group: HTMLElement | undefined;
@@ -50,7 +51,7 @@ function renderRecognition(row: Setting, controller: LanguageController): void {
   row.controlEl.addClass('abyss-languages');
   const active = new Set(controller.inputLanguages().languages.map(({ locale }) => locale));
   const available: LocaleId[] = [];
-  for (const id of ['en', 'ru', 'zh'] as const) {
+  for (const id of localeIds) {
     if (controller.settings.recognitionLanguages.includes(id)) {
       renderLanguage(row, id, active.has(id), controller);
     } else available.push(id);
@@ -67,7 +68,7 @@ function renderRecognition(row: Setting, controller: LanguageController): void {
         const menu = new Menu().setNoIcon();
         for (const id of available) {
           menu.addItem((item) =>
-            item.setTitle(languageNames[id]).onClick(() => controller.add(id)),
+            item.setTitle(languageRegistry[id].name).onClick(() => controller.add(id)),
           );
         }
         const { left, bottom } = anchor.getBoundingClientRect();
@@ -82,11 +83,13 @@ export function renderLanguageSettings(host: HTMLElement, controller: LanguageCo
     .setDesc(uiText('languageFilesDownloadFromGithubOnFirst'))
     .addDropdown((dropdown) =>
       dropdown
-        .addOptions({ auto: uiText('followObsidian'), ...languageNames })
+        .addOptions({
+          auto: uiText('followObsidian'),
+          ...Object.fromEntries(localeIds.map((id) => [id, languageRegistry[id].name])),
+        })
         .setValue(controller.settings.interfaceLanguage)
         .onChange(async (value) => {
-          if (value === 'auto' || value === 'en' || value === 'ru' || value === 'zh')
-            await controller.select(value);
+          if (value === 'auto' || isLocaleId(value)) await controller.select(value);
         }),
     );
   renderRecognition(new Setting(host).setName(uiText('taskRecognitionLanguages')), controller);

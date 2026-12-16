@@ -1816,6 +1816,9 @@ describe('complete known settings ownership', () => {
     // retaining the minimum target and the exact accepting/rejecting settings check below.
     lib: ['lib.es2021.d.ts', 'lib.dom.d.ts', 'lib.es2022.intl.d.ts'],
     module: ts.ModuleKind.ESNext,
+    // Match tsconfig when the locale registry is also loaded by Node's architecture check.
+    noEmit: true,
+    allowImportingTsExtensions: true,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     strict: true,
     skipLibCheck: true,
@@ -3983,4 +3986,19 @@ it('keeps interface and recognition language choices in data.json across upgrade
   const again = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
   expect(again.settings.interfaceLanguage).toBe('zh');
   expect(again.settings.recognitionLanguages).toEqual(['en', 'zh']);
+});
+
+it('normalizes duplicate language choices and ignores unknown persisted ids', async () => {
+  const port = memoryPort(
+    {
+      interfaceLanguage: 'constructor',
+      recognitionLanguages: ['zh', 'zh', '../outside', 'ru', 'auto', '__proto__', null],
+    },
+    undefined,
+  );
+  const { settings } = await new SettingsPersistenceCoordinator(port).loadSettings(
+    DEFAULT_SETTINGS,
+  );
+  expect(settings.interfaceLanguage).toBe('auto');
+  expect(settings.recognitionLanguages).toEqual(['en', 'ru', 'zh']);
 });

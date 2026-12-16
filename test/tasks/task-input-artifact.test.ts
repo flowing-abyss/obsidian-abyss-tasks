@@ -4,6 +4,7 @@ import { Platform } from 'obsidian';
 import { describe, expect, it } from 'vitest';
 import type { TaskInputRecognizer } from '../../src/tasks/application/TaskInputRecognizer';
 import { localDate, localTime } from '../../src/tasks/domain/validation';
+import { chronoLocales } from '../../src/tasks/infrastructure/input/languageRegistry';
 import { CHILD_PROCESS_TIMEOUT_MS } from '../support/timeouts';
 const ROOT = new URL('../..', import.meta.url).pathname;
 const loadRuntime = async () => {
@@ -13,7 +14,7 @@ const loadRuntime = async () => {
 const { compileFunction } = await loadRuntime();
 describe('offline Chrono locale artifact', () => {
   it(
-    'bundles only en/ru/zh-hans and executes without external runtime or lookbehind',
+    'bundles only registered Chrono locales and executes without external runtime or lookbehind',
     async () => {
       const artifact = await build({
         absWorkingDir: ROOT,
@@ -29,19 +30,20 @@ describe('offline Chrono locale artifact', () => {
       const source = artifact.outputFiles[0]?.text;
       expect(source).toBeDefined();
       if (source === undefined) throw new Error('Missing input adapter artifact');
-      const locales = Object.keys(artifact.metafile.inputs)
-        .filter((path) => path.includes('/locales/'))
-        .map((path) => path.split('/locales/')[1]?.split('/')[0]);
-      expect([...new Set(locales)].sort((a, b) => (a ?? '').localeCompare(b ?? ''))).toEqual([
-        'en',
-        'ru',
-        'zh',
-      ]);
-      const chinese = Object.keys(artifact.metafile.inputs).filter((path) =>
-        path.includes('/locales/zh/'),
+      const files = Object.keys(artifact.metafile.inputs).filter(
+        (path) => path.includes('/chrono-node/') && path.includes('/locales/'),
       );
-      expect(chinese.some((path) => path.endsWith('/zh/hans/index.js'))).toBe(true);
-      expect(chinese.every((path) => path.includes('/zh/hans/'))).toBe(true);
+      for (const locale of chronoLocales) {
+        expect(
+          files.some((path) => path.endsWith(`/locales/${locale}/index.js`)),
+          locale,
+        ).toBe(true);
+      }
+      expect(
+        files.filter(
+          (path) => !chronoLocales.some((locale) => path.includes(`/locales/${locale}/`)),
+        ),
+      ).toEqual([]);
       expect(source).not.toContain('(?<' + '=');
       expect(source).not.toContain('(?<' + '!');
       expect(Object.values(artifact.metafile.outputs).flatMap((output) => output.imports)).toEqual(

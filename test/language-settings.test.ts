@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import ru from '../i18n/ru.json';
 import zh from '../i18n/zh.json';
 import { LanguageController } from '../src/languages/LanguageController';
+import { languageRegistry, localeIds } from '../src/languages/LocaleService';
 import { setMessages, uiText } from '../src/languages/messages';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import { renderLanguageSettings } from '../src/settings/sections/LanguageSettings';
@@ -21,7 +22,7 @@ function harness(host: string) {
   const files = new Map<string, string>();
   const download = vi.fn(async (id: string) => ({
     status: 200,
-    text: JSON.stringify(id === 'ru' ? ru : zh),
+    text: JSON.stringify(id === 'ru' ? ru : { ...zh, locale: id }),
   }));
   const controller = new LanguageController({
     host,
@@ -83,6 +84,7 @@ it('provides local controls for language overrides and recognition', async () =>
   renderLanguageSettings(parent, controller);
   const select = expectDefined(parent.querySelector('select'));
   expect(select.value).toBe('auto');
+  expect([...select.options].map((option) => option.value)).toEqual(['auto', ...localeIds]);
   expect(download).not.toHaveBeenCalled();
   select.value = 'ru';
   select.dispatchEvent(new Event('change'));
@@ -126,26 +128,33 @@ it('lists only active languages and offers only remaining choices through one ad
   const initial = languageControls(controller);
   expect(initial.control.textContent).toBe('English');
   expect(initial.chips[0]?.querySelector('.extra-setting-button')).toBeNull();
-  const choices = openMenu();
-  expect(choices.map((item) => item.title__)).toEqual(['Русский', '简体中文']);
-  expect(download).not.toHaveBeenCalled();
-  await expectDefined(choices[0]).onClick__();
-  expect(settings.interfaceLanguage).toBe('auto');
-  expect(download).toHaveBeenCalledTimes(1);
-  const added = languageControls(controller);
-  expect(added.chips.map((chip) => chip.textContent)).toEqual(['English', 'Русский']);
-  expect(added.control.textContent).not.toContain('简体中文');
-  const remaining = openMenu();
-  expect(remaining.map((item) => item.title__)).toEqual(['简体中文']);
-  await expectDefined(remaining[0]).onClick__();
+  const available = localeIds.filter((id) => id !== 'en');
+  for (const [index, id] of available.entries()) {
+    const choices = openMenu();
+    expect(choices.map((item) => item.title__)).toEqual(
+      available.slice(index).map((key) => languageRegistry[key].name),
+    );
+    expect(download).toHaveBeenCalledTimes(index);
+    await expectDefined(choices[0]).onClick__();
+    expect(download).toHaveBeenCalledWith(id);
+    expect(settings.interfaceLanguage).toBe('auto');
+    expect(languageControls(controller).chips.map((chip) => chip.textContent)).toEqual([
+      'English',
+      ...available.slice(0, index + 1).map((key) => languageRegistry[key].name),
+    ]);
+  }
   const full = languageControls(controller);
   expect(full.add).toBeNull();
-  expectDefined(full.chips[1]?.querySelector<HTMLElement>('[aria-label="Remove Русский"]')).click();
+  expectDefined(full.control.querySelector<HTMLElement>('[aria-label="Remove Русский"]')).click();
   await vi.waitFor(() => {
     expect(controller.service.pending.size).toBe(0);
   });
-  expect(settings.recognitionLanguages).toEqual(['en', 'zh']);
+  expect(settings.recognitionLanguages).not.toContain('ru');
   expect(openMenu().map((item) => item.title__)).toEqual(['Русский']);
+  for (const id of [...settings.recognitionLanguages]) {
+    if (id !== 'en' && id !== 'zh') await controller.remove(id);
+  }
+  expect(settings.recognitionLanguages).toEqual(['en', 'zh']);
   await controller.select('zh');
   expect(
     languageControls(controller).control.querySelectorAll(

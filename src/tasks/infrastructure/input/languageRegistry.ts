@@ -1,0 +1,75 @@
+import { parse as parseEnglish } from 'chrono-node/en';
+import { parse as parseRussian } from 'chrono-node/ru';
+import { parse as parseChinese } from 'chrono-node/zh/hans';
+import type { InputVocabulary } from '../../application/TaskInputRecognizer';
+import { chineseRecurrenceInput } from './recurrence/chineseRecurrenceInput.ts';
+import { englishRecurrenceInput } from './recurrence/englishRecurrenceInput.ts';
+import type { RecurrenceInputLocale } from './recurrence/RecurrenceInputLocale';
+import { russianRecurrenceInput } from './recurrence/russianRecurrenceInput.ts';
+
+interface Language {
+  readonly name: string;
+  readonly parse: typeof parseEnglish;
+  readonly recurrence: RecurrenceInputLocale;
+  readonly chronoLocale?: string;
+  readonly hostLocales?: readonly string[];
+  readonly legacyOffline?: boolean;
+  readonly datePriority?: number;
+}
+
+// Declaration order is the order in General. Only these static imports ship as executable code.
+const definitions = {
+  en: { name: 'English', parse: parseEnglish, recurrence: englishRecurrenceInput },
+  ru: {
+    name: 'Русский',
+    parse: parseRussian,
+    recurrence: russianRecurrenceInput,
+    legacyOffline: true,
+    datePriority: -1,
+  },
+  zh: {
+    name: '简体中文',
+    parse: parseChinese,
+    recurrence: chineseRecurrenceInput,
+    chronoLocale: 'zh/hans',
+    hostLocales: ['zh', 'zh-hans', 'zh-cn', 'zh-sg', 'zh-hans-cn', 'zh-hans-sg'],
+  },
+} satisfies Record<string, Language>;
+
+export type LocaleId = keyof typeof definitions;
+export const languageRegistry: Readonly<Record<LocaleId, Language>> = definitions;
+
+export function isLocaleId(value: unknown): value is LocaleId {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(languageRegistry, value);
+}
+
+export const localeIds: readonly LocaleId[] = Object.keys(languageRegistry).filter(isLocaleId);
+export const chronoLocales = localeIds.map((id) => languageRegistry[id].chronoLocale ?? id);
+export const legacyRecognition: readonly LocaleId[] = localeIds.filter(
+  (id) => id === 'en' || languageRegistry[id].legacyOffline === true,
+);
+
+export function resolveLocale(host: string): LocaleId {
+  const tag = host.toLowerCase().replaceAll('_', '-');
+  const base = tag.replace(/-[a-z]{2}$/u, '');
+  return (
+    localeIds.find(
+      (id) => languageRegistry[id].hostLocales?.includes(tag) ?? (tag === id || base === id),
+    ) ?? 'en'
+  );
+}
+
+export interface TaskInputLanguages {
+  readonly languages: ReadonlyArray<{
+    readonly locale: LocaleId;
+    readonly dates?: InputVocabulary;
+    readonly recurrence?: InputVocabulary;
+  }>;
+}
+
+export function activeInputLocales(input?: TaskInputLanguages): readonly LocaleId[] {
+  if (input === undefined) return legacyRecognition;
+  return localeIds.filter(
+    (id) => id === 'en' || input.languages.some((language) => language.locale === id),
+  );
+}

@@ -191,7 +191,7 @@ export type { TaskDateRole } from './domain/taskOccupiedDates';
 
 export type { TaskCreateRequest } from './application/TaskApplicationApi';
 export type { TaskCheckedMutationApi } from './application/TaskCheckedMutationApi';
-export type { TaskInputLanguages, TaskInputServices } from './application/TaskInputRecognizer';
+export type { TaskInputServices } from './application/TaskInputRecognizer';
 export { inspectTaskInput } from './domain/taskInputInspection';
 export {
   projectTaskInput,
@@ -213,6 +213,7 @@ export type {
   TaskCreatePreview,
   TaskInputReference,
 } from './domain/taskInputTypes';
+export type { TaskInputLanguages } from './infrastructure/input/languageRegistry';
 
 export type { TaskInputRecurrenceCandidate } from './domain/recurrenceInputTypes';
 

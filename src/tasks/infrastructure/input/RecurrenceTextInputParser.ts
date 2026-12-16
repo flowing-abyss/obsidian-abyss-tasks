@@ -1,5 +1,4 @@
 import type { RecurrenceInputParser } from '../../application/RecurrenceInputParser';
-import type { TaskInputLanguages } from '../../application/TaskInputRecognizer';
 import {
   parseRecurrenceRule,
   recurrenceLabel,
@@ -17,25 +16,20 @@ import {
   validInputRange,
 } from '../../domain/taskInputGuards';
 import type { TaskInputRange } from '../../domain/taskInputTypes';
-import { chineseRecurrenceInput } from './recurrence/chineseRecurrenceInput';
-import { englishRecurrenceInput } from './recurrence/englishRecurrenceInput';
+import { activeInputLocales, languageRegistry, type TaskInputLanguages } from './languageRegistry';
 import {
   normalizeRecurrencePhrase,
   withRecurrenceVocabulary,
   type RecurrenceInputLocale,
 } from './recurrence/RecurrenceInputLocale';
-import { russianRecurrenceInput } from './recurrence/russianRecurrenceInput';
 
 const MAX_UNITS = 512;
 const MAX_TOKENS = 80;
-const DEFAULT_LOCALES = [englishRecurrenceInput, russianRecurrenceInput] as const;
 
-function activeLocales(input: TaskInputLanguages): RecurrenceInputLocale[] {
-  const locales = [...DEFAULT_LOCALES, chineseRecurrenceInput];
-  return locales.flatMap((locale) => {
-    const active = input.languages.find((language) => language.locale === locale.id);
-    if (active === undefined && locale.id !== 'en') return [];
-    return [withRecurrenceVocabulary(locale, active?.recurrence)];
+function activeLocales(input?: TaskInputLanguages): RecurrenceInputLocale[] {
+  return activeInputLocales(input).map((id) => {
+    const active = input?.languages.find((language) => language.locale === id);
+    return withRecurrenceVocabulary(languageRegistry[id].recurrence, active?.recurrence);
   });
 }
 
@@ -256,8 +250,8 @@ function scanClause(
 export class RecurrenceTextInputParser implements RecurrenceInputParser {
   private readonly locales: readonly RecurrenceInputLocale[];
 
-  constructor(input: TaskInputLanguages | readonly RecurrenceInputLocale[] = DEFAULT_LOCALES) {
-    this.locales = 'languages' in input ? activeLocales(input) : input;
+  constructor(input?: TaskInputLanguages | readonly RecurrenceInputLocale[]) {
+    this.locales = input === undefined || 'languages' in input ? activeLocales(input) : input;
   }
 
   parse(text: string): RecurrenceParseResult {

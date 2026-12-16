@@ -1,6 +1,7 @@
 import english from '../../i18n/en.json';
 import type { CalendarSettings } from '../settings/types';
 import {
+  languageRegistry,
   LocaleService,
   resolveLocale,
   type InterfaceLanguage,
@@ -10,8 +11,6 @@ import {
   type LocaleStorage,
 } from './LocaleService';
 import { messagesVersion, setMessages, uiText, type UiKey } from './messages';
-
-export const languageNames = { en: 'English', ru: 'Русский', zh: '简体中文' } as const;
 
 interface LanguageOptions {
   settings: Pick<CalendarSettings, 'interfaceLanguage' | 'recognitionLanguages'>;
@@ -30,7 +29,7 @@ const failures: Record<LocaleFailure['reason'], UiKey> = {
   unavailable: 'languageFileUnavailableForLanguage',
 };
 export function languageFailure(error: LocaleFailure): string {
-  return uiText(failures[error.reason], { language: languageNames[error.locale] });
+  return uiText(failures[error.reason], { language: languageRegistry[error.locale].name });
 }
 
 export class LanguageController {
@@ -117,7 +116,7 @@ export class LanguageController {
     for (const id of this.settings.recognitionLanguages) {
       const pack = this.service.packs.get(id);
       if (pack !== undefined) languages.push(pack);
-      else if (id === 'ru') languages.push({ locale: id });
+      else if (languageRegistry[id].legacyOffline === true) languages.push({ locale: id });
     }
     return { languages };
   }

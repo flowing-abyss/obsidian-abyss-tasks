@@ -1,11 +1,20 @@
-export type LocaleId = 'en' | 'ru' | 'zh';
+import { languageRegistry, type LocaleId } from '../tasks/infrastructure/input/languageRegistry';
+export {
+  isLocaleId,
+  languageRegistry,
+  legacyRecognition,
+  localeIds,
+  resolveLocale,
+  type LocaleId,
+} from '../tasks/infrastructure/input/languageRegistry';
+
 export type InterfaceLanguage = 'auto' | LocaleId;
 
 type Messages = Readonly<Record<string, string>>;
 type Vocabulary = Readonly<Record<string, readonly string[]>>;
-export interface LocalePack {
+export interface LocalePack<Id extends string = LocaleId> {
   readonly schemaVersion: 1;
-  readonly locale: LocaleId;
+  readonly locale: Id;
   readonly ui: Messages;
   readonly command: Messages;
   readonly dates: Vocabulary;
@@ -32,12 +41,6 @@ interface Options {
   readonly onChange?: () => void;
   readonly onFailure?: (error: LocaleFailure, explicit: boolean) => void;
   readonly schedule?: Schedule;
-}
-
-export function resolveLocale(host: string): LocaleId {
-  const language = host.toLowerCase().replaceAll('_', '-');
-  if (/^ru(?:-[a-z]{2})?$/u.test(language)) return 'ru';
-  return /^zh(?:-hans)?(?:-cn|-sg)?$/u.test(language) ? 'zh' : 'en';
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -84,7 +87,7 @@ function vocabulary(value: unknown): value is Vocabulary {
   return entries.length <= 128 && entries.every(([key, list]) => safeKey(key) && words(list));
 }
 
-function validPack(value: unknown, id: LocaleId): value is LocalePack {
+function validPack<Id extends string>(value: unknown, id: Id): value is LocalePack<Id> {
   if (!object(value) || Object.keys(value).length !== 6) return false;
   return (
     value['schemaVersion'] === 1 &&
@@ -187,7 +190,7 @@ function transient(status: number): boolean {
   return status >= 500 || status === 408 || status === 429;
 }
 
-function parseDownload(text: string, id: LocaleId): LocalePack | 'invalid' {
+export function parseDownload<Id extends string>(text: string, id: Id): LocalePack<Id> | 'invalid' {
   const value = parse(text, packLimit);
   if (object(value) && typeof value['locale'] === 'string') {
     value['locale'] = value['locale'].toLowerCase();
@@ -270,7 +273,7 @@ export class LocaleService {
           void this.run(locale, 'install', false).catch(() => {
             this.fail(locale, 'storage', false);
           });
-        } else if (locale !== 'ru' && !this.failures.has(locale)) {
+        } else if (languageRegistry[locale].legacyOffline !== true && !this.failures.has(locale)) {
           // Settings can sync without the local file. Inherited Russian works offline.
           this.fail(locale, 'unavailable', false);
         }

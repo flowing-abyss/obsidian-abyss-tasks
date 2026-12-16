@@ -1,4 +1,4 @@
-import { englishOrdinal, type RecurrenceInputLocale } from './RecurrenceInputLocale';
+import { englishOrdinal, type RecurrenceInputLocale } from './RecurrenceInputLocale.ts';
 
 const UNITS: Readonly<Record<string, string>> = {
   天: 'day',
