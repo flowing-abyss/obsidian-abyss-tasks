@@ -492,3 +492,14 @@ it('keeps an oversized dependency change unresolved when the retry drops the las
   work.resolve('change_dependencies', { add: add.slice(0, 100), remove: [] });
   expect(work.unresolved).toBe(true);
 });
+
+it('requires every directed pair and preserves unambiguous actions on dependency retry', () => {
+  const work = new CommandPendingOperations((value) => value);
+  const pair = { blocker: 'A', dependent: 'B' },
+    reverse = { blocker: 'B', dependent: 'A' };
+  work.reject('change_dependencies', { add: [pair, reverse], remove: [pair] });
+  work.resolve('change_dependencies', { add: [pair], remove: [reverse] });
+  expect(work.unresolved).toBe(true);
+  work.resolve('change_dependencies', { add: [reverse], remove: [] });
+  expect(work.unresolved).toBe(false);
+});

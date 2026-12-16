@@ -222,24 +222,30 @@ function dependencyKeys(
   input: Record<string, unknown>,
   identity: (value: string) => string,
 ): readonly string[] {
-  const pairs = new Set<string>();
-  for (const action of ['add', 'remove']) {
+  const pairs = new Map<string, string>();
+  function requirePair(key: string, action: string): void {
+    const previous = pairs.get(key) ?? action;
+    pairs.set(key, previous === action ? action : 'both');
+  }
+  actions: for (const action of ['add', 'remove']) {
     const edges = input[action];
     if (!Array.isArray(edges)) continue;
     for (const edge of edges) {
       const pair = record(edge) ?? {};
-      pairs.add(
-        JSON.stringify([
-          action,
-          operand(pair, 'blocker', identity),
-          operand(pair, 'dependent', identity),
-        ]),
-      );
+      const key = JSON.stringify([
+        operand(pair, 'blocker', identity),
+        operand(pair, 'dependent', identity),
+      ]);
+      requirePair(key, action);
       // One extra distinct pair proves that no valid retry can cover the whole request.
-      if (pairs.size > dependencyChangeLimit) return [...pairs];
+      if (pairs.size > dependencyChangeLimit) break actions;
     }
   }
-  return [...pairs];
+  // An edge in both lists is contradictory. A valid retry must cover the same
+  // directed edge. For every other edge it must also preserve the action.
+  return [...pairs].flatMap(([key, action]) =>
+    action === 'both' ? [key] : [key, `${action}:${key}`],
+  );
 }
 function subjectKeys(
   name: string,

@@ -14519,6 +14519,29 @@ it.each([
   },
 );
 
+it('accepts a corrected reversal after the same edge appeared in add and remove', async () => {
+  const h = await setup({ 'a.md': dependencySource });
+  const { start, find, read, edge } = graphLookup(h);
+  const old = () => edge('Draft', 'Publish');
+  const next = () => edge('Publish', 'Draft');
+  h.script(
+    start,
+    find,
+    read,
+    () => call('change_dependencies', { add: [next(), old()], remove: [old()] }),
+    () => call('change_dependencies', { add: [next()], remove: [old()] }),
+    finish(),
+  );
+  await h.session.submit('Reverse the Draft and Publish dependency in a.md.');
+  expect(h.session.snapshot().status.kind).toBe('ready');
+  expect(await h.read('a.md')).toEqual(dependencySource);
+  expect(await h.session.confirm()).toBe(true);
+  expect(await h.read('a.md')).toBe(
+    dependencySource.replace('🆔 draft', '🆔 draft ⛔ pub').replace('⛔ draft, law', '⛔ law'),
+  );
+  expect(h.session.snapshot().journal).toHaveLength(1);
+});
+
 it('restarts dependency reads when a new graph generation interrupts the answer', async () => {
   let changed = false;
   const h: CommandTestHarness = await setup(
