@@ -6,12 +6,13 @@ import type {
   TaskDtoV1,
   TaskPageV1,
   TasksApiV1,
+  TaskTreePageV1,
   TaskTreeV1,
 } from '../../api';
 import { canonicalTree, observationKey } from '../apiClient/reads';
 import { normalizeTaskTagInput } from '../tasks';
 import { checked, fail, McpFailure, type McpContext } from './context';
-import type { FindInput, GetInput } from './taskSchemas';
+import type { FindInput } from './taskSchemas';
 
 export function available<T>(value: T | undefined): T {
   return value ?? fail('UNSUPPORTED', 'This operation is unavailable on the current tasks API.');
@@ -391,18 +392,19 @@ export async function findTasks(ctx: McpContext, request: FindInput): Promise<Fo
   };
 }
 export async function readTree(ctx: McpContext, dto: TaskDtoV1): Promise<TaskTreeV1> {
+  return (await readTreePage(ctx, dto)).tree;
+}
+export async function readTreePage(ctx: McpContext, dto: TaskDtoV1): Promise<TaskTreePageV1> {
   const page = checked(
     await available(ctx.api.tasks.tree)(
       { target: dto.target, expectedRevision: dto.revision },
       { signal: ctx.signal },
     ),
   );
-  return (
-    await canonicalTree(ctx.api, page, ctx.signal, {
-      now: Date.now,
-      deadline: Date.now() + 5000,
-    })
-  ).tree;
+  return canonicalTree(ctx.api, page, ctx.signal, {
+    now: Date.now,
+    deadline: Date.now() + 5000,
+  });
 }
 export type CommentRef = {
   target: string;
@@ -411,151 +413,3 @@ export type CommentRef = {
   index: number;
   expires: number;
 };
-type Details = ReturnType<typeof compact> &
-  Record<string, unknown> & {
-    description?: string | null;
-    children?: Details[];
-    comments?: Array<{ ref: string; text: string }>;
-    complete: boolean;
-  };
-
-function taskSnapshot(tree: TaskTreeV1): TaskDtoV1 {
-  const {
-    target,
-    revision,
-    title,
-    markdownTitle,
-    status,
-    statusSymbol,
-    priority,
-    dates,
-    tags,
-    onCompletion,
-    onCompletionExplicit,
-    parentTarget,
-    durationMinutes,
-    time,
-    recurrence,
-    authoredId,
-  } = tree;
-  return {
-    target,
-    revision,
-    title,
-    markdownTitle,
-    status,
-    statusSymbol,
-    priority,
-    dates,
-    tags,
-    onCompletion,
-    onCompletionExplicit,
-    source: available(tree.source),
-    ...(parentTarget !== undefined ? { parentTarget } : {}),
-    ...(durationMinutes !== undefined ? { durationMinutes } : {}),
-    ...(time !== undefined ? { time } : {}),
-    ...(recurrence !== undefined ? { recurrence } : {}),
-    ...(authoredId !== undefined ? { authoredId } : {}),
-  };
-}
-function detail(
-  ctx: McpContext,
-  node: TaskTreeV1,
-  include: NonNullable<GetInput['include']>,
-  refs: { ref: string; parent: string | undefined },
-): Details {
-  const { ref, parent } = refs;
-  const { children, comments, activity, timeEntries, description, complete, source, ...dto } = node;
-  const task = { ...dto, source: available(source) };
-  return {
-    ...compact(task, ref, parent),
-    complete,
-    markdownTitle: node.markdownTitle,
-    priority: node.priority,
-    time: node.time,
-    durationMinutes: node.durationMinutes,
-    recurrence: node.recurrence,
-    onCompletion: node.onCompletion,
-    childCount: node.childCount,
-    commentCount: node.commentCount,
-    timeEntryCount: node.timeEntryCount,
-    ...(include.includes('description') ? { description: description ?? null } : {}),
-    ...(include.includes('comments')
-      ? {
-          comments: comments.map(({ text, target, timestamp }, index) => ({
-            text,
-            timestamp,
-            ref: ctx.save<CommentRef>('c', {
-              target,
-              owner: node.target,
-              revision: node.revision,
-              index,
-              expires: Date.now() + available(ctx.api.info.contentLimits).entryHandleTtlMs,
-            }),
-          })),
-        }
-      : {}),
-    ...(include.includes('activity') ? { activity } : {}),
-    ...(include.includes('timeEntries')
-      ? {
-          timeEntries: timeEntries.map(({ state, startMs, endMs, note, issue }) => ({
-            state,
-            startMs,
-            endMs,
-            note,
-            issue,
-          })),
-        }
-      : {}),
-    ...(include.includes('children')
-      ? {
-          children: children.map((child) =>
-            detail(ctx, child, include, {
-              ref: ctx.task(taskSnapshot(child)),
-              parent: ref,
-            }),
-          ),
-        }
-      : {}),
-  };
-}
-
-function detailOffset(ctx: McpContext, input: GetInput): number {
-  if (input.cursor === undefined) return 0;
-  const { offset, key } = ctx.load<{ offset: number; key: string }>(input.cursor, 'tg');
-  if (key !== JSON.stringify([input.refs, input.include, input.limit]))
-    fail('STALE_CURSOR', 'Use the same detail refs and options.');
-  return offset;
-}
-export async function getTasks(
-  ctx: McpContext,
-  input: GetInput,
-): Promise<Record<string, unknown> & { tasks: Details[] }> {
-  const { include = [], limit = 20, refs } = input;
-  const start = detailOffset(ctx, input);
-  const tasks = [];
-  for (const ref of refs.slice(start, start + limit)) {
-    const dto = await currentTask(ctx.api, ctx.getTask(ref));
-    const parent =
-      dto.parentTarget != null
-        ? ctx.task(checked(await ctx.api.tasks.get(dto.parentTarget)))
-        : undefined;
-    tasks.push(detail(ctx, await readTree(ctx, dto), include, { ref, parent }));
-  }
-  const complete = start + tasks.length === refs.length;
-  return {
-    tasks,
-    complete,
-    ...(!complete
-      ? {
-          cursor: ctx.save('tg', {
-            offset: start + tasks.length,
-            key: JSON.stringify([input.refs, input.include, input.limit]),
-          }),
-        }
-      : {}),
-    ...(include.includes('statuses')
-      ? { statuses: checked(await ctx.api.tasks.statuses()).items }
-      : {}),
-  };
-}

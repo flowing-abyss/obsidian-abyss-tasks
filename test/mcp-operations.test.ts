@@ -4,15 +4,18 @@ import { expectDefined, useRealMoment } from './helpers';
 import { mcpHarness } from './support/mcpHarness';
 
 useRealMoment();
-it('serializes multiple clients and deduplicates lost responses including after reload', async () => {
+function operationsWithJournal() {
   let journal: unknown;
-  const create = () =>
+  return () =>
     new McpOperations({
       load: () => journal,
       store: (x) => {
         journal = structuredClone(x);
       },
     });
+}
+it('serializes multiple clients and deduplicates lost responses including after reload', async () => {
+  const create = operationsWithJournal();
   const q = create(),
     order: string[] = [];
   let release!: () => void;
@@ -125,4 +128,16 @@ it('expires settled writes even when the next call uses the same key', async () 
   } finally {
     clock.mockRestore();
   }
+});
+
+it('does not replay a pre-merge dependency key through update_tasks after reload', async () => {
+  const open = operationsWithJournal();
+  const key = 'wire';
+  const dependencies = { add: [{ blocker: 'a', dependent: 'b' }] };
+  const write = vi.fn(async () => ({ outcome: 'changed', changed: 1 }));
+  await open().write('update_dependencies', { key, ...dependencies }, write);
+  await expect(open().write('update_tasks', { key, dependencies }, write)).rejects.toMatchObject({
+    code: 'KEY_CONFLICT',
+  });
+  expect(write).toHaveBeenCalledTimes(1);
 });

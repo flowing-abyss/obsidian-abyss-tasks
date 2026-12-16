@@ -46,9 +46,7 @@ it('discovers the task and project tools and skill over HTTP and uses the public
       'create_tasks',
       'find_projects',
       'find_tasks',
-      'get_dependencies',
       'get_tasks',
-      'update_dependencies',
       'update_projects',
       'update_tasks',
     ]);
@@ -57,6 +55,12 @@ it('discovers the task and project tools and skill over HTTP and uses the public
     expect(skill.contents[0]).toMatchObject({
       text: expect.stringContaining('schemaOnly') as unknown,
     });
+    expect(skill.contents[0]).toMatchObject({
+      text: expect.stringContaining('include:["dependencies"]') as unknown,
+    });
+    const update = list.tools.find((t) => t.name === 'update_tasks');
+    expect(update?.inputSchema.properties).toHaveProperty('dependencies');
+    expect(update?.description).toContain('fresh dependent refs');
     for (const option of [{ fields: 'all' }, { matchScope: 'node' }]) {
       const error = await a.callTool({ name: 'find_tasks', arguments: { inbox: true, ...option } });
       expect(error).toMatchObject({
@@ -69,9 +73,26 @@ it('discovers the task and project tools and skill over HTTP and uses the public
       .object({ tasks: z.array(z.object({ ref: z.string() })) })
       .parse(tasks.structuredContent)
       .tasks.map((t) => t.ref);
+    const dependencies = { add: [{ blocker, dependent }] };
+    const changes = [{ target: blocker, set: { status: 'done' } }];
+    for (const invalid of [
+      {},
+      { dependencies, changes },
+      { changes, expectedGeneration: 1 },
+      { dependencies: {} },
+      { dependencies: { add: [], remove: [] } },
+      { add: dependencies.add },
+      { dependencies: { add: dependencies.add, changes } },
+    ]) {
+      const bad = await b.callTool({
+        name: 'update_tasks',
+        arguments: { key: 'wire', ...invalid },
+      });
+      expect(bad.isError).toBe(true);
+    }
     const change = {
-      name: 'update_dependencies',
-      arguments: { key: 'wire', add: [{ blocker, dependent }] },
+      name: 'update_tasks',
+      arguments: { key: 'wire', dependencies },
     };
     const dry = await b.callTool({ ...change, arguments: { ...change.arguments, dryRun: true } });
     expect(dry.structuredContent).toMatchObject({
@@ -83,19 +104,44 @@ it('discovers the task and project tools and skill over HTTP and uses the public
         },
       ],
     });
-    const read = { name: 'get_dependencies', arguments: { refs: [dependent] } };
+    const { expectedGeneration } = z
+      .object({ expectedGeneration: z.number() })
+      .parse(dry.structuredContent);
+    const read = { name: 'get_tasks', arguments: { refs: [dependent], include: ['dependencies'] } };
     expect((await a.callTool(read)).structuredContent).toMatchObject({
-      tasks: [{ blockedBy: [] }],
+      generation: expectedGeneration,
+      tasks: [{ dependencies: { blockedBy: [] } }],
     });
-    expect((await b.callTool(change)).structuredContent).toMatchObject({
-      outcome: 'changed',
-      changed: 1,
+    expect(
+      (
+        await b.callTool({
+          ...change,
+          arguments: { ...change.arguments, expectedGeneration: expectedGeneration + 1 },
+        })
+      ).structuredContent,
+    ).toMatchObject({ code: 'STALE_REF' });
+    const commit = { ...change, arguments: { ...change.arguments, expectedGeneration } };
+    const saved = (await b.callTool(commit)).structuredContent;
+    expect(saved).toMatchObject({ outcome: 'changed', changed: 1, tasks: [{ title: 'Publish' }] });
+    const {
+      tasks: [fresh],
+    } = z.object({ tasks: z.tuple([z.object({ ref: z.string() })]) }).parse(saved);
+    expect(fresh.ref).not.toBe(dependent);
+    const freshRead = await a.callTool({
+      name: 'get_tasks',
+      arguments: { refs: [fresh.ref], include: ['dependencies'] },
     });
-    expect((await a.callTool(change)).structuredContent).toMatchObject({
-      outcome: 'changed',
-      changed: 1,
+    expect(freshRead.structuredContent).toMatchObject({
+      tasks: [{ dependencies: { blockedBy: [{ title: 'Prepare', state: 'active' }] } }],
     });
+    const replay = (await a.callTool(commit)).structuredContent;
+    expect(replay).toMatchObject({ outcome: 'changed', changed: 1 });
+    expect(replay).not.toHaveProperty('tasks');
     expect((await a.callTool(read)).isError).toBe(true);
+    expect(
+      (await a.callTool({ name: 'update_tasks', arguments: { key: 'wire', changes } }))
+        .structuredContent,
+    ).toMatchObject({ code: 'KEY_CONFLICT' });
     const result = await b.callTool({ name: 'find_tasks', arguments: { path: 'Tasks.md' } });
     expect(result.structuredContent).toMatchObject({
       tasks: [{ title: expect.stringContaining('Read') as unknown }],

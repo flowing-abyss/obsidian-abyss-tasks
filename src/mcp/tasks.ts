@@ -1,5 +1,6 @@
 export { createTasks } from './taskCreate';
-export { findTasks, getTasks, projectTasks } from './taskReads';
+export { getTasks } from './taskDetails';
+export { findTasks, projectTasks } from './taskReads';
 export {
   createTasksInput,
   findTasksInput,

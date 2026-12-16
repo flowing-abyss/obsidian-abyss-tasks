@@ -368,8 +368,11 @@ physical task offsets. The repository supplies those occurrence witnesses to the
 authority so clients can [check saved links](src/apiClient/taskDependencies.ts) using the
 original targets. A partial write requires reconciliation across the affected notes.
 
-Command stages one graph proposal for review. MCP submits one batch through its existing FIFO
-queue and can preview it with `dryRun`. Both use v1 and read back each changed dependent.
+Command stages one graph proposal for review. MCP [task details](src/mcp/taskDetails.ts)
+include direct links on request. The detail cursor pins the graph observation across pages.
+`update_tasks` accepts either ordinary changes or one [dependency batch](src/mcp/taskDependencies.ts)
+through the same FIFO queue. Both modes support `dryRun`. Command and MCP use v1 and read
+back each changed dependent.
 [Public API tests](test/public-api-dependencies.test.ts) · [MCP tools](MCP.md#task-dependencies)
 
 ### Local MCP clients

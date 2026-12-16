@@ -1,6 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
 import { McpContext } from '../src/mcp/context';
-import { updateDependencies } from '../src/mcp/taskDependencies';
 import { createTasks, findTasks, getTasks, taskItemSchema, updateTasks } from '../src/mcp/tasks';
 import type { TaskBehaviorSettings } from '../src/tasks/application/TaskBehaviorSettings';
 import { expectDefined, useRealMoment } from './helpers';
@@ -692,10 +691,141 @@ it('retries a transient dependency verification without repeating the mutation',
   );
   const [a, b] = (await findTasks(retry, {})).tasks;
   const add = [{ blocker: expectDefined(a).ref, dependent: expectDefined(b).ref }];
-  expect(await updateDependencies(retry, { key: 'link', add })).toMatchObject({
+  expect(await updateTasks(retry, { key: 'link', dependencies: { add } })).toMatchObject({
     outcome: 'changed',
     changed: 1,
   });
   expect(writes).toBe(1);
   expect(reads).toBe(2);
+});
+
+it('adds direct links only to requested details and reuses the requested task refs', async () => {
+  const { ctx } = await setup('- [ ] Draft 🆔 a\n  - [ ] Child\n- [ ] Publish ⛔ a, missing\n');
+  const refs = (await findTasks(ctx, { scope: 'roots' })).tasks.map((t) => t.ref);
+  const primary = await getTasks(ctx, { refs, include: ['children'] });
+  expect(primary).not.toHaveProperty('generation');
+  expect(primary.tasks[0]).not.toHaveProperty('dependencies');
+  const page = await getTasks(ctx, { refs, include: ['dependencies', 'children', 'statuses'] });
+  expect(page).toMatchObject({
+    complete: true,
+    tasks: [
+      {
+        title: 'Draft',
+        children: [{ title: 'Child' }],
+        dependencies: {
+          activeBlockedByCount: 0,
+          blockedBy: [],
+          blocks: [{ ref: refs[1], state: 'active', title: 'Publish' }],
+        },
+      },
+      {
+        title: 'Publish',
+        dependencies: {
+          activeBlockedByCount: 1,
+          blockedBy: [
+            { ref: refs[0], state: 'active', title: 'Draft' },
+            { type: 'missing', dependencyId: 'missing' },
+          ],
+          blocks: [],
+        },
+      },
+    ],
+  });
+  expect(page.tasks[0]?.children?.[0]).not.toHaveProperty('dependencies');
+  expect(page).toHaveProperty('statuses');
+});
+
+it('rejects a dependency cycle without editing the note', async () => {
+  const note = '- [ ] Draft 🆔 a\n- [ ] Publish 🆔 b ⛔ a\n';
+  const { ctx, h } = await setup(note);
+  const refs = (await findTasks(ctx, {})).tasks.map((t) => t.ref);
+  await expect(
+    updateTasks(ctx, {
+      key: 'cycle',
+      dependencies: {
+        add: [{ blocker: expectDefined(refs[1]), dependent: expectDefined(refs[0]) }],
+      },
+    }),
+  ).rejects.toMatchObject({ code: 'INVALID_DEPENDENCY' });
+  expect(await h.read('a.md')).toBe(note);
+});
+it('pins the dependency observation across pages and rejects inconsistent details', async () => {
+  const { ctx } = await setup('- [ ] Draft 🆔 a\n- [ ] Publish ⛔ a\n');
+  let shift = 0;
+  const read = expectDefined(ctx.api.tasks.dependencies);
+  const changed = new McpContext(
+    {
+      ...ctx.api,
+      tasks: {
+        ...ctx.api.tasks,
+        dependencies: async (input, opts) => {
+          const result = await read(input, opts);
+          if (result.ok)
+            return {
+              ...result,
+              value: { ...result.value, generation: result.value.generation + shift },
+            };
+          return result;
+        },
+      },
+    },
+    ctx.open,
+    ctx.signal,
+  );
+  const refs = (await findTasks(changed, {})).tasks.map((t) => t.ref);
+  const page = await getTasks(changed, { refs, include: ['dependencies'], limit: 1 });
+  const cursor = String(page['cursor']);
+  const next = await getTasks(changed, { refs, include: ['dependencies'], limit: 1, cursor });
+  expect(next).toMatchObject({
+    complete: true,
+    generation: page['generation'],
+    tasks: [{ title: 'Publish', dependencies: { blockedBy: [{ title: 'Draft' }] } }],
+  });
+  shift = 1;
+  await expect(
+    getTasks(changed, { refs, include: ['dependencies'], limit: 1, cursor }),
+  ).rejects.toMatchObject({ code: 'STALE_CURSOR' });
+  await expect(getTasks(changed, { refs, include: ['dependencies'] })).rejects.toMatchObject({
+    code: 'STALE_REF',
+  });
+});
+
+it('limits only dependency pages to 50 refs and rejects more than 500 direct connections', async () => {
+  const sources = Array.from({ length: 50 }, (_, i) => `- [ ] Task ${String(i)} ⛔ root`);
+  const { ctx } = await setup(['- [ ] Root 🆔 root', ...sources].join('\n'));
+  const refs = (await findTasks(ctx, { limit: 100 })).tasks.map((t) => t.ref);
+  expect((await getTasks(ctx, { refs, limit: 100 })).tasks).toHaveLength(51);
+  const page = await getTasks(ctx, { refs, limit: 100, include: ['dependencies'] });
+  expect(page.tasks).toHaveLength(50);
+  expect(page['complete']).toBe(false);
+  const end = await getTasks(ctx, {
+    refs,
+    limit: 100,
+    include: ['dependencies'],
+    cursor: String(page['cursor']),
+  });
+  expect(end).toMatchObject({ complete: true, tasks: [{ ref: refs[50] }] });
+  const repeated = Array.from({ length: 11 }, () => expectDefined(refs[0]));
+  await expect(getTasks(ctx, { refs: repeated, include: ['dependencies'] })).rejects.toMatchObject({
+    code: 'RESOURCE_LIMIT',
+  });
+});
+
+it('returns a single fresh dependent ref for multiple verified changes to the same task', async () => {
+  const { ctx, h } = await setup('- [ ] Draft 🆔 a\n- [ ] Review 🆔 b\n- [ ] Publish ⛔ a\n');
+  const [draft, review, publish] = (await findTasks(ctx, {})).tasks.map((t) => t.ref);
+  const dependent = expectDefined(publish);
+  h.clock(Date.now());
+  const saved = await updateTasks(ctx, {
+    key: 'replace',
+    dependencies: {
+      add: [{ blocker: expectDefined(review), dependent }],
+      remove: [{ blocker: expectDefined(draft), dependent }],
+    },
+  });
+  expect(saved).toMatchObject({
+    changed: 2,
+    committed: 2,
+    tasks: [{ title: 'Publish', state: 'changed' }],
+  });
 });

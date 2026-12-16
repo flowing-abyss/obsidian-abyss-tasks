@@ -27,7 +27,7 @@ import {
   verifiedTargets,
   type CommentRef,
 } from './taskReads';
-import type { TaskChange, UpdateInput } from './taskSchemas';
+import type { TaskChange } from './taskSchemas';
 import type { Batch, Row } from './taskWrites';
 
 type Status = StatusCatalogV1['items'][number] & { complete: boolean };
@@ -69,10 +69,10 @@ function validate(change: TaskChange): void {
 }
 async function expand(
   ctx: McpContext,
-  input: UpdateInput,
+  requested: TaskChange[],
 ): Promise<Map<string, { dto: TaskDtoV1; change: TaskChange }>> {
   const targets = new Map<string, { dto: TaskDtoV1; change: TaskChange }>();
-  for (const change of input.changes) {
+  for (const change of requested) {
     validate(change);
     for (const dto of await verifiedTargets(ctx, change.target)) {
       const previous = targets.get(dto.target);
@@ -308,9 +308,9 @@ function checkDescendantMove(
       'Move the root first. Use get_tasks with children on its new ref, then edit the subtasks with their new refs.',
     );
 }
-export async function changesFor(batch: Batch, input: UpdateInput): Promise<Work> {
+export async function changesFor(batch: Batch, requested: TaskChange[]): Promise<Work> {
   const ctx = batch.ctx;
-  const targets = await expand(ctx, input);
+  const targets = await expand(ctx, requested);
   const groups = new Map<string, Edit[]>();
   const catalog = checked(await ctx.api.tasks.statuses({ signal: ctx.signal }));
   // Resolve completion intent before filtering no-ops or checking a deleting parent.

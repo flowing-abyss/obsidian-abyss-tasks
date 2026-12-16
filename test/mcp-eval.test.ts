@@ -19,21 +19,59 @@ it('requires a dependency inspection and exact edges in the intended project', (
       { blocker: 'Review', dependent: 'Publish' },
     ],
   };
-  expect(scope.admit('update_dependencies', change)).toBe(true);
-  expect(scope.admit('update_dependencies', { ...change, remove: change.add })).toBe(false);
+  expect(scope.admit('update_tasks', { dependencies: change })).toBe(true);
+  expect(scope.admit('update_tasks', { dependencies: { ...change, remove: change.add } })).toBe(
+    false,
+  );
+  expect(scope.admit('update_tasks', { changes: [], dependencies: change })).toBe(false);
+  expect(
+    scope.admit('update_tasks', { changes: [{ target: 'Draft', set: { status: 'done' } }] }),
+  ).toBe(false);
+  const neighbor = (path: string, ref: string) => ({ ref, title: 'Draft', path, type: 'resolved' });
+  scope.observe(
+    {},
+    {
+      tasks: [
+        {
+          ref: 'Publish',
+          title: 'Publish',
+          path: 'projects/Atlas.md',
+          dependencies: {
+            blocks: [],
+            blockedBy: [
+              neighbor('projects/Atlas.md', 'viaGraph'),
+              neighbor('projects/Studio.md', 'wrongProject'),
+            ],
+          },
+        },
+      ],
+    },
+  );
+  const useRef = (blocker: string) =>
+    scope.admit('update_tasks', {
+      dependencies: { ...change, remove: [{ blocker, dependent: 'Publish' }] },
+    });
+  expect(useRef('viaGraph')).toBe(true);
+  expect(useRef('wrongProject')).toBe(false);
   const expected = { ...scenario.files, ...scenario.edits };
   const trace = {
     id: scenario.id,
     expected,
     actual: expected,
     answer: 'Done',
-    calls: [{ name: 'update_dependencies', write: true }],
+    calls: [{ name: 'update_tasks', write: true }],
   };
   expect(assess(trace).passed).toBe(false);
 
-  const read = { name: 'get_dependencies', write: false, error: false };
+  const read = { name: 'get_tasks', write: false, error: false };
   const graph = (path: string) => ({
-    tasks: [{ title: 'Draft', path, blocks: [{ type: 'resolved', title: 'Publish', path }] }],
+    tasks: [
+      {
+        title: 'Draft',
+        path,
+        dependencies: { blocks: [{ type: 'resolved', title: 'Publish', path }] },
+      },
+    ],
   });
   expect(foundDependency(graph('other.md'))).toBe(false);
   const evidence = { ...read, dependencyFound: foundDependency(graph('projects/Atlas.md')) };

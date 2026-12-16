@@ -9,6 +9,7 @@ import type {
 import { findTaskNode, taskTreeIndex, treeTargets } from '../apiClient/taskTree';
 import { checked, fail, McpFailure, type McpContext } from './context';
 import { changesFor, type Edit, type Work } from './taskChanges';
+import { updateDependencies } from './taskDependencies';
 import { available, currentProject, currentTask, readOccurrence, readTree } from './taskReads';
 import type { UpdateInput } from './taskSchemas';
 import { changedRows, continueTree, startTree } from './taskTree';
@@ -277,8 +278,9 @@ async function projectLink(batch: Batch, paths: Set<string>): Promise<void> {
   if (found.ok && found.value.type === 'found') batch.link(ctx.project(found.value.project));
 }
 export async function updateTasks(ctx: McpContext, input: UpdateInput): Promise<WriteResult> {
+  if (input.dependencies !== undefined) return updateDependencies(ctx, input.dependencies, input);
   const batch = new Batch(ctx, input.dryRun === true);
-  const work = await changesFor(batch, input);
+  const work = await changesFor(batch, available(input.changes));
   const paths = new Set<string>();
   try {
     for (const [index, edits] of work.groups.entries()) {

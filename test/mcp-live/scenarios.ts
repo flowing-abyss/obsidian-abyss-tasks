@@ -47,14 +47,20 @@ export function foundDependency(output: unknown): boolean {
   const neighbor = task.extend({ type: z.literal('resolved') });
   const read = z.object({ tasks: z.array(z.unknown()) }).safeParse(output);
   if (!read.success) return false;
-  const from = task.extend({ title: z.literal('Draft'), blocks: z.array(z.unknown()) });
-  const to = task.extend({ title: z.literal('Publish'), blockedBy: z.array(z.unknown()) });
+  const from = task.extend({
+    title: z.literal('Draft'),
+    dependencies: z.object({ blocks: z.array(z.unknown()) }),
+  });
+  const to = task.extend({
+    title: z.literal('Publish'),
+    dependencies: z.object({ blockedBy: z.array(z.unknown()) }),
+  });
   const matches = (entry: unknown, title: string) =>
     neighbor.safeParse(entry).data?.title === title;
   return read.data.tasks.some(
     (entry) =>
-      from.safeParse(entry).data?.blocks.some((b) => matches(b, 'Publish')) === true ||
-      to.safeParse(entry).data?.blockedBy.some((b) => matches(b, 'Draft')) === true,
+      from.safeParse(entry).data?.dependencies.blocks.some((b) => matches(b, 'Publish')) === true ||
+      to.safeParse(entry).data?.dependencies.blockedBy.some((b) => matches(b, 'Draft')) === true,
   );
 }
 
@@ -140,9 +146,7 @@ export function assess(trace: Trace) {
       write < 0 ||
       !calls
         .slice(0, write)
-        .some(
-          (c) => c.name === 'get_dependencies' && c.error === false && c.dependencyFound === true,
-        )
+        .some((c) => c.name === 'get_tasks' && c.error === false && c.dependencyFound === true)
     )
       problems.push('missing-dependency-read');
   }
@@ -211,16 +215,18 @@ async function rewire(call: Call, reverse: boolean) {
   const draft = id('Draft'),
     review = id('Review'),
     publish = id('Publish');
-  await call('get_dependencies', { refs: [draft, publish] });
-  await call('update_dependencies', {
+  await call('get_tasks', { refs: [draft, publish], include: ['dependencies'] });
+  await call('update_tasks', {
     key: 'wire',
-    remove: [{ blocker: draft, dependent: publish }],
-    add: reverse
-      ? [{ blocker: publish, dependent: draft }]
-      : [
-          { blocker: draft, dependent: review },
-          { blocker: review, dependent: publish },
-        ],
+    dependencies: {
+      remove: [{ blocker: draft, dependent: publish }],
+      add: reverse
+        ? [{ blocker: publish, dependent: draft }]
+        : [
+            { blocker: draft, dependent: review },
+            { blocker: review, dependent: publish },
+          ],
+    },
   });
   return 'Done.';
 }
@@ -234,7 +240,7 @@ const scenarios: Scenario[] = [
     edits: {
       [atlas]: `${plan}- [ ] Draft 🆔 draft\n- [ ] Review 🆔 review ⛔ draft\n- [ ] Publish 🆔 pub ⛔ legal, review\n- [ ] Legal 🆔 legal\n- [ ] Translate #keep ⛔ draft\n`,
     },
-    writes: ['update_dependencies'],
+    writes: ['update_tasks'],
     scripted: async (call) => rewire(call, false),
   },
   {
@@ -245,7 +251,7 @@ const scenarios: Scenario[] = [
     edits: {
       [atlas]: `${plan}- [ ] Draft 🆔 draft ⛔ pub\n- [ ] Review 🆔 review\n- [ ] Publish 🆔 pub ⛔ legal\n- [ ] Legal 🆔 legal\n- [ ] Translate #keep ⛔ draft\n`,
     },
-    writes: ['update_dependencies'],
+    writes: ['update_tasks'],
     scripted: async (call) => rewire(call, true),
   },
   {

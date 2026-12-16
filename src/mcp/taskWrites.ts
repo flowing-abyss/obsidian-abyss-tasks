@@ -223,7 +223,7 @@ export class Batch {
     this.project = ref;
   }
 
-  result(error?: unknown): WriteResult {
+  result(error?: unknown, details: readonly Row[] = this.rows): WriteResult {
     const count = (state: Row['state']): number =>
       this.rows.filter((row) => row.state === state).length;
     const unknown = count('unknown'),
@@ -233,7 +233,7 @@ export class Batch {
     const committed = this.rows.filter((row) => row.stages.length > 0).length;
     if (error instanceof Error && unknown === 0 && failed === 0 && committed === 0) throw error;
     const outcome = outcomeFor({ unknown, committed, changed }, this.dryRun, error);
-    const tasks = this.rows.slice(0, 40).map((row) => this.describe(row));
+    const tasks = details.slice(0, 40).map((row) => this.describe(row));
     return {
       outcome,
       changed,
@@ -246,7 +246,7 @@ export class Batch {
       notStarted: this.dryRun ? 0 : count('planned'),
       ...issueFor(this, error),
       tasks,
-      truncated: this.rows.length > tasks.length,
+      truncated: details.length > tasks.length,
       ...(this.project !== undefined ? { project: this.project } : {}),
     };
   }

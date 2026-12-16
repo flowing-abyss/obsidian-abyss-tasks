@@ -72,7 +72,17 @@ export const findTasksInput = z.strictObject({
 export const getTasksInput = z.strictObject({
   refs: z.array(text).min(1),
   include: z
-    .array(z.enum(['description', 'comments', 'children', 'activity', 'timeEntries', 'statuses']))
+    .array(
+      z.enum([
+        'description',
+        'comments',
+        'children',
+        'activity',
+        'timeEntries',
+        'statuses',
+        'dependencies',
+      ]),
+    )
     .optional(),
   ...page,
 });
@@ -153,7 +163,34 @@ const change = z.strictObject({
   addChildren: z.array(title).min(1).optional(),
   moveToProject: projectRef.optional(),
 });
-export const updateTasksInput = z.strictObject({ ...write, changes: z.array(change).min(1) });
+const taskRef = text.max(128).describe('Saved task ref from find_tasks or get_tasks');
+const edge = z.strictObject({ blocker: taskRef, dependent: taskRef });
+const edges = z.array(edge).max(100).optional();
+const dependencies = z.strictObject({ add: edges, remove: edges }).refine(({ add, remove }) => {
+  const count = (add?.length ?? 0) + (remove?.length ?? 0);
+  return count > 0 && count <= 100;
+}, 'Supply 1–100 pairs across add and remove.');
+export const updateTasksInput = z
+  .strictObject({
+    ...write,
+    changes: z.array(change).min(1).optional(),
+    dependencies: dependencies
+      .describe('1–100 pairs in total. The dependent waits for the blocker. Omit changes.')
+      .optional(),
+    expectedGeneration: z
+      .int()
+      .nonnegative()
+      .describe('For dependencies only. Pass the generation from the reviewed preview.')
+      .optional(),
+  })
+  .refine(
+    (input) =>
+      input.dependencies === undefined
+        ? input.changes !== undefined && input.expectedGeneration === undefined
+        : input.changes === undefined,
+    'Supply either changes or dependencies. Use expectedGeneration only with dependencies.',
+  );
+export type DependencyPair = z.infer<typeof edge>;
 export type TaskChange = z.infer<typeof change>;
 export type FindInput = z.infer<typeof findTasksInput>;
 export type GetInput = z.infer<typeof getTasksInput>;
