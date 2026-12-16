@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { Platform } from 'obsidian';
+import { parseYaml, Platform } from 'obsidian';
 import { describe, expect, it } from 'vitest';
 import { CHILD_PROCESS_TIMEOUT_MS } from './support/timeouts';
 
@@ -174,6 +174,29 @@ describe('verification gates', () => {
     },
     CHILD_PROCESS_TIMEOUT_MS,
   );
+
+  it('lets only the audit job populate the shared pnpm store on a cache miss', () => {
+    const workflow = readFileSync(path.join(repositoryRoot, '.github/workflows/ci.yml'), 'utf8');
+    type Step = { uses?: string; with?: Record<string, string> };
+    const { jobs } = parseYaml(workflow) as {
+      jobs: Record<'runtime' | 'shared' | 'dependency-audit', { steps: Step[] }>;
+    };
+    const cacheSteps = (steps: Step[]) =>
+      steps.filter(
+        (step) =>
+          step.uses?.startsWith('actions/cache') === true || step.with?.['cache'] !== undefined,
+      );
+    const writers = cacheSteps(jobs['dependency-audit'].steps);
+    expect(writers).toHaveLength(1);
+    expect(writers[0]?.uses).toMatch(/^actions\/cache@/u);
+    expect(writers[0]?.with?.['key']).toContain("hashFiles('pnpm-lock.yaml')");
+    for (const job of [jobs.runtime, jobs.shared]) {
+      const readers = cacheSteps(job.steps);
+      expect(readers).toHaveLength(1);
+      expect(readers[0]?.uses).toMatch(/^actions\/cache\/restore@/u);
+      expect(readers[0]?.with).toEqual(writers[0]?.with);
+    }
+  });
 
   it('keeps full coverage on both runtimes and shares the static checks and dependency audit', () => {
     const workflow = readFileSync(path.join(repositoryRoot, '.github/workflows/ci.yml'), 'utf8');

@@ -36,7 +36,18 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
-          cache: 'pnpm'
+      # Only the audit job saves a cold store. Parallel jobs just restore the same key.
+      - &pnpm-store
+        name: Locate pnpm store
+        id: store
+        run: |
+          store=$(pnpm store path --silent)
+          echo "path=$store" >> "$GITHUB_OUTPUT"
+      - &restore-store
+        uses: actions/cache/restore@v6
+        with: &store-cache
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm install --frozen-lockfile
       - name: Verify changed content
         id: verification
@@ -68,7 +79,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24.x
-          cache: pnpm
+      - *pnpm-store
+      - *restore-store
       - run: pnpm install --frozen-lockfile
       - run: pnpm run ci --shared
         env:
@@ -86,7 +98,9 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 24.x
-          cache: 'pnpm'
+      - *pnpm-store
+      - uses: actions/cache@v6
+        with: *store-cache
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
       - name: Audit installed dependency graph
