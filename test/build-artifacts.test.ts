@@ -356,9 +356,12 @@ describe('production JavaScript artifact', () => {
     expect(code).not.toContain('abyss-command-ru');
     expect(code).not.toContain('任务识别语言');
     expect(code).not.toContain('Языки распознавания задач');
+    expect(Buffer.byteLength(code)).toBeLessThan(4_662_856);
+  });
+  it('documents AI SDK optimizations and excludes the implicit gateway', () => {
+    expect(code).toContain('lazy UI message schema initializers marked pure.');
     expect(code).toContain('implicit gateway registration removed');
     expect(code).not.toContain('https://ai-gateway.vercel.sh/v1');
-    expect(Buffer.byteLength(code)).toBeLessThan(4_662_856);
   });
   it('ships one legacy schema converter for the AI SDK and OpenRouter', () => {
     expect(code.split('Let zodToJsonSchema decide on which parser to use')).toHaveLength(2);
@@ -384,14 +387,14 @@ describe('production JavaScript artifact', () => {
       'node_modules/@ai-sdk/anthropic/LICENSE',
       'node_modules/@ai-sdk/groq/LICENSE',
       'node_modules/@ai-sdk/cerebras/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+openai-compatible@3.0.104_zod@4.6.7/node_modules/@ai-sdk/openai-compatible/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+openai-compatible@3.0.106_zod@4.6.7/node_modules/@ai-sdk/openai-compatible/LICENSE',
       'node_modules/@openrouter/ai-sdk-provider/LICENSE',
       'node_modules/zod/LICENSE',
       'node_modules/ai/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+gateway@4.0.166_zod@4.6.7/node_modules/@ai-sdk/gateway/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+gateway@4.0.168_zod@4.6.7/node_modules/@ai-sdk/gateway/LICENSE',
       'node_modules/.pnpm/@vercel+oidc@3.2.0/node_modules/@vercel/oidc/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+provider@4.0.40/node_modules/@ai-sdk/provider/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+openai@4.0.133_zod@4.6.7/node_modules/@ai-sdk/provider-utils/src/to-json-schema/zod3-to-json-schema/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+provider@4.0.41/node_modules/@ai-sdk/provider/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+openai@4.0.135_zod@4.6.7/node_modules/@ai-sdk/provider-utils/src/to-json-schema/zod3-to-json-schema/LICENSE',
       'node_modules/.pnpm/eventsource-parser@3.1.1/node_modules/eventsource-parser/LICENSE',
       'node_modules/.pnpm/@workflow+serde@4.1.0/node_modules/@workflow/serde/LICENSE.md',
     ])
@@ -400,7 +403,7 @@ describe('production JavaScript artifact', () => {
       'Component: zod-to-json-schema (vendored by @ai-sdk/provider-utils and @openrouter/ai-sdk-provider)\nLicense: ISC',
     );
     expect([...code.matchAll(/^Package: (.+)$/gm)].map((match) => match[1])).toEqual([
-      '@tanstack/charts@1.5.0',
+      '@tanstack/charts@1.5.1',
       'd3-array@3.2.4',
       'd3-scale@4.0.2',
       'd3-shape@3.2.0',
@@ -411,15 +414,15 @@ describe('production JavaScript artifact', () => {
       'chrono-node@2.10.3',
       'jose@6.3.1',
       'rrule@2.8.1',
-      'ai@7.1.4',
-      '@ai-sdk/gateway@4.0.166',
-      '@ai-sdk/openai@4.0.133',
-      '@ai-sdk/anthropic@4.0.119',
-      '@ai-sdk/groq@4.0.94',
-      '@ai-sdk/cerebras@3.0.105',
-      '@ai-sdk/openai-compatible@3.0.104',
-      '@ai-sdk/provider@4.0.40',
-      '@ai-sdk/provider-utils@5.0.91',
+      'ai@7.1.6',
+      '@ai-sdk/gateway@4.0.168',
+      '@ai-sdk/openai@4.0.135',
+      '@ai-sdk/anthropic@4.0.121',
+      '@ai-sdk/groq@4.0.96',
+      '@ai-sdk/cerebras@3.0.107',
+      '@ai-sdk/openai-compatible@3.0.106',
+      '@ai-sdk/provider@4.0.41',
+      '@ai-sdk/provider-utils@5.0.93',
       '@vercel/oidc@3.2.0',
       '@openrouter/ai-sdk-provider@3.1.0',
       'zod@4.6.7',
