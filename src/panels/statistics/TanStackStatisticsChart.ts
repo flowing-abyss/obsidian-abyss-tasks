@@ -17,6 +17,7 @@ import type {
   ChartPositionScaleOptions,
   ChartTooltipInput,
 } from '@tanstack/charts/types';
+import { uiFragment, uiText } from '../../languages/messages';
 import type { StatisticsAxis, StatisticsChartModel, StatisticsMark } from '../../statistics';
 import type { StatisticsChartHandle, StatisticsChartRenderer } from './StatisticsChart';
 import {
@@ -196,7 +197,9 @@ function axisPolicy(
   const labels = new Map<string | number, string>(value.tickLabels ?? []);
   const unit =
     value.type === 'number'
-      ? ({ count: '', days: ' d', minutes: ' min' }[value.unit ?? ''] ?? value.unit)
+      ? ({ count: '', days: ` ${uiFragment('statsDayUnit')}`, minutes: uiFragment('min') }[
+          value.unit ?? ''
+        ] ?? value.unit)
       : '';
   return {
     line: false,
@@ -223,12 +226,24 @@ function axisPolicy(
 function timelineDayLabel(label: string): string {
   const date = new Date(`${label.slice(0, 10)}T00:00:00Z`);
   if (!Number.isFinite(date.getTime())) return label;
-  const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getUTCDay()],
+  const weekday = [
+      uiText('sun'),
+      uiText('mon'),
+      uiText('tue'),
+      uiText('wed'),
+      uiText('thu'),
+      uiText('fri'),
+      uiText('sat'),
+    ][date.getUTCDay()],
     detail = label.slice(13);
   let status = detail;
-  if (detail === 'Outside period') status = 'Outside';
-  else if (detail === 'Not yet elapsed') status = 'Future';
-  else if (detail.endsWith(' min')) status = statisticsNumber(Number(detail.slice(0, -4)), ' min');
+  if (detail === uiText('outsidePeriod')) status = uiText('outside');
+  else if (detail === uiText('notYetElapsed')) status = uiText('future');
+  else if (detail.endsWith(uiFragment('min')))
+    status = statisticsNumber(
+      Number(detail.slice(0, -uiFragment('min').length)),
+      uiFragment('min'),
+    );
   return `${weekday ?? ''} ${date.getUTCDate()} · ${status}`;
 }
 function timelineDayAxis(
@@ -683,7 +698,11 @@ function acquireChart(
 function tooltipRow(row: { label: string; value: string }): { label: string; value: string } {
   // The pinned engine wraps labels, but keeps values on one line. Prose and clock
   // ranges remain complete in its flexible label column, without cascade overrides.
-  if (row.label === 'Reading' || row.label === 'Clock range' || row.value.length > 24)
+  if (
+    row.label === uiText('reading') ||
+    row.label === uiText('clockRange') ||
+    row.value.length > 24
+  )
     return { label: `${row.label}: ${row.value}`, value: '' };
   return row;
 }
@@ -707,13 +726,11 @@ function tooltipOptions(
 }
 
 function chartDescription(model: StatisticsChartModel): string {
-  if (model.activation === 'week')
-    return 'Use arrow keys to inspect weeks; Enter or Space selects the week.';
-  if (model.id === 'dependency-rank')
-    return 'Use arrow keys to inspect prerequisites; Enter or Space: Inspect dependencies.';
+  if (model.activation === 'week') return uiText('useArrowKeysToInspectWeeksEnter');
+  if (model.id === 'dependency-rank') return uiText('useArrowKeysToInspectPrerequisitesEnter');
   return model.rowViewport === true
-    ? 'Use arrow keys to inspect groups; Enter or Space opens the group timeline.'
-    : 'Use arrow keys to inspect marks; Enter or Space opens the underlying records.';
+    ? uiText('useArrowKeysToInspectGroupsEnter')
+    : uiText('useArrowKeysToInspectMarksEnter');
 }
 
 function chartDefinition(

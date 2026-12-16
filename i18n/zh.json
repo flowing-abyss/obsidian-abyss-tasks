@@ -1596,7 +1596,6 @@
     "statsPartialIncoming": "仅显示部分传入关系。未显示的数量包括此局部图之外的上游前置任务。",
     "statsDirection": "箭头从前置任务指向后续任务。仅显示已解析且尚未满足的依赖关系。",
     "statsSelectedPrereq": "所选前置任务",
-    "statsExternalPrereq": "所选前置任务 · 范围外",
     "statsChain": "局部前置任务链，箭头指向等待中的后续任务",
     "statsLayout": "局部布局",
     "statsDownstream": "下游等待",

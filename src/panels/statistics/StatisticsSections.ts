@@ -1,3 +1,4 @@
+import { uiFragment, uiText } from '../../languages/messages';
 import type {
   StatisticsChartModel,
   StatisticsSection,
@@ -153,14 +154,14 @@ export class StatisticsSections {
         cls: allocation
           ? 'abyss-statistics-context abyss-statistics-allocation-empty-plot'
           : 'abyss-statistics-context',
-        text: model.emptyMessage ?? 'No eligible records in this selection.',
+        text: model.emptyMessage ?? uiText('noEligibleRecordsInThisSelection'),
       });
   }
   private metrics_abyssPrivate(element: HTMLElement, model: StatisticsSection): void {
     const metrics = element.createDiv({ cls: 'abyss-statistics-metrics' });
     for (const metric of model.metrics.filter((value) => value.role !== 'coverage')) {
       const format = metric.unit === 'minutes' ? statisticsMinutes : statisticsNumber;
-      const value = metric.value === null ? 'Unavailable' : format(metric.value);
+      const value = metric.value === null ? uiText('unavailable') : format(metric.value);
       const item =
         metric.selectionId === undefined
           ? metrics.createDiv({ cls: 'abyss-statistics-metric' })
@@ -195,7 +196,7 @@ export class StatisticsSections {
     {
       const legend = element.createDiv({
         cls: 'abyss-statistics-legend',
-        attr: { 'aria-label': 'Chart key' },
+        attr: { 'aria-label': uiText('chartKey') },
       });
       for (const item of peers) {
         const selectionId = 'selectionId' in item ? item.selectionId : undefined;
@@ -217,11 +218,12 @@ export class StatisticsSections {
   private intensityChart_abyssPrivate(element: HTMLElement, chart: StatisticsChartModel): void {
     const scale = chart.intensityScale;
     if (scale === undefined) return;
+    const unit = intensityUnit(scale.unit);
     const key = element.createDiv({
       cls: 'abyss-statistics-intensity',
-      attr: { 'aria-label': scale.unit },
+      attr: { 'aria-label': unit },
     });
-    key.createSpan({ text: scale.unit });
+    key.createSpan({ text: unit });
     const max = scale.domain[1];
     const labels = [
       '0',
@@ -242,9 +244,9 @@ export class StatisticsSections {
       setStatisticsKey(swatch, 'paint', statisticsIntensityPaint(level));
     }
     for (const [level, label] of [
-      ['immature', 'Not yet observable'],
-      ['unknown', 'Unknown timing'],
-      ['unavailable', 'No elapsed exposure'],
+      ['immature', uiText('notYetObservable')],
+      ['unknown', uiText('unknownTiming')],
+      ['unavailable', uiText('noElapsedExposure')],
     ] as const)
       if (chart.marks.some((mark) => mark.state === level)) {
         const item = key.createSpan({ text: label }),
@@ -267,7 +269,14 @@ function setStatisticsKey(element: HTMLElement, key: 'paint' | 'opacity', value:
 
 function metricUnit(unit: string | undefined, value: number | null): string {
   if (value === null) return '';
-  if (unit === 'minutes') return ' min';
+  if (unit === 'minutes') return uiFragment('min');
   if (unit !== 'days') return '';
-  return value === 1 ? ' day' : ' days';
+  return value === 1 ? uiFragment('dayLabel') : uiFragment('days');
+}
+
+function intensityUnit(unit: string): string {
+  if (unit === 'tasks') return uiFragment('tasks');
+  if (unit === 'recorded minutes') return uiFragment('statsRecordedMinutes');
+  if (unit === 'mean minutes per elapsed hour') return uiFragment('statsMean');
+  return unit;
 }

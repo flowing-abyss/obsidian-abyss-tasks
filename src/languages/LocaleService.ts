@@ -270,6 +270,9 @@ export class LocaleService {
           void this.run(locale, 'install', false).catch(() => {
             this.fail(locale, 'storage', false);
           });
+        } else if (locale !== 'ru' && !this.failures.has(locale)) {
+          // Settings can sync without the local file. Inherited Russian works offline.
+          this.fail(locale, 'unavailable', false);
         }
       }),
     );

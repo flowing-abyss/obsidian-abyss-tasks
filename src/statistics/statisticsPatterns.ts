@@ -1,12 +1,12 @@
 import { HOUR, type CalendarSegment } from './statisticsCalendar';
-import { bands, numeric, type StatisticsObservation } from './statisticsChartModel';
+import { labeledBands, numeric, type StatisticsObservation } from './statisticsChartModel';
 import { inScope } from './statisticsDataset';
 import { endpoints, span, type RecordedSpan } from './statisticsIntervals';
 import type { WorkBudget } from './statisticsWork';
 import { required } from './statisticsWork';
 import type { StatisticsContext, StatisticsSection } from './types';
 const WEEK_MS = 168 * HOUR;
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 const mod = (value: number, n: number): number => ((value % n) + n) % n;
 /** Circular-hour range additions: full weeks are one scalar, residual whole hours one range. */
 class HourAccumulator {
@@ -138,25 +138,31 @@ async function patternNumerators(
     if (next !== undefined) await sweep.span(at, next, count);
   }
 }
-function patternObservation(cell: number, value: number, hours: number): StatisticsObservation {
+function patternObservation(
+  ctx: StatisticsContext,
+  cell: number,
+  value: number,
+  hours: number,
+): StatisticsObservation {
   return {
-    title: `${required(DAYS[Math.floor(cell / 24)])} · ${String(cell % 24).padStart(2, '0')}:00-${String((cell % 24) + 1).padStart(2, '0')}:00`,
+    title: `${ctx.text(required(DAYS[Math.floor(cell / 24)]))} · ${String(cell % 24).padStart(2, '0')}:00-${String((cell % 24) + 1).padStart(2, '0')}:00`,
     values: [
       {
-        label: 'Rate',
+        label: ctx.text('statsRate'),
         value: hours === 0 ? null : value / hours,
         unit: 'min/h',
       },
-      { label: 'Recorded time', value, unit: 'minutes' },
-      { label: 'Calendar hours in this slot', value: hours, unit: 'hours' },
+      { label: ctx.text('recordedTime'), value, unit: 'minutes' },
+      { label: ctx.text('statsCalendarHours'), value: hours, unit: 'hours' },
     ],
-    note: hours === 0 ? 'No elapsed time in this hour during this period' : undefined,
+    note: hours === 0 ? ctx.text('statsNoElapsed') : undefined,
   };
 }
 export async function patternsSection(
-  { dataset, request: r, calendar: c, evidence: e, budget: b }: StatisticsContext,
+  ctx: StatisticsContext,
   spans: readonly RecordedSpan[],
 ): Promise<StatisticsSection> {
+  const { dataset, request: r, calendar: c, evidence: e, budget: b } = ctx;
   const exposure = new HourAccumulator(),
     numerator = new HourAccumulator();
   for (const s of c.segments) {
@@ -168,19 +174,22 @@ export async function patternsSection(
     hours = exposure.values().map((ms) => ms / HOUR),
     index = new ExposureIndex(c.segments);
   await index.prepare(b);
+  const y = labeledBands(ctx.text, ctx.text('statsWeekday'), (text) =>
+    DAYS.map((day) => text(day)),
+  );
   const marks = minutes.map((value, cell) => ({
     key: `pattern:${cell}`,
     x: cell % 24,
-    y: required(DAYS[Math.floor(cell / 24)]),
+    y: required(y.categories[Math.floor(cell / 24)]),
     numerator: value,
     denominator: required(hours[cell]),
     weight: hours[cell] === 0 ? undefined : value / required(hours[cell]),
     state: hours[cell] === 0 ? ('unavailable' as const) : ('measured' as const),
     detail:
       hours[cell] === 0
-        ? 'This weekday and hour have not occurred in the selected period'
+        ? ctx.text('statsNoSlot')
         : `${value} recorded minutes / ${required(hours[cell])} elapsed exposure hours; mean ${value / required(hours[cell])} minutes per hour`,
-    observation: patternObservation(cell, value, required(hours[cell])),
+    observation: patternObservation(ctx, cell, value, required(hours[cell])),
     selectionId:
       value > 0
         ? e.entryQuery(`pattern:${cell}`, (entry) => {
@@ -194,29 +203,27 @@ export async function patternsSection(
   }));
   return {
     id: 'patterns',
-    title: 'When time was recorded',
-    reading: 'Recorded minutes per elapsed hour · overlapping entries add',
-    emptyMessage: minutes.some((value) => value > 0)
-      ? undefined
-      : 'No recorded time in this period.',
+    title: ctx.text('statsWhen'),
+    reading: ctx.text('statsWhenReading'),
+    emptyMessage: minutes.some((value) => value > 0) ? undefined : ctx.text('statsNoTimePeriod'),
     metrics: [],
     charts: [
       {
         id: 'patterns',
-        accessibleLabel: 'Weekday by hour recorded minutes divided by calendar exposure',
+        accessibleLabel: ctx.text('statsHeatmap'),
         kind: 'heatmap',
         intensityScale: {
           domain: [0, Math.max(0, ...marks.map((mark) => mark.weight ?? 0))],
           unit: 'mean minutes per elapsed hour',
         },
         x: {
-          ...numeric('Local hour', 24),
+          ...numeric(ctx.text('statsLocalHour'), 24),
           tickLabels: Array.from(
             { length: 24 },
             (_, hour) => [hour, `${String(hour).padStart(2, '0')}:00`] as const,
           ),
         },
-        y: bands('Weekday', DAYS),
+        y,
         series: [],
         marks,
       },

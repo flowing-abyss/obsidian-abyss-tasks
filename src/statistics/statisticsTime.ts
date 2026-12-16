@@ -1,6 +1,6 @@
 import { allocation } from './statisticsAllocation';
 import type { StatisticsChartModel } from './statisticsChartModel';
-import { bands, numeric } from './statisticsChartModel';
+import { labeledBands, numeric } from './statisticsChartModel';
 import { inScope } from './statisticsDataset';
 import { percentile } from './statisticsFlow';
 import {
@@ -77,33 +77,33 @@ async function sessionChart(
 ): Promise<StatisticsChartModel> {
   const edges = [0, 5, 15, 30, 60, 120, 240, Infinity],
     bins = edges.map(() => [] as number[]),
-    labels = [
+    x = labeledBands(ctx.text, ctx.text('statsMinutes'), (text) => [
       '0',
-      'Up to 5',
-      'Over 5-15',
-      'Over 15-30',
-      'Over 30-60',
-      'Over 60-120',
-      'Over 120-240',
-      'Over 240',
-    ];
+      text('statsUpTo5'),
+      text('statsOver5'),
+      text('statsOver15'),
+      text('statsOver30'),
+      text('statsOver60'),
+      text('statsOver120'),
+      text('statsOver240'),
+    ]);
   for (const item of entries) {
     required(bins[edges.findIndex((edge) => item.minutes <= edge)]).push(item.entry);
     await ctx.budget.step();
   }
   return {
     id: 'session-lengths',
-    accessibleLabel: 'Full closed-session length distribution',
+    accessibleLabel: ctx.text('statsFullLengths'),
     kind: 'bars',
-    x: { ...bands('Minutes', labels), finite: true },
-    y: numeric('Sessions', Math.max(0, ...bins.map((bin) => bin.length)), 0, 'count'),
+    x: { ...x, finite: true },
+    y: numeric(ctx.text('sessions'), Math.max(0, ...bins.map((bin) => bin.length)), 0, 'count'),
     series: [],
     marks: bins.map((bin, i) => ({
       key: `session-bin:${i}`,
-      x: required(labels[i]),
+      x: required(x.categories[i]),
       observation: {
-        title: `${required(labels[i])} min`,
-        values: [{ label: 'Sessions', value: bin.length, unit: 'sessions' }],
+        title: required(x.tickLabels[i])[1] + ctx.text('min').toLowerCase(),
+        values: [{ label: ctx.text('sessions'), value: bin.length, unit: 'sessions' }],
       },
       y: bin.length,
       selectionId:
@@ -122,7 +122,7 @@ async function changesSection(ctx: StatisticsContext): Promise<StatisticsSection
     return {
       ...ctx.evidence.taskRow(
         required(ctx.dataset.tasks[transition.to]),
-        `${transition.gapMs / 60000} minute gap`,
+        ctx.text('statsGap', { minutes: transition.gapMs / 60000 }),
       ),
       relatedNode: required(ctx.dataset.tasks[transition.from]).ref,
       key: `transition:${transition.from}:${transition.to}:${transition.at}:${index}`,
@@ -131,10 +131,10 @@ async function changesSection(ctx: StatisticsContext): Promise<StatisticsSection
   });
   return {
     id: 'changes',
-    title: 'Changes between recorded tasks',
-    reading: 'A different task starts recording within 5 minutes, with no overlap.',
+    title: ctx.text('statsSwitches'),
+    reading: ctx.text('statsSwitchReading'),
     metrics: [
-      metric('recorded-changes', 'Recorded changes', transitions.length, {
+      metric('recorded-changes', ctx.text('statsRecordedSwitches'), transitions.length, {
         selectionId: 'recorded-changes',
         unit: 'changes',
       }),
@@ -158,40 +158,32 @@ async function sessions(ctx: StatisticsContext): Promise<StatisticsSection[]> {
   return [
     {
       id: 'sessions',
-      title: 'Session lengths',
-      reading: 'Started in this period · full elapsed duration',
-      emptyMessage:
-        population.entries.length === 0 ? 'No closed sessions started in this period.' : undefined,
+      title: ctx.text('statsLengths'),
+      reading: ctx.text('statsLengthsReading'),
+      emptyMessage: population.entries.length === 0 ? ctx.text('statsNoClosed') : undefined,
       metrics: [
-        metric('session-count', 'Closed sessions', population.entries.length, {
+        metric('session-count', ctx.text('statsClosed'), population.entries.length, {
           selectionId: 'sessions',
           unit: 'entries',
         }),
-        metric('median', 'Median', percentile(values, 0.5), { unit: 'minutes' }),
-        metric('p90', '90% within', percentile(values, 0.9), { unit: 'minutes' }),
-        metric('running-excluded', 'Running sessions started in period', population.running, {
+        metric('median', ctx.text('statsMedian'), percentile(values, 0.5), { unit: 'minutes' }),
+        metric('p90', ctx.text('statsPercentile'), percentile(values, 0.9), { unit: 'minutes' }),
+        metric('running-excluded', ctx.text('statsRunning'), population.running, {
           role: 'coverage',
           unit: 'entries',
         }),
-        metric(
-          'running-carried-in',
-          'Still running from before this period',
-          population.carriedIn,
-          {
-            role: 'coverage',
-            unit: 'entries',
-          },
-        ),
-        metric('broken-excluded', 'Unusable time entries in scope (all dates)', population.broken, {
+        metric('running-carried-in', ctx.text('statsCarried'), population.carriedIn, {
           role: 'coverage',
           unit: 'entries',
         }),
-        metric(
-          'future-end-excluded',
-          'Sessions started in period ending after observation',
-          population.future,
-          { role: 'coverage', unit: 'entries' },
-        ),
+        metric('broken-excluded', ctx.text('statsBroken'), population.broken, {
+          role: 'coverage',
+          unit: 'entries',
+        }),
+        metric('future-end-excluded', ctx.text('statsFutureEnd'), population.future, {
+          role: 'coverage',
+          unit: 'entries',
+        }),
       ],
       charts: [await sessionChart(ctx, population.entries)],
       legend: [],
@@ -199,13 +191,8 @@ async function sessions(ctx: StatisticsContext): Promise<StatisticsSection[]> {
     await changesSection(ctx),
   ];
 }
-export async function timeView({
-  dataset,
-  request: r,
-  calendar: c,
-  evidence: e,
-  budget: b,
-}: StatisticsContext): Promise<StatisticsViewModel> {
+export async function timeView(ctx: StatisticsContext): Promise<StatisticsViewModel> {
+  const { dataset, request: r, calendar: c, evidence: e, budget: b } = ctx;
   const spans = await recordedSpans(dataset, r, c, b);
   const minutes = await trackedMinutes(spans, b);
   e.entryQuery('recorded-time', (entry) => {
@@ -216,31 +203,15 @@ export async function timeView({
   let sections: StatisticsSection[],
     actions: StatisticsAction[] = [],
     chartActions: ReadonlyArray<readonly [string, StatisticsAction]> = [];
-  if (r.view === 'patterns')
-    sections = [
-      await patternsSection({ dataset, request: r, calendar: c, evidence: e, budget: b }, spans),
-    ];
-  else if (r.view === 'sessions')
-    sections = await sessions({
-      dataset,
-      request: r,
-      calendar: c,
-      evidence: e,
-      budget: b,
-    });
+  if (r.view === 'patterns') sections = [await patternsSection(ctx, spans)];
+  else if (r.view === 'sessions') sections = await sessions(ctx);
   else if (r.view === 'timeline') {
-    const result = await timeline(
-      { dataset, request: r, calendar: c, evidence: e, budget: b },
-      spans,
-    );
+    const result = await timeline(ctx, spans);
     sections = result.sections;
     actions = result.actions;
     chartActions = result.chartActions;
   } else {
-    const result = await allocation(
-      { dataset, request: r, calendar: c, evidence: e, budget: b },
-      spans,
-    );
+    const result = await allocation(ctx, spans);
     sections = result.sections;
     actions = result.actions;
     chartActions = result.chartActions;
@@ -250,21 +221,16 @@ export async function timeView({
     ...first,
     reading:
       minutes.task > minutes.elapsed
-        ? [
-            first.reading,
-            'Task time adds overlapping recordings. Elapsed tracked time counts each minute once.',
-          ]
-            .filter(Boolean)
-            .join(' ')
+        ? [first.reading, ctx.text('statsOverlap')].filter(Boolean).join(' ')
         : first.reading,
     metrics: [
-      metric('recorded-minutes', 'Task time in period', minutes.task, {
+      metric('recorded-minutes', ctx.text('statsTaskTime'), minutes.task, {
         selectionId: 'recorded-time',
         unit: 'minutes',
       }),
-      metric('elapsed-minutes', 'Elapsed tracked time', minutes.elapsed, { unit: 'minutes' }),
+      metric('elapsed-minutes', ctx.text('statsElapsed'), minutes.elapsed, { unit: 'minutes' }),
       ...first.metrics,
     ],
   };
-  return finish({ dataset, request: r, calendar: c, evidence: e }, sections, actions, chartActions);
+  return finish(ctx, sections, actions, chartActions);
 }

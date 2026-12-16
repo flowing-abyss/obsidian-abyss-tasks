@@ -14,7 +14,7 @@ import {
 } from './statisticsChartModel';
 import { inScope } from './statisticsDataset';
 import { BucketDurations, contribution, type RecordedSpan } from './statisticsIntervals';
-import { metric } from './statisticsViews';
+import { metric, projectLabel } from './statisticsViews';
 import { required, sorted } from './statisticsWork';
 import type {
   StatisticsAction,
@@ -107,13 +107,13 @@ class Timeline {
     const value = required(this.dayTotals[index]);
     const minutes =
         value > 0 && value < 0.1 ? Number(value.toPrecision(2)) : Number(value.toFixed(1)),
-      total = `${minutes} min`;
+      total = minutes + this.ctx.text('min').toLowerCase();
     return `${dateOf(lane.day)} · ${this.dayState(lane) ?? total}`;
   }
   dayState(lane: Lane): string | undefined {
     const c = this.ctx.calendar;
-    if (lane.day < c.fromDay) return 'Outside period';
-    if (lane.day > c.todayDay || lane.start >= c.endMs) return 'Not yet elapsed';
+    if (lane.day < c.fromDay) return this.ctx.text('outsidePeriod');
+    if (lane.day > c.todayDay || lane.start >= c.endMs) return this.ctx.text('notYetElapsed');
     return undefined;
   }
   reading(): string {
@@ -123,13 +123,15 @@ class Timeline {
       range = calendarRange(this.week, this.week + 6, true),
       included =
         first !== this.week || last !== this.week + 6
-          ? ` · Included ${calendarRange(first, last, false)}`
+          ? ` · ${this.ctx.text('statsIncluded', { range: calendarRange(first, last, false) })}`
           : '',
       through =
         last === c.todayDay
-          ? ` · Through ${minuteLabel(c.endMs, this.ctx.request.offsetAt(c.endMs))}`
+          ? this.ctx.text('throughValue', {
+              value: minuteLabel(c.endMs, this.ctx.request.offsetAt(c.endMs)),
+            })
           : '';
-    return `${range}${included}${through} · overlapping entries add`;
+    return `${range}${included}${through} · ${this.ctx.text('statsOverlapping').toLowerCase()}`;
   }
   private readonly daily: BucketDurations;
   private density: BucketDurations | undefined;
@@ -294,7 +296,7 @@ class Timeline {
         fullValues = clipped
           ? [
               {
-                label: 'Full session start',
+                label: this.ctx.text('statsStart'),
                 value: instantLabel(
                   required(entry.startMs),
                   this.ctx.request.offsetAt(required(entry.startMs)),
@@ -303,7 +305,7 @@ class Timeline {
               ...(entry.state === 'closed'
                 ? [
                     {
-                      label: 'Full session end',
+                      label: this.ctx.text('statsEnd'),
                       value: instantLabel(
                         required(entry.endMs),
                         this.ctx.request.offsetAt(required(entry.endMs)),
@@ -313,17 +315,25 @@ class Timeline {
                 : []),
             ]
           : [];
-      let note = clipped ? 'Portion shown' : undefined;
+      let note = clipped ? this.ctx.text('statsPortion') : undefined;
       if (entry.state === 'running')
-        note = `Running through ${instantLabel(this.ctx.request.nowMs, this.ctx.request.offsetAt(this.ctx.request.nowMs))} · Portion shown`;
+        note = this.ctx.text('statsRunningThrough', {
+          time: instantLabel(
+            this.ctx.request.nowMs,
+            this.ctx.request.offsetAt(this.ctx.request.nowMs),
+          ),
+        });
       return {
         key,
         observation: {
           title: clockRange(fragment.start, fragment.end, fragment.window.offset),
           values: [
-            { label: 'Task', value: task.title },
-            { label: 'Project', value: task.projectName },
-            { label: 'Recorded time', value: duration, unit: 'minutes' },
+            { label: this.ctx.text('task'), value: task.title },
+            {
+              label: this.ctx.text('project'),
+              value: projectLabel(this.ctx, task.projectKey, task.projectName),
+            },
+            { label: this.ctx.text('recordedTime'), value: duration, unit: 'minutes' },
             ...fullValues,
           ],
           note,
@@ -378,8 +388,8 @@ class Timeline {
           key,
           observation: {
             title: `${dateOf(g.window.day)} · ${String(x / 60).padStart(2, '0')}:00-${String(x / 60 + 1).padStart(2, '0')}:00`,
-            values: [{ label: 'Recorded time', value: g.value, unit: 'minutes' }],
-            note: 'Hourly total. Overlapping recordings add; the hour may contain gaps.',
+            values: [{ label: this.ctx.text('recordedTime'), value: g.value, unit: 'minutes' }],
+            note: this.ctx.text('statsHourlySum'),
           },
           x,
           x2: x + 60,
@@ -398,13 +408,13 @@ class Timeline {
     return {
       id: 'timeline-overview',
       activation: 'week',
-      accessibleLabel: 'Select a calendar week in the period',
+      accessibleLabel: this.ctx.text('statsSelectWeek'),
       kind: 'bars',
       x: bands(
-        'Week starting',
+        this.ctx.text('statsWeekStarting'),
         this.overviewBuckets.map((b) => b.key),
       ),
-      y: numeric('Minutes', Math.max(0, ...values)),
+      y: numeric(this.ctx.text('statsMinutes'), Math.max(0, ...values)),
       series: [],
       marks: values.map((value, i) => {
         const bucket = required(this.overviewBuckets[i]);
@@ -412,10 +422,12 @@ class Timeline {
           key: bucket.key,
           observation: {
             title: `${dateOf(bucket.fromDay)}-${dateOf(bucket.toDay - 1)}`,
-            values: [{ label: 'Recorded time', value, unit: 'minutes' }],
+            values: [{ label: this.ctx.text('recordedTime'), value, unit: 'minutes' }],
             note:
               bucket.fromDay < this.ctx.calendar.fromDay || bucket.toDay > this.ctx.calendar.toDay
-                ? `Partial week · included ${dateOf(Math.max(bucket.fromDay, this.ctx.calendar.fromDay))}-${dateOf(Math.min(bucket.toDay, this.ctx.calendar.toDay) - 1)}`
+                ? this.ctx.text('statsPartialRange', {
+                    range: `${dateOf(Math.max(bucket.fromDay, this.ctx.calendar.fromDay))}-${dateOf(Math.min(bucket.toDay, this.ctx.calendar.toDay) - 1)}`,
+                  })
                 : undefined,
           },
           x: bucket.key,
@@ -432,7 +444,7 @@ class Timeline {
     if (!this.dense)
       for (const fragment of this.fragments) {
         const task = required(this.ctx.dataset.tasks[fragment.span.owner]);
-        groups.set(task.projectKey, task.projectName);
+        groups.set(task.projectKey, projectLabel(this.ctx, task.projectKey, task.projectName));
       }
     const keys = [...groups.keys()].sort(
       (a, b) =>
@@ -444,7 +456,11 @@ class Timeline {
       .slice(0, 12)
       .map((key) => ({ key, label: required(groups.get(key)), tone: 'accent' as const }));
     if (keys.length > 12)
-      series.push({ key: 'remaining-projects', label: 'Remaining projects', tone: 'accent' });
+      series.push({
+        key: 'remaining-projects',
+        label: this.ctx.text('statsOtherProjects'),
+        tone: 'accent',
+      });
     if (!this.dense)
       marks.forEach((mark, index) => {
         const task = required(this.ctx.dataset.tasks[required(this.fragments[index]).span.owner]);
@@ -457,12 +473,12 @@ class Timeline {
       {
         id: 'timeline',
         accessibleLabel: this.dense
-          ? 'Recorded minutes by local hour in the selected week'
-          : 'Recorded intervals in the selected local week',
+          ? this.ctx.text('statsWeekHours')
+          : this.ctx.text('statsWeekIntervals'),
         kind: 'timeline',
         layout: this.dense ? 'density' : undefined,
         x: {
-          ...numeric('Time of day', 1440),
+          ...numeric(this.ctx.text('statsTimeOfDay'), 1440),
           tickLabels: Array.from(
             { length: 25 },
             (_, hour) => [hour * 60, `${String(hour).padStart(2, '0')}:00`] as const,
@@ -470,7 +486,7 @@ class Timeline {
         },
         y: {
           type: 'band',
-          label: 'Local day',
+          label: this.ctx.text('statsLocalDay'),
           categories: this.days.map((lane) => dateOf(lane.day)),
           tickLabels: this.days.map(
             (lane, i) => [dateOf(lane.day), this.dayLabel(lane, i)] as const,
@@ -510,7 +526,11 @@ class Timeline {
       (b) =>
         [
           `select-week:${b.key}`,
-          { type: 'week', label: `Week of ${b.key}`, weekStart: dateOf(b.fromDay) },
+          {
+            type: 'week',
+            label: this.ctx.text('statsWeek', { date: b.key }),
+            weekStart: dateOf(b.fromDay),
+          },
         ] as const,
     );
   }
@@ -518,13 +538,29 @@ class Timeline {
     const result: StatisticsAction[] = [],
       { calendar: c, request: r } = this.ctx;
     if (this.week > weekFloor(c.fromDay, r.firstDayOfWeek))
-      result.push({ type: 'week', label: 'Previous week', weekStart: dateOf(this.week - 7) });
+      result.push({
+        type: 'week',
+        label: this.ctx.text('statsPreviousWeek'),
+        weekStart: dateOf(this.week - 7),
+      });
     if (this.week + 7 <= c.todayDay)
-      result.push({ type: 'week', label: 'Next week', weekStart: dateOf(this.week + 7) });
+      result.push({
+        type: 'week',
+        label: this.ctx.text('statsNextWeek'),
+        weekStart: dateOf(this.week + 7),
+      });
     if (this.overviewPage > 0)
-      result.push({ type: 'page', label: 'Earlier weeks', page: this.overviewPage - 1 });
+      result.push({
+        type: 'page',
+        label: this.ctx.text('statsEarlierWeeks'),
+        page: this.overviewPage - 1,
+      });
     if ((this.overviewPage + 1) * 104 < this.weekCount)
-      result.push({ type: 'page', label: 'Later weeks', page: this.overviewPage + 1 });
+      result.push({
+        type: 'page',
+        label: this.ctx.text('statsLaterWeeks'),
+        page: this.overviewPage + 1,
+      });
     return result;
   }
 }
@@ -547,15 +583,15 @@ export async function timeline(
     sections: [
       {
         id: 'timeline',
-        title: model.hourly ? 'Recorded minutes by hour' : 'Recorded intervals',
+        title: model.hourly ? ctx.text('statsHourly') : ctx.text('statsIntervals'),
         reading: model.reading(),
         emptyMessage: model.dayTotals.some((value) => value > 0)
           ? undefined
-          : 'No recorded time in this week.',
+          : ctx.text('statsNoWeek'),
         metrics: [
           metric(
             'week-minutes',
-            'Selected week',
+            ctx.text('statsSelectedWeek'),
             model.dayTotals.reduce((a, z) => a + z, 0),
             {
               unit: 'minutes',

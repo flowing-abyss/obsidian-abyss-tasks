@@ -1,12 +1,12 @@
 import { Notice, setIcon, type App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
+import { messagesVersion, uiText } from '../../languages/messages';
 import type { ProjectStore } from '../../projects/ProjectStore';
 import { statusGroupKey } from '../../projects/projectTableModel';
 import { orderedGroups } from '../../projects/status';
 import type { CalendarSettings } from '../../settings/types';
 import {
   prepareStatisticsDataset,
-  STATISTICS_VIEWS,
   StatisticsSession,
   type StatisticsAction,
   type StatisticsDataset,
@@ -54,6 +54,7 @@ interface Observation {
   catalog: string;
   dataset: StatisticsDataset;
   session: StatisticsSession;
+  languageVersion: number;
   context: TrackedTimeContext;
   running: boolean;
 }
@@ -68,6 +69,7 @@ export class StatisticsMode {
   readonly navigation: StatisticsNavigationPort;
   private readonly navigationListeners_abyssPrivate = new Set<() => void>();
   private readonly details_abyssPrivate: StatisticsDetails;
+  private about_abyssPrivate: HTMLElement | undefined;
   private title_abyssPrivate: HTMLElement | undefined;
   private keyboardActivation_abyssPrivate = false;
   private selectionOpener_abyssPrivate: HTMLElement | SVGElement | null = null;
@@ -198,7 +200,7 @@ export class StatisticsMode {
     );
     this.subscribe_abyssPrivate();
     this.armMidnight_abyssPrivate();
-    this.status_abyssPrivate.setText('Preparing analysis…');
+    this.status_abyssPrivate.setText(uiText('preparingAnalysis'));
     this.schedule_abyssPrivate(false);
   }
   private header_abyssPrivate(root: HTMLElement): void {
@@ -213,8 +215,9 @@ export class StatisticsMode {
     this.controlsHost_abyssPrivate = headerControls.createDiv({ cls: 'abyss-statistics-controls' });
     const details = headerControls.createEl('button', {
       cls: 'abyss-view-state-btn',
-      attr: { type: 'button', 'aria-label': 'About this view' },
+      attr: { type: 'button', 'aria-label': uiText('aboutThisView') },
     });
+    this.about_abyssPrivate = details;
     setIcon(details, 'info');
     details.addEventListener('click', () => {
       if (this.model_abyssPrivate !== undefined && this.root_abyssPrivate !== undefined)
@@ -277,10 +280,7 @@ export class StatisticsMode {
     this.schedule_abyssPrivate(true);
   }
   private viewTitle_abyssPrivate(): string {
-    return (
-      STATISTICS_VIEWS.find((view) => view.id === this.choices_abyssPrivate.view)?.title ??
-      'Analysis'
-    );
+    return uiText(this.choices_abyssPrivate.view);
   }
   private notifyNavigation_abyssPrivate(): void {
     for (const listener of this.navigationListeners_abyssPrivate) listener();
@@ -300,7 +300,7 @@ export class StatisticsMode {
       this.content_abyssPrivate.setAttribute('inert', '');
       this.content_abyssPrivate.setAttribute('aria-busy', 'true');
     }
-    this.label_abyssPrivate?.setText('Preparing analysis…');
+    this.label_abyssPrivate?.setText(uiText('preparingAnalysis'));
     this.status_abyssPrivate?.empty();
     this.renderControls_abyssPrivate();
     this.schedule_abyssPrivate(false);
@@ -331,9 +331,13 @@ export class StatisticsMode {
   }
   private async attempt_abyssPrivate(): Promise<void> {
     const generation = this.generation_abyssPrivate;
+    const languageVersion = messagesVersion();
     const work = {
       yieldControl: () => this.yieldControl_abyssPrivate(),
-      isCancelled: () => !this.mounted_abyssPrivate || generation !== this.generation_abyssPrivate,
+      isCancelled: () =>
+        !this.mounted_abyssPrivate ||
+        generation !== this.generation_abyssPrivate ||
+        languageVersion !== messagesVersion(),
     };
     const { source, projects } = this.options_abyssPrivate;
     await source.whenStatisticsSettled();
@@ -379,17 +383,23 @@ export class StatisticsMode {
     work: StatisticsWork,
   ): Promise<Observation | undefined> {
     const previous = this.observation_abyssPrivate;
-    if (previous?.source === snapshot && previous.catalog === catalog)
-      return this.forceClock_abyssPrivate
+    const languageVersion = messagesVersion();
+    if (previous?.source === snapshot && previous.catalog === catalog) {
+      const current = this.forceClock_abyssPrivate
         ? { ...previous, context: this.options_abyssPrivate.context() }
         : previous;
+      return current.languageVersion === languageVersion
+        ? current
+        : { ...current, languageVersion, session: new StatisticsSession(current.dataset, uiText) };
+    }
     const dataset = await prepareStatisticsDataset(snapshot, descriptors, work);
     if (dataset === undefined) return undefined;
     return {
       source: snapshot,
       catalog,
       dataset,
-      session: new StatisticsSession(dataset),
+      session: new StatisticsSession(dataset, uiText),
+      languageVersion,
       running: dataset.entries.some((entry) => entry.state === 'running'),
       context: this.options_abyssPrivate.context(),
     };
@@ -423,16 +433,15 @@ export class StatisticsMode {
     if (!this.mounted_abyssPrivate) return;
     const text =
       this.background_abyssPrivate && this.model_abyssPrivate !== undefined
-        ? 'Analysis is stale. Could not refresh the last valid observation.'
-        : 'Could not prepare Analysis.';
+        ? uiText('analysisIsStaleCouldNotRefreshThe')
+        : uiText('couldNotPrepareAnalysis');
     this.status_abyssPrivate?.setText(text);
-    if (!this.background_abyssPrivate)
-      new Notice('Could not prepare analysis. Use retry in the panel.');
+    if (!this.background_abyssPrivate) new Notice(uiText('couldNotPrepareAnalysisUseRetryIn'));
     this.showRetry_abyssPrivate();
   }
   private showRetry_abyssPrivate(): void {
     if (this.status_abyssPrivate !== undefined)
-      statisticsButton(this.status_abyssPrivate, 'Retry', () => {
+      statisticsButton(this.status_abyssPrivate, uiText('retry'), () => {
         void this.retry_abyssPrivate().catch((cause: unknown) => {
           this.failure_abyssPrivate(cause);
         });
@@ -445,7 +454,7 @@ export class StatisticsMode {
       this.schedule_abyssPrivate(false);
     } catch (error) {
       console.error('[abyss-tasks] Statistics retry failed', { error });
-      new Notice('Could not refresh analysis sources. Try again.');
+      new Notice(uiText('couldNotRefreshAnalysisSourcesTryAgain'));
     }
   }
   private catalog_abyssPrivate(): string {
@@ -461,16 +470,23 @@ export class StatisticsMode {
   private install_abyssPrivate(model: StatisticsViewModel): void {
     const restoreScroll = this.model_abyssPrivate === undefined;
     this.model_abyssPrivate = model;
-    this.title_abyssPrivate?.setText(model.title);
+    this.about_abyssPrivate?.setAttribute('aria-label', uiText('aboutThisView'));
+    this.title_abyssPrivate?.setText(this.viewTitle_abyssPrivate());
     this.notifyNavigation_abyssPrivate();
     const through =
       model.view === 'patterns' && this.observation_abyssPrivate !== undefined
-        ? ` · Through ${new Date(model.asOfMs + this.observation_abyssPrivate.context.offsetAt(model.asOfMs) * 60000).toISOString().slice(11, 16)}`
+        ? uiText('throughValue', {
+            value: new Date(
+              model.asOfMs + this.observation_abyssPrivate.context.offsetAt(model.asOfMs) * 60000,
+            )
+              .toISOString()
+              .slice(11, 16),
+          })
         : '';
     this.label_abyssPrivate?.setText(
       `${this.controls_abyssPrivate.scopeLabel(this.choices_abyssPrivate.scope)} · ${
         model.currentState
-          ? `Current state · ${new Date(model.asOfMs).toLocaleDateString('en')}`
+          ? uiText('currentStateValue', { value: new Date(model.asOfMs).toLocaleDateString('en') })
           : `${formatRange(model.dateLabel)}${through}`
       }`,
     );
@@ -489,12 +505,12 @@ export class StatisticsMode {
   private sourceStatus_abyssPrivate(model: StatisticsViewModel): void {
     this.status_abyssPrivate?.empty();
     if (!model.coverage.source.ready)
-      this.status_abyssPrivate?.setText(
-        'The task index is still loading. This observation is incomplete.',
-      );
+      this.status_abyssPrivate?.setText(uiText('theTaskIndexIsStillLoadingThis'));
     if (model.coverage.source.sourceIssues.length > 0) {
       this.status_abyssPrivate?.setText(
-        `${model.coverage.source.sourceIssues.length} sources unavailable · partial coverage`,
+        uiText('valueSourcesUnavailablePartialCoverage', {
+          value: model.coverage.source.sourceIssues.length,
+        }),
       );
       for (const issue of model.coverage.source.sourceIssues)
         this.status_abyssPrivate?.createDiv({ text: `${issue.path}: ${issue.reason}` });
@@ -514,11 +530,12 @@ export class StatisticsMode {
         : [],
     );
     if (model.view === 'allocation' && model.chartActions.length > 8) {
-      const find = statisticsButton(host, 'Find group', () => {
+      const find = statisticsButton(host, uiText('findGroup'), () => {
         this.controls_abyssPrivate.openGroup();
       });
       find.setAttribute('aria-haspopup', 'dialog');
-      find.setAttribute('aria-label', 'Find group');
+      find.dataset['findGroup'] = '';
+      find.setAttribute('aria-label', uiText('findGroup'));
     }
     this.controls_abyssPrivate.renderProjectStatus(
       host,
@@ -530,7 +547,7 @@ export class StatisticsMode {
     );
     const previous = this.earlierPeriod_abyssPrivate;
     if (previous !== undefined && this.choices_abyssPrivate.period === 'all')
-      statisticsButton(host, 'Return to previous period', () => {
+      statisticsButton(host, uiText('returnToPreviousPeriod'), () => {
         this.change_abyssPrivate({ period: previous, page: undefined, weekStart: undefined });
       });
     for (const action of model.actions)
@@ -671,6 +688,7 @@ export class StatisticsMode {
     this.content_abyssPrivate = undefined;
     this.evidenceHost_abyssPrivate = undefined;
     this.title_abyssPrivate = undefined;
+    this.about_abyssPrivate = undefined;
     this.model_abyssPrivate = undefined;
   }
   destroy(): void {
@@ -704,5 +722,5 @@ function selectionLabel(model: StatisticsViewModel, id: string): string {
       if (mark !== undefined) return statisticsMarkTitle(mark, chart);
     }
   }
-  return 'Selected records';
+  return uiText('selectedRecords');
 }

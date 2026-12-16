@@ -6,7 +6,7 @@ import {
   type StatisticsCalendar,
 } from './statisticsCalendar';
 import {
-  bands,
+  labeledBands,
   numeric,
   type StatisticsChartModel,
   type StatisticsMark,
@@ -16,7 +16,7 @@ import { active, inScope } from './statisticsDataset';
 import { dependencySections } from './statisticsDependencies';
 import { age, ageBand, datedEvent, dateEligibility, inPeriod, overdue } from './statisticsFlow';
 import { contribution } from './statisticsIntervals';
-import { finish, metric, pageActions } from './statisticsViews';
+import { finish, metric, pageActions, projectLabel } from './statisticsViews';
 import { rankedNumber, required, sorted } from './statisticsWork';
 import type {
   StatisticsAction,
@@ -27,7 +27,16 @@ import type {
 } from './types';
 const EVENTS = ['created', 'completed', 'cancelled'] as const;
 type EventKind = (typeof EVENTS)[number];
-const EVENT_NAMES = { created: 'creation', completed: 'completion', cancelled: 'cancellation' };
+const EVENT_NAMES = {
+  created: 'statsCreation',
+  completed: 'statsCompletion',
+  cancelled: 'statsCancellation',
+} as const;
+const eventLabel = {
+  created: 'statsCreated',
+  completed: 'statsCompleted',
+  cancelled: 'cancelled',
+} as const;
 function eventApplies(task: StatisticsTask, event: EventKind): boolean {
   return (
     event === 'created' ||
@@ -37,15 +46,24 @@ function eventApplies(task: StatisticsTask, event: EventKind): boolean {
 function axisExtent(maximum: number): number {
   return maximum === 0 ? 1 : maximum;
 }
-function positions(page: number, count: number): string {
-  return `Projects ${count === 0 ? 0 : page * 12 + 1} to ${Math.min(count, (page + 1) * 12)} of ${count}`;
+function positions(ctx: StatisticsContext, page: number, count: number): string {
+  return ctx.text('statsPosition', {
+    first: count === 0 ? 0 : page * 12 + 1,
+    last: Math.min(count, (page + 1) * 12),
+    count,
+  });
 }
-function unavailableDescription(unavailable: MovementGroup['unavailable']): string | undefined {
+function unavailableDescription(
+  ctx: StatisticsContext,
+  unavailable: MovementGroup['unavailable'],
+): string | undefined {
   if (unavailable.size === 0) return undefined;
   return [...unavailable]
-    .map(
-      ([event, indices]) =>
-        `${indices.length} ${EVENT_NAMES[event]} date${indices.length === 1 ? '' : 's'} unavailable`,
+    .map(([event, indices]) =>
+      ctx.text(indices.length === 1 ? 'statsOneDate' : 'statsManyDates', {
+        count: indices.length,
+        event: ctx.text(EVENT_NAMES[event]).toLowerCase(),
+      }),
     )
     .join(' · ');
 }
@@ -79,11 +97,11 @@ function projectLabels(ctx: StatisticsContext): Map<string, string> {
 function groupPage(page: number | undefined, count: number): number {
   return Math.min(Math.max(0, Math.floor(page ?? 0)), Math.max(0, Math.ceil(count / 12) - 1));
 }
-const ORIGINS = [
-  { key: 'before', label: 'Created before period', tone: 'completed' as const },
-  { key: 'new', label: 'Created in period', tone: 'created' as const },
-  { key: 'unknown', label: 'Creation date unavailable', tone: 'muted' as const },
-  { key: 'before-created', label: 'Completion before creation', tone: 'cancelled' as const },
+const origins = (ctx: StatisticsContext): StatisticsChartModel['series'] => [
+  { key: 'before', label: ctx.text('statsBeforePeriod'), tone: 'completed' as const },
+  { key: 'new', label: ctx.text('statsCreatedInPeriod'), tone: 'created' as const },
+  { key: 'unknown', label: ctx.text('statsNoCreation'), tone: 'muted' as const },
+  { key: 'before-created', label: ctx.text('statsReversed'), tone: 'cancelled' as const },
 ];
 class Movement {
   readonly groups = new Map<string, MovementGroup>();
@@ -121,7 +139,9 @@ class Movement {
     for (const task of this.ctx.dataset.tasks) {
       if (inScope(task, this.ctx.request.scope, this.ctx.request.projectStatus)) {
         const group = this.groups.get(task.projectKey) ?? {
-          label: this.labels.get(task.projectKey) ?? task.projectName,
+          label:
+            this.labels.get(task.projectKey) ??
+            projectLabel(this.ctx, task.projectKey, task.projectName),
           unavailable: new Map<EventKind, number[]>(),
           origins: new Map<string, number[]>(),
           count: 0,
@@ -174,7 +194,13 @@ class Movement {
     counts: Map<number, number>,
   ): Promise<StatisticsMark[]> {
     const marks: StatisticsMark[] = [
-      { key: `${key}:${event}:origin`, x: 0, y: 0, series: event, label: 'Before period' },
+      {
+        key: `${key}:${event}:origin`,
+        x: 0,
+        y: 0,
+        series: event,
+        label: this.ctx.text('statsBefore'),
+      },
     ];
     let total = 0;
     for (let i = 0; i < this.ctx.calendar.buckets.length; i++) {
@@ -186,13 +212,13 @@ class Movement {
         x: bucket.toDay - this.ctx.calendar.fromDay,
         y: total,
         series: event,
-        label: `Through ${endpoint}`,
+        label: this.ctx.text('throughValue', { value: endpoint }).replace(/^ · /u, ''),
         observation: {
-          title: `${required(this.groups.get(key)).label} · Through ${endpoint}`,
+          title: `${required(this.groups.get(key)).label}${this.ctx.text('throughValue', { value: endpoint })}`,
           values: [
-            { label: event[0]?.toUpperCase() + event.slice(1), value: total, unit: 'tasks' },
+            { label: this.ctx.text(eventLabel[event]), value: total, unit: 'tasks' },
             {
-              label: 'Dates counted',
+              label: this.ctx.text('statsDates'),
               value: dateInterval(this.ctx.calendar.fromDay, bucket.toDay),
             },
           ],
@@ -211,29 +237,36 @@ class Movement {
     for (const event of EVENTS) {
       const counts = group.events.get(event);
       if (hasDates && (counts !== undefined || !group.unavailable.has(event))) {
-        series.push({ key: event, label: event, tone: event });
+        series.push({
+          key: event,
+          label: this.ctx.text(eventLabel[event]).toLowerCase(),
+          tone: event,
+        });
         marks.push(...(await this.seriesMarks(key, event, counts ?? new Map<number, number>())));
       }
     }
     return {
       id: `movement:${key}`,
-      accessibleLabel: `Cumulative retained events · ${group.label}`,
+      accessibleLabel: `${this.ctx.text('statsEvents')} · ${group.label}`,
       kind: 'lines',
       layout: 'facets',
-      emptyMessage: hasDates ? undefined : 'No usable event dates',
+      emptyMessage: hasDates ? undefined : this.ctx.text('statsNoDates'),
       facet: {
         key,
         label: group.label,
         actionId: `focus:${key}`,
-        description: unavailableDescription(group.unavailable),
+        description: unavailableDescription(this.ctx, group.unavailable),
       },
       x: {
-        ...numeric('Through date', this.ctx.calendar.toDay - this.ctx.calendar.fromDay),
+        ...numeric(
+          this.ctx.text('statsThrough'),
+          this.ctx.calendar.toDay - this.ctx.calendar.fromDay,
+        ),
         tickLabels: this.ctx.calendar.buckets.map(
           (bucket) => [bucket.toDay - this.ctx.calendar.fromDay, dateOf(bucket.toDay - 1)] as const,
         ),
       },
-      y: numeric('Cumulative tasks', this.maximum, 0, 'count'),
+      y: numeric(this.ctx.text('statsCumulative'), this.maximum, 0, 'count'),
       series,
       marks,
     };
@@ -278,7 +311,7 @@ async function movement(ctx: StatisticsContext): Promise<StatisticsViewModel> {
         ),
       );
   }
-  const originSeries = ORIGINS;
+  const originSeries = origins(ctx);
   const metrics = originMetrics(ctx, model);
   return finish(
     ctx,
@@ -287,19 +320,24 @@ async function movement(ctx: StatisticsContext): Promise<StatisticsViewModel> {
         id: 'movement',
         title:
           focused === undefined
-            ? 'Project movement'
-            : `Project movement · ${required(model.groups.get(focused)).label}`,
-        reading: `Tasks and subtasks added up over this period. ${focused === undefined ? positions(page, keys.length) : 'Selected project'}.`,
+            ? ctx.text('statsMovement')
+            : `${ctx.text('statsMovement')} · ${required(model.groups.get(focused)).label}`,
+        reading: ctx.text('statsMovementReading', {
+          selection:
+            focused === undefined
+              ? positions(ctx, page, keys.length)
+              : ctx.text('statsSelectedProject'),
+        }),
         metrics: [...(await dateEligibility(ctx, EVENTS)), ...coverage],
         charts,
         legend: EVENTS.map((key) => ({
           key,
-          label: key[0]?.toUpperCase() + key.slice(1),
+          label: ctx.text(eventLabel[key]),
           tone: key,
         })),
       },
       {
-        ...originSection({
+        ...originSection(ctx, {
           model,
           visible,
           originMax: model.originMaximum,
@@ -309,28 +347,29 @@ async function movement(ctx: StatisticsContext): Promise<StatisticsViewModel> {
         metrics,
       },
     ],
-    movementActions(focused, page, keys.length),
+    movementActions(ctx, focused, page, keys.length),
     chartActions,
   );
 }
 function originMetrics(ctx: StatisticsContext, model: Movement): StatisticsSection['metrics'] {
-  return ORIGINS.map((origin) =>
+  return origins(ctx).map((origin) =>
     metric(
       `completion-origin:${origin.key}`,
-      `All projects in scope · ${origin.label}`,
+      `${ctx.text('statsInScope')} · ${origin.label}`,
       (model.origins.get(origin.key) ?? []).length,
       ctx.evidence.tasks(`completion-origin:${origin.key}`, model.origins.get(origin.key) ?? []),
     ),
   );
 }
 function movementActions(
+  ctx: StatisticsContext,
   focused: string | undefined,
   page: number,
   total: number,
 ): StatisticsAction[] {
   return focused === undefined
-    ? pageActions(page, total, 12)
-    : [{ type: 'focus', label: 'Back to projects', focusKey: undefined }];
+    ? pageActions(ctx, page, total, 12)
+    : [{ type: 'focus', label: ctx.text('backToProjects'), focusKey: undefined }];
 }
 function projectOrigins(
   ctx: StatisticsContext,
@@ -338,7 +377,7 @@ function projectOrigins(
   group: MovementGroup,
 ): StatisticsMark[] {
   let base = 0;
-  return ORIGINS.map((origin) => {
+  return origins(ctx).map((origin) => {
     const indices = group.origins.get(origin.key) ?? [],
       x = base;
     base += indices.length;
@@ -358,34 +397,37 @@ function projectOrigins(
     };
   });
 }
-function originSection({
-  model,
-  visible,
-  originMax,
-  originSeries,
-  originMarks,
-}: {
-  model: Movement;
-  visible: string[];
-  originMax: number;
-  originSeries: StatisticsChartModel['series'];
-  originMarks: StatisticsMark[];
-}): StatisticsSection {
+function originSection(
+  ctx: StatisticsContext,
+  {
+    model,
+    visible,
+    originMax,
+    originSeries,
+    originMarks,
+  }: {
+    model: Movement;
+    visible: string[];
+    originMax: number;
+    originSeries: StatisticsChartModel['series'];
+    originMarks: StatisticsMark[];
+  },
+): StatisticsSection {
   return {
     id: 'completion-origins',
-    title: 'New and older work completed',
+    title: ctx.text('statsOrigins'),
     metrics: [],
     legend: originSeries,
     charts: [
       {
         id: 'completion-origins',
-        accessibleLabel: 'Completed tasks by project and creation origin',
+        accessibleLabel: ctx.text('statsOriginChart'),
         kind: 'bars',
         layout: 'stacked',
-        x: numeric('Completed tasks', originMax, 0, 'count'),
+        x: numeric(ctx.text('statsCompletedTasks'), originMax, 0, 'count'),
         y: {
           type: 'band',
-          label: 'Project',
+          label: ctx.text('project'),
           categories: visible,
           tickLabels: visible.map((key) => [key, required(model.groups.get(key)).label] as const),
         },
@@ -409,7 +451,7 @@ interface AgeGroup {
   label: string;
   bands: number[][];
 }
-const AGE_LABELS = ['0-7', '8-14', '15-30', '31-60', '61+', 'Age unavailable'];
+
 class Aging {
   readonly open: number[] = [];
   readonly unknown: number[] = [];
@@ -443,7 +485,9 @@ class Aging {
     const days = age(task, this.ctx.calendar),
       minutes = this.durations.get(task.index) ?? 0,
       group = this.projects.get(task.projectKey) ?? {
-        label: this.labels.get(task.projectKey) ?? task.projectName,
+        label:
+          this.labels.get(task.projectKey) ??
+          projectLabel(this.ctx, task.projectKey, task.projectName),
         bands: Array.from({ length: 6 }, () => [] as number[]),
       };
     required(group.bands[ageBand(days)]).push(task.index);
@@ -496,52 +540,53 @@ class Aging {
       series: overdueSeries(point.overdue, point.indices.length),
       selectionId: this.ctx.evidence.tasks(`aging:${key}`, point.indices),
       observation: {
-        title: this.dense ? 'Open tasks in range' : 'Current open tasks',
+        title: this.dense ? this.ctx.text('statsInRange') : this.ctx.text('statsOpenTasks'),
         values: [
-          this.coordinate('Days since creation', point.age, {
+          this.coordinate(this.ctx.text('statsSinceCreation'), point.age, {
             maximum: this.maxAge,
             bins: 30,
             unit: 'days',
           }),
-          this.coordinate('Recorded time (all time)', point.minutes, {
+          this.coordinate(this.ctx.text('statsAllTime'), point.minutes, {
             maximum: this.maxMinutes,
             bins: 20,
             unit: 'minutes',
           }),
-          { label: 'Tasks', value: point.indices.length, unit: 'tasks' },
-          ...(point.overdue > 0 ? [{ label: 'Overdue', value: point.overdue, unit: 'tasks' }] : []),
+          { label: this.ctx.text('tasks'), value: point.indices.length, unit: 'tasks' },
+          ...(point.overdue > 0
+            ? [{ label: this.ctx.text('overdue'), value: point.overdue, unit: 'tasks' }]
+            : []),
         ],
       },
     };
   }
   emptyMessage(): string | undefined {
-    if (this.open.length === 0) return 'No current open tasks in scope';
-    if (this.open.length === this.unknown.length)
-      return 'All current open tasks have age unavailable';
+    if (this.open.length === 0) return this.ctx.text('statsNoneOpen');
+    if (this.open.length === this.unknown.length) return this.ctx.text('statsUnknownAges');
     return undefined;
   }
   chart(): StatisticsChartModel {
     const marks = [...this.points].map(([key, point]) => this.mark(key, point));
     return {
       id: 'aging',
-      accessibleLabel: 'Current task age versus all-time recorded minutes',
+      accessibleLabel: this.ctx.text('statsAgeVsTime'),
       kind: 'scatter',
       layout: this.dense ? 'density' : undefined,
       intensityScale: this.dense
         ? { domain: [0, Math.max(0, ...marks.map((mark) => mark.weight ?? 0))], unit: 'tasks' }
         : undefined,
       x: {
-        ...numeric('Days since creation', this.maxAge, 0, 'days'),
+        ...numeric(this.ctx.text('statsSinceCreation'), this.maxAge, 0, 'days'),
         ticks: this.maxAge === 0 ? [0] : undefined,
       },
       y: {
-        ...numeric('Recorded time (all time)', this.maxMinutes, 0, 'minutes'),
+        ...numeric(this.ctx.text('statsAllTime'), this.maxMinutes, 0, 'minutes'),
         ticks: this.maxMinutes === 0 ? [0] : undefined,
       },
       series: [
-        { key: 'overdue', label: 'Overdue', tone: 'overdue' },
-        { key: 'mixed', label: 'Some overdue', tone: 'cancelled' },
-        { key: 'not-overdue', label: 'Not overdue', tone: 'accent' },
+        { key: 'overdue', label: this.ctx.text('overdue'), tone: 'overdue' },
+        { key: 'mixed', label: this.ctx.text('statsSomeOverdue'), tone: 'cancelled' },
+        { key: 'not-overdue', label: this.ctx.text('statsNotOverdue'), tone: 'accent' },
       ],
       marks,
     };
@@ -580,21 +625,29 @@ class Aging {
   }
   private projectChart(key: string, maximum: number): StatisticsChartModel {
     const group = required(this.projects.get(key));
+    const x = labeledBands(this.ctx.text, this.ctx.text('statsAgeAxis'), (text) => [
+      '0-7',
+      '8-14',
+      '15-30',
+      '31-60',
+      '61+',
+      text('statsAgeUnknown'),
+    ]);
     return {
       id: `age-project:${key}`,
-      accessibleLabel: `Current task ages · ${group.label}`,
+      accessibleLabel: `${this.ctx.text('statsCurrentAges')} · ${group.label}`,
       kind: 'bars',
       layout: 'facets',
       facet: { key, label: group.label },
-      x: { ...bands('Age days', AGE_LABELS), finite: true },
-      y: numeric('Tasks', maximum, 0, 'count'),
+      x: { ...x, finite: true },
+      y: numeric(this.ctx.text('tasks'), maximum, 0, 'count'),
       series: [
-        { key: 'known', label: 'Known age', tone: 'accent' },
-        { key: 'unavailable', label: 'Age unavailable', tone: 'muted' },
+        { key: 'known', label: this.ctx.text('statsKnownAge'), tone: 'accent' },
+        { key: 'unavailable', label: this.ctx.text('statsAgeUnknown'), tone: 'muted' },
       ],
       marks: group.bands.map((indices, i) => ({
         key: `${key}:${i}`,
-        x: required(AGE_LABELS[i]),
+        x: required(x.categories[i]),
         y: indices.length,
         series: i === 5 ? 'unavailable' : 'known',
         selectionId: this.ctx.evidence.tasks(`age-project:${key}:${i}`, indices),
@@ -612,19 +665,19 @@ async function aging(ctx: StatisticsContext): Promise<StatisticsViewModel> {
     [
       {
         id: 'aging',
-        title: 'Current open task age and recorded time',
-        reading: `Open tasks and subtasks, including those with no recorded time. ${chart.layout === 'density' ? 'Fill shows task count; outlines show overdue status.' : 'Point size shows task count; color shows overdue status.'}`,
+        title: ctx.text('statsAging'),
+        reading: `${ctx.text('statsAgingReading')} ${chart.layout === 'density' ? ctx.text('statsDensity') : ctx.text('statsPoints')}`,
         emptyMessage: model.emptyMessage(),
         metrics: [
           metric(
             'open-now',
-            'Open now',
+            ctx.text('statsOpenNow'),
             model.open.length,
             ctx.evidence.tasks('open-now', model.open),
           ),
           metric(
             'unknown-age',
-            'Age unavailable',
+            ctx.text('statsAgeUnknown'),
             model.unknown.length,
             ctx.evidence.tasks('unknown-age', model.unknown),
           ),
@@ -632,19 +685,22 @@ async function aging(ctx: StatisticsContext): Promise<StatisticsViewModel> {
         charts: [chart],
         legend: chart.series.map((series) => ({
           ...series,
-          label: chart.layout === 'density' ? `${series.label} outline` : series.label,
+          label:
+            chart.layout === 'density'
+              ? ctx.text('statsOutline', { label: series.label })
+              : series.label,
         })),
       },
       {
         id: 'age-composition',
-        title: 'Age composition by project',
-        reading: positions(composition.page, composition.keys.length),
+        title: ctx.text('statsComposition'),
+        reading: positions(ctx, composition.page, composition.keys.length),
         metrics: [],
         charts: composition.charts,
         legend: [],
       },
     ],
-    pageActions(composition.page, composition.keys.length, 12),
+    pageActions(ctx, composition.page, composition.keys.length, 12),
   );
 }
 export async function projectView(ctx: StatisticsContext): Promise<StatisticsViewModel> {

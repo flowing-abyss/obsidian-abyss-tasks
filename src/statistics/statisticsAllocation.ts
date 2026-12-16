@@ -7,7 +7,7 @@ import {
 } from './statisticsChartModel';
 import { inScope } from './statisticsDataset';
 import { BucketDurations, contribution, type RecordedSpan } from './statisticsIntervals';
-import { metric } from './statisticsViews';
+import { metric, projectLabel } from './statisticsViews';
 import { rankedNumber, required, sorted } from './statisticsWork';
 import type {
   StatisticsAction,
@@ -33,7 +33,7 @@ function groupsFor(
   if (group === 'project') return [{ key: task.projectKey, label: task.projectName }];
   if (group === 'priority') return [{ key: `priority:${task.priority}`, label: task.priority }];
   return task.tags.length === 0
-    ? [{ key: 'untagged', label: 'Untagged' }]
+    ? [{ key: 'untagged', label: '' }]
     : task.tags.map((tag) => ({ key: `tag:${tag}`, label: tag }));
 }
 class Allocation {
@@ -51,11 +51,13 @@ class Allocation {
     this.buckets = new BucketDurations(ctx.calendar);
   }
   private label(group: { key: string; label: string }, names: ReadonlyMap<string, number>): string {
-    if (this.ctx.request.group === 'tag' && group.key !== 'untagged') return `#${group.label}`;
-    if (this.ctx.request.group === 'priority') return `Priority ${group.label}`;
+    if (this.ctx.request.group === 'tag')
+      return group.key === 'untagged' ? this.ctx.text('statsUntagged') : `#${group.label}`;
+    if (this.ctx.request.group === 'priority')
+      return this.ctx.text('priorityValue', { priority: group.label });
     return group.key.startsWith('project:') && (names.get(group.label) ?? 0) > 1
       ? `${group.label} · ${group.key.slice(8)}`
-      : group.label;
+      : projectLabel(this.ctx, group.key, group.label);
   }
   private async initialize(): Promise<void> {
     const names = new Map<string, number>();
@@ -132,18 +134,18 @@ class Allocation {
         selectionId: `allocation-focus:${group.key}`,
         observation: {
           title: group.label,
-          values: [{ label: 'Recorded time', value: group.value, unit: 'min' }],
-          ...(group.value === 0 ? { note: 'No recorded time in this period' } : {}),
+          values: [{ label: this.ctx.text('recordedTime'), value: group.value, unit: 'min' }],
+          ...(group.value === 0 ? { note: this.ctx.text('statsNoTime') } : {}),
         },
       });
       await this.ctx.budget.step();
     }
     return {
       id: `allocation-ranking:${this.ctx.request.group}`,
-      accessibleLabel: 'Groups ranked by recorded minutes',
+      accessibleLabel: this.ctx.text('statsRank'),
       kind: 'bars',
       rowViewport: true,
-      x: numeric('Recorded minutes', this.groups[0]?.value ?? 0, 0, 'minutes'),
+      x: numeric(this.ctx.text('statsRecordedMinutes'), this.groups[0]?.value ?? 0, 0, 'minutes'),
       y: {
         ...bands(
           '',
@@ -172,8 +174,8 @@ class Allocation {
         weight: value,
         observation: {
           title: label,
-          values: [{ label: 'Recorded time', value, unit: 'min' }],
-          ...(bucket.partial === true ? { note: 'Through observation time' } : {}),
+          values: [{ label: this.ctx.text('recordedTime'), value, unit: 'min' }],
+          ...(bucket.partial === true ? { note: this.ctx.text('statsThroughObservation') } : {}),
         },
         selectionId:
           value > 0
@@ -186,7 +188,7 @@ class Allocation {
     }
     return {
       id: 'allocation-focus',
-      accessibleLabel: `Recorded time · ${group.label}`,
+      accessibleLabel: `${this.ctx.text('recordedTime')} · ${group.label}`,
       kind: 'bars',
       x: {
         ...bands(
@@ -198,7 +200,7 @@ class Allocation {
           dateInterval(bucket.fromDay, bucket.toDay),
         ]),
       },
-      y: numeric('Recorded minutes', this.focusedMaximum, 0, 'minutes'),
+      y: numeric(this.ctx.text('statsRecordedMinutes'), this.focusedMaximum, 0, 'minutes'),
       series: [],
       marks: group.value === 0 ? [] : marks,
     };
@@ -221,21 +223,20 @@ async function concentration(
     share = model.total === 0 ? [] : await shareMarks(ctx, ranks, model.total);
   return {
     id: 'concentration',
-    title: 'Time across tasks',
-    reading:
-      'All tasks and subtasks in scope, ordered by recorded time, including those with none in this period.',
-    ...(model.total === 0 ? { emptyMessage: 'No recorded time in this period' } : {}),
-    metrics: [metric('task-denominator', 'Tasks and subtasks', ranks.length)],
+    title: ctx.text('statsDistribution'),
+    reading: ctx.text('statsDistributionReading'),
+    ...(model.total === 0 ? { emptyMessage: ctx.text('statsNoTime') } : {}),
+    metrics: [metric('task-denominator', ctx.text('statsNodes'), ranks.length)],
     charts: [
       {
         id: 'time-share',
-        accessibleLabel: 'Cumulative recorded time share across tasks',
+        accessibleLabel: ctx.text('statsCumulativeShare'),
         kind: 'lines',
-        x: numeric('Task share', 100, 0, '%'),
-        y: numeric('Recorded time share', 100, 0, '%'),
-        series: [{ key: 'share', label: 'Recorded time share', tone: 'accent' }],
+        x: numeric(ctx.text('statsTaskShare'), 100, 0, '%'),
+        y: numeric(ctx.text('statsTimeShare'), 100, 0, '%'),
+        series: [{ key: 'share', label: ctx.text('statsTimeShare'), tone: 'accent' }],
         marks: share,
-        guides: [{ axis: 'y', value: 50, label: '50% of time' }],
+        guides: [{ axis: 'y', value: 50, label: ctx.text('statsHalf') }],
       },
     ],
     legend: [],
@@ -276,11 +277,15 @@ function shareMark(
     x: (end / ranks.length) * 100,
     y: (amount.cumulative / amount.total) * 100,
     observation: {
-      title: `Top ${end} of ${ranks.length} tasks and subtasks`,
+      title: ctx.text('statsTop', { end, total: ranks.length }),
       values: [
-        { label: 'Recorded time', value: amount.cumulative, unit: 'min' },
-        { label: 'Total recorded time', value: amount.total, unit: 'min' },
-        { label: 'Share', value: (amount.cumulative / amount.total) * 100, unit: '%' },
+        { label: ctx.text('recordedTime'), value: amount.cumulative, unit: 'min' },
+        { label: ctx.text('statsTotalTime'), value: amount.total, unit: 'min' },
+        {
+          label: ctx.text('statsShare'),
+          value: (amount.cumulative / amount.total) * 100,
+          unit: '%',
+        },
       ],
     },
     denominator: ranks.length,
@@ -315,14 +320,12 @@ export async function allocation(
         id: 'allocation',
         title:
           model.focused === undefined
-            ? 'Recorded time allocation'
-            : `Recorded time · ${model.focused.label}`,
+            ? ctx.text('statsAllocation')
+            : `${ctx.text('recordedTime')} · ${model.focused.label}`,
         reading:
-          ctx.request.group === 'tag'
-            ? 'Tags overlap; time can appear under more than one tag.'
-            : 'Each recording belongs to one group.',
-        ...(model.focused?.value === 0 ? { emptyMessage: 'No recorded time in this period' } : {}),
-        metrics: [metric('group-count', 'Groups', model.groups.length)],
+          ctx.request.group === 'tag' ? ctx.text('statsTagOverlap') : ctx.text('statsSingleGroup'),
+        ...(model.focused?.value === 0 ? { emptyMessage: ctx.text('statsNoTime') } : {}),
+        metrics: [metric('group-count', ctx.text('statsGroups'), model.groups.length)],
         charts: [chart],
         legend: [],
       },
@@ -334,7 +337,15 @@ export async function allocation(
         : [
             {
               type: 'focus',
-              label: `All ${{ project: 'projects', tag: 'tags', priority: 'priorities' }[ctx.request.group]}`,
+              label: ctx.text(
+                (
+                  {
+                    project: 'statsAllProjects',
+                    tag: 'statsAllTags',
+                    priority: 'statsAllPriorities',
+                  } as const
+                )[ctx.request.group],
+              ),
               focusKey: undefined,
             },
           ],

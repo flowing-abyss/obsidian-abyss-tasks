@@ -1,3 +1,4 @@
+import { uiFragment } from '../../languages/messages';
 import type { StatisticsChartModel } from '../../statistics';
 import { RowViewport } from '../virtualization/rowViewport';
 import type { StatisticsChartHandle, StatisticsChartRenderer } from './StatisticsChart';
@@ -148,7 +149,7 @@ export class StatisticsRowChart implements StatisticsChartHandle {
       const id = mark.selectionId;
       if (id === undefined) continue;
       const label = labels.get(mark.y) ?? mark.label ?? String(mark.y);
-      const value = statisticsNumber(typeof mark.x === 'number' ? mark.x : 0, ' min');
+      const value = statisticsNumber(typeof mark.x === 'number' ? mark.x : 0, uiFragment('min'));
       const button = this.buttons_abyssPrivate.createEl('button', {
         cls: 'abyss-statistics-row-button',
         attr: { type: 'button', 'aria-label': `${label}, ${value}`, title: label },

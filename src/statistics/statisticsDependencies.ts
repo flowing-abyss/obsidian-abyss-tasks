@@ -190,10 +190,10 @@ async function issueMetrics(
 ): Promise<StatisticsMetric[]> {
   const metrics: StatisticsMetric[] = [];
   for (const [name, label, indices, details] of [
-    ['missing', 'Tasks with unresolved IDs', graph.missing, graph.missingIds],
-    ['ambiguous', 'Tasks with duplicate-ID references', graph.ambiguous, graph.ambiguousIds],
-    ['self', 'Tasks referencing themselves', graph.self, undefined],
-    ['cyclic', 'Tasks in cycles', graph.cyclic, undefined],
+    ['missing', ctx.text('statsMissing'), graph.missing, graph.missingIds],
+    ['ambiguous', ctx.text('statsAmbiguous'), graph.ambiguous, graph.ambiguousIds],
+    ['self', ctx.text('statsSelf'), graph.self, undefined],
+    ['cyclic', ctx.text('statsCycles'), graph.cyclic, undefined],
   ] as const) {
     const scoped: number[] = [];
     for (const index of indices) {
@@ -212,7 +212,7 @@ async function issueMetrics(
           const ids = details?.get(node);
           return ctx.evidence.taskRow(
             required(ctx.dataset.tasks[node]),
-            ids === undefined ? undefined : `Referenced IDs: ${ids.join(', ')}`,
+            ids === undefined ? undefined : ctx.text('statsIds', { ids: ids.join(', ') }),
           );
         }),
       ),
@@ -235,28 +235,28 @@ function rankChart(
       title: required(tasks[index]).title,
       values: [
         {
-          label: 'Waiting directly',
+          label: ctx.text('statsDirect'),
           value: required(waiting.direct.get(index)).length,
           unit: 'tasks',
         },
       ],
-      note: 'Live open/in-progress dependents in scope. Inspect dependencies.',
+      note: ctx.text('statsDirectNote'),
     },
     selectionId: ctx.evidence.tasks(`direct:${index}`, required(waiting.direct.get(index))),
   }));
   return {
     id: 'dependency-rank',
-    accessibleLabel: 'Prerequisites ranked by direct waiting dependents',
+    accessibleLabel: ctx.text('statsPrereqRank'),
     kind: 'bars',
     x: {
       ...bands(
-        'Prerequisite',
+        ctx.text('statsPrereq'),
         marks.map((m) => m.key),
       ),
       finite: true,
       tickLabels: marks.map((m) => [m.key, m.label] as const),
     },
-    y: numeric('Direct waiting dependents', Math.max(0, ...marks.map((m) => m.y)), 0, 'count'),
+    y: numeric(ctx.text('statsDirectWaiting'), Math.max(0, ...marks.map((m) => m.y)), 0, 'count'),
     series: [],
     marks,
   };
@@ -445,7 +445,7 @@ function edgeEvidence(
       prerequisite = required(ctx.dataset.tasks[from]),
       dependent = required(ctx.dataset.tasks[to]);
     return {
-      ...ctx.evidence.taskRow(dependent, `Prerequisite: ${prerequisite.title}`),
+      ...ctx.evidence.taskRow(dependent, `${ctx.text('statsPrereq')}: ${prerequisite.title}`),
       key: JSON.stringify(['edge', prerequisite.key, dependent.key]),
       relatedNode: prerequisite.ref,
     };
@@ -462,30 +462,28 @@ function nodeObservation(
     title: task.title,
     values: [
       {
-        label: 'Scope',
+        label: ctx.text('scope'),
         value: inScope(task, ctx.request.scope, ctx.request.projectStatus)
-          ? 'In scope'
-          : 'Outside scope',
+          ? ctx.text('statsInside')
+          : ctx.text('statsOutside'),
       },
       {
-        label: 'Task status',
+        label: ctx.text('statsStatus'),
         value: {
-          open: 'Open',
-          'in-progress': 'In progress',
-          done: 'Completed',
-          cancelled: 'Cancelled',
+          open: ctx.text('statsOpen'),
+          'in-progress': ctx.text('inProgress'),
+          done: ctx.text('statsCompleted'),
+          cancelled: ctx.text('cancelled'),
         }[task.status],
       },
-      { label: 'Unsatisfied prerequisites', value: prerequisites },
-      { label: 'Omitted prerequisites or relations', value: omitted },
+      { label: ctx.text('statsUnsatisfied'), value: prerequisites },
+      { label: ctx.text('statsOmitted'), value: omitted },
     ],
-    note:
-      omitted > 0
-        ? 'Partial incoming context; omitted counts include upstream prerequisites outside this local neighborhood.'
-        : 'Prerequisite → dependent. Only unsatisfied resolved relations are shown.',
+    note: omitted > 0 ? ctx.text('statsPartialIncoming') : ctx.text('statsDirection'),
   };
 }
 function sharedPrerequisiteReading(
+  ctx: StatisticsContext,
   marks: readonly StatisticsMark[],
   links: NeighborhoodEdges,
 ): string {
@@ -501,22 +499,34 @@ function sharedPrerequisiteReading(
   );
   const names = marks.filter((mark) => shared.has(mark.key)).map((mark) => mark.label ?? mark.key);
   if (names.length === 0) return '';
-  const more = names.length > 7 ? `; ${names.length - 7} more` : '';
-  return ` Other prerequisites: ${names.slice(0, 7).join(', ')}${more}.`;
+  const more = names.length > 7 ? ` · ${ctx.text('statsMore', { count: names.length - 7 })}` : '';
+  return ` ${ctx.text('statsOthers', { names: names.slice(0, 7).join(', ') + more })}`;
 }
 function neighborhoodDescription(
-  shown: number,
+  ctx: StatisticsContext,
   total: number,
   links: NeighborhoodEdges,
   marks: readonly StatisticsMark[],
 ): string {
-  const partial = shown < total || links.edges.length < links.total ? ' · partial graph' : '';
-  return `Prerequisite → dependent. Showing ${shown} of ${total} tasks and ${links.edges.length} of ${links.total} relations${partial}. Direct, downstream and sole counts cover the complete live open/in-progress population in scope; outside-scope tasks provide context.${sharedPrerequisiteReading(marks, links)}`;
+  const shown = marks.length;
+  const partial =
+    shown < total || links.edges.length < links.total
+      ? ` · ${ctx.text('statsPartialGraph').toLowerCase()}`
+      : '';
+  return (
+    ctx.text('statsNetwork', {
+      shown,
+      total,
+      edges: links.edges.length,
+      links: links.total,
+      partial,
+    }) + sharedPrerequisiteReading(ctx, marks, links)
+  );
 }
 function focusLabel(ctx: StatisticsContext, focus: number): string {
   return inScope(required(ctx.dataset.tasks[focus]), ctx.request.scope, ctx.request.projectStatus)
-    ? 'Selected prerequisite'
-    : 'Selected prerequisite · Outside scope';
+    ? ctx.text('statsSelectedPrereq')
+    : `${ctx.text('statsSelectedPrereq')} · ${ctx.text('statsOutside')}`;
 }
 function siblingPosition(key: string, siblings: readonly string[], rows: number): number {
   const index = siblings.indexOf(key);
@@ -585,19 +595,19 @@ function networkChart(
   });
   return {
     id: 'dependency-chain',
-    accessibleLabel: 'Directed local prerequisite chain; arrows point toward waiting dependents',
+    accessibleLabel: ctx.text('statsChain'),
     facet: {
       key: required(ctx.dataset.tasks[focus]).key,
-      label: `Waiting neighborhood · ${required(ctx.dataset.tasks[focus]).title}`,
-      description: neighborhoodDescription(shown.length, nodes.length, links, marks),
+      label: `${ctx.text('statsWaitingArea')} · ${required(ctx.dataset.tasks[focus]).title}`,
+      description: neighborhoodDescription(ctx, nodes.length, links, marks),
     },
     kind: 'network',
-    x: numeric('Local layout', vertical ? rows - 1 : depth),
-    y: numeric('Local layout', vertical ? depth : rows - 1),
+    x: numeric(ctx.text('statsLayout'), vertical ? rows - 1 : depth),
+    y: numeric(ctx.text('statsLayout'), vertical ? depth : rows - 1),
     series: [
       { key: 'focus', label: focusLabel(ctx, focus), tone: 'accent' },
-      { key: 'scope', label: 'In scope', tone: 'neutral' },
-      { key: 'external', label: 'Outside scope', tone: 'muted' },
+      { key: 'scope', label: ctx.text('statsInside'), tone: 'neutral' },
+      { key: 'external', label: ctx.text('statsOutside'), tone: 'muted' },
     ],
     marks,
     edges,
@@ -612,19 +622,19 @@ async function focusedChain(
   const neighborhood = await includePrerequisites(ctx, graph, await downstream(ctx, graph, focus));
   const edges = await neighborhoodEdges(ctx, graph, neighborhood);
   const populations: Array<[string, string, readonly number[]]> = [
-    ['direct', 'Waiting directly', waiting.direct.get(focus) ?? []],
-    ['downstream', 'Downstream waiting', neighborhood.downstream],
-    ['sole', 'Waiting only on this', waiting.sole.get(focus) ?? []],
-    ['chain-omitted', 'Tasks not shown', neighborhood.nodes.slice(80)],
+    ['direct', ctx.text('statsDirect'), waiting.direct.get(focus) ?? []],
+    ['downstream', ctx.text('statsDownstream'), neighborhood.downstream],
+    ['sole', ctx.text('statsSole'), waiting.sole.get(focus) ?? []],
+    ['chain-omitted', ctx.text('statsHiddenTasks'), neighborhood.nodes.slice(80)],
   ];
   const metrics = populations.map(([id, label, indices]) =>
     metric(id, label, indices.length, ctx.evidence.tasks(id, indices)),
   );
   metrics.push(
-    metric('chain-edges', 'Dependency links', edges.total, 'chain-edges'),
+    metric('chain-edges', ctx.text('statsLinks'), edges.total, 'chain-edges'),
     metric(
       'chain-omitted-edges',
-      'Dependency links not shown',
+      ctx.text('statsHiddenLinks'),
       edges.omitted,
       'chain-omitted-edges',
     ),
@@ -665,7 +675,7 @@ export async function dependencySections(ctx: StatisticsContext): Promise<{
       Math.max(0, Math.floor(ctx.request.page ?? 0)),
     ),
     visible = ranked.slice(page * 12, (page + 1) * 12),
-    actions: StatisticsAction[] = pageActions(page, ranked.length, 12),
+    actions: StatisticsAction[] = pageActions(ctx, page, ranked.length, 12),
     charts = [rankChart(ctx, visible, waiting)];
   const chartActions: Array<readonly [string, StatisticsAction]> = [];
   for (const index of visible)
@@ -673,14 +683,14 @@ export async function dependencySections(ctx: StatisticsContext): Promise<{
       `direct:${index}`,
       {
         type: 'chain',
-        label: `Inspect ${required(ctx.dataset.tasks[index]).title}`,
+        label: ctx.text('statsInspect', { task: required(ctx.dataset.tasks[index]).title }),
         focusKey: required(ctx.dataset.tasks[index]).key,
       },
     ]);
   const metrics = [
     metric(
       'waiting',
-      'Tasks with resolved waiting prerequisites',
+      ctx.text('statsWaiting'),
       waiting.nodes.length,
       ctx.evidence.tasks('dependency:waiting', waiting.nodes),
     ),
@@ -691,18 +701,15 @@ export async function dependencySections(ctx: StatisticsContext): Promise<{
     const chain = await focusedChain(ctx, graph, waiting, focus);
     charts.push(chain.chart);
     metrics.push(...chain.metrics);
-    actions.push({ type: 'focus', label: 'Back to prerequisites', focusKey: undefined });
+    actions.push({ type: 'focus', label: ctx.text('statsBack'), focusKey: undefined });
   }
   return {
     sections: [
       {
         id: 'dependencies',
-        title: 'Current dependencies',
-        reading: 'Direct counts overlap for shared prerequisites; waiting tasks are counted once.',
-        emptyMessage:
-          ranked.length === 0
-            ? 'No resolved waiting prerequisites among live open/in-progress tasks in scope.'
-            : undefined,
+        title: ctx.text('statsDependencies'),
+        reading: ctx.text('statsDependencyReading'),
+        emptyMessage: ranked.length === 0 ? ctx.text('statsNoneWaiting') : undefined,
         metrics: metrics.map((value) =>
           value.value === 0 &&
           (value.id.startsWith('dependency:') || value.id.startsWith('chain-omitted'))

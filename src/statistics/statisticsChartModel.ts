@@ -1,3 +1,4 @@
+import { uiEnglish } from '../languages/messages';
 import type { StatisticsTone } from './types';
 export type StatisticsAxis =
   | {
@@ -111,4 +112,18 @@ export function bands(
   categories: readonly string[],
 ): Extract<StatisticsAxis, { type: 'band' }> {
   return { type: 'band', label, categories };
+}
+
+/** Keep category coordinates stable when translated labels coincide. */
+export function labeledBands(
+  text: typeof uiEnglish,
+  label: string,
+  labels: (translate: typeof uiEnglish) => string[],
+): ReturnType<typeof bands> & { tickLabels: ReadonlyArray<readonly [string, string]> } {
+  const categories = labels(uiEnglish);
+  const localized = labels(text);
+  return {
+    ...bands(label, categories),
+    tickLabels: categories.map((key, i) => [key, localized[i] ?? key] as const),
+  };
 }

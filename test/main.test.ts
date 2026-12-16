@@ -1,5 +1,6 @@
 import { App, Notice } from 'obsidian';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import ru from '../i18n/ru.json';
 import type { CommandSessionStoragePort } from '../src/ai/CommandSessionStore';
 import type { AppState } from '../src/app/AppState';
 import TaskCalendarPlugin from '../src/main';
@@ -68,6 +69,7 @@ interface WorkspaceLike {
 }
 
 interface PluginLike {
+  readonly languages: TaskCalendarPlugin['languages'];
   readonly providerConnections: TaskCalendarPlugin['providerConnections'];
   readonly ruleStatuses: TaskCalendarPlugin['ruleStatuses'];
   readonly search: TaskCalendarPlugin['search'];
@@ -987,6 +989,33 @@ describe('TaskCalendarPlugin onload', () => {
       expect(cmd?.name).toBe('Quick capture');
       expect(cmd).not.toHaveProperty('hotkeys');
       expect(plugin.app.workspace.getLeavesOfType(PANEL_VIEW_TYPE)).toHaveLength(0);
+    } finally {
+      plugin.onunload();
+    }
+  });
+
+  it('relabels registered commands when switching to a cached language without registering again', async () => {
+    const plugin = makePlugin({ interfaceLanguage: 'en', recognitionLanguages: ['en', 'ru'] });
+    plugin.stateFiles__.set(
+      '.test-config/plugins/abyss-tasks/locales/ru.json',
+      JSON.stringify({
+        schemaVersion: 1,
+        locale: 'ru',
+        attemptVersion: MANIFEST.version,
+        failed: false,
+        pack: ru,
+      }),
+    );
+    await plugin.onload();
+    try {
+      const capture = expectDefined(plugin.commands__.get('quick-capture'));
+      expect(capture.name).toBe('Quick capture');
+      await plugin.languages.select('ru');
+      expect(plugin.commands__.get('quick-capture')).toBe(capture);
+      expect(capture.name).toBe(ru.ui.quickCapture);
+      expect(plugin.commands__.get('open-panel')?.name).toBe(ru.ui.openView);
+      await plugin.languages.select('en');
+      expect(capture.name).toBe('Quick capture');
     } finally {
       plugin.onunload();
     }

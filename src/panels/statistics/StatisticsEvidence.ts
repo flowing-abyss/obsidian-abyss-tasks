@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { countWord, uiText } from '../../languages/messages';
 import type { StatisticsEvidenceRow, StatisticsViewModel } from '../../statistics';
 import {
   formatTrackedDuration,
@@ -56,12 +57,12 @@ export class StatisticsEvidence {
     header.createEl('h3', { text: selection.label, attr: { tabindex: '-1' } });
     const total = model.evidence(selection.id, 0, 0).total;
     header.createSpan({
-      text: `${total} matching ${total === 1 ? 'record' : 'records'}`,
+      text: uiText('valueMatchingValue', { total, value2: countWord('record', total) }),
       cls: 'abyss-statistics-evidence-count',
     });
     const clear = header.createEl('button', {
       cls: 'abyss-view-state-btn',
-      attr: { type: 'button', 'aria-label': 'Clear selection' },
+      attr: { type: 'button', 'aria-label': uiText('clearSelection') },
     });
     setIcon(clear, 'x');
     clear.addEventListener('click', close);
@@ -69,7 +70,7 @@ export class StatisticsEvidence {
     records.createDiv({
       cls: 'abyss-statistics-context',
       text: model.currentState
-        ? `Current state · ${new Date(model.asOfMs).toLocaleDateString('en')}`
+        ? uiText('currentStateValue', { value: new Date(model.asOfMs).toLocaleDateString('en') })
         : model.dateLabel,
     });
     this.more_abyssPrivate(records, model);
@@ -80,7 +81,7 @@ export class StatisticsEvidence {
     for (const row of page.rows) this.row_abyssPrivate(element, row, model.asOfMs);
     this.offset_abyssPrivate += page.rows.length;
     if (page.nextOffset !== undefined) {
-      const button = statisticsButton(element, 'Load more', () => {
+      const button = statisticsButton(element, uiText('loadMore'), () => {
         if (generation !== this.generation_abyssPrivate) return;
         button.remove();
         this.more_abyssPrivate(element, model);
@@ -123,13 +124,13 @@ export class StatisticsEvidence {
     group.dataset['evidenceKey'] = row.key;
     const pair = row.relatedNode === undefined ? '' : row.key;
     if (row.relatedNode !== undefined) {
-      group.createDiv({ text: 'From', cls: 'abyss-statistics-context' });
+      group.createDiv({ text: uiText('from'), cls: 'abyss-statistics-context' });
       this.node_abyssPrivate(group, row.relatedNode, {
         fileKind: undefined,
-        title: 'Related task unavailable',
+        title: uiText('relatedTaskUnavailable'),
         pair,
       });
-      group.createDiv({ text: 'To', cls: 'abyss-statistics-context' });
+      group.createDiv({ text: uiText('to'), cls: 'abyss-statistics-context' });
     }
     this.node_abyssPrivate(group, row.node, { fileKind: row.fileKind, title: row.title, pair });
     this.context_abyssPrivate(group, row, asOfMs);
@@ -152,10 +153,13 @@ export class StatisticsEvidence {
         ?.kind;
     const generation = this.generation_abyssPrivate;
     if (kind === 'archive') {
-      group.createDiv({ text: `Archived · ${rootRef.filePath}`, cls: 'abyss-statistics-context' });
+      group.createDiv({
+        text: uiText('archivedValueLabel', { filePath: rootRef.filePath }),
+        cls: 'abyss-statistics-context',
+      });
       const action = statisticsButton(
         group,
-        `Open archived source · ${projection?.node.title ?? title}`,
+        uiText('openArchivedSourceValue', { value: projection?.node.title ?? title }),
         () => {
           if (generation !== this.generation_abyssPrivate) return;
           if (this.current_abyssPrivate(target, kind) === undefined) {
@@ -168,7 +172,7 @@ export class StatisticsEvidence {
               if (generation !== this.generation_abyssPrivate) return;
               console.error('[abyss-tasks] Could not open Statistics source', { error });
               group.createDiv({
-                text: 'Could not open the retained source. Try again.',
+                text: uiText('couldNotOpenTheRetainedSourceTry'),
                 attr: { role: 'alert' },
               });
             });
@@ -195,7 +199,7 @@ export class StatisticsEvidence {
   }
   private stale_abyssPrivate(group: HTMLElement): void {
     group.createDiv({
-      text: 'This source changed or was removed. Refresh Analysis to inspect current evidence.',
+      text: uiText('thisSourceChangedOrWasRemovedRefresh'),
       attr: { role: 'status' },
     });
   }
@@ -219,7 +223,9 @@ export class StatisticsEvidence {
       });
     if (row.contributionMinutes !== undefined)
       group.createDiv({
-        text: `Selected contribution · ${statisticsMinutes(row.contributionMinutes)} recorded minutes`,
+        text: uiText('selectedContributionValueRecordedMinutes', {
+          value: statisticsMinutes(row.contributionMinutes),
+        }),
         cls: 'abyss-statistics-context',
       });
   }
@@ -241,10 +247,23 @@ function exactProjection(root: TaskSnapshot, target: TaskNodeRef): TaskNodeSnaps
 function entryContext(row: StatisticsEvidenceRow, asOfMs: number): string {
   const startMs = row.entryTiming?.startMs;
   const endMs = row.entryTiming?.endMs;
-  if (startMs === undefined) return `Unusable recording · ${row.entry?.originalMarkdown ?? ''}`;
+  if (startMs === undefined)
+    return uiText('unusableRecordingValue', { value: row.entry?.originalMarkdown ?? '' });
   if (endMs === undefined)
-    return `Running session · ${evidenceInstant(startMs)} → Through ${evidenceInstant(asOfMs)} · ${formatTrackedDuration(asOfMs - startMs)}`;
+    return uiText('runningSessionValueThroughValueValue', {
+      value: evidenceInstant(startMs),
+      value2: evidenceInstant(asOfMs),
+      value3: formatTrackedDuration(asOfMs - startMs),
+    });
   if (endMs > asOfMs)
-    return `Session · ${evidenceInstant(startMs)} → Through ${evidenceInstant(asOfMs)} · Recorded end ${evidenceInstant(endMs)}`;
-  return `Full session · ${evidenceInstant(startMs)} → ${evidenceInstant(endMs)} · ${formatTrackedDuration(endMs - startMs)}`;
+    return uiText('sessionValueThroughValueRecordedEndValue', {
+      value: evidenceInstant(startMs),
+      value2: evidenceInstant(asOfMs),
+      value3: evidenceInstant(endMs),
+    });
+  return uiText('fullSessionValueValueValue', {
+    value: evidenceInstant(startMs),
+    value2: evidenceInstant(endMs),
+    value3: formatTrackedDuration(endMs - startMs),
+  });
 }

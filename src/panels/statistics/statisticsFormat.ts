@@ -1,3 +1,4 @@
+import { countWord, uiFragment, uiText } from '../../languages/messages';
 import type {
   StatisticsAxis,
   StatisticsChartModel,
@@ -88,7 +89,7 @@ function axisValue(axis: StatisticsAxis, value: number | string): string {
   return observationValue(value, unit);
 }
 function observationValue(value: number | string | null, unit?: string): string {
-  if (value === null) return 'Unavailable';
+  if (value === null) return uiText('unavailable');
   if (typeof value === 'string') return value;
   const count =
     unit === undefined || ['count', 'tasks', 'sessions', 'entries', 'changes'].includes(unit);
@@ -99,15 +100,22 @@ function exactNumber(value: number): string {
 }
 function unitSuffix(unit: string | undefined, value: number): string {
   if (unit === undefined || unit === 'count') return '';
-  const singular = { days: 'day', tasks: 'task', sessions: 'session' }[unit];
-  if (singular !== undefined) return ` ${singular}${value === 1 ? '' : 's'}`;
-  return { percent: '%', '%': '%', minutes: ' min', hours: ' h' }[unit] ?? ` ${unit}`;
+  if (unit === 'tasks') return ` ${countWord('task', value)}`;
+  if (unit === 'days') return uiFragment(value === 1 ? 'dayLabel' : 'days');
+  if (unit === 'sessions') return ` ${uiFragment(value === 1 ? 'statsSession' : 'sessions')}`;
+  if (unit === 'min' || unit === 'minutes') return uiFragment('min');
+  return otherUnitSuffix(unit);
+}
+function otherUnitSuffix(unit: string): string {
+  if (unit === 'min/h') return ` ${uiFragment('statsRateUnit')}`;
+  if (unit === 'hours') return ` ${uiFragment('statsHour')}`;
+  return unit === 'percent' || unit === '%' ? '%' : ` ${unit}`;
 }
 function countUnit(axis: StatisticsAxis): string | undefined {
   if (axis.type !== 'number') return undefined;
   if (axis.unit !== undefined && axis.unit !== 'count') return axis.unit;
-  if (/sessions/i.test(axis.label)) return 'sessions';
-  if (/tasks/i.test(axis.label)) return 'tasks';
+  if (axis.label === uiText('sessions') || /sessions/i.test(axis.label)) return 'sessions';
+  if (axis.label === uiText('tasks') || /tasks/i.test(axis.label)) return 'tasks';
   return axis.unit;
 }
 function observationRowValue(
@@ -120,7 +128,7 @@ function observationRowValue(
   const bound = range.inclusiveMaximum ? '≤' : '<';
   const from = Number(range.from.toPrecision(10)),
     to = Number(range.to.toPrecision(10));
-  return `≥${from} to ${bound}${to}${unitSuffix(unit, to)}`;
+  return uiText('valueToValueValueValue', { from, bound, to, value4: unitSuffix(unit, to) });
 }
 function suppliedContent(observation: StatisticsObservation): MarkContent {
   const { title, values, note } = observation;
@@ -128,7 +136,7 @@ function suppliedContent(observation: StatisticsObservation): MarkContent {
     label,
     value: observationRowValue(value, unit, range),
   }));
-  if (note !== undefined && note !== '') rows.push({ label: 'Note', value: note });
+  if (note !== undefined && note !== '') rows.push({ label: uiText('note'), value: note });
   return { title, rows };
 }
 function barContent(mark: StatisticsMark, model: StatisticsChartModel): MarkContent {
@@ -187,7 +195,7 @@ function weightedRow(
 ): ContentRow {
   const unit = model.intensityScale?.unit;
   return {
-    label: seriesLabel ?? unit ?? 'Tasks',
+    label: seriesLabel ?? unit ?? uiText('tasks'),
     value: observationValue(weight, unit ?? 'tasks'),
   };
 }
@@ -195,11 +203,11 @@ function fallbackRows(mark: StatisticsMark, model: StatisticsChartModel): Conten
   if (mark.state !== undefined && mark.state !== 'measured')
     return [
       {
-        label: 'Timing',
+        label: uiText('timing'),
         value: {
-          unknown: 'Unknown timing',
-          immature: 'Not yet observable',
-          unavailable: 'No elapsed exposure',
+          unknown: uiText('unknownTiming'),
+          immature: uiText('notYetObservable'),
+          unavailable: uiText('noElapsedExposure'),
         }[mark.state],
       },
     ];
@@ -219,7 +227,9 @@ function fallbackContent(mark: StatisticsMark, model: StatisticsChartModel): Mar
   if (mark.clock !== undefined || mark.clockRanges !== undefined)
     return {
       title: mark.label ?? axisValue(model.y, mark.y),
-      rows: [{ label: 'Recorded time', value: observationValue(mark.weight ?? 0, 'minutes') }],
+      rows: [
+        { label: uiText('recordedTime'), value: observationValue(mark.weight ?? 0, 'minutes') },
+      ],
     };
   const title =
     model.kind === 'lines'
@@ -231,18 +241,21 @@ function supplementalRows(mark: StatisticsMark): ContentRow[] {
   const rows: ContentRow[] = [];
   if (mark.numerator !== undefined && mark.denominator !== undefined)
     rows.push({
-      label: 'Count',
+      label: uiText('count'),
       value: `${exactNumber(mark.numerator)} / ${exactNumber(mark.denominator)}`,
     });
   if (mark.overdue !== undefined)
-    rows.push({ label: 'Overdue', value: observationValue(mark.overdue, 'tasks') });
+    rows.push({ label: uiText('overdue'), value: observationValue(mark.overdue, 'tasks') });
   const ranges = mark.clockRanges ?? [];
   for (const range of ranges)
-    rows.push({ label: 'Clock range', value: `${range.startLabel} - ${range.endLabel}` });
+    rows.push({ label: uiText('clockRange'), value: `${range.startLabel} - ${range.endLabel}` });
   if (mark.clockRanges === undefined && mark.clock !== undefined)
-    rows.push({ label: 'Clock range', value: `${mark.clock.startLabel} - ${mark.clock.endLabel}` });
+    rows.push({
+      label: uiText('clockRange'),
+      value: `${mark.clock.startLabel} - ${mark.clock.endLabel}`,
+    });
   if (mark.detail !== undefined && mark.detail !== '')
-    rows.push({ label: 'Note', value: mark.detail });
+    rows.push({ label: uiText('note'), value: mark.detail });
   return rows;
 }
 export function statisticsMarkContent(

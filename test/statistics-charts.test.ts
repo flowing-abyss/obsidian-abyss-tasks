@@ -2578,7 +2578,7 @@ it('places a density intensity key with its chart before the weekly overview and
 it('describes week selection truthfully to keyboard users', () => {
   const el = host();
   mount(el, model({ id: 'timeline-overview', activation: 'week' }));
-  expect(el.textContent).toContain('Enter or Space selects the week');
+  expect(el.textContent).toContain('Enter or space selects the week');
   expect(el.textContent).not.toContain('opens the underlying records');
 });
 

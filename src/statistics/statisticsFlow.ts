@@ -1,3 +1,4 @@
+import type { UiKey } from '../languages/messages';
 import {
   bucketAt,
   dateInterval,
@@ -9,6 +10,7 @@ import {
 } from './statisticsCalendar';
 import {
   bands,
+  labeledBands,
   numeric,
   type StatisticsChartModel,
   type StatisticsMark,
@@ -99,7 +101,7 @@ export function age(t: StatisticsTask, calendar: StatisticsCalendar): number | u
 export function overdue(t: StatisticsTask, calendar: StatisticsCalendar): boolean {
   return t.due !== undefined && dayOf(t.due) < calendar.todayDay;
 }
-const AGE_LABELS = ['0-7', '8-14', '15-30', '31-60', '61+', 'Unknown'];
+const AGE_LABELS = ['0-7', '8-14', '15-30', '31-60', '61+'];
 export function ageBand(value: number | undefined): number {
   if (value === undefined) return 5;
   const index = [7, 14, 30, 60].findIndex((limit) => value <= limit);
@@ -119,12 +121,18 @@ interface HistogramValue {
   value: number;
   index: number;
 }
-function histogramLabel(id: string, label: string): string {
-  if (label === '1') return '1 day';
-  return id === 'due-delta' || label === 'Same day' ? label : `${label} days`;
+function histogramLabel(ctx: StatisticsContext, id: string, label: string): string {
+  if (label === '1') return `1${ctx.text('dayLabel').toLowerCase()}`;
+  return id === 'due-delta' || label === ctx.text('statsSameDay')
+    ? label
+    : `${label}${ctx.text('days').toLowerCase()}`;
 }
-function completionContext(task: StatisticsTask): string {
-  return `Created ${task.created} · Completed ${task.completion} · ${dayOf(required(task.completion)) - dayOf(required(task.created))} days`;
+function completionContext(ctx: StatisticsContext, task: StatisticsTask): string {
+  return ctx.text('statsCompletionEvidence', {
+    start: required(task.created),
+    end: required(task.completion),
+    days: dayOf(required(task.completion)) - dayOf(required(task.created)),
+  });
 }
 async function histogram(
   ctx: StatisticsContext,
@@ -139,39 +147,37 @@ async function histogram(
     required(bins[index]).push(item.index);
     await ctx.budget.step();
   }
-  const labels =
+  const x = labeledBands(ctx.text, unit, (text) =>
     id === 'due-delta'
       ? [
-          '7+ days early',
-          '1-6 days early',
-          'On due date',
-          '1 day late',
-          '2-3 days late',
-          '4-7 days late',
-          '8-30 days late',
-          '31+ days late',
+          text('statsEarly7'),
+          text('statsEarly1'),
+          text('statsOnDue'),
+          text('statsLate1'),
+          text('statsLate2'),
+          text('statsLate4'),
+          text('statsLate8'),
+          text('statsLate31'),
         ]
-      : ['Same day', '1', '2-3', '4-7', '8-14', '15-30', '31-60', '61+'];
+      : [text('statsSameDay'), '1', '2-3', '4-7', '8-14', '15-30', '31-60', '61+'],
+  );
   return {
     id,
-    accessibleLabel:
-      id === 'completion-age'
-        ? 'Days from creation to completion for one-off tasks completed in this period'
-        : id,
+    accessibleLabel: id === 'completion-age' ? ctx.text('statsOneOffAge') : id,
     kind: 'bars',
-    x: { ...bands(unit, labels), finite: true },
-    y: numeric('Tasks', Math.max(0, ...bins.map((bin) => bin.length)), 0, 'count'),
-    series: [{ key: 'count', label: 'Tasks', tone: 'accent' }],
+    x: { ...x, finite: true },
+    y: numeric(ctx.text('tasks'), Math.max(0, ...bins.map((bin) => bin.length)), 0, 'count'),
+    series: [{ key: 'count', label: ctx.text('tasks'), tone: 'accent' }],
     marks: bins.map((bin, i) => ({
       key: `${id}:${i}`,
-      x: required(labels[i]),
+      x: required(x.categories[i]),
       y: bin.length,
       selectionId: contextualTasks(ctx, `${id}:${i}`, bin, (task) =>
-        id === 'due-delta' ? deadlineContext(task, ctx.calendar) : completionContext(task),
+        id === 'due-delta' ? deadlineContext(task, ctx) : completionContext(ctx, task),
       ),
       observation: {
-        title: histogramLabel(id, required(labels[i])),
-        values: [{ label: 'Completions', value: bin.length, unit: 'tasks' }],
+        title: histogramLabel(ctx, id, required(x.tickLabels[i])[1]),
+        values: [{ label: ctx.text('statsCompletions'), value: bin.length, unit: 'tasks' }],
       },
     })),
   };
@@ -235,8 +241,12 @@ async function rhythmPopulation(ctx: StatisticsContext): Promise<Map<string, num
   }
   return ids;
 }
-function bucketNote(bucket: StatisticsBucket): string {
-  return bucket.partial === true ? `Partial ${bucket.granularity}. ` : '';
+function bucketNote(ctx: StatisticsContext, bucket: StatisticsBucket): string {
+  if (bucket.partial !== true) return '';
+  const key = (
+    { day: 'statsPartialDay', week: 'statsPartialWeek', month: 'statsPartialMonth' } as const
+  )[bucket.granularity ?? 'day'];
+  return `${ctx.text(key)} `;
 }
 function rhythmBucket(
   ctx: StatisticsContext,
@@ -262,11 +272,11 @@ function rhythmBucket(
       selectionId: ctx.evidence.tasks(id, list),
       weight: list.length,
       observation: {
-        title: `${dateInterval(interval.fromDay, interval.toDay)} · ${required(RHYTHM_LABELS[event])}`,
-        values: [{ label: 'Count', value: list.length, unit: 'tasks' }],
+        title: `${dateInterval(interval.fromDay, interval.toDay)} · ${ctx.text(required(RHYTHM_LABELS[event]))}`,
+        values: [{ label: ctx.text('count'), value: list.length, unit: 'tasks' }],
         note:
-          bucketNote(interval) +
-          (recurring > 0 ? `${recurring} recurring retained instances included.` : ''),
+          bucketNote(ctx, interval) +
+          (recurring > 0 ? ctx.text('statsRecurring', { count: recurring }) : ''),
       },
     });
     if (sign === 1) positive += list.length;
@@ -289,7 +299,7 @@ async function rhythmChart(
   }
   return {
     id: 'rhythm',
-    accessibleLabel: 'Created, completed and cancelled retained tasks',
+    accessibleLabel: ctx.text('statsRetained'),
     kind: 'bars',
     layout: 'diverging',
     x: bands(
@@ -297,23 +307,29 @@ async function rhythmChart(
       ctx.calendar.buckets.map((b) => b.key),
     ),
     y: {
-      ...numeric('Tasks', magnitude, -magnitude, 'count'),
+      ...numeric(ctx.text('tasks'), magnitude, -magnitude, 'count'),
       tickLabels: [-magnitude, 0, magnitude].map(
         (value) => [value, String(Math.abs(value))] as const,
       ),
     },
     series: EVENTS.map((event) => ({
       key: event,
-      label: required(RHYTHM_LABELS[event]),
+      label: ctx.text(required(RHYTHM_LABELS[event])),
       tone: event,
     })),
     marks,
   };
 }
-function ageLabel(index: number): string {
-  return index === 5 ? 'Age unavailable' : `${required(AGE_LABELS[index])} days`;
+function ageLabel(ctx: StatisticsContext, index: number): string {
+  return index === 5
+    ? ctx.text('statsAgeUnknown')
+    : `${required(AGE_LABELS[index])}${ctx.text('days').toLowerCase()}`;
 }
 function ageChart(ctx: StatisticsContext, ids: Map<string, number[]>): StatisticsChartModel {
+  const x = labeledBands(ctx.text, ctx.text('statsAgeDays'), (text) => [
+    ...AGE_LABELS,
+    text('statsUnknown'),
+  ]);
   const marks: StatisticsMark[] = [];
   for (let i = 0; i < 6; i++) {
     ctx.evidence.tasks(
@@ -326,15 +342,15 @@ function ageChart(ctx: StatisticsContext, ids: Map<string, number[]>): Statistic
         list = ids.get(id) ?? [];
       marks.push({
         key: id,
-        x: required(AGE_LABELS[i]),
+        x: required(x.categories[i]),
         y: base + list.length,
         y2: base,
         series: state,
         selectionId: ctx.evidence.tasks(id, list),
         weight: list.length,
         observation: {
-          title: `${ageLabel(i)} · ${state === 'overdue' ? 'Overdue' : 'Not overdue'}`,
-          values: [{ label: 'Count', value: list.length, unit: 'tasks' }],
+          title: `${ageLabel(ctx, i)} · ${state === 'overdue' ? ctx.text('overdue') : ctx.text('statsNotOverdue')}`,
+          values: [{ label: ctx.text('count'), value: list.length, unit: 'tasks' }],
         },
       });
       base += list.length;
@@ -342,33 +358,36 @@ function ageChart(ctx: StatisticsContext, ids: Map<string, number[]>): Statistic
   }
   return {
     id: 'ages',
-    accessibleLabel: 'Current open task ages',
+    accessibleLabel: ctx.text('statsOpenAges'),
     kind: 'bars',
     layout: 'stacked',
-    x: { ...bands('Age in days', AGE_LABELS), finite: true },
-    y: numeric('Tasks', Math.max(0, ...marks.map((m) => Number(m.y))), 0, 'count'),
+    x: { ...x, finite: true },
+    y: numeric(ctx.text('tasks'), Math.max(0, ...marks.map((m) => Number(m.y))), 0, 'count'),
     series: [
-      { key: 'current', label: 'Not overdue', tone: 'neutral' },
-      { key: 'overdue', label: 'Overdue', tone: 'overdue' },
+      { key: 'current', label: ctx.text('statsNotOverdue'), tone: 'neutral' },
+      { key: 'overdue', label: ctx.text('overdue'), tone: 'overdue' },
     ],
     marks,
   };
 }
-const RHYTHM_LABELS: Record<string, string> = {
-  created: 'Created',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  'new-open': 'Not started',
-  'new-in-progress': 'In progress',
-  'new-done': 'Completed',
-  'new-cancelled': 'Cancelled',
-  'in-progress-now': 'Including In progress',
-  'open-now': 'Open now',
-  'created-unknown': 'Creation date unavailable or future',
-  'completed-unknown': 'Completion date unavailable or future',
-  'cancelled-unknown': 'Cancellation date unavailable or future',
+const RHYTHM_LABELS: Record<string, UiKey> = {
+  created: 'statsCreated',
+  completed: 'statsCompleted',
+  cancelled: 'cancelled',
+  'new-open': 'statsNotStarted',
+  'new-in-progress': 'inProgress',
+  'new-done': 'statsCompleted',
+  'new-cancelled': 'cancelled',
+  'in-progress-now': 'statsIncludingProgress',
+  'open-now': 'statsOpenNow',
+  'created-unknown': 'statsCreatedUnknown',
+  'completed-unknown': 'statsCompletedUnknown',
+  'cancelled-unknown': 'statsCancelledUnknown',
 };
-function newOutcomes(metrics: readonly StatisticsMetric[]): StatisticsSection {
+function newOutcomes(
+  ctx: StatisticsContext,
+  metrics: readonly StatisticsMetric[],
+): StatisticsSection {
   const values = metrics.filter((value) => value.id.startsWith('new-'));
   const series = values.map((value, index) => ({
     key: value.id,
@@ -378,6 +397,7 @@ function newOutcomes(metrics: readonly StatisticsMetric[]): StatisticsSection {
     tone: required((['neutral', 'progress', 'completed', 'cancelled'] as const)[index]),
   }));
   const denominator = values.reduce((sum, value) => sum + (value.value ?? 0), 0);
+  const y = labeledBands(ctx.text, '', (text) => [text('statsNewTasks')]);
   let total = 0;
   const marks = values.map((value) => {
     const start = total;
@@ -387,32 +407,32 @@ function newOutcomes(metrics: readonly StatisticsMetric[]): StatisticsSection {
       series: value.id,
       x: start,
       x2: total,
-      y: 'New tasks',
+      y: required(y.categories[0]),
       weight: value.value ?? 0,
       selectionId: value.selectionId,
       observation: {
         title: value.label,
         values: [
-          { label: 'Count', value: value.value, unit: 'tasks' },
-          { label: 'Created in period', value: denominator, unit: 'tasks' },
+          { label: ctx.text('count'), value: value.value, unit: 'tasks' },
+          { label: ctx.text('statsCreatedInPeriod'), value: denominator, unit: 'tasks' },
         ],
       },
     };
   });
   return {
     id: 'new-outcomes',
-    title: `${total} tasks created in this period`,
-    reading: 'Shown by current task status.',
+    title: ctx.text('statsCreatedCountTitle', { count: total }),
+    reading: ctx.text('statsCurrentStatus'),
     metrics: [],
     legend: series,
     charts: [
       {
         id: 'new-outcomes',
-        accessibleLabel: 'Current outcomes of new tasks',
+        accessibleLabel: ctx.text('statsNewOutcomes'),
         kind: 'bars',
         layout: 'stacked',
-        x: numeric('Tasks', total, 0, 'count'),
-        y: bands('', ['New tasks']),
+        x: numeric(ctx.text('tasks'), total, 0, 'count'),
+        y,
         series,
         marks,
       },
@@ -436,7 +456,7 @@ async function rhythm(ctx: StatisticsContext): Promise<StatisticsSection[]> {
     'completed-unknown',
     'cancelled-unknown',
   ].map((id) =>
-    metric(id, required(RHYTHM_LABELS[id]), (ids.get(id) ?? []).length, {
+    metric(id, ctx.text(required(RHYTHM_LABELS[id])), (ids.get(id) ?? []).length, {
       selectionId: ctx.evidence.tasks(id, ids.get(id) ?? []),
       role: id.endsWith('-unknown') ? 'coverage' : undefined,
     }),
@@ -444,9 +464,8 @@ async function rhythm(ctx: StatisticsContext): Promise<StatisticsSection[]> {
   return [
     {
       id: 'events',
-      title: 'Recorded task dates',
-      reading:
-        'Created above zero; completed and cancelled below. Retained dates and current statuses can change earlier totals.',
+      title: ctx.text('statsTaskDates'),
+      reading: ctx.text('statsRhythmReading'),
       metrics: metrics
         .filter(
           (value) =>
@@ -462,24 +481,24 @@ async function rhythm(ctx: StatisticsContext): Promise<StatisticsSection[]> {
         selectionId: series.key,
       })),
     },
-    newOutcomes(metrics),
+    newOutcomes(ctx, metrics),
     {
       id: 'current',
-      title: `Open now · ${dateOf(ctx.calendar.todayDay)}`,
-      reading: 'Current live open work, including In progress; independent of the selected period.',
+      title: `${ctx.text('statsOpenNow')} · ${dateOf(ctx.calendar.todayDay)}`,
+      reading: ctx.text('statsOpenReading'),
       metrics: metrics.filter((value) => value.id === 'open-now' || value.id === 'in-progress-now'),
       charts: [ageChart(ctx, ids)],
       legend: [],
     },
   ];
 }
-const DATE_REASONS: Record<string, string> = {
-  'creation-missing': 'Creation date missing',
-  'creation-invalid': 'Creation date invalid or ambiguous',
-  'creation-reversed': 'Completion before creation',
-  'completion-missing': 'Completion date missing',
-  'completion-invalid': 'Completion date invalid or ambiguous',
-  'completion-future': 'Completion date after today',
+const DATE_REASONS: Record<string, UiKey> = {
+  'creation-missing': 'statsMissingCreation',
+  'creation-invalid': 'statsInvalidCreation',
+  'creation-reversed': 'statsReversed',
+  'completion-missing': 'statsMissingCompletion',
+  'completion-invalid': 'statsInvalidCompletion',
+  'completion-future': 'statsFutureCompletion',
 };
 function contextualTasks(
   ctx: StatisticsContext,
@@ -519,7 +538,8 @@ async function completion(ctx: StatisticsContext): Promise<StatisticsSection[]> 
   const excluded = ['creation-missing', 'creation-invalid', 'creation-reversed'].flatMap(
     (id) => groups.get(id) ?? [],
   );
-  const problemMetrics = Object.entries(DATE_REASONS).map(([id, reason]) => {
+  const problemMetrics = Object.entries(DATE_REASONS).map(([id, key]) => {
+    const reason = ctx.text(key);
     const indices = groups.get(id) ?? [];
     return metric(
       id,
@@ -534,37 +554,36 @@ async function completion(ctx: StatisticsContext): Promise<StatisticsSection[]> 
   return [
     {
       id: 'completion',
-      title: 'Days from creation to completion',
-      reading: 'Tasks and subtasks completed in this period. Recurring tasks are excluded.',
-      emptyMessage:
-        pairs.length === 0 ? 'No usable creation-to-completion pairs in this period.' : undefined,
+      title: ctx.text('statsCompletionDays'),
+      reading: ctx.text('statsCompletionReading'),
+      emptyMessage: pairs.length === 0 ? ctx.text('statsNoPairs') : undefined,
       metrics: [
         metric(
           'valid-pairs',
-          'Measured completions',
+          ctx.text('statsMeasured'),
           pairs.length,
           contextualTasks(
             ctx,
             'valid-pairs',
             pairs.map((p) => p.index),
-            completionContext,
+            (task) => completionContext(ctx, task),
           ),
         ),
-        metric('missing-pairs', 'Excluded completions · creation date unusable', excluded.length, {
+        metric('missing-pairs', ctx.text('statsExcluded'), excluded.length, {
           role: 'coverage',
           selectionId: contextualTasks(ctx, 'missing-pairs', excluded, (t) =>
-            required(DATE_REASONS[required(completionReason(t, ctx))]),
+            ctx.text(required(DATE_REASONS[required(completionReason(t, ctx))])),
           ),
         }),
         ...problemMetrics,
-        metric('median', 'Median', percentile(values, 0.5), { unit: 'days' }),
-        metric('p90', '90% within', percentile(values, 0.9), { unit: 'days' }),
+        metric('median', ctx.text('statsMedian'), percentile(values, 0.5), { unit: 'days' }),
+        metric('p90', ctx.text('statsPercentile'), percentile(values, 0.9), { unit: 'days' }),
       ],
       charts: [
         await histogram(ctx, pairs, {
           edges: [0, 1, 3, 7, 14, 30, 60, Infinity],
           id: 'completion-age',
-          unit: 'Days',
+          unit: ctx.text('daysLabel'),
         }),
       ],
       legend: [],
@@ -581,24 +600,30 @@ function deadlineOutcome(t: StatisticsTask, c: StatisticsCalendar): string {
   if (end === undefined) return 'unknown';
   return end <= dayOf(required(t.due)) ? 'on-time' : 'late';
 }
-const DEADLINE_LABELS: Record<string, string> = {
-  'on-time': 'Completed on time',
-  late: 'Completed late',
-  overdue: 'Still open and overdue',
-  upcoming: 'Due today',
-  cancelled: 'Cancelled',
-  unknown: 'Completion date unavailable',
-  'archived-open': 'Archived open',
+const DEADLINE_LABELS: Record<string, UiKey> = {
+  'on-time': 'statsOnTime',
+  late: 'statsLate',
+  overdue: 'statsStillOverdue',
+  upcoming: 'statsDueToday',
+  cancelled: 'cancelled',
+  unknown: 'statsCompletionUnknown',
+  'archived-open': 'statsArchivedOpen',
 };
-function deadlineContext(task: StatisticsTask, calendar: StatisticsCalendar): string {
+function deadlineContext(task: StatisticsTask, ctx: StatisticsContext): string {
+  const { calendar } = ctx;
+  const due = ctx.text('statsDue', { date: required(task.due) });
   const problem = dateProblem(task, 'completion', calendar);
   if (task.status === 'done' && problem !== undefined) {
-    const reason = required(DATE_REASONS[`completion-${problem}`]);
-    return `Due ${task.due} · ${reason}`;
+    const reason = ctx.text(required(DATE_REASONS[`completion-${problem}`]));
+    return `${due} · ${reason}`;
   }
   if (task.status === 'done')
-    return `Due ${task.due} · Completed ${task.completion} · ${dayOf(required(task.completion)) - dayOf(required(task.due))} days after due`;
-  return `Due ${task.due} · ${required(DEADLINE_LABELS[deadlineOutcome(task, calendar)])}`;
+    return ctx.text('statsDueEvidence', {
+      due: required(task.due),
+      end: required(task.completion),
+      days: dayOf(required(task.completion)) - dayOf(required(task.due)),
+    });
+  return `${due} · ${ctx.text(required(DEADLINE_LABELS[deadlineOutcome(task, calendar)]))}`;
 }
 async function deadlinePopulation(
   ctx: StatisticsContext,
@@ -627,7 +652,7 @@ async function dueCoverage(ctx: StatisticsContext): Promise<StatisticsMetric[]> 
   }
   return (['missing', 'invalid'] as const).map((reason) => {
     const id = `due-${reason}`,
-      label = reason === 'missing' ? 'No due date' : 'Due date invalid or ambiguous';
+      label = reason === 'missing' ? ctx.text('statsNoDue') : ctx.text('statsInvalidDue');
     const indices = groups.get(reason) ?? [];
     return metric(id, `${label} · scope-wide`, indices.length, {
       role: 'coverage',
@@ -641,7 +666,7 @@ async function deadlines(ctx: StatisticsContext): Promise<StatisticsSection[]> {
   const { marks, maximum } = await deadlineMarks(ctx, groups, keys);
   const series = keys.map((key, index) => ({
     key,
-    label: required(DEADLINE_LABELS[key]),
+    label: ctx.text(required(DEADLINE_LABELS[key])),
     tone: required(
       (['completed', 'cancelled', 'overdue', 'created', 'neutral', 'muted', 'muted'] as const)[
         index
@@ -651,12 +676,12 @@ async function deadlines(ctx: StatisticsContext): Promise<StatisticsSection[]> {
   return [
     {
       id: 'deadlines',
-      title: 'Tasks due in this period',
-      reading: `Saved outcomes as of ${dateOf(ctx.calendar.todayDay)}; due-date edits change this comparison.`,
-      emptyMessage: maximum === 0 ? 'No tasks due in this period.' : undefined,
+      title: ctx.text('statsDuePeriod'),
+      reading: ctx.text('statsDueReading', { day: dateOf(ctx.calendar.todayDay) }),
+      emptyMessage: maximum === 0 ? ctx.text('statsNoneDue') : undefined,
       metrics: [
         ...keys.map((key) =>
-          metric(key, required(DEADLINE_LABELS[key]), (groups.get(key) ?? []).length, {
+          metric(key, ctx.text(required(DEADLINE_LABELS[key])), (groups.get(key) ?? []).length, {
             role: 'coverage',
             selectionId: `deadline:${key}`,
           }),
@@ -667,14 +692,14 @@ async function deadlines(ctx: StatisticsContext): Promise<StatisticsSection[]> {
       charts: [
         {
           id: 'deadline-outcomes',
-          accessibleLabel: 'Current outcomes of tasks due in this period',
+          accessibleLabel: ctx.text('statsDueOutcomes'),
           kind: 'bars',
           layout: 'stacked',
           x: bands(
-            'Due date',
+            ctx.text('statsDueDate'),
             ctx.calendar.buckets.map((bucket) => bucket.key),
           ),
-          y: numeric('Tasks', maximum, 0, 'count'),
+          y: numeric(ctx.text('tasks'), maximum, 0, 'count'),
           series,
           marks,
         },
@@ -690,22 +715,19 @@ async function latenessSection(
 ): Promise<StatisticsSection> {
   return {
     id: 'lateness',
-    title: 'How early or late completed tasks finished',
-    reading: 'Tasks and subtasks completed in this period with usable saved due dates · days.',
-    emptyMessage:
-      deltas.length === 0
-        ? 'No dated completions with usable due dates in this period.'
-        : undefined,
+    title: ctx.text('statsDeviation'),
+    reading: ctx.text('statsDeviationReading'),
+    emptyMessage: deltas.length === 0 ? ctx.text('statsNoDeviation') : undefined,
     metrics: [
       metric(
         'dated-completions',
-        'Measured completions',
+        ctx.text('statsMeasured'),
         deltas.length,
         contextualTasks(
           ctx,
           'dated-completions',
           deltas.map((p) => p.index),
-          (t) => deadlineContext(t, ctx.calendar),
+          (t) => deadlineContext(t, ctx),
         ),
       ),
     ],
@@ -714,9 +736,9 @@ async function latenessSection(
         ...(await histogram(ctx, deltas, {
           edges: [-7, -1, 0, 1, 3, 7, 30, Infinity],
           id: 'due-delta',
-          unit: 'Days from due date',
+          unit: ctx.text('statsDaysDue'),
         })),
-        accessibleLabel: 'Completion minus saved due date for tasks completed in this period',
+        accessibleLabel: ctx.text('statsDueDifference'),
       },
     ],
     legend: [],
@@ -731,7 +753,7 @@ async function deadlineMarks(
   const marks: StatisticsMark[] = [];
   const buckets = c.buckets.map(() => new Map<string, number[]>());
   for (const [key, indices] of groups) {
-    contextualTasks(ctx, `deadline:${key}`, indices, (t) => deadlineContext(t, c));
+    contextualTasks(ctx, `deadline:${key}`, indices, (t) => deadlineContext(t, ctx));
     for (const index of indices) {
       const task = required(dataset.tasks[index]);
       const bucket = required(buckets[bucketAt(c, dayOf(required(task.due)))]);
@@ -754,12 +776,12 @@ async function deadlineMarks(
         weight: list.length,
         series: key,
         selectionId: contextualTasks(ctx, `deadline:${i}:${key}`, list, (t) =>
-          deadlineContext(t, c),
+          deadlineContext(t, ctx),
         ),
         observation: {
-          note: bucketNote(required(c.buckets[i])),
-          title: `Due ${dateInterval(required(c.buckets[i]).fromDay, required(c.buckets[i]).toDay)} · ${required(DEADLINE_LABELS[key])}`,
-          values: [{ label: 'Count', value: list.length, unit: 'tasks' }],
+          note: bucketNote(ctx, required(c.buckets[i])),
+          title: `${ctx.text('statsDue', { date: dateInterval(required(c.buckets[i]).fromDay, required(c.buckets[i]).toDay) })} · ${ctx.text(required(DEADLINE_LABELS[key]))}`,
+          values: [{ label: ctx.text('count'), value: list.length, unit: 'tasks' }],
         },
       });
       base += list.length;
@@ -799,17 +821,18 @@ function countCohort(cohort: Cohort, task: StatisticsTask, calendar: StatisticsC
       cohort.within[i] = required(cohort.within[i]) + 1;
 }
 function cohortContext(
+  ctx: StatisticsContext,
   task: StatisticsTask,
   horizon: number,
   calendar: StatisticsCalendar,
 ): string | undefined {
   const outcome = cohortOutcome(task, horizon, calendar);
   const labels = {
-    within: `Completed within ${horizon} days`,
-    later: `Completed after ${horizon} days`,
+    within: ctx.text('statsCompletedWithin', { days: horizon }),
+    later: ctx.text('statsCompletedAfter', { days: horizon }),
     open: undefined,
     cancelled: undefined,
-    unknown: 'Completion age unavailable',
+    unknown: ctx.text('statsCompletionAgeUnknown'),
   };
   return labels[outcome];
 }
@@ -845,9 +868,9 @@ function cohortText(mature: boolean, unknown: number, percent: number): string {
   if (!mature) return '…';
   return unknown > 0 ? '?' : `${Number(percent.toFixed(1))}%`;
 }
-function cohortMaturity(mature: boolean, unknown: number): string {
-  if (!mature) return 'Not yet observable';
-  return unknown > 0 ? 'Unknown completion timing' : 'Enough time has passed';
+function cohortMaturity(ctx: StatisticsContext, mature: boolean, unknown: number): string {
+  if (!mature) return ctx.text('notYetObservable');
+  return unknown > 0 ? ctx.text('statsTimingUnknown') : ctx.text('statsMature');
 }
 function cohortMarks(ctx: StatisticsContext, week: number, cohort: Cohort): StatisticsMark[] {
   return HORIZONS.map((horizon, i) => {
@@ -867,25 +890,39 @@ function cohortMarks(ctx: StatisticsContext, week: number, cohort: Cohort): Stat
         cohort.indices.length,
         (index) => {
           const task = required(ctx.dataset.tasks[required(cohort.indices[index])]);
-          return ctx.evidence.taskRow(task, cohortContext(task, horizon, ctx.calendar));
+          return ctx.evidence.taskRow(task, cohortContext(ctx, task, horizon, ctx.calendar));
         },
       ),
       observation: {
-        title: `Created ${dateInterval(Math.max(week, ctx.calendar.fromDay), Math.min(week + 7, ctx.calendar.toDay))} · Completion within ${horizon} days`,
+        title: ctx.text('statsCohortCell', {
+          dates: dateInterval(
+            Math.max(week, ctx.calendar.fromDay),
+            Math.min(week + 7, ctx.calendar.toDay),
+          ),
+          days: horizon,
+        }),
         values: [
-          { label: `Completed within ${horizon} days`, value: within, unit: 'tasks' },
-          { label: 'Tasks created that week', value: cohort.indices.length, unit: 'tasks' },
           {
-            label: 'Share',
+            label: ctx.text('statsCompletedWithin', { days: horizon }),
+            value: within,
+            unit: 'tasks',
+          },
+          { label: ctx.text('statsCreatedWeek'), value: cohort.indices.length, unit: 'tasks' },
+          {
+            label: ctx.text('statsShare'),
             value: mature && cohort.unknown === 0 ? (within / cohort.indices.length) * 100 : null,
             unit: '%',
           },
           {
-            label: 'Timing',
-            value: cohortMaturity(mature, cohort.unknown),
+            label: ctx.text('timing'),
+            value: cohortMaturity(ctx, mature, cohort.unknown),
           },
         ],
-        note: `${week < ctx.calendar.fromDay || week + 7 > ctx.calendar.toDay ? 'Partial week. ' : ''}${cohort.cancelled} cancelled; ${cohort.unknown} unknown timing.`,
+        note:
+          (week < ctx.calendar.fromDay || week + 7 > ctx.calendar.toDay
+            ? `${ctx.text('statsPartialWeek')} `
+            : '') +
+          ctx.text('statsCohortNote', { cancelled: cohort.cancelled, unknown: cohort.unknown }),
       },
       detail: `${within} within ${horizon} days; ${cohort.cancelled} cancelled; ${cohort.unknown} unknown timing`,
     };
@@ -925,29 +962,32 @@ async function cohorts(ctx: StatisticsContext): Promise<StatisticsViewModel> {
     [
       {
         id: 'cohorts',
-        title: 'Completed within days of creation',
-        reading:
-          'One-off tasks and subtasks · cancellations included. Rows show dates · task count; * partial week.',
+        title: ctx.text('statsCohortTitle'),
+        reading: ctx.text('statsCohortReading'),
         metrics: [
-          metric('cohorts', 'Cohorts', weeks.length),
+          metric('cohorts', ctx.text('cohorts'), weeks.length),
           ...(await dateEligibility(ctx, ['created'])),
         ],
         charts: [
           {
             id: 'cohorts',
-            accessibleLabel: 'Completion within fixed horizons by creation week',
+            accessibleLabel: ctx.text('statsHorizon'),
             kind: 'heatmap',
             intensityScale: { domain: [0, 100], unit: '%' },
             x: {
-              ...numeric('Completed within', 30, 0, 'days'),
+              ...numeric(ctx.text('statsWithin'), 30, 0, 'days'),
               finite: true,
               ticks: HORIZONS,
               tickLabels: HORIZONS.map(
-                (value) => [value, `${value} ${value === 1 ? 'day' : 'days'}`] as const,
+                (value) =>
+                  [
+                    value,
+                    value + ctx.text(value === 1 ? 'dayLabel' : 'days').toLowerCase(),
+                  ] as const,
               ),
             },
             y: {
-              ...bands('Creation dates · task count', shown.map(dateOf)),
+              ...bands(ctx.text('statsCreatedCount'), shown.map(dateOf)),
               tickLabels: shown.map(
                 (week) =>
                   [
@@ -972,13 +1012,14 @@ function cohortActions(ctx: StatisticsContext, page: number, total: number): Sta
   const actions: StatisticsAction[] = [
     {
       type: 'cohorts',
-      label: expanded ? 'Show recent cohorts' : 'Show older cohorts',
+      label: expanded ? ctx.text('statsRecent') : ctx.text('statsOlder'),
       expanded: !expanded,
     },
   ];
-  if (expanded && page > 0) actions.push({ type: 'page', label: 'Newer weeks', page: page - 1 });
+  if (expanded && page > 0)
+    actions.push({ type: 'page', label: ctx.text('statsNewerWeeks'), page: page - 1 });
   if (expanded && (page + 1) * 104 < total)
-    actions.push({ type: 'page', label: 'Older weeks', page: page + 1 });
+    actions.push({ type: 'page', label: ctx.text('statsOlderWeeks'), page: page + 1 });
   return actions;
 }
 export async function flowView(ctx: StatisticsContext): Promise<StatisticsViewModel> {
@@ -1007,5 +1048,7 @@ async function earlierActivity(ctx: StatisticsContext): Promise<StatisticsAction
     }
     await ctx.budget.step();
   }
-  return earlier ? [{ type: 'period', label: 'View earlier activity', period: 'all' }] : [];
+  return earlier
+    ? [{ type: 'period', label: ctx.text('statsEarlierActivity'), period: 'all' }]
+    : [];
 }

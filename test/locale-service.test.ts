@@ -309,6 +309,20 @@ describe('durable failures', () => {
     expect(restored.errors.size).toBe(0);
   });
 
+  it('offers retry for a synced recognition preference without its local pack', async () => {
+    const { create, requests } = fixture();
+    const service = create();
+    await service.start('en', ['en', 'ru', 'zh']);
+    await settle();
+    expect(requests).toEqual([]);
+    expect(service.errors.has('ru')).toBe(false);
+    expect(service.errors.get('zh')?.reason).toBe('unavailable');
+    await service.retry('zh');
+    expect(service.packs.get('zh')).toEqual(chinese);
+    expect(service.errors.size).toBe(0);
+    expect(requests).toHaveLength(1);
+  });
+
   it('recovers after a transient server error without a notice', async () => {
     const { create, requests, download, failures } = fixture();
     download.mockResolvedValueOnce({ status: 503, text: 'temporarily unavailable' });

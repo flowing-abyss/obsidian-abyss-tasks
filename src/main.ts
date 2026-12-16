@@ -197,6 +197,7 @@ export default class TaskCalendarPlugin extends Plugin {
   }
   taskStatistics!: TaskStatisticsSource;
   private taskInputServices!: TaskInputServices;
+  private refreshCommandNames: (() => void) | undefined;
   languages!: LanguageController;
   private settingsTab: CalendarSettingsTab | undefined = undefined;
   private statisticsArchivePattern!: NotePathPattern;
@@ -900,10 +901,11 @@ export default class TaskCalendarPlugin extends Plugin {
         if (this.settingsTab === undefined) return;
         Object.assign(this.taskInputServices, this.inputParsers());
         this.settingsTab.refreshLanguages();
-        if (changed)
-          for (const leaf of this.app.workspace.getLeavesOfType(PANEL_VIEW_TYPE)) {
-            if (leaf.view instanceof PanelView) leaf.view.refreshLanguage();
-          }
+        if (!changed) return;
+        this.refreshCommandNames?.();
+        for (const leaf of this.app.workspace.getLeavesOfType(PANEL_VIEW_TYPE)) {
+          if (leaf.view instanceof PanelView) leaf.view.refreshLanguage();
+        }
       },
     });
     await this.languages.start();
@@ -997,19 +999,26 @@ export default class TaskCalendarPlugin extends Plugin {
         globalCapture.close(win.document);
       }),
     );
-    this.addCommand({
+    const capture = this.addCommand({
       id: 'quick-capture',
       name: uiText('quickCapture'),
       callback: () => {
         globalCapture.open();
       },
     });
-    this.addRibbonIcon('list-checks', uiText('openTaskView'), openPanel);
-    this.addCommand({
+    const ribbon = this.addRibbonIcon('list-checks', uiText('openTaskView'), openPanel);
+    const open = this.addCommand({
       id: 'open-panel',
       name: uiText('openView'),
       callback: openPanel,
     });
+    // Keep the host's plugin prefix, registered IDs and hotkeys intact.
+    const prefix = capture.name.slice(0, -uiText('quickCapture').length);
+    this.refreshCommandNames = () => {
+      capture.name = prefix + uiText('quickCapture');
+      open.name = prefix + uiText('openView');
+      ribbon.setAttribute('aria-label', uiText('openTaskView'));
+    };
   }
 
   private initializeIndexWhenReady(): void {

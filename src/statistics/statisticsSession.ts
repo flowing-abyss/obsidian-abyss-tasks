@@ -1,3 +1,4 @@
+import { uiEnglish } from '../languages/messages';
 import { prepareCalendar, type StatisticsCalendar } from './statisticsCalendar';
 import { scopedCoverage } from './statisticsDataset';
 import { EvidenceRegistry } from './statisticsEvidence';
@@ -29,7 +30,10 @@ export class StatisticsSession {
       view: StatisticsViewModel;
     }
   >();
-  constructor(private readonly dataset: StatisticsDataset) {}
+  constructor(
+    private readonly dataset: StatisticsDataset,
+    private readonly text = uiEnglish,
+  ) {}
   async view(
     input: StatisticsRequest,
     work: StatisticsWork,
@@ -51,6 +55,7 @@ export class StatisticsSession {
       const builder = builderFor(request.view);
       const view = await builder({
         dataset: this.dataset,
+        text: this.text,
         request,
         calendar,
         evidence: new EvidenceRegistry(this.dataset, await this.coverage(request, budget)),

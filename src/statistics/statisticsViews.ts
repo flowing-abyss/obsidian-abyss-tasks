@@ -1,5 +1,5 @@
 import { dateOf } from './statisticsCalendar';
-import { required } from './statisticsWork';
+
 import type {
   StatisticsAction,
   StatisticsContext,
@@ -41,7 +41,7 @@ export function metric(
   return { id, label, value, unit: 'tasks', ...details };
 }
 export function finish(
-  ctx: Pick<StatisticsContext, 'dataset' | 'request' | 'calendar' | 'evidence'>,
+  ctx: Pick<StatisticsContext, 'dataset' | 'request' | 'calendar' | 'evidence' | 'text'>,
   sections: readonly StatisticsSection[],
   actions: readonly StatisticsAction[] = [],
   chartActions: ReadonlyArray<readonly [string, StatisticsAction]> = [],
@@ -49,7 +49,7 @@ export function finish(
   const { request, calendar, evidence } = ctx;
   return Object.freeze({
     view: request.view,
-    title: required(STATISTICS_VIEWS.find((v) => v.id === request.view)).title,
+    title: ctx.text(request.view),
     dateLabel: `${calendar.fromDate} - ${dateOf(calendar.toDay - 1)}`,
     currentState: request.view === 'aging' || request.view === 'dependencies',
     asOfMs: request.nowMs,
@@ -62,10 +62,22 @@ export function finish(
     evidence: evidence.page,
   });
 }
-export function pageActions(page: number, total: number, size: number): StatisticsAction[] {
+export function pageActions(
+  ctx: StatisticsContext,
+  page: number,
+  total: number,
+  size: number,
+): StatisticsAction[] {
   const actions: StatisticsAction[] = [];
-  if (page > 0) actions.push({ type: 'page', label: 'Previous groups', page: page - 1 });
+  if (page > 0)
+    actions.push({ type: 'page', label: ctx.text('statsPreviousGroups'), page: page - 1 });
   if ((page + 1) * size < total)
-    actions.push({ type: 'page', label: 'Next groups', page: page + 1 });
+    actions.push({ type: 'page', label: ctx.text('statsNextGroups'), page: page + 1 });
   return actions;
+}
+
+export function projectLabel(ctx: StatisticsContext, key: string, name: string): string {
+  if (key === 'unassigned') return ctx.text('noProject');
+  if (key === 'archive:unknown') return ctx.text('unknownProjectArchive');
+  return name;
 }

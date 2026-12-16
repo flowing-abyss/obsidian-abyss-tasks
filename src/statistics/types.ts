@@ -1,3 +1,4 @@
+import type { uiText } from '../languages/messages';
 import type {
   LocalDate,
   OffsetAt,
@@ -223,6 +224,7 @@ export interface StatisticsViewModel {
   readonly evidence: (selectionId: string, offset: number, limit: number) => StatisticsEvidencePage;
 }
 export interface StatisticsContext {
+  readonly text: typeof uiText;
   readonly dataset: StatisticsDataset;
   readonly request: StatisticsRequest;
   readonly calendar: StatisticsCalendar;
