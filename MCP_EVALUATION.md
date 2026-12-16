@@ -56,9 +56,11 @@ show whether a client would discover it on its own.
 | `inbox-triage`       | Route two Russian Inbox items to active projects, reuse the relevant tags and leave the completed project alone.       |
 
 Both dependency cases require a successful `get_tasks` read showing the original
-Draft → Publish link in Atlas before the first write. The harness checks the exact
-`update_tasks.dependencies` pairs and rejects mixed task edits or refs from Studio.
-A plain detail read provides no evidence of the original link.
+Draft → Publish link in Atlas before a single `update_tasks` write. The harness checks
+the exact `dependencies` pairs and rejects mixed task edits or refs from Studio.
+The response must confirm three link edits for insertion or two for reversal and
+return distinct refs for both changed dependents. An uncertain write fails the case
+even if the Markdown matches.
 
 Before dispatch, the harness checks the tool, target, destination, fields and values against
 the request. A blocked write fails the case. The scorer compares every Markdown file with the

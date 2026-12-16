@@ -20,6 +20,7 @@ import { useRealMoment } from '../helpers';
 import { mcpHarness } from '../support/mcpHarness';
 import {
   assess,
+  confirmedDependencyWrite,
   foundDeadline,
   foundDependency,
   selectCases,
@@ -66,6 +67,15 @@ async function fixture(scenario: Scenario) {
   }
 }
 
+function recordEvidence(event: ToolEvent, id: string, output: unknown) {
+  if (id === 'search' && ['find_tasks', 'get_tasks'].includes(event.name))
+    event.deadlineFound = foundDeadline(output);
+  if (!id.startsWith('dependency-')) return;
+  if (event.name === 'get_tasks') event.dependencyFound = foundDependency(output);
+  if (event.write)
+    event.dependencySaved = confirmedDependencyWrite(output, id === 'dependency-reverse');
+}
+
 function caller(client: Client, scenario: Scenario, calls: ToolEvent[]): Call {
   const scope = new WriteScope(scenario);
   return async (name, input) => {
@@ -80,10 +90,7 @@ function caller(client: Client, scenario: Scenario, calls: ToolEvent[]): Call {
     const result = await client.callTool({ name, arguments: input });
     event.ms = Math.round(performance.now() - start);
     event.error = result.isError === true;
-    if (scenario.id === 'search' && ['find_tasks', 'get_tasks'].includes(name))
-      event.deadlineFound = foundDeadline(result.structuredContent);
-    if (scenario.id.startsWith('dependency-') && name === 'get_tasks')
-      event.dependencyFound = foundDependency(result.structuredContent);
+    recordEvidence(event, scenario.id, result.structuredContent);
     if (!event.error) scope.observe(input, result.structuredContent);
     return result.structuredContent ?? result.content;
   };

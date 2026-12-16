@@ -1,4 +1,4 @@
-import type { TaskDtoV1, TaskTreeV1 } from '../../api';
+import type { ObservationV1, TaskDtoV1, TaskTreeV1 } from '../../api';
 import { observationKey } from '../apiClient/reads';
 import { checked, fail, type McpContext } from './context';
 import { dependencyPage, type DependencyPage } from './taskDependencies';
@@ -125,6 +125,14 @@ function detailCursor(ctx: McpContext, input: GetInput): DetailCursor | undefine
   return page;
 }
 
+function checkObservation(
+  graph: DependencyPage | undefined,
+  page: ObservationV1 | undefined,
+): void {
+  if (graph !== undefined && page !== undefined && observationKey(page) !== graph.basis)
+    fail('STALE_REF', 'The graph changed while reading task details. Find the tasks again.');
+}
+
 async function taskDetail(
   ctx: McpContext,
   ref: string,
@@ -138,8 +146,7 @@ async function taskDetail(
       ? ctx.task(checked(await ctx.api.tasks.get(dto.parentTarget)))
       : undefined;
   const page = await readTreePage(ctx, dto);
-  if (graph !== undefined && observationKey(page) !== graph.basis)
-    fail('STALE_REF', 'The graph changed while reading task details. Find the tasks again.');
+  checkObservation(graph, page);
   return {
     ...detail(ctx, page.tree, include, { ref, parent }),
     ...(linked !== undefined ? { dependencies: linked.dependencies } : {}),
@@ -178,12 +185,14 @@ export async function getTasks(
   const graph = linked ? await dependencyPage(ctx, page, cursor?.basis) : undefined;
   const tasks = [];
   for (const ref of page) tasks.push(await taskDetail(ctx, ref, include, graph));
+  const statuses = include.includes('statuses')
+    ? checked(await ctx.api.tasks.statuses({ signal: ctx.signal }))
+    : undefined;
+  checkObservation(graph, statuses);
   return {
     tasks,
     ...continuation(ctx, input, start + tasks.length, graph),
     ...(graph !== undefined ? { generation: graph.generation } : {}),
-    ...(include.includes('statuses')
-      ? { statuses: checked(await ctx.api.tasks.statuses()).items }
-      : {}),
+    ...(statuses !== undefined ? { statuses: statuses.items } : {}),
   };
 }

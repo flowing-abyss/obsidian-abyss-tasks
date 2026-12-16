@@ -59,7 +59,7 @@ it('requires a dependency inspection and exact edges in the intended project', (
     expected,
     actual: expected,
     answer: 'Done',
-    calls: [{ name: 'update_tasks', write: true }],
+    calls: [{ name: 'update_tasks', write: true, error: false, dependencySaved: true }],
   };
   expect(assess(trace).passed).toBe(false);
 
@@ -78,6 +78,54 @@ it('requires a dependency inspection and exact edges in the intended project', (
   expect(assess({ ...trace, calls: [read, ...trace.calls] }).passed).toBe(false);
   expect(assess({ ...trace, calls: [...trace.calls, evidence] }).passed).toBe(false);
   expect(assess({ ...trace, calls: [evidence, ...trace.calls] }).passed).toBe(true);
+});
+
+it('requires one confirmed dependency write even when the final Markdown matches', () => {
+  const [scenario] = selectCases(['dependency-reverse']);
+  if (scenario === undefined) throw new Error('Missing scenario');
+  const expected = { ...scenario.files, ...scenario.edits };
+  const read = { name: 'get_tasks', write: false, error: false, dependencyFound: true };
+  const write = { name: 'update_tasks', write: true, error: false, dependencySaved: true };
+  for (const writes of [
+    [{ ...write, error: true }],
+    [{ ...write, dependencySaved: false }],
+    [write, write],
+  ]) {
+    const calls = [read, ...writes];
+    expect(
+      assess({ id: scenario.id, actual: expected, expected, calls, answer: 'Done' }).passed,
+    ).toBe(false);
+  }
+});
+
+it('does not report offline success on an uncertain or incomplete dependency receipt', async () => {
+  const [scenario] = selectCases(['dependency-insert']);
+  if (scenario === undefined) throw new Error('Missing scenario');
+  const path = 'projects/Atlas.md';
+  const tasks = ['Draft', 'Review', 'Publish'].map((title) => ({ title, ref: title, path }));
+  const saved = {
+    outcome: 'changed',
+    changed: 3,
+    committed: 3,
+    tasks: [
+      { title: 'Review', path, ref: 'newReview', state: 'changed' },
+      { title: 'Publish', path, ref: 'newPublish', state: 'changed' },
+    ],
+  };
+  const run = (result: unknown) =>
+    scenario.scripted(async (name) => (name === 'update_tasks' ? result : { tasks }));
+  for (const invalid of [
+    { ...saved, outcome: 'unknown', changed: 0, code: 'UNVERIFIED' },
+    { ...saved, changed: 2 },
+    { ...saved, committed: 2 },
+    { ...saved, tasks: [] },
+    { ...saved, tasks: [saved.tasks[0], saved.tasks[0]] },
+    { ...saved, tasks: saved.tasks.map((t) => ({ ...t, ref: 'duplicate' })) },
+    { ...saved, tasks: [{ ...saved.tasks[0], ref: '' }, saved.tasks[1]] },
+  ]) {
+    await expect(run(invalid)).rejects.toThrow();
+  }
+  await expect(run(saved)).resolves.toBeTruthy();
 });
 
 const base = {

@@ -2,6 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import { McpContext } from '../src/mcp/context';
 import { createTasks, findTasks, getTasks, taskItemSchema, updateTasks } from '../src/mcp/tasks';
 import type { TaskBehaviorSettings } from '../src/tasks/application/TaskBehaviorSettings';
+import { StatusCatalog } from '../src/tasks/domain/StatusCatalog';
 import { expectDefined, useRealMoment } from './helpers';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';
 
@@ -733,6 +734,41 @@ it('adds direct links only to requested details and reuses the requested task re
   });
   expect(page.tasks[0]?.children?.[0]).not.toHaveProperty('dependencies');
   expect(page).toHaveProperty('statuses');
+});
+
+it('rejects a status catalog that changes after reading the dependency graph', async () => {
+  const { ctx, h } = await setup('- [/] Draft 🆔 a\n- [ ] Publish ⛔ a\n');
+  const changed = new McpContext(
+    {
+      ...ctx.api,
+      tasks: {
+        ...ctx.api.tasks,
+        statuses: (options) => {
+          h.index.setStatusCatalog(
+            new StatusCatalog([
+              { id: 'open', symbol: ' ', type: 'todo', defaultForType: true },
+              { id: 'done', symbol: '/', type: 'done', defaultForType: true },
+            ]),
+          );
+          return ctx.api.tasks.statuses(options);
+        },
+      },
+    },
+    ctx.open,
+    ctx.signal,
+  );
+  const refs = (await findTasks(changed, { line: 2, path: 'a.md' })).tasks.map((t) => t.ref);
+  await expect(
+    getTasks(changed, { refs, include: ['dependencies', 'statuses'] }),
+  ).rejects.toMatchObject({
+    code: 'STALE_REF',
+  });
+  const fresh = (await findTasks(changed, { line: 2, path: 'a.md' })).tasks.map((t) => t.ref);
+  expect(
+    await getTasks(changed, { refs: fresh, include: ['dependencies', 'statuses'] }),
+  ).toMatchObject({
+    tasks: [{ dependencies: { blockedBy: [{ state: 'satisfied', status: 'done' }] } }],
+  });
 });
 
 it('rejects a dependency cycle without editing the note', async () => {

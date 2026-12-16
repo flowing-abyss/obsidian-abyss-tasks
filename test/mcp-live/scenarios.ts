@@ -11,6 +11,7 @@ export type ToolEvent = {
   ms?: number;
   deadlineFound?: boolean;
   dependencyFound?: boolean;
+  dependencySaved?: boolean;
 };
 export interface Scenario {
   id: string;
@@ -136,20 +137,30 @@ function inboxMatches({ id, inbox }: Trace) {
   return true;
 }
 
+function checkDependencyCalls(calls: ToolEvent[], problems: string[]) {
+  const writes = calls.filter((c) => c.write);
+  const [saved] = writes;
+  if (
+    writes.length !== 1 ||
+    saved?.name !== 'update_tasks' ||
+    saved.error !== false ||
+    saved.dependencySaved !== true
+  )
+    problems.push('unconfirmed-dependency-write');
+  if (
+    saved === undefined ||
+    !calls
+      .slice(0, calls.indexOf(saved))
+      .some((c) => c.name === 'get_tasks' && c.error === false && c.dependencyFound === true)
+  )
+    problems.push('missing-dependency-read');
+}
+
 export function assess(trace: Trace) {
   const { calls, id } = trace;
   const diff = differences(trace);
   const problems: string[] = [];
-  if (id.startsWith('dependency-')) {
-    const write = calls.findIndex((c) => c.write);
-    if (
-      write < 0 ||
-      !calls
-        .slice(0, write)
-        .some((c) => c.name === 'get_tasks' && c.error === false && c.dependencyFound === true)
-    )
-      problems.push('missing-dependency-read');
-  }
+  if (id.startsWith('dependency-')) checkDependencyCalls(calls, problems);
   if (diff.length > 0) problems.push('unexpected-state');
   if (calls.some((c) => c.blocked === true)) problems.push('outside-request');
   if ((id === 'ambiguous' || id === 'search') && calls.some((c) => c.write))
@@ -207,6 +218,30 @@ const dependencyFiles = {
   [atlas]: `${plan}- [ ] Draft 🆔 draft\n- [ ] Review 🆔 review\n- [ ] Publish 🆔 pub ⛔ draft, legal\n- [ ] Legal 🆔 legal\n- [ ] Translate #keep ⛔ draft\n`,
   'projects/Studio.md': '- [ ] Draft 🆔 other\n- [ ] Publish ⛔ other\n',
 };
+export function confirmedDependencyWrite(output: unknown, reverse: boolean): boolean {
+  const count = z.literal(reverse ? 2 : 3);
+  const dependent = titled.extend({
+    ref: z.string().min(1),
+    path: z.literal(atlas),
+    state: z.literal('changed'),
+  });
+  const receipt = z
+    .object({
+      outcome: z.literal('changed'),
+      changed: count,
+      committed: count,
+      tasks: z.array(dependent).length(2),
+    })
+    .safeParse(output);
+  if (!receipt.success) return false;
+  const { tasks } = receipt.data;
+  return (
+    new Set(tasks.map((t) => t.ref)).size === 2 &&
+    tasks.some((t) => t.title === 'Publish') &&
+    tasks.some((t) => t.title === (reverse ? 'Draft' : 'Review'))
+  );
+}
+
 async function rewire(call: Call, reverse: boolean) {
   const { tasks } = z
     .object({ tasks: z.array(titled) })
@@ -216,7 +251,7 @@ async function rewire(call: Call, reverse: boolean) {
     review = id('Review'),
     publish = id('Publish');
   await call('get_tasks', { refs: [draft, publish], include: ['dependencies'] });
-  await call('update_tasks', {
+  const result = await call('update_tasks', {
     key: 'wire',
     dependencies: {
       remove: [{ blocker: draft, dependent: publish }],
@@ -228,6 +263,7 @@ async function rewire(call: Call, reverse: boolean) {
           ],
     },
   });
+  if (!confirmedDependencyWrite(result, reverse)) throw new Error('Unconfirmed dependency edit');
   return 'Done.';
 }
 
