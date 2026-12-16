@@ -33,11 +33,17 @@ interface AllowedWriter {
     | 'project metadata'
     | 'vault-wide tag rename'
     | 'command history persistence'
+    | 'locale cache persistence'
     | 'rule definition persistence';
   readonly reason: string;
 }
 
 const ALLOWED_WRITER_CALLS: Record<string, AllowedWriter> = {
+  'src/i18n/ObsidianLocaleStorage.ts#ObsidianLocaleStorage.replace#process#1': {
+    mutation: 'locale cache persistence',
+    reason:
+      'Compare the previous locale cache before replacing a validated pack or attempt marker.',
+  },
   'src/rules/ObsidianRuleStorage.ts#ObsidianRuleStorage.replace#process#1': {
     mutation: 'rule definition persistence',
     reason: 'Compares previous bytes inside one transaction on the plugin-owned rules.json only.',
@@ -184,6 +190,7 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
   ],
   TaskInputState: ['src/ui/taskCapture/TaskCaptureController.ts'],
   taskInputReference: ['src/main.ts'],
+  TaskInputLanguages: ['src/main.ts'],
   TaskInputServices: [
     'src/main.ts',
     'src/views/PanelView.ts',
@@ -786,7 +793,7 @@ function chronoImportViolationsFor(path: string, records: readonly ImportRecord[
         (specifier === 'chrono-node' || specifier.startsWith('chrono-node/')) &&
         !(
           path === CHRONO_INPUT_ADAPTER &&
-          (specifier === 'chrono-node/en' || specifier === 'chrono-node/ru')
+          ['chrono-node/en', 'chrono-node/ru', 'chrono-node/zh/hans'].includes(specifier)
         ),
     )
     .map(({ specifier }) => `${path} -> ${specifier}`);
@@ -1365,7 +1372,7 @@ describe('task architecture boundaries', () => {
           return chronoImportViolationsFor(path, imports(path));
         }),
       ).toEqual([]);
-      for (const locale of ['chrono-node/en', 'chrono-node/ru']) {
+      for (const locale of ['chrono-node/en', 'chrono-node/ru', 'chrono-node/zh/hans']) {
         const records = importsFromSyntax(
           syntaxFromText(CHRONO_INPUT_ADAPTER, `import * as locale from '${locale}';`),
         );
@@ -1374,7 +1381,13 @@ describe('task architecture boundaries', () => {
           `src/tasks/domain/taskInputState.ts -> ${locale}`,
         ]);
       }
-      for (const specifier of ['chrono-node', 'chrono-node/ja', 'chrono-node/en/parsers']) {
+      for (const specifier of [
+        'chrono-node',
+        'chrono-node/ja',
+        'chrono-node/zh',
+        'chrono-node/zh/hant',
+        'chrono-node/en/parsers',
+      ]) {
         const records = importsFromSyntax(
           syntaxFromText(CHRONO_INPUT_ADAPTER, `import * as locale from '${specifier}';`),
         );

@@ -116,15 +116,15 @@ module.exports = {
     {
       name: 'task-input-recognizer-depends-inward',
       comment:
-        'The concrete input adapter may import only inward task contracts and the two pinned Chrono locales.',
+        'The concrete input adapter may import only inward task contracts and the three pinned Chrono locales.',
       severity: 'error',
       from: { path: '^src/tasks/infrastructure/input/ChronoTaskInputRecognizer[.]ts$' },
       to: {
         pathNot: [
           '^src/tasks/(?:application|domain)/',
-          '^chrono-node/(?:en|ru)$',
-          '^node_modules/chrono-node/dist/(?:esm|cjs)/locales/(?:en|ru)/index[.]js$',
-          '^node_modules/[.]pnpm/chrono-node@2[.]10[.]3/node_modules/chrono-node/dist/(?:esm|cjs)/locales/(?:en|ru)/index[.]js$',
+          '^chrono-node/(?:en|ru|zh/hans)$',
+          '^node_modules/chrono-node/dist/(?:esm|cjs)/locales/(?:en|ru|zh/hans)/index[.]js$',
+          '^node_modules/[.]pnpm/chrono-node@2[.]10[.]3/node_modules/chrono-node/dist/(?:esm|cjs)/locales/(?:en|ru|zh/hans)/index[.]js$',
         ],
       },
     },

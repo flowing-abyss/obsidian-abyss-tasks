@@ -13,7 +13,7 @@ const loadRuntime = async () => {
 const { compileFunction } = await loadRuntime();
 describe('offline Chrono locale artifact', () => {
   it(
-    'bundles only en/ru and executes without external runtime or lookbehind',
+    'bundles only en/ru/zh-hans and executes without external runtime or lookbehind',
     async () => {
       const artifact = await build({
         absWorkingDir: ROOT,
@@ -35,7 +35,13 @@ describe('offline Chrono locale artifact', () => {
       expect([...new Set(locales)].sort((a, b) => (a ?? '').localeCompare(b ?? ''))).toEqual([
         'en',
         'ru',
+        'zh',
       ]);
+      const chinese = Object.keys(artifact.metafile.inputs).filter((path) =>
+        path.includes('/locales/zh/'),
+      );
+      expect(chinese.some((path) => path.endsWith('/zh/hans/index.js'))).toBe(true);
+      expect(chinese.every((path) => path.includes('/zh/hans/'))).toBe(true);
       expect(source).not.toContain('(?<' + '=');
       expect(source).not.toContain('(?<' + '!');
       expect(Object.values(artifact.metafile.outputs).flatMap((output) => output.imports)).toEqual(

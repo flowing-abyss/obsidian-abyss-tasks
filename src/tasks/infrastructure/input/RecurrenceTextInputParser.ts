@@ -1,4 +1,5 @@
 import type { RecurrenceInputParser } from '../../application/RecurrenceInputParser';
+import type { TaskInputLanguages } from '../../application/TaskInputRecognizer';
 import {
   parseRecurrenceRule,
   recurrenceLabel,
@@ -16,9 +17,11 @@ import {
   validInputRange,
 } from '../../domain/taskInputGuards';
 import type { TaskInputRange } from '../../domain/taskInputTypes';
+import { chineseRecurrenceInput } from './recurrence/chineseRecurrenceInput';
 import { englishRecurrenceInput } from './recurrence/englishRecurrenceInput';
 import {
   normalizeRecurrencePhrase,
+  withRecurrenceVocabulary,
   type RecurrenceInputLocale,
 } from './recurrence/RecurrenceInputLocale';
 import { russianRecurrenceInput } from './recurrence/russianRecurrenceInput';
@@ -26,6 +29,15 @@ import { russianRecurrenceInput } from './recurrence/russianRecurrenceInput';
 const MAX_UNITS = 512;
 const MAX_TOKENS = 80;
 const DEFAULT_LOCALES = [englishRecurrenceInput, russianRecurrenceInput] as const;
+
+function activeLocales(input: TaskInputLanguages): RecurrenceInputLocale[] {
+  const locales = [...DEFAULT_LOCALES, chineseRecurrenceInput];
+  return locales.flatMap((locale) => {
+    const active = input.languages.find((language) => language.locale === locale.id);
+    if (active === undefined && locale.id !== 'en') return [];
+    return [withRecurrenceVocabulary(locale, active?.recurrence)];
+  });
+}
 
 interface ExtractionContext {
   readonly text: string;
@@ -59,7 +71,7 @@ function clauses(text: string, locales: readonly RecurrenceInputLocale[]): TaskI
   const lookback = Math.max(0, ...[...abbreviations].map((word) => word.length)) + 1;
   const ranges: TaskInputRange[] = [];
   let from = 0;
-  for (const separator of text.matchAll(/[;!?\r\n]|\.(?=\s|$)/gu)) {
+  for (const separator of text.matchAll(/[;!?。！？；\r\n]|\.(?=\s|$)/gu)) {
     if (separator[0] === '.' && abbreviationPeriod(text, separator.index, abbreviations, lookback))
       continue;
     if (separator.index > from) ranges.push({ from, to: separator.index });
@@ -74,6 +86,16 @@ function translatedRule(phrase: string, locale: RecurrenceInputLocale): string |
   const parsed = parseRecurrenceRule(english);
   return parsed.type === 'valid' ? recurrenceLabel(english) : undefined;
 }
+function agreedRule(phrase: string, locales: readonly RecurrenceInputLocale[]): string | undefined {
+  let selected: string | undefined;
+  for (const locale of locales) {
+    const rule = translatedRule(phrase, locale);
+    if (rule === undefined) continue;
+    if (selected !== undefined && selected !== rule) return undefined;
+    selected = rule;
+  }
+  return selected;
+}
 function longestPhrase(
   context: ExtractionContext,
   from: number,
@@ -85,7 +107,8 @@ function longestPhrase(
   const limit = atom?.from ?? to;
   const source = context.text.slice(from, limit);
   let tokens = 0;
-  for (const word of source.matchAll(/[\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)*/gu)) {
+  const words = locale.id === 'zh' ? /[\p{L}\p{N}]/gu : /[\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)*/gu;
+  for (const word of source.matchAll(words)) {
     tokens++;
     const end = from + word.index + word[0].length;
     const phrase = normalizeRecurrencePhrase(context.text.slice(from, end));
@@ -129,24 +152,30 @@ function clockLength(source: string, cue: string): number | undefined {
   if (clock === null || !validClock(clock)) return undefined;
   return head[0].length + clock[0].length;
 }
+function leadingClock(
+  source: string,
+  locales: readonly RecurrenceInputLocale[],
+): number | undefined {
+  for (const locale of locales) {
+    const prefix = locale.clockPrefix?.(source);
+    if (prefix !== undefined) return prefix;
+    for (const cue of locale.clockCues) {
+      const length = clockLength(source, cue);
+      if (length !== undefined) return length;
+    }
+  }
+  return undefined;
+}
 function unsupportedTail(context: ExtractionContext, from: number, to: number): boolean {
   const cursor = continuationStart(context, from, to);
   const source = context.text.slice(cursor, to);
   const tail = normalizeRecurrencePhrase(source);
   if (tail.length === 0) return false;
-  for (const locale of context.locales) {
-    for (const cue of locale.clockCues) {
-      const length = clockLength(source, cue);
-      if (length !== undefined) {
-        const restFrom = continuationStart(context, cursor + length, to);
-        const rest = normalizeRecurrencePhrase(context.text.slice(restFrom, to));
-        return (
-          /^[-–—\d:./+]/u.test(rest) || context.locales.some((entry) => entry.isContinuation(rest))
-        );
-      }
-    }
-  }
-  return context.locales.some((locale) => locale.isContinuation(tail));
+  const length = leadingClock(source, context.locales);
+  if (length === undefined) return context.locales.some((locale) => locale.isContinuation(tail));
+  const restFrom = continuationStart(context, cursor + length, to);
+  const rest = normalizeRecurrencePhrase(context.text.slice(restFrom, to));
+  return /^[-–—\d:./+]/u.test(rest) || context.locales.some((entry) => entry.isContinuation(rest));
 }
 function sourceProtection(text: string, from: number, to: number): TaskInputRange {
   return { from, to: from + text.slice(from, to).trimEnd().length };
@@ -186,6 +215,8 @@ function candidateAt(
 ): TaskInputRecurrenceCandidate | undefined {
   const match = longestPhrase(context, cue.from, clause.to, cue.locale);
   if (match === undefined) return undefined;
+  const phrase = normalizeRecurrencePhrase(context.text.slice(cue.from, match.to));
+  if (agreedRule(phrase, context.locales) !== match.rule) return undefined;
   if (leadingRestricted(context, clause, cue)) return undefined;
   if (unsupportedTail(context, match.to, clause.to)) return undefined;
   const range = { from: cue.from, to: match.to };
@@ -223,18 +254,19 @@ function scanClause(
 }
 
 export class RecurrenceTextInputParser implements RecurrenceInputParser {
-  constructor(private readonly locales: readonly RecurrenceInputLocale[] = DEFAULT_LOCALES) {}
+  private readonly locales: readonly RecurrenceInputLocale[];
+
+  constructor(input: TaskInputLanguages | readonly RecurrenceInputLocale[] = DEFAULT_LOCALES) {
+    this.locales = 'languages' in input ? activeLocales(input) : input;
+  }
 
   parse(text: string): RecurrenceParseResult {
     const existing = parseRecurrenceRule(text);
     if (existing.type === 'valid') return existing;
     const phrase = normalizeRecurrencePhrase(text);
     if (!withinBudget(phrase)) return existing;
-    for (const locale of this.locales) {
-      const rule = translatedRule(phrase, locale);
-      if (rule !== undefined) return parseRecurrenceRule(rule);
-    }
-    return existing;
+    const rule = agreedRule(phrase, this.locales);
+    return rule === undefined ? existing : parseRecurrenceRule(rule);
   }
 
   extract(request: {

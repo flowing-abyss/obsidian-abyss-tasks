@@ -1,6 +1,8 @@
 import * as en from 'chrono-node/en';
 import * as ru from 'chrono-node/ru';
+import * as zh from 'chrono-node/zh/hans';
 import type {
+  TaskInputLanguages,
   TaskInputRecognizer,
   TaskInputRecognizerRequest,
 } from '../../application/TaskInputRecognizer';
@@ -107,7 +109,38 @@ function candidate(range: TaskInputRange, fields: Partial<TaskInputCandidate>): 
   };
 }
 type LocaleResult = ReturnType<typeof en.parse>[number];
+interface RelativeAlias {
+  readonly word: string;
+  readonly offset: number;
+  readonly chinese: boolean;
+}
+interface DateLanguages {
+  readonly russian: boolean;
+  readonly chinese: boolean;
+  readonly aliases: readonly RelativeAlias[];
+}
+function dateLanguages(
+  input: TaskInputLanguages = { languages: [{ locale: 'ru' }] },
+): DateLanguages {
+  const aliases: RelativeAlias[] = [];
+  const offsets = { yesterday: -1, today: 0, tomorrow: 1, dayAfterTomorrow: 2 };
+  for (const language of input.languages) {
+    for (const [key, offset] of Object.entries(offsets)) {
+      for (const word of language.dates?.[key] ?? []) {
+        if (word.length === 0) continue;
+        aliases.push({ word: word.toLowerCase(), offset, chinese: language.locale === 'zh' });
+      }
+    }
+  }
+  aliases.sort((a, b) => b.word.length - a.word.length);
+  return {
+    russian: input.languages.some((language) => language.locale === 'ru'),
+    chinese: input.languages.some((language) => language.locale === 'zh'),
+    aliases,
+  };
+}
 interface Recognition {
+  readonly languages: DateLanguages;
   readonly text: string;
   readonly reference: TaskInputReference;
   readonly barriers: TaskInputRange[];
@@ -116,18 +149,21 @@ interface Recognition {
 }
 function parseLocales(
   text: string,
-  reference: TaskInputReference,
+  context: Recognition,
   fragments?: readonly TaskInputRange[],
 ): LocaleResult[] {
+  const { reference, languages } = context;
   const ref = { instant: new Date(reference.epochMs), timezone: reference.offsetMinutes };
   // Chrono's offset refiner accepts numeric prefixes (e.g. -1234 in -123456).
   // Mask non-token fragments without making ordinary title IDs into join barriers.
-  const excludedFragments = fragments ?? namedDateSafeFragments(text, reference);
+  const excludedFragments = fragments ?? namedDateSafeFragments(text, context);
   const masked = maskInputRanges(text, excludedFragments);
-  return [
-    ...ru.parse(masked, ref, { forwardDate: false }),
-    ...en.parse(masked, ref, { forwardDate: false }),
-  ].filter((result) => {
+  const parsed = languages.russian ? ru.parse(masked, ref, { forwardDate: false }) : [];
+  parsed.push(...en.parse(masked, ref, { forwardDate: false }));
+  if (languages.chinese && /\p{Script=Han}/u.test(masked)) {
+    parsed.push(...parseChinese(masked, reference));
+  }
+  return parsed.filter((result) => {
     const range = {
       from: result.index + result.text.length - result.text.trimStart().length,
       to: result.index + result.text.trimEnd().length,
@@ -135,7 +171,13 @@ function parseLocales(
     return excludedFragments.every((fragment) => !inputRangesOverlap(fragment, range));
   });
 }
-function namedDateSafeFragments(text: string, reference: TaskInputReference): TaskInputRange[] {
+function parseChinese(text: string, reference: TaskInputReference): LocaleResult[] {
+  // The Hans parser reads host-local date fields and treats tomorrow differently before 2am.
+  // Anchor civil days at noon, leaving exact clock interpretation to the clock pass.
+  const day = new Date(`${reference.localDate}T12:00:00`);
+  return zh.parse(text, day).filter((result) => /\p{Script=Han}/u.test(result.text));
+}
+function namedDateSafeFragments(text: string, context: Recognition): TaskInputRange[] {
   const fragments = nonTimezoneNumericRanges(text);
   const attached = (range: TaskInputRange): boolean => /\p{L}/u.test(text[range.from - 1] ?? '');
   if (!fragments.some(attached)) return fragments;
@@ -144,7 +186,7 @@ function namedDateSafeFragments(text: string, reference: TaskInputReference): Ta
   // Supplying fragments makes this bounded call skip the classification pass.
   const points = parseLocales(
     text,
-    reference,
+    context,
     nonTimezoneNumericRanges(text, RANGE_NUMERIC_OFFSET),
   ).filter(
     (result) =>
@@ -214,7 +256,26 @@ function hasNumericTimezone(text: string): boolean {
     isNumericTimezone(text, match.index, match[0]),
   );
 }
-function exclusion(text: string): TaskInputCandidate['reason'] | undefined {
+function negatedAlias(text: string, aliases: readonly RelativeAlias[]): boolean {
+  const match = /(?:^|\s)(?:не|not|never|no)\s+(.+)/iu.exec(text);
+  if (match === null) return false;
+  const tail = match[1]?.toLowerCase() ?? '';
+  return aliases.some((alias) => tail.startsWith(alias.word));
+}
+function languageExclusion(
+  text: string,
+  languages: DateLanguages,
+): TaskInputCandidate['reason'] | undefined {
+  if (negatedAlias(text, languages.aliases)) return 'negation';
+  if (!languages.chinese) return undefined;
+  if (/(?:不是|并非|不要|别在|不在|不去|从不)/u.test(text)) return 'negation';
+  if (/(?:2[4-9]|[3-9]\d|\d{3})[点时]|[点时][6-9]\d分/u.test(text)) return 'invalid-time';
+  return undefined;
+}
+function exclusion(
+  text: string,
+  languages: DateLanguages,
+): TaskInputCandidate['reason'] | undefined {
   if (
     matchesUnlessPreceded(/(?:кажд|every\b|daily\b|weekly\b)/giu, text, (previous) =>
       /[\p{L}\p{N}_./#-]/u.test(previous),
@@ -234,6 +295,8 @@ function exclusion(text: string): TaskInputCandidate['reason'] | undefined {
     hasNumericTimezone(text)
   )
     return 'timezone';
+  const excluded = languageExclusion(text, languages);
+  if (excluded !== undefined) return excluded;
   if (hasLinkedClocks(text)) return 'range';
   return timeExclusion(maskInputRanges(text, nonTimezoneNumericRanges(text)));
 }
@@ -269,7 +332,7 @@ function hasLinkedClocks(text: string): boolean {
 function excludeExpressions(context: Recognition): void {
   const masked = maskInputRanges(context.text, context.barriers);
   for (const match of masked.matchAll(/[^!?;\n]+/gu)) {
-    const reason = exclusion(match[0]);
+    const reason = exclusion(match[0], context.languages);
     if (reason === undefined) continue;
     const range = { from: match.index, to: match.index + match[0].length };
     context.excluded.push(
@@ -282,7 +345,7 @@ function excludeRanges(context: Recognition): void {
   const masked = maskInputRanges(context.text, context.barriers);
   for (const result of parseLocales(
     masked,
-    context.reference,
+    context,
     nonTimezoneNumericRanges(masked, RANGE_NUMERIC_OFFSET),
   )) {
     if (result.end == null) continue;
@@ -313,23 +376,80 @@ function recognizedClock(context: Recognition, range: TaskInputRange): TaskInput
   if (clockWordEdge(context.text, range))
     return candidate(range, { status: 'unsupported', reason: 'content' });
   const source = context.text.slice(range.from, range.to);
-  const value = parseLocales(source, context.reference).find(
+  if (!context.languages.russian && /\p{Script=Cyrillic}/u.test(source))
+    return candidate(range, { status: 'unsupported', reason: 'content' });
+  const value = parseLocales(source, context).find(
     (result) =>
       result.start.isCertain('hour') && result.index + result.text.length === source.length,
   );
+  return clockCandidate(range, exactClock(source) ? value : undefined);
+}
+function clockCandidate(range: TaskInputRange, value?: LocaleResult): TaskInputCandidate {
   const hour = value?.start.get('hour'),
     minute = value?.start.get('minute');
-  if (!exactClock(source) || hour == null || minute == null)
+  if (hour == null || hour >= 24 || minute == null)
     return candidate(range, { status: 'unsupported', reason: 'invalid-time' });
   const time = localTime(`${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`);
   return candidate(range, { time, timeRanges: [range] });
 }
+const CHINESE_CLOCK = /[零〇一二两三四五六七八九十\d]{1,3}[点时]|\d{1,2}[:：]\d{2}/gu;
+const CHINESE_MINUTES = /^(?:[半整]|[零〇一二三四五六七八九十\d]{1,3}分?)/u;
+const CHINESE_PERIOD = /(?:上午|下午|早上|晚上|中午|凌晨|夜晚)$/u;
+
+function chineseMinutes(text: string, match: RegExpExecArray): string {
+  if (!/[点时]$/u.test(match[0])) return '';
+  return CHINESE_MINUTES.exec(text.slice(match.index + match[0].length))?.[0] ?? '';
+}
+function chineseClock(
+  text: string,
+  match: RegExpExecArray,
+  context: Recognition,
+): TaskInputCandidate | undefined {
+  const preceding = text.slice(Math.max(0, match.index - 2), match.index);
+  const period = CHINESE_PERIOD.exec(preceding)?.[0] ?? '';
+  const end = match.index + match[0].length;
+  const minutes = chineseMinutes(text, match);
+  const range = { from: match.index - period.length, to: end + minutes.length };
+  if (!/\p{Script=Han}/u.test(context.text.slice(Math.max(0, range.from - 1), range.to + 1)))
+    return undefined;
+  // 明晚 carries both a day and PM. Keep it in the date pass, but read it for the clock too.
+  const cue = /[今明昨后前][早晚]$/u.test(preceding) ? preceding : period;
+  const source = cue + match[0] + minutes;
+  if (source === '一点') return undefined;
+  const result = zh.parse(source, new Date(context.reference.epochMs))[0];
+  return clockCandidate(range, result?.text === source ? result : undefined);
+}
+function chineseClocks(context: Recognition, text: string): TaskInputCandidate[] {
+  const clocks: TaskInputCandidate[] = [];
+  if (!context.languages.chinese || !/\p{Script=Han}/u.test(context.text)) return clocks;
+  // In 周一九点 the first numeral belongs to the weekday, not the clock.
+  const source = text.replace(/(?:周|星期|礼拜)[一二三四五六]/gu, (word) =>
+    ' '.repeat(word.length),
+  );
+  for (const match of source.matchAll(CHINESE_CLOCK)) {
+    const clock = chineseClock(text, match, context);
+    if (clock === undefined) continue;
+    if (clock.status === 'point') clocks.push(clock);
+    else {
+      context.excluded.push(clock);
+      context.barriers.push(...clock.ranges);
+    }
+  }
+  return clocks;
+}
 function recognizeClocks(context: Recognition): TaskInputCandidate[] {
-  const masked = maskInputRanges(context.text, [
+  const source = maskInputRanges(context.text, [
       ...context.barriers,
       ...nonTimezoneNumericRanges(context.text),
     ]),
-    clocks: TaskInputCandidate[] = [];
+    clocks = chineseClocks(context, source);
+  const masked =
+    clocks.length === 0
+      ? source
+      : maskInputRanges(
+          source,
+          clocks.flatMap((clock) => clock.ranges),
+        );
   for (const match of masked.matchAll(CLOCK)) {
     const numericEnd = match.index + match[0].length;
     const end = /\d$/u.test(match[0])
@@ -369,7 +489,10 @@ function numericDate(
       date: validatedDate(Number(dot[3]), Number(dot[2]), Number(dot[1])),
       yearExplicit: true,
     };
-  if (!/(?:^|\s)(?:на|к|до) $/iu.test(context.text.slice(0, range.from)))
+  if (
+    !context.languages.russian ||
+    !/(?:^|\s)(?:на|к|до) $/iu.test(context.text.slice(0, range.from))
+  )
     return { yearExplicit: false };
   return {
     date: nearestDate(Number(dot[2]), Number(dot[1]), context.reference),
@@ -407,14 +530,15 @@ function recognizeNumeric(context: Recognition): TaskInputCandidate[] {
   }
   return numeric;
 }
-function leapResults(text: string, reference: TaskInputReference): LocaleResult[] {
+function leapResults(text: string, context: Recognition): LocaleResult[] {
   // Chrono drops an annual February 29 in non-leap reference years. Only an uncertain-year
   // February 29 can use this second locale pass; all actual values use the frozen civil reference.
   const leapReference = {
-    ...reference,
-    epochMs: Date.UTC(2028, 1, 29) - reference.offsetMinutes * 60_000,
+    ...context.reference,
+    epochMs: Date.UTC(2028, 1, 29) - context.reference.offsetMinutes * 60_000,
+    localDate: localDate('2028-02-29'),
   };
-  return parseLocales(text, leapReference).filter(
+  return parseLocales(text, { ...context, reference: leapReference }).filter(
     (result) =>
       !result.start.isCertain('year') &&
       result.start.get('month') === 2 &&
@@ -422,9 +546,9 @@ function leapResults(text: string, reference: TaskInputReference): LocaleResult[
       result.end == null,
   );
 }
-function dateResults(text: string, reference: TaskInputReference): LocaleResult[] {
-  const results = parseLocales(text, reference);
-  for (const result of leapResults(text, reference))
+function dateResults(text: string, context: Recognition): LocaleResult[] {
+  const results = parseLocales(text, context);
+  for (const result of leapResults(text, context))
     if (!results.some((old) => old.index === result.index && old.text === result.text))
       results.push(result);
   return results;
@@ -437,7 +561,9 @@ function contentDate(text: string, range: TaskInputRange): boolean {
   );
 }
 function weekdayDelta(slice: string, today: number, target: number): number {
-  if (/next|следующ/iu.test(slice)) return 7 - today + target;
+  if (/^上/u.test(slice)) return target - today - 7;
+  if (/^这/u.test(slice)) return target - today;
+  if (/next|следующ|^下/iu.test(slice)) return 7 - today + target;
   if (/last|прошл/iu.test(slice)) {
     const delta = target - today;
     return delta < 0 ? delta : delta - 7;
@@ -455,6 +581,12 @@ function weekdayDate(
     target = (weekday + 6) % 7;
   return shiftLocalDate(reference.localDate, weekdayDelta(slice, today, target));
 }
+function isWeekday(result: LocaleResult, slice: string): boolean {
+  return (
+    result.start.isCertain('weekday') &&
+    (!result.start.isCertain('day') || /周|星期|礼拜/u.test(slice))
+  );
+}
 function dateValue(
   result: LocaleResult,
   slice: string,
@@ -462,15 +594,16 @@ function dateValue(
 ): { date?: LocalDate | undefined; origin: NonNullable<TaskInputCandidate['dateOrigin']> } {
   const start = result.start,
     weekday = start.get('weekday');
-  if (start.isCertain('weekday') && !start.isCertain('day') && weekday !== null)
+  if (weekday !== null && isWeekday(result, slice))
     return { date: weekdayDate(slice, weekday, reference), origin: 'weekday' };
   const year = start.get('year'),
     month = start.get('month'),
     day = start.get('day');
   if (year === null || month === null || day === null) return { origin: 'named' };
-  const relative = /tomorrow|today|yesterday|ago|from now|завтра|сегодня|вчера|через|назад/iu.test(
-    slice,
-  );
+  const relative =
+    /tomorrow|today|yesterday|ago|from now|завтра|сегодня|вчера|через|назад|[昨今明后前][日天早晚]|天[前后]/iu.test(
+      slice,
+    );
   return {
     date:
       relative || start.isCertain('year')
@@ -490,6 +623,7 @@ function vagueDay(
   );
   const vague =
     tail !== null ||
+    CHINESE_PERIOD.test(context.text.slice(range.from, range.to)) ||
     /(?:утром|вечером|днём|ночью|morning|evening|afternoon|night)/iu.test(
       context.text.slice(range.from, range.to),
     );
@@ -505,6 +639,7 @@ function vagueDay(
   });
 }
 function unsupportedShortYear(result: LocaleResult, slice: string): boolean {
+  if (/\d{4}年/u.test(slice)) return false;
   const numbers = slice.match(/\d+/gu) ?? [];
   return (
     result.start.isCertain('year') &&
@@ -514,6 +649,8 @@ function unsupportedShortYear(result: LocaleResult, slice: string): boolean {
 }
 function recognizedDay(context: Recognition, result: LocaleResult): TaskInputCandidate | undefined {
   if (!result.start.isCertain('day') && !result.start.isCertain('weekday')) return undefined;
+  if (/^(?:上午|下午|早上|晚上|中午|凌晨|夜晚?|现在|立刻|立即|即刻)$/u.test(result.text.trim()))
+    return undefined;
   const leading = result.text.length - result.text.trimStart().length,
     trailing = result.text.length - result.text.trimEnd().length;
   const range = ownedCue(context.text, {
@@ -532,6 +669,52 @@ function recognizedDay(context: Recognition, result: LocaleResult): TaskInputCan
   );
   return date === undefined ? undefined : vagueDay(context, result, range, { date, origin });
 }
+function aliasBoundary(text: string, range: TaskInputRange, chinese: boolean): boolean {
+  const edges = (text[range.from - 1] ?? '') + (text[range.to] ?? '');
+  return chinese ? !/[_/#-]/u.test(edges) : !/[\p{L}\p{M}\p{N}_/#-]/u.test(edges);
+}
+function aliasDay(
+  context: Recognition,
+  alias: RelativeAlias,
+  range: TaskInputRange,
+): TaskInputCandidate | undefined {
+  const owned = ownedCue(context.text, range);
+  if (!aliasBoundary(context.text, range, alias.chinese) || contentDate(context.text, owned))
+    return undefined;
+  if (context.barriers.some((barrier) => inputRangesOverlap(barrier, owned))) return undefined;
+  const date = shiftLocalDate(context.reference.localDate, alias.offset);
+  if (date === undefined) return undefined;
+  return candidate(owned, {
+    date,
+    dateOrigin: 'relative',
+    dateRanges: [owned],
+    yearExplicit: false,
+  });
+}
+function relativeDates(context: Recognition, text: string, dates: TaskInputCandidate[]): void {
+  if (context.languages.aliases.length === 0) return;
+  const lower = text.toLowerCase();
+  // Case conversion must never shift the source ranges.
+  if (lower.length !== text.length) return;
+  for (const alias of context.languages.aliases) {
+    const { word } = alias;
+    for (
+      let from = lower.indexOf(word);
+      from >= 0;
+      from = lower.indexOf(word, from + word.length)
+    ) {
+      const day = aliasDay(context, alias, { from, to: from + word.length });
+      if (day !== undefined && !dates.some((other) => coveredDate(other, day))) dates.push(day);
+    }
+  }
+}
+function coveredDate(other: TaskInputCandidate, day: TaskInputCandidate): boolean {
+  // Keep different values for the same source so projection can report ambiguity.
+  const first = other.ranges[0],
+    second = day.ranges[0];
+  if (first === undefined || second === undefined) return false;
+  return sameRange(first, second) ? other.date === day.date : inputRangesOverlap(first, second);
+}
 function recognizeDays(
   context: Recognition,
   clocks: readonly TaskInputCandidate[],
@@ -541,7 +724,7 @@ function recognizeDays(
       ...clocks.flatMap((clock) => clock.ranges),
     ]),
     dates: TaskInputCandidate[] = [];
-  for (const result of dateResults(text, context.reference)) {
+  for (const result of dateResults(text, context)) {
     const day = recognizedDay(context, result);
     if (day === undefined) continue;
     if (day.status === 'unsupported') {
@@ -555,6 +738,7 @@ function recognizeDays(
     )
       dates.push(day);
   }
+  relativeDates(context, text, dates);
   return dates;
 }
 function mergePair(
@@ -572,11 +756,12 @@ function mergePair(
     right.from,
   );
   if (
-    /[.!?;\n]/u.test(
+    /[.!?;。！？；\n]/u.test(
       maskInputRanges(context.text, context.pairingTransparent).slice(left.to, right.from),
     )
   )
     return undefined;
+  if (context.languages.chinese && /或/u.test(gap)) return undefined;
   if (/(?:^|[^\p{L}\p{N}_])(?:or|или)(?=$|[^\p{L}\p{N}_])/iu.test(gap)) return undefined;
   const isTag = (range: TaskInputRange): boolean =>
     tags.some((tag) => tag.from === range.from && tag.to === range.to);
@@ -625,9 +810,15 @@ function pairingTransparent(request: TaskInputRecognizerRequest): readonly TaskI
 }
 /** Offline locale adapter. Library objects never cross the application port. */
 export class ChronoTaskInputRecognizer implements TaskInputRecognizer {
+  private readonly languages: DateLanguages;
+
+  constructor(input?: TaskInputLanguages) {
+    this.languages = dateLanguages(input);
+  }
   recognize(request: TaskInputRecognizerRequest): readonly TaskInputCandidate[] {
     const barriers = inputTextBarriers(request.text, request.protectedRanges);
     const context: Recognition = {
+      languages: this.languages,
       text: normalizeDottedClocks(request.text, barriers),
       reference: request.reference,
       barriers,
