@@ -21,6 +21,33 @@ export interface StorageAuthorization {
 // transactions. This adds the raw settings port and resolves the actual APIs.
 export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
   {
+    file: 'src/i18n/ObsidianLocaleStorage.ts',
+    owner: 'ObsidianLocaleStorage.ensureDirectory',
+    api: 'DataAdapter.mkdir',
+    reason: 'Creates the locales directory under the current plugin directory for optional packs.',
+  },
+  {
+    file: 'src/i18n/ObsidianLocaleStorage.ts',
+    owner: 'ObsidianLocaleStorage.replace',
+    api: 'DataAdapter.write',
+    reason:
+      'Creates only an absent cache file for an enumerated language and verifies its contents.',
+  },
+  {
+    file: 'src/i18n/ObsidianLocaleStorage.ts',
+    owner: 'ObsidianLocaleStorage.replace',
+    api: 'DataAdapter.process',
+    reason:
+      'Replaces an owned locale cache only when its prior bytes still match inside the adapter transaction.',
+  },
+  {
+    file: 'src/i18n/ObsidianLocaleStorage.ts',
+    owner: 'ObsidianLocaleStorage.remove',
+    api: 'DataAdapter.remove',
+    reason:
+      'Removes only the selected inactive language cache after comparing its validated contents.',
+  },
+  {
     file: 'src/mcp/settings.ts',
     owner: 'McpService.retireLegacy',
     api: 'App.saveLocalStorage',

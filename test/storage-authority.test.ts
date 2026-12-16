@@ -243,6 +243,22 @@ for (const [file, className] of allowed) {
   sourceMap.set(repoFile(file), `${prelude}export class ${className} { ${methods.join('\n')} }`);
 }
 sourceMap.set(
+  repoFile('src/i18n/ObsidianLocaleStorage.ts'),
+  `${prelude}
+export class ObsidianLocaleStorage {
+  async ensureDirectory() {
+    await app.vault.adapter.mkdir('locales');
+  }
+  async replace() {
+    await app.vault.adapter.write('locales/ru.json', '{}');
+    await app.vault.adapter.process('locales/ru.json', previous => previous);
+  }
+  async remove() {
+    await app.vault.adapter.remove('locales/zh.json');
+  }
+}`,
+);
+sourceMap.set(
   repoFile('src/rules/ObsidianRuleStorage.ts'),
   `${prelude}
 export class ObsidianRuleStorage {
@@ -370,9 +386,10 @@ describe('resolved Obsidian storage authority', () => {
           ...allowed.map(([file]) => file),
           'src/main.ts',
           'src/rules/ObsidianRuleStorage.ts',
+          'src/i18n/ObsidianLocaleStorage.ts',
         ]),
       ].flatMap(accesses);
-      expect(found).toHaveLength(32);
+      expect(found).toHaveLength(36);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,
@@ -432,6 +449,18 @@ describe('resolved Obsidian storage authority', () => {
       'src/integrations/noteApi.ts',
       'commitPreparedSection',
       'await app.vault.process(file, text => text);',
+    ],
+    [
+      'src/i18n/ObsidianLocaleStorage.ts',
+      'replace',
+      "await app.vault.adapter.remove('locales/ru.json');",
+      'ObsidianLocaleStorage',
+    ],
+    [
+      'src/i18n/ObsidianLocaleStorage.ts',
+      'remove',
+      "await app.vault.adapter.write('locales/ru.json', '{}');",
+      'ObsidianLocaleStorage',
     ],
     [
       'src/rules/ObsidianRuleStorage.ts',
@@ -521,7 +550,7 @@ describe('resolved Obsidian storage authority', () => {
           .map((source) => source.fileName),
       ).toEqual([]);
       const found = collectStorageAccesses(sourceProgram, sourceFiles);
-      expect(found).toHaveLength(32);
+      expect(found).toHaveLength(36);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,
