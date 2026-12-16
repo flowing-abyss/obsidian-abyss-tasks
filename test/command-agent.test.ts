@@ -14344,9 +14344,14 @@ it('retains a stale dependency proposal until a fresh review replaces it', async
   expect(await h.read('a.md')).toContain('⛔ law, review');
 });
 
-it.each([false, true])(
-  'repairs duplicate dependency pairs only when all distinct changes remain (%s)',
-  async (omit) => {
+it.each([
+  [false, 2],
+  [true, 2],
+  [false, 100],
+  [true, 100],
+] as const)(
+  'repairs duplicate dependency pairs only when all distinct changes remain (omit %s, copies %i)',
+  async (omit, copies) => {
     const h = await setup({ 'a.md': dependencySource });
     const { start, find, read, edge } = graphLookup(h);
     const extra = () => edge('Review', 'Publish');
@@ -14355,7 +14360,11 @@ it.each([false, true])(
       start,
       find,
       read,
-      () => call('change_dependencies', { add: [extra(), extra(), other()], remove: [] }),
+      () =>
+        call('change_dependencies', {
+          add: [...Array.from({ length: copies }, extra), other()],
+          remove: [],
+        }),
       () => call('change_dependencies', { add: omit ? [extra()] : [extra(), other()], remove: [] }),
       finish(),
     );

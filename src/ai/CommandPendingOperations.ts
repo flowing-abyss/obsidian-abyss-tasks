@@ -1,3 +1,4 @@
+import { dependencyChangeLimit } from './commandDependencies';
 import { record } from './commandReferenceShapes';
 import { flatPatchKeys, isTaskOperationType, projectTasksSchema } from './commandSchemas';
 import { CommandFailure } from './commandTypes';
@@ -217,26 +218,35 @@ function projectTaskKeys(base: string, tasks: unknown): string[] {
   const role = JSON.stringify([base, 'tasks']);
   return accepted.success ? [role, JSON.stringify([base, 'tasks', accepted.data])] : [role];
 }
+function dependencyKeys(
+  input: Record<string, unknown>,
+  identity: (value: string) => string,
+): readonly string[] {
+  const pairs = new Set<string>();
+  for (const action of ['add', 'remove']) {
+    const edges = input[action];
+    if (!Array.isArray(edges)) continue;
+    for (const edge of edges) {
+      const pair = record(edge) ?? {};
+      pairs.add(
+        JSON.stringify([
+          action,
+          operand(pair, 'blocker', identity),
+          operand(pair, 'dependent', identity),
+        ]),
+      );
+      // One extra distinct pair proves that no valid retry can cover the whole request.
+      if (pairs.size > dependencyChangeLimit) return [...pairs];
+    }
+  }
+  return [...pairs];
+}
 function subjectKeys(
   name: string,
   input: Record<string, unknown>,
   identity: (value: string) => string,
 ): readonly string[] {
-  if (name === 'change_dependencies') {
-    const pairs = ['add', 'remove'].flatMap((action) => {
-      const edges = input[action];
-      if (!Array.isArray(edges)) return [];
-      return edges.slice(0, 100).map((edge: unknown) => {
-        const pair = record(edge) ?? {};
-        return JSON.stringify([
-          action,
-          operand(pair, 'blocker', identity),
-          operand(pair, 'dependent', identity),
-        ]);
-      });
-    });
-    return [...new Set(pairs)];
-  }
+  if (name === 'change_dependencies') return dependencyKeys(input, identity);
   const normalized =
     name === 'project' && input['kind'] === undefined ? { ...input, kind: 'update' } : input;
   if (unidentifiedProject(name, normalized, identity)) return [];

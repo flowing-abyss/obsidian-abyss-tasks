@@ -484,3 +484,11 @@ it('keeps schema-owner markers separate from canonical debts and same-generation
   pending.resolve('task', input);
   expect(pending.unresolved).toBe(false);
 });
+
+it('keeps an oversized dependency change unresolved when the retry drops the last distinct pair', () => {
+  const work = new CommandPendingOperations((value) => value);
+  const add = Array.from({ length: 101 }, (_, i) => ({ blocker: 'A', dependent: String(i) }));
+  work.reject('change_dependencies', { add, remove: [] });
+  work.resolve('change_dependencies', { add: add.slice(0, 100), remove: [] });
+  expect(work.unresolved).toBe(true);
+});

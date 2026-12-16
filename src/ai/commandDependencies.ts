@@ -18,9 +18,10 @@ export const dependencyReadSchema = z.strictObject({
   target,
   offset: z.number().int().nonnegative().optional(),
 });
+export const dependencyChangeLimit = 100;
 export const dependencyChangeSchema = z.strictObject({
-  add: z.array(pair).max(100),
-  remove: z.array(pair).max(100),
+  add: z.array(pair).max(dependencyChangeLimit),
+  remove: z.array(pair).max(dependencyChangeLimit),
 });
 
 export function requestedDependencies(
