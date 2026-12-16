@@ -23,11 +23,11 @@ export function renderChatGptPlanControls(
   try {
     state = plan?.state();
   } catch (error) {
-    account.setDesc(providerFailure(error).message);
+    account.setDesc(providerFailure(error).displayMessage);
     return;
   }
   if (plan === undefined || state?.desktop !== true) {
-    account.setDesc(new ProviderFailure('plan-desktop').message);
+    account.setDesc(new ProviderFailure('plan-desktop').displayMessage);
     return;
   }
   const run = accountAction(account, controls);
@@ -76,13 +76,13 @@ function accountAction(account: Setting, controls: PlanControls): StartAction {
           controls.refresh();
           if (container !== null)
             preserveSettingsScroll(container, () => {
-              new Setting(container).setDesc(error.message);
+              new Setting(container).setDesc(error.displayMessage);
             });
           return;
         }
         setBusy(false);
         preserveSettingsScroll(account.settingEl, () => {
-          account.setDesc(error.message);
+          account.setDesc(error.displayMessage);
         });
       },
     );
@@ -170,7 +170,7 @@ function renderModels(
       (cause) => {
         if (!controls.signal.aborted && sequence === ticket)
           preserveSettingsScroll(row.settingEl, () => {
-            row.setDesc(providerFailure(cause).message);
+            row.setDesc(providerFailure(cause).displayMessage);
           });
       },
     );

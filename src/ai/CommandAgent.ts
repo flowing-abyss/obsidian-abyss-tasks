@@ -13,7 +13,7 @@ import type { TasksApiV1 } from '../../api';
 import { repairEncodedContainers } from './commandArgumentRepair';
 import { compactDependencyPreview } from './commandDependencies';
 import { CommandEvidence } from './CommandEvidence';
-import { commandMessage } from './commandMessages';
+import { commandRef } from './commandMessages';
 import { commandEditTools } from './commandModelSchema';
 import { CommandPendingOperations } from './CommandPendingOperations';
 import { commandPrompt, sourceLineConstraint } from './commandPrompt';
@@ -85,10 +85,7 @@ async function reviewCommandResearch(
     },
     toolChoice: 'required',
   }).catch(() => {
-    throw new CommandFailure(
-      'RESEARCH_REVIEW',
-      'Research permission could not be checked. Your prepared work is retained.',
-    );
+    throw new CommandFailure('RESEARCH_REVIEW', commandRef('researchReviewFailed'));
   });
   const calls = result.toolCalls;
   const decision =
@@ -96,10 +93,7 @@ async function reviewCommandResearch(
       ? researchDecisionSchema.safeParse(calls[0].input)
       : undefined;
   if (decision?.success !== true)
-    throw new CommandFailure(
-      'RESEARCH_REVIEW',
-      'Research permission could not be checked. Your prepared work is retained.',
-    );
+    throw new CommandFailure('RESEARCH_REVIEW', commandRef('researchReviewFailed'));
   return decision.data;
 }
 function configureResearchAdmission(
@@ -151,10 +145,7 @@ function generationLifetime(
     signal: controller.signal,
     checkDeadline: () => {
       if (expired && !ctx.signal.aborted)
-        throw new CommandFailure(
-          'TIMEOUT',
-          'The provider took too long. Your current session is retained.',
-        );
+        throw new CommandFailure('TIMEOUT', commandRef('providerTimedOut'));
     },
     dispose: () => {
       window.clearTimeout(timer);
@@ -410,15 +401,11 @@ function missingToolCall(result: {
 }
 function assertGenerationCurrent(ctx: CommandToolContext, signal: AbortSignal): void {
   signal.throwIfAborted();
-  if (ctx.now() >= ctx.deadline)
-    throw new CommandFailure('TIMEOUT', 'This request took too long. Your draft is retained.');
+  if (ctx.now() >= ctx.deadline) throw new CommandFailure('TIMEOUT', commandRef('requestTimedOut'));
 }
 function requireFormatRetry(alreadyRequested: boolean, attempt: number): void {
   if (alreadyRequested || attempt >= 2)
-    throw new CommandFailure(
-      'INCOMPLETE',
-      'The model returned no action. Review the retained draft.',
-    );
+    throw new CommandFailure('INCOMPLETE', commandRef('noAction'));
 }
 function canRetryGeneration(attempt: number, signal: AbortSignal, cause: unknown): boolean {
   return attempt < 2 && !signal.aborted && providerRetryable(cause);
@@ -432,13 +419,10 @@ function soleWorkingCreation(state: CommandSessionSnapshot): string | undefined 
 function repairLimit(ctx: CommandToolContext): CommandFailure {
   const reason = ctx.repairReason;
   const state = hasMaterialCommandWork(ctx.session.snapshot())
-    ? commandMessage('Stopped. Your draft is retained.')
-    : commandMessage('Could not complete the request.');
+    ? commandRef('stopped')
+    : commandRef('requestFailed');
   const detail = reason === undefined ? '' : ` (${reason.first} → ${reason.latest})`;
-  return new CommandFailure(
-    'REPAIR_LIMIT',
-    `${state} ${commandMessage('Retry the unfinished part of your request.')}${detail}`,
-  );
+  return new CommandFailure('REPAIR_LIMIT', commandRef('repairLimit', { state, detail }));
 }
 export class CommandAgent implements CommandAgentPort {
   private turnSequence = 0;
@@ -552,15 +536,24 @@ export class CommandAgent implements CommandAgentPort {
       id: snapshot.id,
       focus: snapshot.focus,
       context: snapshot.context,
-      status: snapshot.status,
+      status: { kind: snapshot.status.kind, message: snapshot.status.message },
       activeQuestion: snapshot.activeQuestion,
-      pendingTransition: snapshot.pendingTransition,
+      pendingTransition:
+        snapshot.pendingTransition == null
+          ? snapshot.pendingTransition
+          : {
+              kind: snapshot.pendingTransition.kind,
+              ...(snapshot.pendingTransition.kind === 'focus'
+                ? { target: snapshot.pendingTransition.target }
+                : {}),
+              previousQuestion: snapshot.pendingTransition.previousQuestion,
+            },
       recovery: snapshot.recovery,
       blocked: snapshot.blocked,
       voiceMode: snapshot.voiceMode,
-      exchanges: snapshot.exchanges.filter(
-        (entry) => entry.role === 'user' || recentReplies.has(entry),
-      ),
+      exchanges: snapshot.exchanges
+        .filter((entry) => entry.role === 'user' || recentReplies.has(entry))
+        .map(({ role, text }) => ({ role, text })),
       proposal: {
         revision: snapshot.proposal.revision,
         operations: snapshot.proposal.operations,
@@ -622,10 +615,7 @@ export class CommandAgent implements CommandAgentPort {
       userMessage: input.text,
     });
     if (prompt.length + instructions.length > COMMAND_CONTEXT_CHARACTERS)
-      throw new CommandFailure(
-        'CONTEXT_LIMIT',
-        'This session is too large for another model turn. Save or start a new session.',
-      );
+      throw new CommandFailure('CONTEXT_LIMIT', commandRef('sessionTooLarge'));
     const result = await generateText({
       model,
       instructions,
@@ -643,7 +633,7 @@ export class CommandAgent implements CommandAgentPort {
         if (ctx.repairExhausted) throw repairLimit(ctx);
         ctx.deadline = start + (ctx.researchMode ? 180000 : 120000);
         if (this.options.now() >= ctx.deadline || ctx.done)
-          throw new CommandFailure('TIMEOUT', 'This request stopped. Your draft is retained.');
+          throw new CommandFailure('TIMEOUT', commandRef('requestInterrupted'));
         return {
           instructions,
           activeTools: this.activeTools(ctx),
@@ -683,9 +673,7 @@ export class CommandAgent implements CommandAgentPort {
     if (ctx.done && ctx.errors.size === 0 && !ctx.pendingOperations.unresolved) return;
     throw new CommandFailure(
       failed ? 'TOOL_ERROR' : 'INCOMPLETE',
-      failed
-        ? 'Some requested changes could not be prepared. Your draft is retained.'
-        : 'The request stopped before it was complete. Review the retained draft.',
+      failed ? commandRef('changesIncomplete') : commandRef('requestIncomplete'),
     );
   }
 }

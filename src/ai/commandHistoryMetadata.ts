@@ -1,5 +1,7 @@
 import type { TaskTreeV1 } from '../../api';
 import { findTaskNode } from '../apiClient/taskTree';
+import { t } from '../languages/messages';
+import { commandEnglish, commandRef } from './commandMessages';
 import type { HistoricalCommandSession, HistoricalCommandSnapshot } from './commandRecovery';
 import type { CommandChange, CommandFocus, CommandSessionSnapshot } from './commandTypes';
 
@@ -61,12 +63,10 @@ function entityTitle(state: HistoricalCommandSnapshot): string | undefined {
     ...state.actual.map((tree) => tree.markdownTitle),
   ].find(meaningful);
 }
-function fallbackTitle(state: HistoricalCommandSnapshot): string {
+function authoredTitle(state: HistoricalCommandSnapshot): string | undefined {
   return (
-    [
-      ...state.exchanges.filter((entry) => entry.role === 'user').map((entry) => entry.text),
-      state.input,
-    ].find(meaningful) ?? 'Untitled session'
+    state.exchanges.find((entry) => entry.role === 'user' && meaningful(entry.text))?.text ??
+    (meaningful(state.input) ? state.input : undefined)
   );
 }
 function previousEntityTitle(previous: HistoricalCommandSession | undefined): string | undefined {
@@ -74,13 +74,24 @@ function previousEntityTitle(previous: HistoricalCommandSession | undefined): st
   // Old files have no provenance flag: only retained entity evidence establishes it.
   return previous.titleIsEntity === true ? previous.title : entityTitle(previous.snapshot);
 }
+const untitled = commandEnglish(commandRef('untitledSession'));
+/** The stored fallback can also be a literal task name or user instruction. */
+export function commandHistoryTitle(record: HistoricalCommandSession): string {
+  return record.title === untitled &&
+    authoredTitle(record.snapshot) === undefined &&
+    previousEntityTitle(record) === undefined
+    ? t('command.untitledSession')
+    : record.title;
+}
 /** Session display metadata never grants identity or write authority. */
 export function commandSessionMetadata(
   state: HistoricalCommandSnapshot,
   previous?: HistoricalCommandSession,
 ): Pick<HistoricalCommandSession, 'title' | 'titleIsEntity'> {
   const title = entityTitle(state) ?? previousEntityTitle(previous);
-  return title === undefined ? { title: fallbackTitle(state) } : { title, titleIsEntity: true };
+  return title === undefined
+    ? { title: authoredTitle(state) ?? untitled }
+    : { title, titleIsEntity: true };
 }
 export function hasCommandHistoryContent(state: HistoricalCommandSnapshot): boolean {
   const evidence = [

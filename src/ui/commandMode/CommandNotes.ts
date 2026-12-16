@@ -1,6 +1,5 @@
 import { Component, type App } from 'obsidian';
 import type { NotePlanV1, NoteReadPageV1 } from '../../../api';
-import { commandMessage } from '../../ai/commandMessages';
 import { isCommandNoteReadback } from '../../ai/commandSchemas';
 import type {
   CommandJournalEntry,
@@ -8,6 +7,7 @@ import type {
   CommandSessionSnapshot,
   CommandSubmissionBasis,
 } from '../../ai/commandTypes';
+import { t } from '../../languages/messages';
 import { RetainedTaskText, type PreparedTaskTextUpdate } from '../retainedTaskText';
 import { decorateTaskTextDifference } from '../taskTextDifference';
 import type { CommandPresentationMemory } from './CommandTree';
@@ -64,21 +64,15 @@ const noteChanges = { create: 'added', edit: 'changed' } as const;
 function readScope(page: NoteReadPageV1 & { continued?: boolean }): string {
   const part =
     page.resolvedSubpath ??
-    (page.selection === 'note' ? commandMessage('Note') : commandMessage('Selected section'));
+    (page.selection === 'note' ? t('command.note') : t('command.selectedSection'));
   if (page.continued === true)
-    return commandMessage('Continuation · {detail}', {
-      detail: page.complete
-        ? commandMessage('End of selection.')
-        : commandMessage('More content remains; ask to continue.'),
+    return t('command.continuation', {
+      detail: page.complete ? t('command.selectionEnd') : t('command.moreContent'),
     });
-  if (!page.complete || page.truncated)
-    return commandMessage(
-      '{part} excerpt · More content remains; ask to continue or read the full note.',
-      { part },
-    );
+  if (!page.complete || page.truncated) return t('command.excerpt', { part });
   return page.selection === 'note'
-    ? commandMessage('Full note')
-    : commandMessage('{part} · Complete selection', { part });
+    ? t('command.fullNote')
+    : t('command.completeSelection', { part });
 }
 function expandedNote(state: CommandSessionSnapshot, target: string | undefined): boolean {
   const related =
@@ -140,7 +134,7 @@ function currentReadScope(state: CommandSessionSnapshot, page: CommandNoteRead):
         entry.effects !== 'unchanged',
     );
   return written !== undefined && !isCommandNoteReadback(written, page, 'current')
-    ? commandMessage('Historical read · Current content unverified')
+    ? t('command.historicalRead')
     : readScope(page);
 }
 function proposalScope(
@@ -150,8 +144,8 @@ function proposalScope(
 ): string {
   if (written === undefined) return previewScope(state, plan);
   return written.effects === 'committed'
-    ? commandMessage('Written · Current content unverified · Proposed changes')
-    : commandMessage('Write outcome unverified · Proposed changes');
+    ? t('command.writtenUnverified')
+    : t('command.writeUnverified');
 }
 function planFields(plan: NotePlanV1): readonly NoteFieldDisplay[] {
   return (
@@ -279,7 +273,7 @@ export class CommandNotes {
       if (!current()) return;
       field.failed = true;
       field.ready = false;
-      field.body.textContent = commandMessage('Could not display note content.');
+      field.body.textContent = t('command.noteContentFailed');
       this.options.changed();
     };
     field.body.dataset['taskSourcePath'] = note.path;
@@ -388,19 +382,15 @@ function showRead(state: CommandSessionSnapshot, page: NoteReadPageV1): boolean 
   );
 }
 function previewScope(state: CommandSessionSnapshot, plan: NotePlanV1): string {
-  if (plan.creationPreview !== undefined)
-    return commandMessage('New note · Content after template');
-  if (plan.kind === 'create') return commandMessage('New note · Complete preview');
-  if ((plan.sections?.length ?? 0) > 1)
-    return commandMessage('Changed sections · Complete preview');
+  if (plan.creationPreview !== undefined) return t('command.afterTemplate');
+  if (plan.kind === 'create') return t('command.newNotePreview');
+  if ((plan.sections?.length ?? 0) > 1) return t('command.changedSectionsPreview');
   const label = state.entities.notes
     .flatMap((page) => page.segments)
     .find((segment) => segment.section.target === plan.section)?.section.label;
   const scope =
-    label === undefined
-      ? commandMessage('Changed section')
-      : commandMessage('Changed section · {label}', { label });
-  return commandMessage('{scope} · Complete preview', { scope });
+    label === undefined ? t('command.changedSection') : t('command.changedSectionLabel', { label });
+  return t('command.completePreview', { scope });
 }
 function noteChange(note: NoteFieldDisplay): string {
   if (note.before === undefined || note.before === note.text) return '';

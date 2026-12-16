@@ -1,6 +1,7 @@
 import type { LanguageModel } from 'ai';
 import type { StoredRule } from '../../rules/ruleFile';
 import type { RuleChatApi, RuleChatMessage, RuleChatState } from '../../rules/RulesPanelServices';
+import { ProviderFailure } from '../providers/providerFailure';
 import type { RuleAuthoringPorts } from './ruleAssistantTools';
 import { runRuleChat } from './ruleChatDispatch';
 
@@ -22,7 +23,7 @@ export class RuleChatThread {
   recent: RecentMessage[] = [];
   draft = '';
   stopped = false;
-  error: string | undefined;
+  error: string | ProviderFailure | undefined;
   active: AbortController | undefined;
   readonly listeners = new Set<() => void>();
 
@@ -68,6 +69,7 @@ export class RuleChatSession implements RuleChatApi {
   ) {}
 
   get state(): RuleChatState {
+    const { error } = this.thread_abyssPrivate;
     return {
       messages: this.thread_abyssPrivate.messages,
       draft: this.thread_abyssPrivate.draft,
@@ -75,9 +77,11 @@ export class RuleChatSession implements RuleChatApi {
       stopped: this.thread_abyssPrivate.stopped,
       available: this.ports.available(),
       ruleId: this.scope_abyssPrivate,
-      ...(this.thread_abyssPrivate.error === undefined
+      ...(error === undefined
         ? {}
-        : { error: this.thread_abyssPrivate.error }),
+        : {
+            error: typeof error === 'string' ? error : error.displayMessage,
+          }),
     };
   }
   subscribe(listener: () => void): () => void {
@@ -121,8 +125,13 @@ export class RuleChatSession implements RuleChatApi {
   }
 
   private failed(cause: unknown, prompt: string): void {
-    this.thread_abyssPrivate.error =
-      cause instanceof Error ? cause.message : 'The Rules assistant could not finish this request.';
+    const thread = this.thread_abyssPrivate;
+    if (cause instanceof ProviderFailure) thread.error = cause;
+    else
+      thread.error =
+        cause instanceof Error
+          ? cause.message
+          : 'The Rules assistant could not finish this request.';
     if (this.thread_abyssPrivate.draft === '') this.thread_abyssPrivate.draft = prompt;
   }
 

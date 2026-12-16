@@ -1,36 +1,41 @@
 import { afterEach, expect, it } from 'vitest';
-import {
-  commandDiagnostic,
-  commandMessage,
-  matchesStoredCommandMessage,
-} from '../src/ai/commandMessages';
+import chinese from '../i18n/zh.json';
+import { commandRef, commandStatus, displayCommand } from '../src/ai/commandMessages';
 import { ProviderFailure } from '../src/ai/providers/providerFailure';
+import { setMessages, t } from '../src/languages/messages';
 import { configureCommandLocale } from './support/configureCommandLocale';
 afterEach(() => {
   configureCommandLocale('en');
 });
-it('uses the host-selected Russian vocabulary and explicit English fallback', () => {
+it('uses semantic keys for UI and command translations with English fallback', () => {
   configureCommandLocale('ru-RU');
-  expect(commandMessage('Saved.')).toBe('Сохранено.');
-  expect(new ProviderFailure('missing-key')).toMatchObject({
+  expect(t('ui.today')).toBe('Сегодня');
+  expect(t('command.saved')).toBe('Сохранено.');
+  const failure = new ProviderFailure('missing-key');
+  expect(failure).toMatchObject({
     code: 'missing-key',
-    message: 'Сохраните API-ключ выбранного провайдера.',
+    message: 'Save an API key for the selected provider.',
+    ref: { key: 'missingKey' },
+    displayMessage: 'Сохраните API-ключ выбранного провайдера.',
   });
+  setMessages(chinese);
+  expect(failure.displayMessage).toBe('请为所选服务商保存 API 密钥。');
+  expect(failure.message).toBe('Save an API key for the selected provider.');
   configureCommandLocale('de');
-  expect(commandMessage('Saved.')).toBe('Saved.');
-  expect(new ProviderFailure('missing-key').code).toBe('missing-key');
+  expect(t('command.saved')).toBe('Saved.');
+  expect(failure.displayMessage).toBe(failure.message);
 });
 
-it('recognizes localized history across language changes and preserves diagnostic placeholders', () => {
-  const pattern = 'The {entity} search for “{query}” is incomplete. Continue?';
+it('renders structured history in the selected language without translating arbitrary text', () => {
+  const values = { entity: commandRef('searchTask'), query: 'релиз' };
+  const status = commandStatus('question', commandRef('searchIncomplete', values));
   configureCommandLocale('ru');
-  expect(commandMessage(pattern, { entity: 'задачи', query: 'релиз' })).toBe(
+  expect(displayCommand(status.message, status.ref)).toBe(
     'Поиск «релиз» (задачи) ещё не завершён. Продолжить?',
   );
-  expect(commandDiagnostic(pattern)).toContain('{entity}');
-  expect(commandDiagnostic('Unknown host message')).toBe('Unknown host message');
-  configureCommandLocale('en');
-  expect(matchesStoredCommandMessage('Сохранено.', 'Saved.')).toBe(true);
-  expect(matchesStoredCommandMessage('Saved.', 'Saved.')).toBe(true);
-  expect(commandDiagnostic(pattern)).toBe(pattern);
+  expect(status.message).toBe('The task search for “релиз” is incomplete. Continue?');
+  expect(displayCommand('Saved.')).toBe('Saved.');
+  expect(displayCommand('saved')).toBe('saved');
+  setMessages(chinese);
+  expect(displayCommand('Saved.', commandRef('saved'))).toBe('已保存。');
 });

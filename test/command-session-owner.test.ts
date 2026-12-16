@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import type { TasksApiV1 } from '../api';
+import { commandRef, displayCommand } from '../src/ai/commandMessages';
 import { CommandSession } from '../src/ai/CommandSession';
 import { CommandSessionOwner } from '../src/ai/CommandSessionOwner';
 import { CommandSessionStore } from '../src/ai/CommandSessionStore';
@@ -818,6 +819,7 @@ it('failed discard persistence keeps the draft and shows the retention failure',
   expect(h.owner.snapshot().status).toEqual({
     kind: 'error',
     message: 'Local history could not be saved. Keep this session open.',
+    ref: { key: 'historyWriteFailed' },
   });
 });
 
@@ -842,14 +844,18 @@ it.each([
 
     expect(await h.owner.newSession('discard')).toBe(true);
     const freshId = h.owner.snapshot().id;
-    expect(h.owner.snapshot().status.message).toBe(acknowledgement);
+    const status = h.owner.snapshot().status;
+    expect(displayCommand(status.message, status.ref)).toBe(acknowledgement);
     expect(h.owner.snapshot().recoveryEvidence?.discarded).not.toBe(true);
     expect(h.owner.snapshot().proposal.changes).toEqual([]);
     expect(h.owner.recent().some((record) => record.snapshot.id === freshId)).toBe(false);
     const archive = expectDefined(
       h.owner.recent().find((record) => record.snapshot.id === discardedId),
     );
-    expect(archive.snapshot.status.message).toBe(archivedMessage);
+    const archived = archive.snapshot.status;
+    expect(displayCommand(archived.message, archived.ref)).toBe(archivedMessage);
+    expect(archived.message).toBe('Draft discarded.');
+    expect(archived.ref).toEqual({ key: 'draftDiscarded' });
     expect(archive.snapshot.recoveryEvidence?.discarded).toBe(true);
 
     h.owner.setInput('Keep this unsent instruction');
@@ -1639,4 +1645,30 @@ it('notifies once when an admitted empty-Enter save finishes after its Q hides',
   expect(h.owner.snapshot().status.kind).toBe('saved');
   expect(h.notifications.map((state) => state.status.kind)).toEqual(['saved']);
   expect((await h.read('a.md')).match(/Created once/gu)).toHaveLength(1);
+});
+
+it('restores a command question and its parameters in another language without translating typed input', async () => {
+  const h = await setup();
+  const id = h.owner.snapshot().id;
+  const question = commandRef('searchIncomplete', {
+    entity: commandRef('searchTask'),
+    query: 'релиз',
+  });
+  h.owner.setInput('Saved.');
+  h.session().question(question);
+  h.session().exchange('agent', question);
+  await h.owner.flush();
+  expect(await h.owner.newSession('keep')).toBe(true);
+  configureCommandLocale('ru');
+  expect(await h.owner.select(id)).toBe(true);
+  const state = h.owner.snapshot();
+  expect(state.input).toBe('Saved.');
+  expect(state.activeQuestionRef).toEqual(question);
+  expect(state.exchanges[state.exchanges.length - 1]?.ref).toEqual(question);
+  expect(displayCommand(state.activeQuestion ?? '', state.activeQuestionRef)).toBe(
+    'Поиск «релиз» (задачи) ещё не завершён. Продолжить?',
+  );
+  expect(state.activeQuestion).toBe('The task search for “релиз” is incomplete. Continue?');
+  h.session().question('Saved.');
+  expect(h.owner.snapshot().activeQuestionRef).toBeFalsy();
 });

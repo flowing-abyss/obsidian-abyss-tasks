@@ -15,11 +15,10 @@ import { findTaskNode, treeTargets } from '../apiClient/taskTree';
 import { dependencyTasks } from './commandDependencies';
 import {
   commandDiagnostic,
-  commandMessage,
-  draftDispositionMessage,
-  projectMoveFocusMessage,
-  savedContentStatusMessage,
-  writeJournalFailureMessage,
+  commandEnglish,
+  commandRef,
+  commandStatus,
+  type CommandContent,
 } from './commandMessages';
 import { projectMoveWithDescendantFocus } from './commandProjects';
 import { changeOperations, changeViews, stageChange } from './commandProposal';
@@ -127,23 +126,27 @@ function selectedTaskFocusMatch(
     (target.plan === undefined && matches.length !== 1) ||
     !matchesFocusRevision(target, match.node, match.plan.revision)
   )
-    throw new CommandFailure(
-      'STALE_FOCUS',
-      commandMessage('Use the exact current proposal and node for draft selection.'),
-    );
+    throw new CommandFailure('STALE_FOCUS', commandRef('staleFocus'));
   return match;
 }
 function checkFocusLimit(count: number): void {
-  if (count > 5)
-    throw new CommandFailure(
-      'FOCUS_LIMIT',
-      commandMessage('Choose at most five working entities.'),
-    );
+  if (count > 5) throw new CommandFailure('FOCUS_LIMIT', commandRef('focusLimit'));
 }
-function focusError(cause: unknown): string {
-  return cause instanceof CommandFailure
-    ? cause.message
-    : commandMessage('Could not verify the requested selection.');
+function withoutQuestionRef(state: CommandSessionSnapshot): CommandSessionSnapshot {
+  const snapshot = { ...state };
+  Reflect.deleteProperty(snapshot, 'activeQuestionRef');
+  return snapshot;
+}
+function questionFields(
+  content: CommandContent | null,
+): Pick<CommandSessionSnapshot, 'activeQuestion' | 'activeQuestionRef'> {
+  return {
+    activeQuestion: content === null ? null : commandEnglish(content).slice(0, 500),
+    ...(content !== null && typeof content !== 'string' ? { activeQuestionRef: content } : {}),
+  };
+}
+function focusError(cause: unknown): CommandContent {
+  return cause instanceof CommandFailure ? cause.content : commandRef('selectionUnverified');
 }
 type VerifiedFocus =
   | { kind: 'task'; focus: CommandFocus; tree: TaskTreePageV1 }
@@ -281,11 +284,8 @@ export class CommandSession {
         this.state_abyssPrivate = {
           ...this.state_abyssPrivate,
           status: blocked
-            ? {
-                kind: 'error',
-                message: commandMessage(writeJournalFailureMessage),
-              }
-            : { kind: 'ready', message: commandMessage('Stopped. Your draft is retained.') },
+            ? commandStatus('error', commandRef('writeJournalFailure'))
+            : commandStatus('ready', commandRef('stopped')),
         };
     }
     this.publish_abyssPrivate({});
@@ -323,10 +323,7 @@ export class CommandSession {
       actual: [],
       activeQuestion: null,
       pendingTransition: null,
-      status: {
-        kind: 'ready',
-        message: commandMessage('Prepare a fresh preview from the current source.'),
-      },
+      status: commandStatus('ready', commandRef('prepareFreshPreview')),
     });
     return true;
   }
@@ -357,8 +354,7 @@ export class CommandSession {
     };
     const changes: Array<Extract<CommandChange, { kind: 'task' }>> = [];
     for (const change of this.state_abyssPrivate.proposal.changes) {
-      if (change.kind !== 'task')
-        throw new CommandFailure('REVIEW', commandMessage('Review this preview again.'));
+      if (change.kind !== 'task') throw new CommandFailure('REVIEW', commandRef('reviewAgain'));
       const page = await commandRead(
         this.options_abyssPrivate.api,
         () =>
@@ -372,10 +368,7 @@ export class CommandSession {
       );
       const plan = await canonicalCommandPlan(this.options_abyssPrivate.api, page, signal, timing);
       if (!sameReviewedContent(change.plan, plan))
-        throw new CommandFailure(
-          'REVIEW',
-          commandMessage('The source changed. Review a fresh preview.'),
-        );
+        throw new CommandFailure('REVIEW', commandRef('sourceChanged'));
       changes.push({ kind: 'task', plan });
     }
     return changes;
@@ -446,7 +439,11 @@ export class CommandSession {
   private patchedState_abyssPrivate(
     patch: Partial<CommandSessionSnapshot>,
   ): CommandSessionSnapshot {
-    const next = { ...this.state_abyssPrivate, ...detached(patch) };
+    const base =
+      'activeQuestion' in patch
+        ? withoutQuestionRef(this.state_abyssPrivate)
+        : this.state_abyssPrivate;
+    const next = { ...base, ...detached(patch) };
     clearDependencyReads(next, patch);
     // A later focus or edit is now the last result. A live cancellation is visible only in history.
     if (
@@ -459,13 +456,13 @@ export class CommandSession {
     }
     return next;
   }
-  status(kind: CommandStatusKind, message: string): void {
-    this.publish_abyssPrivate({ status: { kind, message: message.slice(0, 500) } });
+  status(kind: CommandStatusKind, message: CommandContent): void {
+    this.publish_abyssPrivate({ status: commandStatus(kind, message) });
   }
-  question(text: string): void {
+  question(content: CommandContent): void {
     this.publish_abyssPrivate({
-      activeQuestion: text.slice(0, 500),
-      status: { kind: 'question', message: text.slice(0, 500) },
+      ...questionFields(content),
+      status: commandStatus('question', content),
     });
   }
   answer(): void {
@@ -486,10 +483,7 @@ export class CommandSession {
       { now: this.options_abyssPrivate.now, deadline: this.options_abyssPrivate.now() + 5000 },
     );
     if (task.target !== input.target || task.revision !== input.revision)
-      throw new CommandFailure(
-        'REVEAL_STALE',
-        commandMessage('That task changed. Read it again before opening it.'),
-      );
+      throw new CommandFailure('REVEAL_STALE', commandRef('taskChangedBeforeOpen'));
     if (!this.currentRevealTurn_abyssPrivate(turn, id, signal)) return false;
     return this.waitForReveal_abyssPrivate(
       { id: this.options_abyssPrivate.id(), sessionId: id, ...input },
@@ -522,7 +516,7 @@ export class CommandSession {
       };
       this.pendingReveal_abyssPrivate = pending;
       signal.addEventListener('abort', abort, { once: true });
-      this.status('thinking', commandMessage('Opening task…'));
+      this.status('thinking', commandRef('openingTask'));
     });
   }
   claimReveal(request: CommandRevealRequest): boolean {
@@ -604,7 +598,7 @@ export class CommandSession {
     if (!this.needsFocusDisposition_abyssPrivate(requested)) return false;
     this.requestTransition_abyssPrivate(
       { kind: 'focus', target: requested },
-      commandMessage(draftDispositionMessage),
+      commandRef('draftDisposition'),
     );
     return true;
   }
@@ -619,9 +613,16 @@ export class CommandSession {
   }
   private requestTransition_abyssPrivate(
     pending: CommandPendingTransition,
-    question: string,
+    question: CommandContent,
   ): void {
-    const requested = { ...pending, previousQuestion: this.previousQuestion_abyssPrivate() };
+    const previous = this.previousQuestion_abyssPrivate();
+    const requested = {
+      ...pending,
+      previousQuestion: previous === null ? null : commandEnglish(previous).slice(0, 500),
+      ...(previous !== null && typeof previous !== 'string'
+        ? { previousQuestionRef: previous }
+        : {}),
+    };
     if (JSON.stringify(requested) === JSON.stringify(this.state_abyssPrivate.pendingTransition))
       return;
     this.publish_abyssPrivate({
@@ -633,10 +634,12 @@ export class CommandSession {
     });
     this.question(question);
   }
-  private previousQuestion_abyssPrivate(): string | null {
-    return this.state_abyssPrivate.pendingTransition == null
-      ? this.state_abyssPrivate.activeQuestion
-      : (this.state_abyssPrivate.pendingTransition.previousQuestion ?? null);
+  private previousQuestion_abyssPrivate(): CommandContent | null {
+    const { pendingTransition, activeQuestion, activeQuestionRef } = this.state_abyssPrivate;
+    const text = pendingTransition == null ? activeQuestion : pendingTransition.previousQuestion;
+    const ref =
+      pendingTransition == null ? activeQuestionRef : pendingTransition.previousQuestionRef;
+    return text == null ? null : (ref ?? text);
   }
   private retainProjectMoveFocus_abyssPrivate(requested: readonly CommandFocus[]): boolean {
     if (
@@ -646,7 +649,7 @@ export class CommandSession {
       return false;
     this.requestTransition_abyssPrivate(
       { kind: 'focus', target: requested },
-      commandDiagnostic(projectMoveFocusMessage),
+      commandRef('projectMoveFocus'),
     );
     return true;
   }
@@ -667,11 +670,11 @@ export class CommandSession {
     const question = this.previousQuestion_abyssPrivate();
     this.publish_abyssPrivate({
       pendingTransition: null,
-      activeQuestion: question,
-      status: {
-        kind: question === null ? 'ready' : 'question',
-        message: question ?? commandMessage('Ready for review.'),
-      },
+      ...questionFields(question),
+      status: commandStatus(
+        question === null ? 'ready' : 'question',
+        question ?? commandRef('readyForReview'),
+      ),
     });
   }
   private needsFocusDisposition_abyssPrivate(requested: readonly CommandFocus[]): boolean {
@@ -716,11 +719,11 @@ export class CommandSession {
       const question = this.previousQuestion_abyssPrivate();
       this.publish_abyssPrivate({
         pendingTransition: null,
-        activeQuestion: question,
+        ...questionFields(question),
         status:
           question === null
-            ? { kind: 'ready', message: commandMessage('Current work retained.') }
-            : { kind: 'question', message: question },
+            ? commandStatus('ready', commandRef('workRetained'))
+            : commandStatus('question', question),
       });
       return true;
     }
@@ -735,7 +738,7 @@ export class CommandSession {
     review: CommandNoteReview | undefined,
   ): Promise<boolean> {
     if (this.pendingProjectMoveFocus_abyssPrivate() !== undefined) {
-      this.question(commandDiagnostic(projectMoveFocusMessage));
+      this.question(commandRef('projectMoveFocus'));
       return Promise.resolve(false);
     }
     return this.saveAndFocus_abyssPrivate(
@@ -798,10 +801,7 @@ export class CommandSession {
         required(this.options_abyssPrivate.api.projects).get(target.target),
       );
       if (target.revision !== undefined && project.revision !== target.revision)
-        throw new CommandFailure(
-          'STALE_FOCUS',
-          commandMessage('The project changed before it could be selected.'),
-        );
+        throw new CommandFailure('STALE_FOCUS', commandRef('projectChangedBeforeSelection'));
       return {
         kind: 'project',
         project,
@@ -945,10 +945,7 @@ export class CommandSession {
       observationKey(previous[0]) !== observationKey(dependencyRead)
     ) {
       this.publish_abyssPrivate({ dependencyReads: [] });
-      throw new CommandFailure(
-        'REVISION_CONFLICT',
-        'The dependency graph changed. Repeat all dependency reads from offset 0.',
-      );
+      throw new CommandFailure('REVISION_CONFLICT', commandRef('dependencyReadChanged'));
     }
     const reads = new Map(previous.map((row) => [row.task.target, row]));
     reads.set(dependencyRead.task.target, dependencyRead);
@@ -1033,10 +1030,7 @@ export class CommandSession {
       (c) => c.kind === 'task' && c.plan.target === plan,
     );
     if (draft?.kind !== 'task' || draft.plan.before !== null || draft.plan.revision !== revision)
-      throw new CommandFailure(
-        'DRAFT',
-        commandMessage('Only the current unsaved root can be discarded.'),
-      );
+      throw new CommandFailure('DRAFT', commandRef('discardRootOnly'));
     const changes = this.state_abyssPrivate.proposal.changes.filter((c) =>
       c.kind === 'status'
         ? c.plan !== plan
@@ -1082,9 +1076,7 @@ export class CommandSession {
       if (this.current_abyssPrivate(basis.id))
         this.status(
           'error',
-          error instanceof CommandFailure
-            ? error.message
-            : commandMessage('Could not change the draft status.'),
+          error instanceof CommandFailure ? error.content : commandRef('draftStatusFailed'),
         );
       return false;
     }
@@ -1122,7 +1114,7 @@ export class CommandSession {
         },
       };
       const result = await required(this.options_abyssPrivate.api.tasks.prepare)(request);
-      if (!result.ok) throw new CommandFailure(result.error.code, result.error.message);
+      if (!result.ok) throw new CommandFailure(result.error.code, commandDiagnostic(result.error));
       const plan = await canonicalCommandPlan(
         this.options_abyssPrivate.api,
         result.value,
@@ -1146,7 +1138,7 @@ export class CommandSession {
       revision: input.revision,
       symbol: input.symbol,
       ...(input.plan === undefined ? {} : { plan: input.plan }),
-      nuance: commandMessage(savedContentStatusMessage),
+      nuance: commandEnglish(commandRef('savedContentStatus')),
     });
   }
   setInput(text: string, draft = true): void {
@@ -1155,9 +1147,16 @@ export class CommandSession {
     this.inputDraft_abyssPrivate = draft && text !== '';
     this.publish_abyssPrivate({ input: text });
   }
-  exchange(role: 'user' | 'agent', text: string): void {
+  exchange(role: 'user', text: string): void;
+  exchange(role: 'agent', text: CommandContent): void;
+  exchange(role: 'user' | 'agent', content: CommandContent): void {
+    const entry = {
+      role,
+      text: commandEnglish(content),
+      ...(typeof content === 'string' ? {} : { ref: content }),
+    };
     this.publish_abyssPrivate({
-      exchanges: [...this.state_abyssPrivate.exchanges, { role, text }],
+      exchanges: [...this.state_abyssPrivate.exchanges, entry],
     });
   }
   stage(
@@ -1177,10 +1176,7 @@ export class CommandSession {
       this.readOnly() ||
       this.state_abyssPrivate.pendingTransition != null
     )
-      throw new CommandFailure(
-        'BUSY',
-        commandMessage('Resolve the previous write before changing this proposal.'),
-      );
+      throw new CommandFailure('BUSY', commandRef('resolvePreviousWrite'));
   }
   async submit(
     text: string,
@@ -1240,12 +1236,7 @@ export class CommandSession {
   private rejectOversizedInput_abyssPrivate(text: string, input: { current(): boolean }): boolean {
     if (text.length <= 16000) return false;
     this.retainInput_abyssPrivate(text, input);
-    this.status(
-      'error',
-      commandMessage(
-        'This command is too long. Shorten it before sending; your full input is retained.',
-      ),
-    );
+    this.status('error', commandRef('commandTooLong'));
     return true;
   }
   private restoreFailedInput_abyssPrivate(
@@ -1281,13 +1272,12 @@ export class CommandSession {
     return !signal.aborted && this.current_abyssPrivate(id);
   }
   private restoreQuestionStatus_abyssPrivate(stopped = false): void {
-    const question = this.state_abyssPrivate.activeQuestion;
-    const message = stopped
-      ? commandMessage('Stopped. Your draft is retained.')
-      : commandMessage('Ready.');
+    const question =
+      this.state_abyssPrivate.activeQuestionRef ?? this.state_abyssPrivate.activeQuestion;
+    const message = stopped ? commandRef('stopped') : commandRef('ready');
     this.publish_abyssPrivate({
       status:
-        question === null ? { kind: 'ready', message } : { kind: 'question', message: question },
+        question === null ? commandStatus('ready', message) : commandStatus('question', question),
       ...(stopped ? { dependencyReads: [] } : {}),
     });
   }
@@ -1298,7 +1288,7 @@ export class CommandSession {
     review?: CommandNoteReview,
   ): Promise<CommandTurnOutcome> {
     if (this.unavailable_abyssPrivate()) {
-      this.status('error', commandMessage('Finish or reconcile the previous operation first.'));
+      this.status('error', commandRef('finishPrevious'));
       return;
     }
     this.presentation_abyssPrivate = undefined;
@@ -1315,7 +1305,7 @@ export class CommandSession {
         proposalRevision: snapshot.proposal.revision,
       },
     };
-    this.status('thinking', commandMessage('Working…'));
+    this.status('thinking', commandRef('working'));
     try {
       const outcome = await this.options_abyssPrivate.agent.run({
         text,
@@ -1330,7 +1320,7 @@ export class CommandSession {
       if (this.acceptsTurn_abyssPrivate(controller.signal, snapshot.id))
         this.status(
           'error',
-          cause instanceof CommandFailure ? cause.message : providerFailure(cause).message,
+          cause instanceof CommandFailure ? cause.content : providerFailure(cause).ref,
         );
     } finally {
       this.restoreFailedInput_abyssPrivate(text, input, controller.signal, snapshot.id);
@@ -1406,7 +1396,7 @@ export class CommandSession {
     scope?: CommandSaveScope,
   ): Promise<boolean> {
     if (this.pendingProjectMoveFocus_abyssPrivate() !== undefined) {
-      this.question(commandDiagnostic(projectMoveFocusMessage));
+      this.question(commandRef('projectMoveFocus'));
       return false;
     }
     if (
@@ -1439,7 +1429,7 @@ export class CommandSession {
       changes.some((change) => change.kind === 'note') &&
       review?.({ sessionId: this.state_abyssPrivate.id, proposalRevision: basis.revision }) !== true
     ) {
-      this.status('ready', commandMessage('The note preview is not ready to save.'));
+      this.status('ready', commandRef('notePreviewNotReady'));
       return false;
     }
     return true;
@@ -1466,13 +1456,11 @@ export class CommandSession {
   }
   private selectionFailed_abyssPrivate(cause: unknown): void {
     if (cause instanceof CommandFailure && cause.code === 'SELECTION_DEPENDENCY')
-      this.question(cause.message);
+      this.question(cause.content);
     else
       this.status(
         'error',
-        cause instanceof CommandFailure
-          ? cause.message
-          : commandMessage('Could not prepare the selected changes. Your proposal is retained.'),
+        cause instanceof CommandFailure ? cause.content : commandRef('selectionFailed'),
       );
   }
   async applyStatus(input: { target: string; revision: string; symbol: string }): Promise<boolean> {
@@ -1555,7 +1543,7 @@ export class CommandSession {
       status:
         remaining.message === undefined
           ? this.completedStatus_abyssPrivate(clear, remaining.changes)
-          : { kind: 'ready', message: remaining.message },
+          : commandStatus('ready', remaining.message),
     };
     await this.options_abyssPrivate.journal.save(completed);
     if (clear && inputRevision === this.inputRevision_abyssPrivate)
@@ -1572,17 +1560,10 @@ export class CommandSession {
     clear: boolean,
     remainder: readonly CommandChange[],
   ): CommandSessionSnapshot['status'] {
-    if (remainder.length > 0)
-      return {
-        kind: 'ready',
-        message: commandMessage('Selected changes saved. The rest is pending.'),
-      };
+    if (remainder.length > 0) return commandStatus('ready', commandRef('selectedChangesSaved'));
     return clear
-      ? { kind: 'saved', message: commandMessage('Saved.') }
-      : {
-          kind: 'ready',
-          message: commandMessage('Status saved. Pending content is retained for review.'),
-        };
+      ? commandStatus('saved', commandRef('saved'))
+      : commandStatus('ready', commandRef('statusSaved'));
   }
   private completedProposal_abyssPrivate(
     proposal: CommandSessionSnapshot['proposal'],
@@ -1627,7 +1608,7 @@ export class CommandSession {
     const admission = new AbortController();
     this.writeAdmission_abyssPrivate = admission;
     this.writing_abyssPrivate = true;
-    this.status('writing', commandMessage('Saving…'));
+    this.status('writing', commandRef('saving'));
     try {
       const unsaved = await executeCommandWrites({
         api: this.options_abyssPrivate.api,
@@ -1702,13 +1683,10 @@ export class CommandSession {
     this.publish_abyssPrivate({
       blocked: unsettled,
       ...this.writeRecovery_abyssPrivate(unsettled, cause),
-      status: {
-        kind: 'error',
-        message:
-          cause instanceof CommandFailure
-            ? cause.message
-            : commandMessage(writeJournalFailureMessage),
-      },
+      status: commandStatus(
+        'error',
+        cause instanceof CommandFailure ? cause.content : commandRef('writeJournalFailure'),
+      ),
     });
     if (!unsettled && cause instanceof CommandFailure && cause.code === 'PROJECT_MOVE_FOCUS')
       this.retainProjectMoveFocus_abyssPrivate(this.state_abyssPrivate.focus);
@@ -1729,11 +1707,7 @@ export class CommandSession {
       this.state_abyssPrivate.uncertaintyAcknowledged === true
     )
       return true;
-    this.question(
-      commandMessage(
-        'The earlier result is unresolved. Acknowledge it before starting independent work.',
-      ),
-    );
+    this.question(commandRef('unresolvedResult'));
     return false;
   }
   /** A menu selection refers to the current note, even when the previous proposal edits that task. */
@@ -1768,10 +1742,7 @@ export class CommandSession {
         journal !== this.state_abyssPrivate.journal ||
         id !== this.state_abyssPrivate.id
       ) {
-        throw new CommandFailure(
-          'STALE_FOCUS',
-          commandMessage('The selected task changed before it could be verified.'),
-        );
+        throw new CommandFailure('STALE_FOCUS', commandRef('selectedTaskChanged'));
       }
       return pages;
     };
@@ -1791,7 +1762,7 @@ export class CommandSession {
     if (this.state_abyssPrivate.proposal.changes.length > 0 && disposition === undefined) {
       this.requestTransition_abyssPrivate(
         { kind: 'new-session' },
-        commandMessage('Keep this draft in history or discard it before starting a new session?'),
+        commandRef('keepOrDiscardDraft'),
       );
       return false;
     }
@@ -1805,10 +1776,7 @@ export class CommandSession {
       disposition === 'discard' && !this.state_abyssPrivate.blocked
         ? {
             ...next,
-            status: {
-              kind: 'ready',
-              message: commandMessage('Draft discarded. Ready to continue.'),
-            },
+            status: commandStatus('ready', commandRef('draftDiscardedReady')),
           }
         : next,
       () =>
@@ -1840,11 +1808,7 @@ export class CommandSession {
       await retaining;
       return switched;
     } catch {
-      if (current())
-        this.status(
-          'error',
-          commandMessage('Could not retain this session. Keep it open and try again.'),
-        );
+      if (current()) this.status('error', commandRef('retainSessionFailed'));
       return false;
     }
   }
@@ -1857,29 +1821,31 @@ export class CommandSession {
   }
   private archivedStatus_abyssPrivate(): CommandSessionSnapshot['status'] {
     const question = this.previousQuestion_abyssPrivate();
-    if (question !== null) return { kind: 'question', message: question };
+    if (question !== null) return commandStatus('question', question);
     if (
       this.state_abyssPrivate.pendingTransition != null ||
       ['thinking', 'searching'].includes(this.state_abyssPrivate.status.kind)
     )
-      return { kind: 'ready', message: commandMessage('Ready for review.') };
+      return commandStatus('ready', commandRef('readyForReview'));
     return this.state_abyssPrivate.status;
   }
   private archivedSnapshot_abyssPrivate(
     disposition?: 'keep' | 'discard',
     acknowledgeUncertainty = false,
   ): CommandSessionSnapshot {
+    const snapshot = withoutQuestionRef(this.snapshot());
+    const discard = disposition === 'discard' && !snapshot.blocked;
     const previous = {
-      ...this.snapshot(),
+      ...snapshot,
       pendingTransition: null,
-      activeQuestion: this.previousQuestion_abyssPrivate(),
+      ...questionFields(discard ? null : this.previousQuestion_abyssPrivate()),
       input: this.inputDraft_abyssPrivate ? this.state_abyssPrivate.input : '',
       status: this.archivedStatus_abyssPrivate(),
       ...(acknowledgeUncertainty && this.state_abyssPrivate.blocked
         ? { uncertaintyAcknowledged: true }
         : {}),
     };
-    return disposition === 'discard' && !previous.blocked
+    return discard
       ? {
           ...previous,
           input: '',
@@ -1891,8 +1857,7 @@ export class CommandSession {
           preparations: [],
           proposal: { revision: previous.proposal.revision + 1, operations: 0, changes: [] },
           trees: [],
-          activeQuestion: null,
-          status: { kind: 'ready', message: commandMessage('Draft discarded.') },
+          status: commandStatus('ready', commandRef('draftDiscarded')),
         }
       : previous;
   }

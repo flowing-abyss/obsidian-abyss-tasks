@@ -1,11 +1,7 @@
 import type { TaskTreeV1 } from '../../api';
 import { findTaskNode, taskNodes, treeTargets } from '../apiClient/taskTree';
 import { reconcileCommandLink } from './commandLinks';
-import {
-  commandMessage,
-  noteMoveConflictMessage,
-  pendingProjectConflictMessage,
-} from './commandMessages';
+import { commandRef, commandStatus } from './commandMessages';
 import { projectTaskNodes } from './commandProjects';
 import { commandPlanViews, projectTasksSchema, validatePlanOutput } from './commandSchemas';
 import {
@@ -99,16 +95,13 @@ function requireComposable(change: CommandChange, changes: readonly CommandChang
     changes.length > 0 &&
     (change.kind === 'dependencies' || changes.some((c) => c.kind === 'dependencies'))
   )
-    throw new CommandFailure(
-      'DEPENDENCY_CONFLICT',
-      commandMessage('Save or discard this preview before preparing a separate dependency change.'),
-    );
+    throw new CommandFailure('DEPENDENCY_CONFLICT', commandRef('saveBeforeDependency'));
   if (
     changes.some(
       (pending) => structuralConflict(change, pending) || structuralConflict(pending, change),
     )
   )
-    throw new CommandFailure('STRUCTURAL_CONFLICT', commandMessage(noteMoveConflictMessage));
+    throw new CommandFailure('STRUCTURAL_CONFLICT', commandRef('noteMoveConflict'));
 }
 function planFocus(focus: readonly CommandFocus[], change: CommandChange): readonly CommandFocus[] {
   if (change.kind !== 'task') return focus;
@@ -154,10 +147,7 @@ function validateChange(change: CommandChange): void {
     change.tasks !== undefined &&
     !projectTasksSchema.safeParse(change.tasks).success
   )
-    throw new CommandFailure(
-      'PROJECT_TASKS',
-      commandMessage('Review the task fields and keep each project draft within 19 task nodes.'),
-    );
+    throw new CommandFailure('PROJECT_TASKS', commandRef('projectTaskLimit'));
   if (change.kind === 'task' || change.kind === 'cleanup' || change.kind === 'link') {
     validatePlanOutput(change.plan);
     if (
@@ -165,10 +155,7 @@ function validateChange(change: CommandChange): void {
         (view) => view.before?.complete === false || view.after?.complete === false,
       )
     )
-      throw new CommandFailure(
-        'INCOMPLETE_PLAN',
-        commandMessage('Read the complete task plan before staging it.'),
-      );
+      throw new CommandFailure('INCOMPLETE_PLAN', commandRef('readCompletePlan'));
   }
 }
 function validOperationBudget(total: number, increment: number): boolean {
@@ -207,10 +194,7 @@ function taskChangeKey(plan: Extract<CommandChange, { kind: 'task' }>['plan']): 
 }
 function composeChange(previous: CommandChange, next: CommandChange): CommandChange {
   if (previous.kind === 'note' && next.kind === 'note' && previous.plan.target !== next.plan.target)
-    throw new CommandFailure(
-      'NOTE_REFINEMENT',
-      commandMessage('Refine the current note proposal to retain its pending sections.'),
-    );
+    throw new CommandFailure('NOTE_REFINEMENT', commandRef('retainNoteSections'));
   return composeProjectChange(previous, next);
 }
 function composeProjectChange(previous: CommandChange, next: CommandChange): CommandChange {
@@ -219,7 +203,7 @@ function composeProjectChange(previous: CommandChange, next: CommandChange): Com
     previous.before.revision !== next.before.revision ||
     previous.before.target !== next.before.target
   )
-    throw new CommandFailure('REVISION_CONFLICT', commandMessage(pendingProjectConflictMessage));
+    throw new CommandFailure('REVISION_CONFLICT', commandRef('pendingProjectConflict'));
   const fields = new Map((previous.fields ?? []).map((field) => [field.fieldId, field]));
   for (const field of next.fields ?? []) fields.set(field.fieldId, field);
   return {
@@ -258,10 +242,7 @@ export function stageChange(
     );
   const count = affectedNodes(retained);
   if (count > 50 || !validOperationBudget(state.proposal.operations, operations))
-    throw new CommandFailure(
-      'BUDGET',
-      commandMessage('This proposal is too large. Save or split it first.'),
-    );
+    throw new CommandFailure('BUDGET', commandRef('proposalTooLarge'));
   return {
     preparations: [...(state.preparations ?? []), ...preparations],
     focus: planFocus(state.focus, change),
@@ -272,6 +253,6 @@ export function stageChange(
     },
     trees: retained.flatMap(changeViews),
     activeQuestion: null,
-    status: { kind: 'ready', message: commandMessage('Ready for review.') },
+    status: commandStatus('ready', commandRef('readyForReview')),
   };
 }

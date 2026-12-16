@@ -4,7 +4,7 @@ import type {
   TaskDependencyEndpointV1,
   TaskTreePageV1,
 } from '../../api';
-import { commandMessage } from './commandMessages';
+import { commandRef, commandStatus } from './commandMessages';
 import { hasUnresolvedCommandWrites, type HistoricalCommandSession } from './commandRecovery';
 import type { CommandSession } from './CommandSession';
 import type { CommandPersistenceFailure, CommandSessionStore } from './CommandSessionStore';
@@ -154,8 +154,7 @@ export class CommandSessionOwner {
           this.assertLive();
           await this.save(previous);
           this.assertLive();
-          if (!current())
-            throw new CommandFailure('CANCELLED', 'Session change stopped. Your work is retained.');
+          if (!current()) throw new CommandFailure('CANCELLED', commandRef('sessionChangeStopped'));
           await options.store.create(next, () => !this.disposed && current());
           this.assertLive();
           this.ownedSessions.add(next.id);
@@ -180,7 +179,7 @@ export class CommandSessionOwner {
     initial = false;
   }
   private assertLive(): void {
-    if (this.disposed) throw new CommandFailure('CLOSED', 'This session owner has closed.');
+    if (this.disposed) throw new CommandFailure('CLOSED', commandRef('sessionClosed'));
   }
   isDisposed(): boolean {
     return this.disposed;
@@ -192,7 +191,7 @@ export class CommandSessionOwner {
       ? state
       : Object.freeze({
           ...state,
-          status: Object.freeze({ kind: 'error' as const, message: failure.message }),
+          status: Object.freeze(commandStatus('error', failure.ref)),
         });
   }
   persistenceFailure(): CommandPersistenceFailure | null {
@@ -474,7 +473,7 @@ export class CommandSessionOwner {
     if (!this.drainingVoice)
       void this.duringCommand(() => this.drainVoice()).catch(() => {
         this.retireVoice();
-        this.session.status('error', commandMessage('Voice kept as text. Review before sending.'));
+        this.session.status('error', commandRef('voiceKept'));
         console.error('[abyss-tasks] Voice queue failed', { code: 'VOICE_QUEUE' });
       });
     return result;
@@ -796,10 +795,8 @@ export class CommandSessionOwner {
       return false;
     }
   }
-  deletionReason(record: HistoricalCommandSession): string | null {
-    return hasUnresolvedCommandWrites(record.snapshot)
-      ? 'This session contains an unresolved write. Review it before deleting history.'
-      : null;
+  canDelete(record: HistoricalCommandSession): boolean {
+    return !hasUnresolvedCommandWrites(record.snapshot);
   }
   delete(id: string): Promise<boolean> {
     return this.deleteHistory(id);
@@ -822,9 +819,7 @@ export class CommandSessionOwner {
       const records = id === undefined ? this.recent() : [this.options.store.record(id)];
       try {
         // Store checks the whole batch before changing a single row or its selection.
-        if (
-          records.some((record) => record !== undefined && this.deletionReason(record) !== null)
-        ) {
+        if (records.some((record) => record !== undefined && !this.canDelete(record))) {
           await this.removeHistoryRecords(id);
           return false;
         }

@@ -25,6 +25,6 @@ function selectedId(row: Setting, getId: () => string | null): string {
 }
 function showFailure(row: Setting, error: unknown): void {
   const failure = providerFailure(error);
-  row.setDesc(failure.message);
+  row.setDesc(failure.displayMessage);
   console.error('[abyss-tasks] Provider secret selection failed', { code: failure.code });
 }

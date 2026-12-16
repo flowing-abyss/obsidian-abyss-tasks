@@ -1,9 +1,8 @@
 import type { Component } from 'obsidian';
 import type { ContentPlanV1, TaskInitialV1, TaskTreeV1 } from '../../../api';
 import { discardedHistoryPreview } from '../../ai/commandHistoryMetadata';
-import { commandMessage } from '../../ai/commandMessages';
 import type { CommandSessionSnapshot } from '../../ai/commandTypes';
-import { uiText } from '../../languages/messages';
+import { t, uiFragment, uiText, type UiKey } from '../../languages/messages';
 import {
   durationMinutes,
   formatDurationMinutes,
@@ -77,27 +76,32 @@ function removedMetadata(
     tags: before.tags.filter((tag) => !binding.tree.tags.includes(tag)),
   };
 }
+const clearLabels = {
+  priority: 'priority',
+  due: 'due',
+  scheduled: 'scheduled',
+  start: 'start',
+  time: 'time',
+  durationMinutes: 'duration',
+  recurrence: 'recurrence',
+  onCompletion: 'onCompletion',
+} as const satisfies Record<Exclude<keyof TaskInitialV1, 'tags' | 'statusSymbol'>, UiKey>;
 function creationInstructions(binding: CommandTaskBinding): string[] {
   const labels: string[] = [];
   const initial = binding.requestedInitial;
   if (binding.tree.onCompletionExplicit)
     labels.push(
       binding.tree.onCompletion === 'delete'
-        ? commandMessage('Delete on completion')
-        : commandMessage('Keep on completion'),
+        ? t('command.deleteOnCompletion')
+        : t('command.keepOnCompletion'),
     );
   if (initial === undefined) return labels;
   const removed = initial.tags?.remove ?? [];
-  if (removed.length > 0)
-    labels.push(commandMessage('Remove tags {tags}', { tags: removed.join(', ') }));
-  const cleared = Object.entries(initial)
-    .filter(
-      ([, value]: [string, unknown]) =>
-        typeof value === 'object' && value !== null && 'type' in value && value.type === 'clear',
-    )
-    .map(([field]) => field);
-  if (cleared.length > 0)
-    labels.push(commandMessage('Clear {fields}', { fields: cleared.join(', ') }));
+  if (removed.length > 0) labels.push(t('command.removeTags', { tags: removed.join(', ') }));
+  const cleared = (Object.keys(clearLabels) as Array<keyof typeof clearLabels>)
+    .filter((field) => initial[field]?.type === 'clear')
+    .map((field) => uiFragment(clearLabels[field]));
+  if (cleared.length > 0) labels.push(t('command.clearFields', { fields: cleared.join(', ') }));
   return labels;
 }
 export class CommandTreeHeader {

@@ -6,10 +6,9 @@ import type {
   TaskDtoV1,
   TaskTreeV1,
 } from '../../../api';
-import { commandMessage } from '../../ai/commandMessages';
 import type { CommandSessionOwner } from '../../ai/CommandSessionOwner';
 import { CommandFailure, type CommandSessionSnapshot } from '../../ai/commandTypes';
-import { uiText } from '../../languages/messages';
+import { t, uiText } from '../../languages/messages';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import { isActiveTaskNode } from '../../task-lists/taskNodeMembership';
 import { runAsyncAction } from '../runAsyncAction';
@@ -39,8 +38,8 @@ interface Row {
 
 function heading(direction: Direction, removed: boolean): string {
   if (direction === 'blockedBy')
-    return commandMessage(removed ? 'No longer blocked by' : 'Blocked by');
-  return commandMessage(removed ? 'No longer blocks' : 'Blocks');
+    return t(removed ? 'command.noLongerBlockedBy' : 'command.blockedBy');
+  return t(removed ? 'command.noLongerBlocks' : 'command.blocks');
 }
 
 interface Summary {
@@ -50,7 +49,7 @@ interface Summary {
 }
 
 function changeHint({ direction, remove }: Change, active: boolean, name: string): string {
-  const suffix = active || remove ? '' : ` · ${commandMessage('Satisfied')}`;
+  const suffix = active || remove ? '' : ` · ${t('command.satisfied')}`;
   return `${remove ? '−' : '+'} ${heading(direction, remove)} · ${name}${suffix}`;
 }
 
@@ -62,7 +61,7 @@ function projection(row: Row, label: (task: TaskDtoV1) => string, committed = fa
   const removed = row.changes.filter((c) => c.remove);
   function savedLink(direction: Direction, link: TaskDependencyRelationV1): void {
     if (link.type === 'ambiguous') {
-      hints.push(`${heading(direction, false)} · ${commandMessage('Multiple tasks use this ID')}`);
+      hints.push(`${heading(direction, false)} · ${t('command.duplicateTaskId')}`);
       return;
     }
     if (link.type !== 'resolved') return;
@@ -116,7 +115,7 @@ function paintBadge(
   row.blocked = blocked;
   if (row.reviewing && !blocked) {
     row.blocked = true;
-    const hint = commandMessage('Save or discard the preview before changing task status.');
+    const hint = t('command.saveBeforeStatus');
     marker.setAttribute('aria-disabled', 'true');
     marker.setAttribute('aria-description', hint);
     setTooltip(marker, hint);

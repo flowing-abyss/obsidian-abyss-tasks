@@ -26,11 +26,10 @@ import {
 } from './commandDependencies';
 import { linkBinding, linkOperation, linkSchema, linkSourcePath } from './commandLinks';
 import {
-  changedProposalMessage,
   commandDiagnostic,
-  commandMessage,
-  draftDispositionMessage,
-  projectMoveFocusMessage,
+  commandRef,
+  type CommandContent,
+  type CommandRef,
 } from './commandMessages';
 import { modelToolSchema } from './commandModelSchema';
 import type { CommandPendingOperations } from './CommandPendingOperations';
@@ -985,11 +984,11 @@ class CommandToolOwner {
       pending.kind === 'focus' &&
       projectMoveWithDescendantFocus(snapshot.proposal.changes, pending.target) !== undefined
     ) {
-      this.ctx_abyssPrivate.session.question(commandDiagnostic(projectMoveFocusMessage));
+      this.ctx_abyssPrivate.session.question(commandRef('projectMoveFocus'));
       return { needsRootContext: true };
     }
     this.ctx_abyssPrivate.done = true;
-    this.ctx_abyssPrivate.session.question(commandMessage(draftDispositionMessage));
+    this.ctx_abyssPrivate.session.question(commandRef('draftDisposition'));
     return { needsDisposition: true };
   }
   private async continueTransition_abyssPrivate(
@@ -1026,7 +1025,7 @@ class CommandToolOwner {
   ): Promise<unknown> {
     if ((intent !== 'plan' || hasDisposition) && !this.currentConsentBasis_abyssPrivate()) {
       this.ctx_abyssPrivate.done = true;
-      this.ctx_abyssPrivate.session.question(commandMessage(changedProposalMessage));
+      this.ctx_abyssPrivate.session.question(commandRef('changedProposal'));
       return { needsReview: true };
     }
     if (this.confirmsNow_abyssPrivate(intent, scope !== undefined)) {
@@ -1068,26 +1067,24 @@ class CommandToolOwner {
     )
       return;
     if (basis.status.kind === 'error') {
-      session.status('error', basis.status.message);
+      session.status('error', basis.status.ref ?? basis.status.message);
     } else if (basis.proposal.changes.length === 0 && isEmptyLiveProposal(current))
-      session.status('ready', commandMessage('There are no changes to save.'));
+      session.status('ready', commandRef('nothingToSave'));
   }
   private voiceIntent_abyssPrivate(
     input: Extract<z.infer<typeof intentSchema>, { intent: 'voice-mode' }>,
   ): unknown {
     this.ctx_abyssPrivate.done = true;
     if (input.voiceMode === undefined) {
-      this.ctx_abyssPrivate.session.question(
-        commandMessage('Listen continuously, or transcribe for editing?'),
-      );
+      this.ctx_abyssPrivate.session.question(commandRef('chooseVoiceMode'));
       return { needsMode: true };
     }
     this.ctx_abyssPrivate.session.setVoiceMode(input.voiceMode);
     this.ctx_abyssPrivate.session.status(
       'ready',
       input.voiceMode === 'continuous'
-        ? commandMessage('Continuous voice selected. Use the microphone to stop.')
-        : commandMessage('Dictation stays in the input for editing.'),
+        ? commandRef('continuousSelected')
+        : commandRef('dictationSelected'),
     );
     return { voiceMode: input.voiceMode };
   }
@@ -1122,9 +1119,7 @@ class CommandToolOwner {
     if (input.intent === 'resolve-transition') {
       this.ctx_abyssPrivate.done = true;
       if (input.transitionDisposition === undefined) {
-        this.ctx_abyssPrivate.session.question(
-          commandMessage('Keep the unsaved draft for later, or abandon it?'),
-        );
+        this.ctx_abyssPrivate.session.question(commandRef('keepUnsavedDraft'));
         return { needsDisposition: true };
       }
       return {
@@ -1720,7 +1715,7 @@ class CommandToolOwner {
       projectMoveWithDescendantFocus([change], this.ctx_abyssPrivate.session.snapshot().focus) !==
       undefined
     )
-      throw new CommandFailure('PROJECT_MOVE_FOCUS', projectMoveFocusMessage);
+      throw new CommandFailure('PROJECT_MOVE_FOCUS', commandRef('projectMoveFocus'));
     this.ctx_abyssPrivate.session.stage(change);
     this.acceptPreparation_abyssPrivate();
     this.ctx_abyssPrivate.evidence.acceptEntity('change', 'task', full.tree);
@@ -1972,7 +1967,7 @@ class CommandToolOwner {
           'This turn reached its research limit. Continue with another command.',
         );
       this.ctx_abyssPrivate.researchCalls++;
-      this.ctx_abyssPrivate.session.status('searching', commandMessage('Researching…'));
+      this.ctx_abyssPrivate.session.status('searching', commandRef('researching'));
       this.assertResearchCurrent_abyssPrivate();
       const output =
         'url' in input
@@ -1995,7 +1990,7 @@ class CommandToolOwner {
   private assertResearchCurrent_abyssPrivate(): void {
     this.ctx_abyssPrivate.signal.throwIfAborted();
     if (this.ctx_abyssPrivate.now() >= this.ctx_abyssPrivate.deadline)
-      throw new CommandFailure('TIMEOUT', 'This request took too long. Your draft is retained.');
+      throw new CommandFailure('TIMEOUT', commandRef('requestTimedOut'));
   }
   private async admitResearch_abyssPrivate(): Promise<boolean> {
     this.assertResearchCurrent_abyssPrivate();
@@ -2064,7 +2059,7 @@ class CommandToolOwner {
   }
   private checkFinishEvidence_abyssPrivate(
     input: z.infer<typeof finishSchema>,
-  ): string | undefined {
+  ): CommandContent | undefined {
     if (input.state === 'question') return this.questionMessage_abyssPrivate(input);
     const ctx = this.ctx_abyssPrivate;
     const evidence = ctx.evidence;
@@ -2088,7 +2083,7 @@ class CommandToolOwner {
     const ctx = this.ctx_abyssPrivate;
     ctx.signal.throwIfAborted();
     if (ctx.now() >= ctx.deadline)
-      throw new CommandFailure('TIMEOUT', 'This request stopped. Your draft is retained.');
+      throw new CommandFailure('TIMEOUT', commandRef('requestInterrupted'));
     if (reviewed !== undefined) {
       const current = ctx.session.snapshot();
       if (current.id !== reviewed.id || current.proposal.revision !== reviewed.revision)
@@ -2119,7 +2114,7 @@ class CommandToolOwner {
       );
       this.checkFinishBasis_abyssPrivate({ id: current.id, revision: current.proposal.revision });
       if (!approved) {
-        const message = commandMessage('Review the prepared changes before saving them.');
+        const message = commandRef('reviewPrepared');
         ctx.session.status('ready', message);
         ctx.session.exchange('agent', message);
         return true;
@@ -2130,17 +2125,15 @@ class CommandToolOwner {
     if (this.ctx_abyssPrivate.immediate)
       finished = await this.savePrepared_abyssPrivate(current.proposal.revision, keepSelection);
     else {
-      let message: Parameters<typeof commandMessage>[0] = 'Ready.';
+      let message: Parameters<typeof commandRef>[0] = 'ready';
       if (result === 'prepared')
         message = hasMaterialCommandWork(this.ctx_abyssPrivate.session.snapshot())
-          ? 'Ready. Enter to save.'
-          : 'There are no changes to save.';
-      this.ctx_abyssPrivate.session.status('ready', commandMessage(message));
+          ? 'readyToSave'
+          : 'nothingToSave';
+      this.ctx_abyssPrivate.session.status('ready', commandRef(message));
     }
-    this.ctx_abyssPrivate.session.exchange(
-      'agent',
-      this.ctx_abyssPrivate.session.snapshot().status.message,
-    );
+    const { status } = this.ctx_abyssPrivate.session.snapshot();
+    this.ctx_abyssPrivate.session.exchange('agent', status.ref ?? status.message);
     return finished;
   }
   private async savePrepared_abyssPrivate(
@@ -2187,24 +2180,38 @@ class CommandToolOwner {
   }
   private questionMessage_abyssPrivate(
     input: Extract<z.infer<typeof finishSchema>, { state: 'question' }>,
-  ): string {
+  ): CommandContent {
     const issue = input.blockingIssue;
-    if (!('evidence' in issue)) return required(input.message);
+    return 'evidence' in issue
+      ? this.evidenceQuestion_abyssPrivate(issue)
+      : required(input.message);
+  }
+  private evidenceQuestion_abyssPrivate(
+    issue: Extract<
+      Extract<z.infer<typeof finishSchema>, { state: 'question' }>['blockingIssue'],
+      { evidence: unknown }
+    >,
+  ): CommandRef {
     const fact = this.ctx_abyssPrivate.evidence.question(issue.kind, issue.evidence);
     if (issue.kind === 'unsupported' && fact.scope['catalog'] === 'tasks')
-      return commandMessage(
-        'This provider cannot edit task dependencies. Continue with another request?',
-      );
+      return commandRef('dependencyUnsupported');
     const messages = {
-      'not-found': 'No {entity} matches for “{query}” in the searched scope. Change the search?',
-      ambiguous: 'Multiple {entity} matches for “{query}” in the searched scope. Which one?',
-      incomplete: 'The {entity} search for “{query}” is incomplete. Continue?',
-      unsupported: 'The catalog marks “{query}” as unavailable for changes. Choose another field?',
+      'not-found': 'searchNotFound',
+      ambiguous: 'searchAmbiguous',
+      incomplete: 'searchIncomplete',
+      unsupported: 'fieldUnavailable',
+    } as const;
+    const entities = {
+      task: 'searchTask',
+      project: 'searchProject',
+      note: 'searchNote',
+      web: 'searchWeb',
+      catalog: 'searchCatalog',
     } as const;
     const query = fact.query === '' ? '*' : fact.query;
     const { path, sourceLine } = fact.scope;
-    return commandMessage(messages[issue.kind], {
-      entity: fact.entity,
+    return commandRef(messages[issue.kind], {
+      entity: commandRef(entities[fact.entity]),
       query:
         typeof path === 'string' && typeof sourceLine === 'number'
           ? `${query} (${path}:${sourceLine})`
@@ -2263,9 +2270,11 @@ class CommandToolOwner {
   }
 }
 
-function toolFailure(cause: unknown): CommandFailure | ProviderFailure {
-  if (cause instanceof ClientFailure) return new CommandFailure(cause.code, cause.message);
-  if (cause instanceof CommandFailure || cause instanceof ProviderFailure) return cause;
+function toolFailure(cause: unknown): CommandFailure {
+  if (cause instanceof ClientFailure)
+    return new CommandFailure(cause.code, commandDiagnostic(cause));
+  if (cause instanceof ProviderFailure) return new CommandFailure(cause.code, cause.ref);
+  if (cause instanceof CommandFailure) return cause;
   return new CommandFailure(
     'TOOL_FAILED',
     'This operation failed. Review its input and current source.',

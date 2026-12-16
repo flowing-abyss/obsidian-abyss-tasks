@@ -8,6 +8,7 @@ import { exampleRuleStatuses, type RuleDefinition } from '../src/rules/ruleSchem
 import { validateRule } from '../src/rules/ruleValidation';
 import { runRuleWork } from '../src/rules/ruleWork';
 import { expectDefined } from './helpers';
+import { configureCommandLocale } from './support/configureCommandLocale';
 
 type Reply = Awaited<ReturnType<MockLanguageModelV4['doGenerate']>>;
 const call = (name: string, args: unknown): Reply => ({
@@ -74,6 +75,20 @@ async function harness(available = true, thread?: RuleChatThread) {
   );
   return { store, chat, scripts, applied, preview, model, editor, bytes: () => bytes };
 }
+it('localizes a retained provider failure when the Rules chat is read again', async () => {
+  const h = await harness();
+  h.scripts.push(() => {
+    throw new Error('private provider details');
+  });
+  await h.chat.send('Review the rule');
+  expect(h.chat.state.error).toContain('The provider request failed.');
+  try {
+    configureCommandLocale('ru');
+    expect(h.chat.state.error).toContain('Запрос к провайдеру не выполнен.');
+  } finally {
+    configureCommandLocale('en');
+  }
+});
 it('dry-runs a provider draft before creating it disabled and keeps chat out of rules.json', async () => {
   const h = await harness(),
     base = expectDefined(ruleExamples[4]);

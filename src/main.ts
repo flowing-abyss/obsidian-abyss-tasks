@@ -12,7 +12,7 @@ import {
 } from 'obsidian';
 import type { ApiResultV1, TasksApiV1 } from '../api';
 import { CommandAgent } from './ai/CommandAgent';
-import { commandMessage } from './ai/commandMessages';
+import { commandRef } from './ai/commandMessages';
 import { CommandSession } from './ai/CommandSession';
 import { CommandSessionOwner } from './ai/CommandSessionOwner';
 import {
@@ -47,7 +47,7 @@ import {
 import { TaskApiProvider } from './integrations/TaskApiProvider';
 import { readError } from './integrations/taskApiReads';
 import { LanguageController } from './languages/LanguageController';
-import { uiEnglish, uiFragment, uiText } from './languages/messages';
+import { t, uiEnglish, uiFragment, uiText } from './languages/messages';
 import { ObsidianLocaleStorage } from './languages/ObsidianLocaleStorage';
 import { extractMarkdownBodyTags } from './markdown/markdownTagRename';
 import { compileNotePathPattern, type NotePathPattern } from './markdown/notePathPattern';
@@ -634,10 +634,7 @@ export default class TaskCalendarPlugin extends Plugin {
         search: (query, signal) => this.commandResearch.search(query, signal),
         readPage: (url, signal) => {
           if (this.commandResearch.readPage === undefined)
-            throw new CommandFailure(
-              'PAGE_UNAVAILABLE',
-              'The configured research connection cannot read pages.',
-            );
+            throw new CommandFailure('PAGE_UNAVAILABLE', commandRef('pageReadingUnavailable'));
           return this.commandResearch.readPage(url, signal);
         },
       },
@@ -731,7 +728,7 @@ export default class TaskCalendarPlugin extends Plugin {
     research?: CommandResearchPort,
   ): CommandSessionOwner | Promise<CommandSessionOwner> {
     if (this.commandModeClosed || this.commandSessionOwner?.isDisposed() === true)
-      throw new CommandFailure('CLOSED', 'This session owner has closed.');
+      throw new CommandFailure('CLOSED', commandRef('sessionClosed'));
     if (this.commandSessionOwner !== undefined) return this.commandSessionOwner;
     this.commandSessionOpening ??= this.queueCommandSessionOpen(research);
     return this.commandSessionOpening;
@@ -765,7 +762,7 @@ export default class TaskCalendarPlugin extends Plugin {
     let opening = true;
     const checkOpening = (): void => {
       if (opening && this.commandModeClosed)
-        throw new CommandFailure('CLOSED', 'This session owner has closed.');
+        throw new CommandFailure('CLOSED', commandRef('sessionClosed'));
     };
     const store = await CommandSessionStore.open(
       {
@@ -800,17 +797,15 @@ export default class TaskCalendarPlugin extends Plugin {
         console.warn('[abyss-tasks] Command history persistence failed', { code });
       },
       notify: (state) => {
-        let message: Parameters<typeof commandMessage>[0] = 'Command ready. Press Q to review.';
+        let message: Parameters<typeof t>[0] = 'command.readyNotice';
         if (state.status.kind === 'error')
           console.warn('[abyss-tasks] Background command stopped', {
             message: state.status.message,
           });
-        if (state.status.kind === 'error')
-          message = 'Command needs attention. Press Q to continue.';
-        else if (state.activeQuestion !== null)
-          message = 'Command is waiting for your answer. Press Q to continue.';
-        else if (state.status.kind === 'saved') message = 'Changes saved. Press Q to continue.';
-        new Notice(commandMessage(message));
+        if (state.status.kind === 'error') message = 'command.attentionNotice';
+        else if (state.activeQuestion !== null) message = 'command.questionNotice';
+        else if (state.status.kind === 'saved') message = 'command.savedNotice';
+        new Notice(t(message));
       },
     });
   }

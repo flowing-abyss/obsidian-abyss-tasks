@@ -59,16 +59,40 @@ function reviewRequest(extraDescription: boolean): WriteReview {
 }
 
 async function captureReview(request: WriteReview, decision: unknown) {
-  let requestText = '';
+  let instructions = '';
+  let userInput = '';
   const model = new MockLanguageModelV4({
     doGenerate: async (input) => {
-      requestText = JSON.stringify(input);
+      instructions = input.prompt.find((part) => part.role === 'system')?.content ?? '';
+      const user = input.prompt.find((part) => part.role === 'user');
+      userInput = user?.content.find((part) => part.type === 'text')?.text ?? '';
       return response(decision);
     },
   });
   const result = await reviewCommandWrite(model, request, new AbortController().signal);
-  return { requestText, result };
+  return { instructions, userInput, result };
 }
+
+it.each([
+  'Запиши только подготовленный срок',
+  'Запиши этот, а теперь подготовь другой',
+  'Передвинь на пятницу и сразу запиши.',
+  'Подвинь дату, остальное верно',
+  'Save only the due date.',
+  '只保存截止日期。',
+])(
+  'keeps “%s” verbatim in the review data and out of the system instructions',
+  async (userMessage) => {
+    const { instructions, userInput } = await captureReview(
+      { ...reviewRequest(false), userMessage, saveInstruction: userMessage },
+      { effect: 'preview', scope: 'none', scopeMatches: false, authorization: '' },
+    );
+    expect(JSON.parse(userInput)).toMatchObject({ userMessage });
+    expect(instructions).not.toBe('');
+    expect(instructions).not.toContain(userMessage);
+    expect(instructions).not.toMatch(/\p{Script=Cyrillic}/u);
+  },
+);
 
 it('sends the exact current assent and complete comment-only proposal to the reviewer', async () => {
   const decision = {
@@ -77,13 +101,13 @@ it('sends the exact current assent and complete comment-only proposal to the rev
     scopeMatches: true,
     authorization: message,
   };
-  const { requestText, result } = await captureReview(reviewRequest(false), decision);
+  const { instructions, userInput, result } = await captureReview(reviewRequest(false), decision);
 
-  expect(requestText).toContain(message);
-  expect(requestText).toContain('\\"field\\":\\"comments\\"');
-  expect(requestText).toContain('Purpose and storage.');
-  expect(requestText).toContain('Features and limits.');
-  expect(requestText).toContain(
+  expect(userInput).toContain(message);
+  expect(userInput).toContain('"field":"comments"');
+  expect(userInput).toContain('Purpose and storage.');
+  expect(userInput).toContain('Features and limits.');
+  expect(instructions).toContain(
     'If any unmentioned changed field, owner or pending change remains',
   );
   expect(result).toEqual(decision);
@@ -96,12 +120,12 @@ it('sends an extra prepared field alongside the comments so the reviewer can ref
     scopeMatches: false,
     authorization: '',
   };
-  const { requestText, result } = await captureReview(reviewRequest(true), decision);
+  const { userInput, result } = await captureReview(reviewRequest(true), decision);
 
-  expect(requestText).toContain(message);
-  expect(requestText).toContain('\\"field\\":\\"description\\"');
-  expect(requestText).toContain('Updated description');
-  expect(requestText).toContain('\\"field\\":\\"comments\\"');
+  expect(userInput).toContain(message);
+  expect(userInput).toContain('"field":"description"');
+  expect(userInput).toContain('Updated description');
+  expect(userInput).toContain('"field":"comments"');
   expect(result).toEqual(decision);
 });
 

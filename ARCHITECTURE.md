@@ -166,10 +166,11 @@ A missing digest or unlocatable original blocks all automatic archives.
 ### Add a language
 
 [English](i18n/en.json) defines the UI keys, Command mode templates and input vocabulary.
-Keep one JSON file per language. The build embeds English UI and input data. English command
-literals double as keys and fallbacks. [Messages](src/languages/messages.ts) interpolate plain text
-at presentation time. Preserve command IDs, prompts, model output, note content and rule syntax.
-Run `pnpm i18n:check` to check translations and UI literals.
+Keep one JSON file per language. The build embeds the English catalog. Use stable keys such
+as `t('command.saved')` and `t('ui.today')`. The scoped `uiText` helper uses the same
+[renderer](src/languages/messages.ts). Missing translations and inconsistent placeholders
+fall back to English. Preserve command IDs, prompts, model output, note content and rule syntax.
+Run `pnpm i18n:check` to check translations, placeholders and user-facing literals.
 
 [LanguageController](src/languages/LanguageController.ts) resolves the Obsidian language or the
 override. General settings persist `interfaceLanguage` and `recognitionLanguages` in
@@ -441,8 +442,15 @@ keeps the old listener.
 [CommandSessionOwner](src/ai/CommandSessionOwner.ts) shares a session across panels and
 popouts. A context menu verifies selected occurrences and opens a new session, retaining the
 previous draft and proposal in history. Submission sends the instruction, working selection
-and bounded context to the [agent](src/ai/CommandAgent.ts). [Command messages](src/ai/commandMessages.ts) use the selected language. Older history
-can identify discarded drafts by their original English or Russian status text offline.
+and bounded context to the [agent](src/ai/CommandAgent.ts).
+
+Create plugin-owned statuses and questions with [commandRef](src/ai/commandMessages.ts).
+Session snapshots keep the key and arguments alongside canonical English text for the model
+and older readers. The UI renders the reference in the current language. It displays raw user
+and agent text verbatim. Missing or unknown references leave the stored text readable.
+[Recovery](src/ai/commandRecovery.ts) reads the structured discard flag. Only old archives
+without that evidence or a message reference use the original English and Russian markers.
+Language packs cannot grant write authority or determine whether a draft was discarded.
 
 Start with a public operation. The [tool adapter](src/ai/commandTools.ts) maps model arguments
 to reads or preparations. [CommandQueries](src/ai/CommandQueries.ts) tracks cursor coverage

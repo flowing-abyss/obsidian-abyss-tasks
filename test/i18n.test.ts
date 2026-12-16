@@ -1,6 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { matchesStoredCommandMessage } from '../src/ai/commandMessages';
-import { setMessages, uiText } from '../src/languages/messages';
+import { setMessages, t, uiText } from '../src/languages/messages';
 
 afterEach(() => {
   setMessages(undefined);
@@ -18,8 +17,10 @@ it('falls back per UI message and interpolates parameters as plain text', () => 
   expect(uiText('removeLanguage', { language: '$& {language}' })).toBe('Remove $& {language}');
 });
 
-it('keeps task metadata and history independent of translations', () => {
-  setMessages({ locale: 'ru', ui: {}, command: { 'Draft discarded.': 'Arbitrary text' } });
-  expect(matchesStoredCommandMessage('Arbitrary text', 'Draft discarded.')).toBe(false);
-  expect(matchesStoredCommandMessage('Черновик удалён.', 'Draft discarded.')).toBe(true);
+it('uses the same placeholder and missing-key fallback for command messages', () => {
+  setMessages({ locale: 'ru', ui: {}, command: { searchIncomplete: 'Bad {parameters}' } });
+  expect(t('command.saved')).toBe('Saved.');
+  expect(t('command.searchIncomplete', { entity: 'task', query: '$& {entity}' })).toBe(
+    'The task search for “$& {entity}” is incomplete. Continue?',
+  );
 });

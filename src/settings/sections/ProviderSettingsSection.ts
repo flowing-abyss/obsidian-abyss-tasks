@@ -373,7 +373,7 @@ export class ProviderSettingsSection {
       if (id !== null) return `${provider}:${id}`;
       row.setDesc(uiText('chooseAnApiKeyToLoadModels'));
     } catch (error) {
-      row.setDesc(providerFailure(error).message);
+      row.setDesc(providerFailure(error).displayMessage);
     }
     return undefined;
   }
@@ -406,7 +406,7 @@ export class ProviderSettingsSection {
       (error) => {
         renderCurrent(() => {
           const safe = providerFailure(error);
-          row.setDesc(uiText('couldNotLoadModelsValue', { message: safe.message }));
+          row.setDesc(uiText('couldNotLoadModelsValue', { message: safe.displayMessage }));
           console.error('[abyss-tasks] Model catalog failed', { provider, code: safe.code });
         });
       },

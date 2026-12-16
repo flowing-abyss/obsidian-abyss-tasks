@@ -2,6 +2,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { generateText, type ContentPart, type ToolSet } from 'ai';
 import * as z from 'zod';
+import { commandRef } from '../commandMessages';
 import { pageReadSchema, researchResultSchema, researchSchema } from '../commandSchemas';
 import {
   CommandFailure,
@@ -159,10 +160,7 @@ export class ProviderResearch implements CommandResearchPort {
     const settings = parseResearchSettings(this.settings_abyssPrivate());
     const provider = researchProvider(settings);
     if (provider === null)
-      throw new CommandFailure(
-        'SEARCH_UNAVAILABLE',
-        'Select an available search connection in CommandMode settings.',
-      );
+      throw new CommandFailure('SEARCH_UNAVAILABLE', commandRef('searchConnectionRequired'));
     if (provider === 'brave' && (question.length > 600 || question.split(/\s+/u).length > 75))
       throw new ProviderFailure('query-too-long');
     const lifetime = researchLifetime(signal);
@@ -188,7 +186,11 @@ export class ProviderResearch implements CommandResearchPort {
     if (provider !== 'tavily' && provider !== 'exa' && provider !== 'firecrawl')
       throw new CommandFailure(
         'PAGE_UNAVAILABLE',
-        'Page reading requires a Tavily, Exa or Firecrawl search connection.',
+        commandRef('pageConnectionRequired', {
+          tavily: 'Tavily',
+          exa: 'Exa',
+          firecrawl: 'Firecrawl',
+        }),
       );
     const lifetime = researchLifetime(signal);
     try {

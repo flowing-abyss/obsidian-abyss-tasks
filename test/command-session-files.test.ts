@@ -1,8 +1,13 @@
 import { expect, it } from 'vitest';
-import { CommandSessionStore } from '../src/ai/CommandSessionStore';
+import { commandHistoryTitle } from '../src/ai/commandHistoryMetadata';
+import { commandRef, commandStatus, displayCommand } from '../src/ai/commandMessages';
+import { projectCommandSnapshot } from '../src/ai/commandRecovery';
+import { CommandPersistenceFailure, CommandSessionStore } from '../src/ai/CommandSessionStore';
 import type { CommandSessionSnapshot } from '../src/ai/commandTypes';
+import { setMessages } from '../src/languages/messages';
 import { deferred, expectDefined } from './helpers';
 import { commandSessionStorage } from './support/commandSessionStorage';
+import { configureCommandLocale } from './support/configureCommandLocale';
 
 function snapshot(id: string, input = 'Meaningful command'): CommandSessionSnapshot {
   return {
@@ -28,6 +33,45 @@ async function setup(initial: unknown = null) {
     CommandSessionStore.open({ storage: h.storage, fileId: h.fileId, now: () => time++ });
   return { ...h, open, store: await open() };
 }
+it('localizes a generated history title without changing user input or entity names', async () => {
+  const h = await setup();
+  await h.store.create({ ...snapshot('one', ''), activeQuestion: 'Which task?' });
+  const record = expectDefined((await h.open()).records()[0]);
+  expect(record.title).toBe('Untitled session');
+  configureCommandLocale('ru');
+  try {
+    await h.store.create({ ...snapshot('two', ''), activeQuestion: 'Which task?' });
+    const stored = expectDefined((await h.open()).record('two'));
+    expect(stored.title).toBe('Untitled session');
+    expect(commandHistoryTitle(stored)).toBe('Сессия без названия');
+    expect(commandHistoryTitle({ ...record, titleIsEntity: true })).toBe('Untitled session');
+    await h.store.save(snapshot('one', 'Untitled session'));
+    expect(commandHistoryTitle(expectDefined(h.store.record('one')))).toBe('Untitled session');
+    await h.store.save({
+      ...snapshot('one', ''),
+      exchanges: [{ role: 'user', text: 'Untitled session' }],
+    });
+    expect(commandHistoryTitle(expectDefined(h.store.record('one')))).toBe('Untitled session');
+    expect(commandHistoryTitle(record)).toBe('Сессия без названия');
+  } finally {
+    configureCommandLocale('en');
+  }
+  expect(commandHistoryTitle(record)).toBe('Untitled session');
+});
+
+it('keeps canonical history errors available when their display language changes', () => {
+  const failure = new CommandPersistenceFailure('WRITE_FAILED');
+  configureCommandLocale('ru');
+  try {
+    expect(failure.message).toBe('Local history could not be saved. Keep this session open.');
+    expect(displayCommand(failure.message, failure.ref)).toBe(
+      'Не удалось сохранить локальную историю. Оставьте сессию открытой.',
+    );
+  } finally {
+    configureCommandLocale('en');
+  }
+  expect(displayCommand(failure.message, failure.ref)).toBe(failure.message);
+});
 it('retains more than twenty independent session files and more than two MiB without pruning', async () => {
   const h = await setup();
   for (let i = 0; i < 24; i++) await h.store.create(snapshot(String(i), 'a'.repeat(100000)));
@@ -664,4 +708,41 @@ it('derives old-file entity provenance from the retained project and preserves i
   const store = await open();
   await store.save(snapshot('old', 'Another draft'));
   expect((await open()).records()[0]).toMatchObject({ title: 'Old project', titleIsEntity: true });
+});
+
+it.each([
+  { key: 'searchIncomplete' },
+  { key: 'searchIncomplete', values: { query: 'Root' } },
+  { key: 'projectPending', values: { name: 'Test', detail: { key: 'searchIncomplete' } } },
+  { key: 'futureStatus' },
+  { key: 'saved', values: { count: 33 } },
+  { key: 'constructor' },
+])('keeps the plain status and recovery data if message metadata is unreadable (%j)', (ref) => {
+  const recovered = projectCommandSnapshot({
+    ...snapshot('one'),
+    status: { kind: 'ready', message: 'Черновик удалён.', ref },
+  });
+  expect(recovered.recoveryEvidence).toBeUndefined();
+  expect(recovered.status.ref).toBeNull();
+  expect(displayCommand(recovered.status.message, recovered.status.ref)).toBe('Черновик удалён.');
+});
+
+it('never takes a discard marker from a downloaded translation or structured status', () => {
+  setMessages({ ui: {}, command: { ready: 'Черновик удалён.' } });
+  try {
+    const status = commandStatus('ready', commandRef('ready'));
+    expect(displayCommand(status.message, status.ref)).toBe('Черновик удалён.');
+    const state = snapshot('one');
+    expect(projectCommandSnapshot({ ...state, status }).recoveryEvidence).toBeUndefined();
+    expect(
+      projectCommandSnapshot({ ...state, status: { ...status, message: 'Draft discarded.' } })
+        .recoveryEvidence,
+    ).toBeUndefined();
+    expect(
+      projectCommandSnapshot({ ...state, status: { kind: 'ready', message: 'Draft discarded.' } })
+        .recoveryEvidence?.discarded,
+    ).toBe(true);
+  } finally {
+    setMessages(undefined);
+  }
 });

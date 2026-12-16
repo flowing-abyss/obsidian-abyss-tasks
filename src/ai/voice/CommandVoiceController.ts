@@ -1,9 +1,16 @@
-import { commandMessage } from '../commandMessages';
+import { t } from '../../languages/messages';
+import { commandRef, displayCommand, type CommandContent } from '../commandMessages';
 import type { CommandSessionOwner } from '../CommandSessionOwner';
 import { CommandFailure, type CommandSubmissionBasis } from '../commandTypes';
 import { providerFailure } from '../providers/providerFailure';
 import { NativeVoiceCapture } from './NativeVoiceCapture';
 import type { CommandTranscriptionPort } from './ProviderTranscription';
+function voiceFailure(cause: unknown): CommandContent {
+  return cause instanceof CommandFailure ? cause.content : providerFailure(cause).ref;
+}
+function voiceMessage(content: CommandContent): string {
+  return typeof content === 'string' ? content : displayCommand('', content);
+}
 interface VoiceBasis {
   readonly mode: 'manual' | 'continuous';
   readonly submission: ReturnType<CommandSessionOwner['captureSubmission']>;
@@ -47,10 +54,10 @@ export class CommandVoiceController {
   private recordingBasis: VoiceBasis | undefined;
   private pendingSend: VoiceBasis | undefined;
   private disposed = false;
-  private message = '';
+  private message: CommandContent = '';
   private readonly failed = (cause: unknown): void => {
     this.stop();
-    this.message = cause instanceof CommandFailure ? cause.message : providerFailure(cause).message;
+    this.message = voiceFailure(cause);
     this.changed();
   };
   private sessionId: string;
@@ -156,22 +163,23 @@ export class CommandVoiceController {
         message: string;
       }
     | undefined {
-    if (this.message !== '') return { kind: 'attention', message: this.message };
+    if (this.message !== '')
+      return {
+        kind: 'attention',
+        message: voiceMessage(this.message),
+      };
     if (this.capture.state() === 'starting')
-      return { kind: 'starting', message: commandMessage('Starting microphone…') };
+      return { kind: 'starting', message: t('command.startingMicrophone') };
     if (this.capture.state() === 'finishing')
-      return { kind: 'finishing', message: commandMessage('Finishing recording…') };
-    if (this.pending())
-      return { kind: 'recognizing', message: commandMessage('Recognizing speech…') };
+      return { kind: 'finishing', message: t('command.finishingRecording') };
+    if (this.pending()) return { kind: 'recognizing', message: t('command.recognizingSpeech') };
     if (this.continuous && this.capture.state() === 'idle')
-      return { kind: 'paused', message: commandMessage('Microphone paused') };
+      return { kind: 'paused', message: t('command.microphonePaused') };
     return this.active()
       ? {
           kind: 'listening',
           message:
-            this.options.mode() === 'manual'
-              ? commandMessage('Recording…')
-              : commandMessage('Listening…'),
+            this.options.mode() === 'manual' ? t('command.recording') : t('command.listening'),
         }
       : undefined;
   }
@@ -184,7 +192,7 @@ export class CommandVoiceController {
       return;
     }
     if (this.options.ordinary() && !this.options.owner.canStartManual(this.options.visibility)) {
-      this.message = commandMessage('Continuous voice is active in another panel.');
+      this.message = commandRef('voiceInOtherPanel');
       this.changed();
       return;
     }
@@ -195,7 +203,7 @@ export class CommandVoiceController {
     if (this.disposed || !this.options.owner.captureSubmission(this.options.visibility).current())
       return;
     if (mode === 'manual' && !this.options.owner.canStartManual(this.options.visibility)) {
-      this.message = commandMessage('Continuous voice is active in another panel.');
+      this.message = commandRef('voiceInOtherPanel');
       this.changed();
       return;
     }
@@ -291,7 +299,7 @@ export class CommandVoiceController {
     if (this.jobs.length >= 2) {
       this.continuous = false;
       this.capture.stop();
-      this.message = commandMessage('Voice is catching up. Wait, then use the microphone again.');
+      this.message = commandRef('voiceCatchingUp');
       this.changed();
       return;
     }
@@ -323,7 +331,7 @@ export class CommandVoiceController {
       )
         return true;
       this.continuous = false;
-      this.message = commandMessage('Voice kept as text. Review before sending.');
+      this.message = commandRef('voiceKept');
       this.changed();
       return false;
     };
@@ -333,7 +341,7 @@ export class CommandVoiceController {
     if (text === '') {
       this.continuous = false;
       if (this.pendingSend === job.basis) this.pendingSend = undefined;
-      this.message = commandMessage('No clear speech recognized. Try again or type your command.');
+      this.message = commandRef('speechUnrecognized');
       return;
     }
     if (job.basis.mode === 'manual' || this.options.mode() !== job.basis.mode) {
@@ -351,7 +359,7 @@ export class CommandVoiceController {
             () => this.alive(job.basis) && this.edit === job.basis.edit,
           );
         };
-      this.message = commandMessage('Voice kept as text. Review before sending.');
+      this.message = commandRef('voiceKept');
       return;
     }
     this.submitVoice(job.basis, text).catch(this.failed);
@@ -367,12 +375,12 @@ export class CommandVoiceController {
       );
       if (!accepted && this.alive(basis)) {
         this.continuous = false;
-        this.message = commandMessage('Voice queue is full. Text retained for review.');
+        this.message = commandRef('voiceQueueFull');
       }
     } catch (cause) {
       if (this.alive(basis)) {
         this.continuous = false;
-        this.message = providerFailure(cause).message;
+        this.message = voiceFailure(cause);
       }
     } finally {
       if (this.submittedVoice === basis) {
@@ -413,12 +421,7 @@ export class CommandVoiceController {
     const deadline = new Promise<never>((_resolve, reject) => {
       job.cancelDeadline = () => {
         this.options.window.clearTimeout(timer);
-        reject(
-          new CommandFailure(
-            'VOICE_TIMEOUT',
-            commandMessage('Voice recognition took too long. Try the microphone again.'),
-          ),
-        );
+        reject(new CommandFailure('VOICE_TIMEOUT', commandRef('recognitionTimeout')));
       };
       timer = this.options.window.setTimeout(() => {
         job.cancelDeadline?.();
@@ -455,8 +458,7 @@ export class CommandVoiceController {
     if (this.pendingSend === job.basis) this.pendingSend = undefined;
     if (this.alive(job.basis)) {
       this.continuous = false;
-      this.message =
-        cause instanceof CommandFailure ? cause.message : providerFailure(cause).message;
+      this.message = voiceFailure(cause);
     }
   }
   stop(): void {

@@ -1,9 +1,5 @@
 import { chimeBuffer } from '../../audioChime';
-import {
-  commandMessage,
-  microphoneUnavailableMessage,
-  recordingFailedMessage,
-} from '../commandMessages';
+import { commandRef, type CommandContent } from '../commandMessages';
 import { CommandFailure } from '../commandTypes';
 export interface VoiceCaptureEvents<B> {
   begin(): B;
@@ -11,7 +7,7 @@ export interface VoiceCaptureEvents<B> {
   changed(): void;
   /** The current microphone frame, borrowed until the next sample. Silence clears it. */
   activity?(samples: Float32Array | undefined): void;
-  failure(message: string): void;
+  failure(message: CommandContent): void;
 }
 interface Recording<B> {
   readonly recorder: MediaRecorder;
@@ -81,16 +77,14 @@ export class NativeVoiceCapture<B> {
     } catch (cause) {
       if (generation === this.generation)
         this.fail(
-          cause instanceof CommandFailure
-            ? cause.message
-            : commandMessage('Could not use the microphone. Check permission and try again.'),
+          cause instanceof CommandFailure ? cause.content : commandRef('microphonePermission'),
         );
     }
   }
   private acceptsStart(generation: number, allowed?: () => boolean): boolean {
     if (generation !== this.generation) return false;
     if (allowed?.() !== false) return true;
-    this.fail(commandMessage(microphoneUnavailableMessage));
+    this.fail(commandRef('microphoneUnavailable'));
     return false;
   }
   private async startMedia(
@@ -128,7 +122,7 @@ export class NativeVoiceCapture<B> {
       try {
         this.sample(samples);
       } catch {
-        this.fail(commandMessage('Voice processing failed. Try the microphone again.'));
+        this.fail(commandRef('voiceProcessingFailed'));
       }
     }, SAMPLE_INTERVAL_MS);
   }
@@ -136,11 +130,10 @@ export class NativeVoiceCapture<B> {
     for (const track of stream.getTracks())
       for (const event of ['ended', 'mute'])
         this.listen(track, event, () => {
-          this.fail(commandMessage(microphoneUnavailableMessage));
+          this.fail(commandRef('microphoneUnavailable'));
         });
     this.listen(context, 'statechange', () => {
-      if (this.context?.state !== 'running')
-        this.fail(commandMessage('Voice input paused. Try the microphone again.'));
+      if (this.context?.state !== 'running') this.fail(commandRef('voicePaused'));
     });
     this.listen(this.win, 'pagehide', () => {
       this.stop();
@@ -165,10 +158,7 @@ export class NativeVoiceCapture<B> {
         }),
       ]);
       if (!ready || context.state !== 'running')
-        throw new CommandFailure(
-          'VOICE_STARTUP',
-          commandMessage('Microphone startup timed out. Try the microphone again.'),
-        );
+        throw new CommandFailure('VOICE_STARTUP', commandRef('microphoneStartupTimeout'));
     } finally {
       this.win.clearTimeout(timer);
       if (this.cancelResume === cancel) this.cancelResume = undefined;
@@ -227,7 +217,7 @@ export class NativeVoiceCapture<B> {
       if (this.recording !== item) return;
       item.bytes += event.data.size;
       if (item.bytes > 4 * 1024 * 1024) {
-        this.fail(commandMessage('Recording is too large. Try a shorter command.'));
+        this.fail(commandRef('recordingTooLarge'));
         return;
       }
       if (event.data.size > 0) item.chunks.push(event.data);
@@ -236,7 +226,7 @@ export class NativeVoiceCapture<B> {
       this.recorded(item);
     };
     const failed = (): void => {
-      this.fail(commandMessage(recordingFailedMessage));
+      this.fail(commandRef('recordingFailed'));
     };
     recorder.addEventListener('dataavailable', data);
     recorder.addEventListener('stop', stopped);
@@ -248,13 +238,13 @@ export class NativeVoiceCapture<B> {
     const item = this.recording;
     if (item?.recorder.state !== 'recording' || this.analyser === undefined) return;
     if (!item.recorder.stream.active || this.context?.state !== 'running') {
-      this.fail(commandMessage(microphoneUnavailableMessage));
+      this.fail(commandRef('microphoneUnavailable'));
       return;
     }
     const now = this.win.performance.now();
     const age = now - item.startedAt;
     if (age >= 60000) {
-      this.fail(commandMessage('Recording reached one minute. Try a shorter command.'));
+      this.fail(commandRef('recordingLimit'));
       return;
     }
     this.analyser.getFloatTimeDomainData(samples);
@@ -295,7 +285,7 @@ export class NativeVoiceCapture<B> {
     try {
       item.recorder.stop();
     } catch {
-      this.fail(commandMessage('Recording could not finish. Try the microphone again.'));
+      this.fail(commandRef('recordingFinishFailed'));
     }
   }
   private recorded(item: Recording<B>): void {
@@ -308,15 +298,12 @@ export class NativeVoiceCapture<B> {
         : undefined;
     item.chunks.length = 0;
     if (item.ending === undefined) {
-      this.fail(commandMessage(recordingFailedMessage));
+      this.fail(commandRef('recordingFailed'));
       return;
     }
     if (item.ending === 'rollover') this.restart(item.recorder.mimeType);
     if (audio !== undefined && item.basis !== undefined) this.events.segment(audio, item.basis);
-    else if (item.ending === 'utterance')
-      this.events.failure(
-        commandMessage('No clear speech captured. Try again or type your command.'),
-      );
+    else if (item.ending === 'utterance') this.events.failure(commandRef('speechNotCaptured'));
     this.events.changed();
   }
   private restart(mime: string): void {
@@ -324,7 +311,7 @@ export class NativeVoiceCapture<B> {
     try {
       this.beginRecording(mime);
     } catch {
-      this.fail(commandMessage('Recording could not restart. Try the microphone again.'));
+      this.fail(commandRef('recordingRestartFailed'));
     }
   }
   finish(): void {
@@ -372,9 +359,7 @@ export class NativeVoiceCapture<B> {
     const close = (): void => {
       void context.close().catch(() => {
         if (!this.disposed && generation === this.generation)
-          this.events.failure(
-            commandMessage('Could not release voice processing. Reopen CommandMode.'),
-          );
+          this.events.failure(commandRef('voiceReleaseFailed'));
       });
     };
     if (!withCue || this.win.document.hidden) {
@@ -417,7 +402,7 @@ export class NativeVoiceCapture<B> {
     if (context !== undefined) this.closeContext(context, this.listening);
     this.listening = false;
   }
-  private fail(message: string): void {
+  private fail(message: CommandContent): void {
     this.stop();
     this.events.failure(message);
   }
@@ -432,9 +417,7 @@ export class NativeVoiceCapture<B> {
         try {
           item.recorder.stop();
         } catch {
-          this.events.failure(
-            commandMessage('Could not finish the recorder. Audio was discarded.'),
-          );
+          this.events.failure(commandRef('recorderFinishFailed'));
         }
       }
     }

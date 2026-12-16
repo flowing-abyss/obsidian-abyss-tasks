@@ -16,7 +16,14 @@ import type {
   TaskTreeV1,
 } from '../../api';
 import { ClientFailure } from '../apiClient/failure';
-import { commandDiagnostic } from './commandMessages';
+import {
+  commandDiagnostic,
+  commandEnglish,
+  commandRef,
+  displayCommand,
+  type CommandContent,
+  type CommandRef,
+} from './commandMessages';
 import type { notePrepareSchema, noteReadRequestSchema, prepareSchema } from './commandSchemas';
 
 export type CommandNoteRead = NoteReadPageV1 & {
@@ -27,6 +34,7 @@ export type CommandNoteRead = NoteReadPageV1 & {
 export type CommandStatusKind =
   'thinking' | 'searching' | 'ready' | 'question' | 'writing' | 'saved' | 'error';
 interface CommandStatus {
+  readonly ref?: CommandRef | null;
   readonly kind: CommandStatusKind;
   readonly message: string;
 }
@@ -133,6 +141,7 @@ export interface CommandJournalEntry {
   readonly errorMessage?: string;
 }
 interface CommandExchange {
+  readonly ref?: CommandRef | null;
   readonly role: 'user' | 'agent';
   readonly text: string;
 }
@@ -149,13 +158,13 @@ export interface CommandSubmissionBasis {
 }
 /** Runtime-only proof from the surface that initiated this submission. */
 export type CommandNoteReview = (basis: CommandSubmissionBasis) => boolean;
-export type CommandPendingTransition =
-  | {
-      readonly kind: 'focus';
-      readonly target: readonly CommandFocus[];
-      readonly previousQuestion?: string | null;
-    }
-  | { readonly kind: 'new-session'; readonly previousQuestion?: string | null };
+export type CommandPendingTransition = (
+  | { readonly kind: 'focus'; readonly target: readonly CommandFocus[] }
+  | { readonly kind: 'new-session' }
+) & {
+  readonly previousQuestion?: string | null;
+  readonly previousQuestionRef?: CommandRef | null;
+};
 export type CommandTransitionDisposition = 'save' | 'keep' | 'discard' | 'cancel';
 export interface CommandTransitionBasis extends CommandSubmissionBasis {
   readonly pendingTransition: CommandPendingTransition;
@@ -202,6 +211,7 @@ export interface CommandSessionSnapshot {
   };
   readonly exchanges: readonly CommandExchange[];
   readonly activeQuestion: string | null;
+  readonly activeQuestionRef?: CommandRef | null;
   readonly status: CommandStatus;
   readonly proposal: CommandProposal;
   readonly journal: readonly CommandJournalEntry[];
@@ -270,19 +280,26 @@ export interface CommandResearchPort {
 export class CommandFailure extends Error {
   constructor(
     readonly code: string,
-    message: string,
+    readonly content: CommandContent,
   ) {
-    super(commandDiagnostic(message));
+    super(commandEnglish(content));
     this.name = 'CommandFailure';
+  }
+  get displayMessage(): string {
+    return displayCommand(
+      this.message,
+      typeof this.content === 'string' ? undefined : this.content,
+    );
   }
 }
 export function required<T>(value: T | undefined): T {
   if (value === undefined)
-    throw new CommandFailure('UNSUPPORTED', 'This operation is unavailable.');
+    throw new CommandFailure('UNSUPPORTED', commandRef('operationUnavailable'));
   return value;
 }
 
 export function rethrowClientFailure(error: unknown): never {
-  if (error instanceof ClientFailure) throw new CommandFailure(error.code, error.message);
+  if (error instanceof ClientFailure)
+    throw new CommandFailure(error.code, commandDiagnostic(error));
   throw error;
 }

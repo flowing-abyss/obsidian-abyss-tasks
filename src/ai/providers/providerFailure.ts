@@ -1,5 +1,6 @@
 import { APICallError } from 'ai';
-import { commandMessage, type CommandMessage } from '../commandMessages';
+import type { CommandKey } from '../../languages/messages';
+import { commandEnglish, commandRef, displayCommand, type CommandRef } from '../commandMessages';
 export type ProviderFailureCode =
   | 'plan-storage'
   | 'plan-desktop'
@@ -21,36 +22,40 @@ export type ProviderFailureCode =
   | 'timeout'
   | 'busy'
   | 'too-large';
-const messages: Record<ProviderFailureCode, CommandMessage> = {
-  'plan-storage': 'Could not access the ChatGPT connection in Obsidian secret storage.',
-  'plan-desktop': 'Sign in with ChatGPT requires Obsidian desktop.',
-  'plan-sign-in': 'Sign in with ChatGPT in the LLM settings and try again.',
-  'plan-permission':
-    'ChatGPT plan use is unavailable for this account or workspace. Check the connection in LLM settings.',
-  'plan-limit': 'The ChatGPT plan limit was reached. Open Manage usage in LLM settings.',
-  'plan-revoke':
-    'Signed out locally. Disconnect Abyss Tasks in ChatGPT settings to confirm revocation.',
-  'compatible-unavailable':
-    'Custom servers require an Obsidian desktop runtime with secure HTTP support.',
-  'missing-key': 'Save an API key for the selected provider.',
-  'secret-storage': 'Could not access the API key in Obsidian secret storage.',
-  authentication: 'The provider rejected the API key or its permissions.',
-  billing: 'Check your provider billing or credits before trying again.',
-  'rate-limit': 'The provider rate limit was reached. Try again later.',
-  unavailable: 'The provider request failed. Check the connection and try again.',
-  'invalid-response': 'The provider returned an unreadable response.',
-  'invalid-request': 'The provider or model configuration is not supported.',
-  'query-too-long': 'Shorten the Brave query to 600 characters and 75 words.',
-  cancelled: 'The request was cancelled locally. Remote work may still finish.',
-  timeout: 'The provider took too long. Remote work may still finish.',
-  busy: 'Earlier provider requests are still finishing. Try again shortly.',
-  'too-large': 'The provider request or response exceeds the size limit.',
+const messages: Record<ProviderFailureCode, CommandKey> = {
+  'plan-storage': 'planStorage',
+  'plan-desktop': 'planDesktop',
+  'plan-sign-in': 'planSignIn',
+  'plan-permission': 'planPermission',
+  'plan-limit': 'planLimit',
+  'plan-revoke': 'planRevoke',
+  'compatible-unavailable': 'customServerRequiresDesktop',
+  'missing-key': 'missingKey',
+  'secret-storage': 'secretStorage',
+  authentication: 'authentication',
+  billing: 'billing',
+  'rate-limit': 'rateLimit',
+  unavailable: 'providerUnavailable',
+  'invalid-response': 'invalidResponse',
+  'invalid-request': 'invalidRequest',
+  'query-too-long': 'queryTooLong',
+  cancelled: 'cancelled',
+  timeout: 'timeout',
+  busy: 'busy',
+  'too-large': 'providerSizeLimit',
 };
 /** Only this safe error crosses into UI, diagnostics or session state. */
 export class ProviderFailure extends Error {
+  readonly ref: CommandRef;
   constructor(readonly code: ProviderFailureCode) {
-    super(commandMessage(messages[code]));
+    const ref = commandRef(messages[code]);
+    super(commandEnglish(ref));
+    this.ref = ref;
     this.name = 'ProviderFailure';
+  }
+
+  get displayMessage(): string {
+    return displayCommand(this.message, this.ref);
   }
 }
 /** Retry only generation, before any returned tool call can execute. */

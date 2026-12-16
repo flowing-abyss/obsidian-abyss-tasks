@@ -2471,6 +2471,7 @@ it('qualifies an all-unchanged canonical task edit save with a current receipt a
   expect(expectDefined(report.turns[1]).snapshot.status).toEqual({
     kind: 'ready',
     message: 'There are no changes to save.',
+    ref: { key: 'nothingToSave' },
   });
   const saved = expectDefined(report.turns[2]);
   expect(saved.failures).toEqual([]);
@@ -3777,6 +3778,7 @@ function expectWorkshopDiscardFeedback(
   expect(snapshot.status).toEqual({
     kind: 'ready',
     message: 'Draft discarded. Ready to continue.',
+    ref: { key: 'draftDiscardedReady' },
   });
   expect(snapshot.proposal.changes).toEqual([]);
   expect(snapshot.pendingTransition).toBeUndefined();
@@ -3801,6 +3803,7 @@ function expectWorkshopNoop(finalTurn: RetainedTurn): void {
   expect(snapshot.status).toEqual({
     kind: 'ready',
     message: 'There are no changes to save.',
+    ref: { key: 'nothingToSave' },
   });
   expect(snapshot.proposal.changes).toHaveLength(1);
   const remainder = expectDefined(snapshot.proposal.changes[0]);

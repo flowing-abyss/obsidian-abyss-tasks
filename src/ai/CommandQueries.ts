@@ -10,7 +10,7 @@ import type {
   TasksApiV1,
 } from '../../api';
 import type { CommandEvidence } from './CommandEvidence';
-import { commandMessage } from './commandMessages';
+import { commandRef } from './commandMessages';
 import { sourceLineConstraint, sourceLineGuidance } from './commandPrompt';
 import { canonicalCommandTree, commandRead } from './commandReads';
 import { commandReferences } from './commandReferences';
@@ -188,10 +188,7 @@ export class CommandQueries {
     });
   }
   private searching_abyssPrivate(): void {
-    this.ctx_abyssPrivate.session.status(
-      'searching',
-      commandMessage('Looking up the requested content…'),
-    );
+    this.ctx_abyssPrivate.session.status('searching', commandRef('lookingUp'));
   }
   async find(input: FindRequest): Promise<unknown> {
     const { purpose, retryOf, showExact, taskId, sourceLine, ...query } = input;

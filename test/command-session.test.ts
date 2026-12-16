@@ -196,6 +196,7 @@ it('cancels selected preparation without admitting a write or replacing the stop
   expect(h.session.snapshot().status).toEqual({
     kind: 'ready',
     message: 'Stopped. Your draft is retained.',
+    ref: { key: 'stopped' },
   });
   expect(h.session.snapshot().journal).toHaveLength(0);
   expect(await h.read('a.md')).toBe('- [ ] Existing\n');
@@ -1731,6 +1732,7 @@ it('only an accepted discard acknowledges the new session and later feedback rep
   expect(h.session.snapshot().status).toEqual({
     kind: 'ready',
     message: 'Draft discarded. Ready to continue.',
+    ref: { key: 'draftDiscardedReady' },
   });
   expect(h.session.snapshot().proposal.changes).toEqual([]);
   expect(h.session.snapshot().recoveryEvidence?.discarded).not.toBe(true);

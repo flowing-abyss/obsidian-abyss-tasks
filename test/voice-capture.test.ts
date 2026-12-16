@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { commandEnglish, type CommandContent } from '../src/ai/commandMessages';
 import { NativeVoiceCapture } from '../src/ai/voice/NativeVoiceCapture';
 import { voiceMediaHarness } from './support/voiceMediaHarness';
 const disposers: Array<() => void> = [];
@@ -14,7 +15,7 @@ function setup(mode: 'manual' | 'continuous' = 'manual') {
   vi.useFakeTimers();
   const media = voiceMediaHarness(window);
   const segments: Blob[] = [],
-    errors: string[] = [];
+    errors: CommandContent[] = [];
   const capture = new NativeVoiceCapture(window, {
     begin: () => ({ revision: 1 }),
     segment: (audio) => {
@@ -39,7 +40,7 @@ it('manual quiet never submits and finishing silence sends no audio', async () =
   h.capture.finish();
   expect(h.segments).toEqual([]);
   expect(h.media.tracks[0]?.stop).toHaveBeenCalledOnce();
-  expect(h.errors[0]).toMatch(/speech/i);
+  expect(commandEnglish(h.errors[0] ?? '')).toMatch(/speech/i);
 });
 it('submits one complete manual segment despite repeated finish and stop events', async () => {
   const h = setup();
@@ -182,7 +183,7 @@ it('reports denial without a recorder and permits a deliberate retry', async () 
   h.media.getUserMedia.mockRejectedValueOnce(new DOMException('secret detail', 'NotAllowedError'));
   await h.start();
   expect(h.errors).toHaveLength(1);
-  expect(h.errors[0]).not.toContain('secret');
+  expect(h.errors[0]).toEqual({ key: 'microphonePermission' });
   expect(h.media.recorders).toHaveLength(0);
   await h.start();
   expect(h.media.recorders).toHaveLength(1);
@@ -258,7 +259,7 @@ it('discards incomplete recordings at the time bound rather than submitting part
   h.media.level(0.1);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(h.segments).toHaveLength(0);
-  expect(h.errors[0]).toMatch(/minute/);
+  expect(commandEnglish(h.errors[0] ?? '')).toMatch(/minute/);
   expect(h.media.tracks[0]?.stop).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -269,7 +270,7 @@ it('discards oversized buffers and suspended media sessions', async () => {
     new MessageEvent('dataavailable', { data: new Blob([new Uint8Array(4 * 1024 * 1024 + 1)]) }),
   );
   expect(h.segments).toEqual([]);
-  expect(h.errors[0]).toMatch(/large/);
+  expect(commandEnglish(h.errors[0] ?? '')).toMatch(/large/);
   expect(h.media.tracks[0]?.stop).toHaveBeenCalledOnce();
   await h.start();
   const context = h.media.contexts[1];
@@ -300,7 +301,7 @@ it('enforces recording age on the first sample after a stalled owning-window clo
   h.media.level(0.1);
   now.mockReturnValue(61500);
   await vi.advanceTimersByTimeAsync(50);
-  expect(h.errors[0]).toMatch(/minute/);
+  expect(commandEnglish(h.errors[0] ?? '')).toMatch(/minute/);
   expect(h.segments).toEqual([]);
   expect(h.media.tracks[0]?.stop).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
@@ -336,7 +337,7 @@ it('bounds suspended startup, releases media and rejects late resume', async () 
   await vi.advanceTimersByTimeAsync(1500);
   await pending;
   expect(h.capture.state()).toBe('idle');
-  expect(h.errors[0]).toMatch(/start|microphone/i);
+  expect(commandEnglish(h.errors[0] ?? '')).toMatch(/start|microphone/i);
   expect(h.media.tracks[0]?.stop).toHaveBeenCalledOnce();
   expect(h.media.contexts[0]?.close).toHaveBeenCalledOnce();
   resume();

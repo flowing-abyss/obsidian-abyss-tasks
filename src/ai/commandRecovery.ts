@@ -11,7 +11,8 @@ import type {
   TaskDependencyReceiptV1,
   TaskTreeV1,
 } from '../../api';
-import { matchesStoredCommandMessage } from './commandMessages';
+import { hasCommandArguments, isCommandKey } from '../languages/messages';
+import type { CommandRef } from './commandMessages';
 import {
   notePrepareSchema,
   noteReadRequestSchema,
@@ -533,6 +534,15 @@ export function discardedCommandEvidence(
   };
 }
 
+// These two strings were stored as the only discard marker in early session files.
+// This is a fixed part of the old format, independent of installed language packs.
+function legacyDiscard(status: CommandSessionSnapshot['status']): boolean {
+  return (
+    status.ref === undefined &&
+    (status.message === 'Draft discarded.' || status.message === 'Черновик удалён.')
+  );
+}
+
 /** Old archives cleared the proposal at discard and kept only their recorded tool inputs. */
 export function recoverDiscardedSnapshot<T extends CommandSessionSnapshot>(state: T): T {
   if (
@@ -541,7 +551,7 @@ export function recoverDiscardedSnapshot<T extends CommandSessionSnapshot>(state
     state.proposal.changes.length !== 0 ||
     state.proposal.operations !== 0 ||
     state.status.kind !== 'ready' ||
-    !matchesStoredCommandMessage(state.status.message, 'Draft discarded.')
+    !legacyDiscard(state.status)
   )
     return state;
   return {
@@ -550,6 +560,20 @@ export function recoverDiscardedSnapshot<T extends CommandSessionSnapshot>(state
     preparations: [],
   };
 }
+
+// Metadata is optional. Unknown keys or malformed arguments must not make a
+// session unreadable or prevent recovery of a write journal.
+function messageReference(depth: number): z.ZodType<CommandRef> {
+  const nested = depth === 0 ? z.never() : messageReference(depth - 1);
+  return z
+    .object({
+      key: z.custom<CommandRef['key']>((key) => typeof key === 'string' && isCommandKey(key)),
+      values: z.record(z.string().regex(/^[a-z]\w*$/u), z.union([text, nested])).exactOptional(),
+      followUp: z.array(nested).exactOptional(),
+    })
+    .refine(({ key, values }) => hasCommandArguments(key, values));
+}
+const messageRef = messageReference(3).nullable().catch(null).exactOptional();
 
 const snapshotFields: z.ZodType<HistoricalCommandSnapshot> = z.object({
   voiceMode: z.enum(['manual', 'continuous']).exactOptional(),
@@ -570,10 +594,12 @@ const snapshotFields: z.ZodType<HistoricalCommandSnapshot> = z.object({
         kind: z.literal('focus'),
         target: z.array(focus),
         previousQuestion: text.nullable().exactOptional(),
+        previousQuestionRef: messageRef,
       }),
       z.object({
         kind: z.literal('new-session'),
         previousQuestion: text.nullable().exactOptional(),
+        previousQuestionRef: messageRef,
       }),
     ])
     .nullable()
@@ -604,11 +630,13 @@ const snapshotFields: z.ZodType<HistoricalCommandSnapshot> = z.object({
     projects: z.array(project),
     notes: z.array(notePage),
   }),
-  exchanges: z.array(z.object({ role: z.enum(['user', 'agent']), text })),
+  exchanges: z.array(z.object({ role: z.enum(['user', 'agent']), text, ref: messageRef })),
   activeQuestion: text.nullable(),
+  activeQuestionRef: messageRef,
   status: z.object({
     kind: z.enum(['thinking', 'searching', 'ready', 'question', 'writing', 'saved', 'error']),
     message: text,
+    ref: messageRef,
   }),
   proposal,
   journal: z.array(journalEntry),

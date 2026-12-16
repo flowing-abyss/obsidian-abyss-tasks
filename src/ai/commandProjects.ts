@@ -11,6 +11,7 @@ import {
   validateProjectName,
   validProjectStatus,
 } from '../apiClient/projects';
+import { commandRef } from './commandMessages';
 import {
   CommandFailure,
   rethrowClientFailure,
@@ -86,5 +87,5 @@ export async function validateProjectTaskStatuses(
   if (symbols.length === 0) return;
   const catalog = await read();
   if (symbols.some((symbol) => !catalog.items.some((status) => status.symbol === symbol)))
-    throw new CommandFailure('UNSUPPORTED_STATUS', 'Choose a configured task status.');
+    throw new CommandFailure('UNSUPPORTED_STATUS', commandRef('selectStatus'));
 }

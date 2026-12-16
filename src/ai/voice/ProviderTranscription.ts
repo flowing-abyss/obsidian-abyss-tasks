@@ -1,6 +1,7 @@
 import { createGroq } from '@ai-sdk/groq';
 import { createOpenAI } from '@ai-sdk/openai';
 import { transcribe, type TranscriptionModel } from 'ai';
+import { commandRef } from '../commandMessages';
 import { CommandFailure } from '../commandTypes';
 import { compatibleConnection } from '../providers/compatibleProfile';
 import type { NativeProviderTransport } from '../providers/NativeProviderTransport';
@@ -27,10 +28,7 @@ export class ProviderTranscription implements CommandTranscriptionPort {
     const selected = parseVoiceSettings(this.settings()),
       { voice } = selected;
     if (voice === 'disabled')
-      throw new CommandFailure(
-        'VOICE_UNAVAILABLE',
-        'Select a voice provider in Command mode settings to use the microphone.',
-      );
+      throw new CommandFailure('VOICE_UNAVAILABLE', commandRef('voiceSetupRequired'));
     if (voice === 'openai-compatible') {
       const config = compatibleConnection(
         'voice',

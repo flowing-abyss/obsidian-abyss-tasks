@@ -1,12 +1,13 @@
 import { setIcon, setTooltip } from 'obsidian';
 import type { TaskTreeV1 } from '../../../api';
 import { dependencyTasks } from '../../ai/commandDependencies';
-import { commandDisplayProposal } from '../../ai/commandHistoryMetadata';
-import { commandMessage } from '../../ai/commandMessages';
+import { commandDisplayProposal, commandHistoryTitle } from '../../ai/commandHistoryMetadata';
+import { displayCommand } from '../../ai/commandMessages';
 import { projectTaskNodes } from '../../ai/commandProjects';
 import type { HistoricalCommandSession } from '../../ai/commandRecovery';
 import type { CommandSessionOwner } from '../../ai/CommandSessionOwner';
 import type { CommandChange } from '../../ai/commandTypes';
+import { t } from '../../languages/messages';
 import { openAnchoredPopover, type AnchoredPopover } from '../anchoredPopover';
 import { runAsyncAction } from '../runAsyncAction';
 import type { CaptureExtensionHost } from '../taskCapture/CaptureSurface';
@@ -53,9 +54,11 @@ function matches(record: HistoricalCommandSession, query: string): boolean {
   if (query === '') return true;
   const state = record.snapshot;
   return [
-    record.title,
+    commandHistoryTitle(record),
     state.input,
-    ...state.exchanges.map((entry) => entry.text),
+    ...state.exchanges.map((entry) =>
+      entry.role === 'agent' ? displayCommand(entry.text, entry.ref) : entry.text,
+    ),
     ...state.actual.flatMap(taskTitles),
     ...commandDisplayProposal(state).changes.flatMap(changeSubjects),
     ...state.trees.flatMap((tree) =>
@@ -77,6 +80,9 @@ function viewport(anchor: HTMLElement): DOMRect {
     visual?.height ?? win.innerHeight,
   );
 }
+type HistoryFailure =
+  'command.clearHistoryFailed' | 'command.deleteSessionFailed' | 'command.openSessionFailed';
+
 /** Compact history controls; all reads and mutations stay with the session owner. */
 export class CommandHistoryPopover {
   private readonly popup: AnchoredPopover;
@@ -90,7 +96,7 @@ export class CommandHistoryPopover {
   private readonly releaseSurface: () => void;
   private live = true;
   private pending = false;
-  private failure = '';
+  private failure: HistoryFailure | undefined;
   constructor(private readonly options: HistoryOptions) {
     const document = options.anchor.ownerDocument;
     options.anchor.setAttribute('aria-expanded', 'true');
@@ -103,7 +109,7 @@ export class CommandHistoryPopover {
       viewportPositioned: true,
       preferred: 'below-start',
       cls: 'abyss-command-history-popover',
-      attr: { role: 'dialog', 'aria-label': commandMessage('History') },
+      attr: { role: 'dialog', 'aria-label': t('command.history') },
       ownership: options.capture.interactionOwnership,
       onClose: (restoreFocus) => {
         this.live = false;
@@ -123,11 +129,11 @@ export class CommandHistoryPopover {
       cls: 'abyss-command-history-search',
       type: 'search',
       attr: {
-        'aria-label': commandMessage('Search history'),
-        placeholder: commandMessage('Search history'),
+        'aria-label': t('command.searchHistory'),
+        placeholder: t('command.searchHistory'),
       },
     });
-    this.clear = this.iconButton(controls, 'Clear history', 'brush-cleaning');
+    this.clear = this.iconButton(controls, 'command.clearHistory', 'brush-cleaning');
     this.list = this.popup.element.createDiv({ cls: 'abyss-command-history-list' });
     this.status = this.popup.element.createDiv({
       cls: 'abyss-command-history-status abyss-command-scope-label',
@@ -138,8 +144,8 @@ export class CommandHistoryPopover {
     });
     this.clear.addEventListener('click', () => {
       runAsyncAction(
-        this.run(() => options.owner.clearHistory(), commandMessage('Could not clear history')),
-        commandMessage('Could not clear history'),
+        this.run(() => options.owner.clearHistory(), 'command.clearHistoryFailed'),
+        t('command.clearHistoryFailed'),
       );
     });
     this.unsubscribe = options.owner.subscribe(() => {
@@ -149,17 +155,29 @@ export class CommandHistoryPopover {
     this.input.focus({ preventScroll: true });
     this.popup.reposition();
   }
+  refreshLanguage(): void {
+    this.popup.element.setAttribute('aria-label', t('command.history'));
+    this.input.setAttribute('aria-label', t('command.searchHistory'));
+    this.input.placeholder = t('command.searchHistory');
+    this.labelButton(this.clear, t('command.clearHistory'));
+    for (const row of this.rows.values()) this.labelButton(row.remove, t('command.deleteSession'));
+    this.render();
+  }
+  private labelButton(button: HTMLButtonElement, label: string): void {
+    button.setAttribute('aria-label', label);
+    setTooltip(button, label);
+  }
   private iconButton(
     host: HTMLElement,
-    label: 'Clear history' | 'Delete session',
+    label: 'command.clearHistory' | 'command.deleteSession',
     icon: string,
   ): HTMLButtonElement {
     const button = host.createEl('button', {
       cls: 'abyss-popover-clear-icon-btn',
-      attr: { type: 'button', 'aria-label': commandMessage(label) },
+      attr: { type: 'button' },
     });
     setIcon(button, icon);
-    setTooltip(button, commandMessage(label));
+    this.labelButton(button, t(label));
     return button;
   }
   private row(id: string): HistoryRow {
@@ -170,25 +188,25 @@ export class CommandHistoryPopover {
       cls: 'abyss-command-history-select',
       attr: { type: 'button' },
     });
-    const remove = this.iconButton(element, 'Delete session', 'x');
+    const remove = this.iconButton(element, 'command.deleteSession', 'x');
     select.addEventListener('click', () => {
       runAsyncAction(
         this.run(
           () => this.options.owner.select(id),
-          commandMessage('Could not open session'),
+          'command.openSessionFailed',
           () => {
             this.close();
             this.options.selected();
           },
         ),
-        commandMessage('Could not open session'),
+        t('command.openSessionFailed'),
       );
     });
     remove.addEventListener('click', () => {
       if (remove === element.ownerDocument.activeElement) this.input.focus({ preventScroll: true });
       runAsyncAction(
-        this.run(() => this.options.owner.delete(id), commandMessage('Could not delete session')),
-        commandMessage('Could not delete session'),
+        this.run(() => this.options.owner.delete(id), 'command.deleteSessionFailed'),
+        t('command.deleteSessionFailed'),
       );
     });
     return { element, select, remove };
@@ -209,13 +227,16 @@ export class CommandHistoryPopover {
       row = this.row(id);
       this.rows.set(id, row);
     }
-    row.select.textContent = record.title;
-    row.select.title = record.title;
+    const title = commandHistoryTitle(record);
+    row.select.textContent = title;
+    row.select.title = title;
     row.select.setAttribute('aria-current', String(id === activeId));
     row.select.disabled = this.pending;
-    const reason = this.options.owner.deletionReason(record);
+    const reason = this.options.owner.canDelete(record)
+      ? null
+      : t('command.historySessionUnresolved');
     row.remove.disabled = this.pending || reason !== null;
-    row.remove.title = reason ?? commandMessage('Delete session');
+    row.remove.title = reason ?? t('command.deleteSession');
     if (reason === null) row.remove.removeAttribute('aria-description');
     else row.remove.setAttribute('aria-description', reason);
     return row;
@@ -223,10 +244,12 @@ export class CommandHistoryPopover {
   private renderStatus(total: number, shown: number): void {
     this.clear.disabled = this.pending || total === 0;
     this.popup.element.setAttribute('aria-busy', String(this.pending));
-    let message = this.options.owner.persistenceFailure()?.message ?? this.failure;
-    if (this.pending) message = commandMessage('Updating history…');
+    const failure = this.options.owner.persistenceFailure();
+    let message = this.failure === undefined ? '' : t(this.failure);
+    if (failure !== null) message = displayCommand(failure.message, failure.ref);
+    if (this.pending) message = t('command.updatingHistory');
     if (message === '' && shown === 0)
-      message = commandMessage(total === 0 ? 'No sessions yet' : 'No matching sessions');
+      message = t(total === 0 ? 'command.noSessions' : 'command.noMatchingSessions');
     this.status.textContent = message;
     this.status.hidden = message === '';
   }
@@ -263,12 +286,12 @@ export class CommandHistoryPopover {
   }
   private async run(
     work: () => Promise<boolean>,
-    failure: string,
+    failure: HistoryFailure,
     success?: () => void,
   ): Promise<void> {
     if (!this.live || this.pending || !this.options.available()) return;
     this.pending = true;
-    this.failure = '';
+    this.failure = undefined;
     this.render();
     try {
       const result = await work();

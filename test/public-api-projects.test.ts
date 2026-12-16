@@ -2,6 +2,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ApiResultV1, ProjectMutationResultV1, TasksApiV1 } from '../api';
 import { CommandAgent } from '../src/ai/CommandAgent';
+import { displayCommand } from '../src/ai/commandMessages';
 import { canonicalCommandPlan } from '../src/ai/commandReads';
 import { hasUnresolvedCommandWrites, projectCommandSnapshot } from '../src/ai/commandRecovery';
 import { CommandSession } from '../src/ai/CommandSession';
@@ -17,6 +18,7 @@ import {
   metadataChangedEmitter,
   useRealMoment,
 } from './helpers';
+import { configureCommandLocale } from './support/configureCommandLocale';
 import { installTemplater } from './support/installTemplater';
 import { publicApiHarness } from './support/publicApiHarness';
 import { scriptedWriteReview } from './support/scriptedWriteReview';
@@ -1863,6 +1865,15 @@ it('keeps the project template failure and partial write visible to the confirmi
     expect(await live.confirm()).toBe(false);
     expect(live.snapshot().status.message).toMatch(/template.*inspect|inspect.*template/iu);
     const rejected = expectDefined(projectCommandSnapshot(live.snapshot()).journal[0]);
+    const restored = projectCommandSnapshot(live.snapshot()).status;
+    configureCommandLocale('ru');
+    try {
+      expect(displayCommand(restored.message, restored.ref)).toContain(
+        'Не удалось завершить обработку шаблона проекта.',
+      );
+    } finally {
+      configureCommandLocale('en');
+    }
     expect(rejected.error).toBe('PROJECT_TEMPLATE_FAILED');
     expect(rejected.errorMessage).toMatch(/template.*inspect/iu);
     expect(live.snapshot().blocked).toBe(true);

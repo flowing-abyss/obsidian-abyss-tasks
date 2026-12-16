@@ -1,6 +1,5 @@
 import { Menu, type MenuItem } from 'obsidian';
-import { commandMessage } from '../ai/commandMessages';
-import { priorityLabel, uiText } from '../languages/messages';
+import { priorityLabel, t, uiText } from '../languages/messages';
 import { sameTag } from '../markdown/tagSyntax';
 import { moment } from '../obsidianMoment';
 import { PRIORITY_LEVELS } from '../priority';
@@ -20,7 +19,7 @@ import type { TaskSelectionNode } from './taskSelection';
 import type { TrackingSurface } from './timeTracking/TimeBadge';
 
 export type TaskContextAction = () => ((targets: readonly TaskNodeRef[]) => void) | undefined;
-export const aiContextLabel = (): string => commandMessage('Add to AI context');
+export const aiContextLabel = (): string => t('command.addToAiContext');
 interface TaskContextMenuOptions {
   readonly aiContext?: TaskContextAction | undefined;
   readonly node: TaskSelectionNode;

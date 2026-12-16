@@ -8,7 +8,7 @@ import {
 import { PRIORITY_LEVELS } from '../../priority';
 import type { StoredRule } from '../../rules/ruleFile';
 import type { RuleChatMessage } from '../../rules/RulesPanelServices';
-import { providerFailure } from '../providers/providerFailure';
+import { ProviderFailure, providerFailure } from '../providers/providerFailure';
 import { attachmentPrompt } from './ruleAssistantContext';
 import { RuleAssistantTurn, type RuleAuthoringPorts } from './ruleAssistantTools';
 
@@ -25,6 +25,18 @@ const instructions = [
   'To tag the matched task (including a parent matched by its own status), appendActions:[{id:"tag",kind:"addTag",value:"#review"}]. Only setStatus takes a target. After a successful preview, describe the result and finish.',
   `Priority: ${priorityLegend}.`,
 ].join('\n');
+
+class RepairFailure extends ProviderFailure {
+  constructor(
+    private readonly issue: string,
+    failure: ProviderFailure,
+  ) {
+    super(failure.code);
+  }
+  override get displayMessage(): string {
+    return `${this.issue} ${super.displayMessage}`;
+  }
+}
 
 interface DispatchPorts extends RuleAuthoringPorts {
   model(): LanguageModel;
@@ -86,8 +98,7 @@ export async function runRuleChat(
       signal.throwIfAborted();
       if (ToolChoiceViolationError.isInstance(cause)) return 'missing-tool';
       const failure = providerFailure(cause);
-      if (turn.repairing && turn.issue !== undefined)
-        throw Error(`${turn.issue} ${failure.message}`);
+      if (turn.repairing && turn.issue !== undefined) throw new RepairFailure(turn.issue, failure);
       throw failure;
     }
   }

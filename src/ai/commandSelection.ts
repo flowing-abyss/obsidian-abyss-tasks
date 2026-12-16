@@ -1,5 +1,5 @@
 import type { ContentPlanV1, TasksApiV1 } from '../../api';
-import { commandMessage } from './commandMessages';
+import { commandRef } from './commandMessages';
 import { canonicalCommandPlan, commandRead } from './commandReads';
 import {
   CommandFailure,
@@ -16,10 +16,7 @@ export interface CommandSelectedWrite {
   readonly partitions: ReadonlyMap<string, string>;
 }
 function dependency(): never {
-  throw new CommandFailure(
-    'SELECTION_DEPENDENCY',
-    commandMessage('These changes depend on other pending work. Include that work in this save?'),
-  );
+  throw new CommandFailure('SELECTION_DEPENDENCY', commandRef('includeDependentChanges'));
 }
 function path(change: CommandChange): string | undefined {
   if (change.kind === 'project') return change.before.path;
@@ -32,12 +29,7 @@ function taskPath(plan: ContentPlanV1): string | undefined {
   return plan.destination?.path ?? plan.before?.source?.path;
 }
 function staleScope(): never {
-  throw new CommandFailure(
-    'STALE_SCOPE',
-    commandMessage(
-      'The selected changes no longer match this proposal. Review the current version.',
-    ),
-  );
+  throw new CommandFailure('STALE_SCOPE', commandRef('selectionChanged'));
 }
 function relatedToPlan(change: CommandChange, plan: string): boolean {
   if (change.kind === 'link' || change.kind === 'cleanup') return change.plan.target === plan;
@@ -55,12 +47,7 @@ function checkFields(
   )
     staleScope();
   if (change.plan.kind !== 'edit')
-    throw new CommandFailure(
-      'SELECTION_DEPENDENCY',
-      commandMessage(
-        'This task needs its unsaved parent. Save the parent too, or keep both pending?',
-      ),
-    );
+    throw new CommandFailure('SELECTION_DEPENDENCY', commandRef('includeParent'));
   if (proposal.changes.some((other) => relatedToPlan(other, selection.plan))) dependency();
 }
 function dependencies(change: CommandChange): readonly string[] {
@@ -194,12 +181,7 @@ export async function rebaseCommandRemainder(
     const selectedPlan = selected.partitions.get(change.plan.target);
     const receipt = remainderReceipt(change.plan, selectedPlan, journal);
     if (selectedPlan !== undefined && receipt === undefined)
-      throw new CommandFailure(
-        'SELECTION_READBACK',
-        commandMessage(
-          'The selected write settled, but its remaining preview needs review. Do not repeat the write.',
-        ),
-      );
+      throw new CommandFailure('SELECTION_READBACK', commandRef('selectedWriteUnverified'));
     const timing = { now, deadline: now() + 5000 },
       signal = new AbortController().signal;
     const page = await commandRead(

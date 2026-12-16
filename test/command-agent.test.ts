@@ -12,6 +12,7 @@ import type {
 import type { ResearchReviewer } from '../src/ai/CommandAgent';
 import { CommandAgent } from '../src/ai/CommandAgent';
 import { CommandEvidence } from '../src/ai/CommandEvidence';
+import { displayCommand } from '../src/ai/commandMessages';
 import { CommandPendingOperations } from '../src/ai/CommandPendingOperations';
 import { canonicalCommandPlan, canonicalCommandTree } from '../src/ai/commandReads';
 import { projectCommandSnapshot } from '../src/ai/commandRecovery';
@@ -313,9 +314,19 @@ it.each([
       );
       await h.session.submit('Restore North Proof to November 18; that is the whole request.');
       expect(h.model.doGenerateCalls).toHaveLength(beforeRestore + 1);
-      expect(h.session.snapshot().status).toEqual({ kind: 'ready', message });
+      const status = h.session.snapshot().status;
+      expect(status).toEqual({
+        kind: 'ready',
+        message: 'There are no changes to save.',
+        ref: { key: 'nothingToSave' },
+      });
+      expect(displayCommand(status.message, status.ref)).toBe(message);
       const exchanges = h.session.snapshot().exchanges;
-      expect(exchanges[exchanges.length - 1]).toEqual({ role: 'agent', text: message });
+      expect(exchanges[exchanges.length - 1]).toEqual({
+        role: 'agent',
+        text: status.message,
+        ref: status.ref,
+      });
       expect(h.session.snapshot().journal).toEqual([]);
       expect(h.session.snapshot().trees[0]?.after?.dates.due).toBe('2026-11-18');
       const plan = h.session.snapshot().proposal.changes[0];
@@ -2785,6 +2796,7 @@ it.each(['unchanged', 'rename', 'description', 'stale', 'changed-link'] as const
     expect(h.session.snapshot().status).toEqual({
       kind: 'ready',
       message: 'Ready. Enter to save.',
+      ref: { key: 'readyToSave' },
     });
     expect(h.app.vault.getAbstractFileByPath('Research.md')).toBeNull();
     expect(h.app.vault.getAbstractFileByPath('NewTasks.md')).toBeNull();
@@ -5066,7 +5078,11 @@ it('refines one captured creation through its current edit, then saves one prese
     return call('interpret', { intent: 'confirm', approval });
   });
   await h.session.submit(approval);
-  expect(h.session.snapshot().status).toEqual({ kind: 'saved', message: 'Saved.' });
+  expect(h.session.snapshot().status).toEqual({
+    kind: 'saved',
+    message: 'Saved.',
+    ref: { key: 'saved' },
+  });
   expect(h.session.snapshot().journal).toMatchObject([{ state: 'settled', effects: 'committed' }]);
   expect(writes).toHaveBeenCalledTimes(1);
   const savedRows = await h.api.tasks.list({ path: 'a.md' });
@@ -6590,6 +6606,7 @@ it('acknowledges a semantic discard on the new active session without a source w
   expect(h.session.snapshot().status).toEqual({
     kind: 'ready',
     message: 'Draft discarded. Ready to continue.',
+    ref: { key: 'draftDiscardedReady' },
   });
   expect(h.model.doGenerateCalls).toHaveLength(generations + 1);
   expect(await h.read('a.md')).toBe('');
@@ -6679,7 +6696,11 @@ it('requires exact native acknowledgement for a typed reveal and allows a repeat
     expect(h.session.acknowledgeReveal(reveal, true)).toBe(true);
     await running;
     expect(h.session.snapshot().reveal).toBeUndefined();
-    expect(h.session.snapshot().status).toEqual({ kind: 'ready', message: 'Ready.' });
+    expect(h.session.snapshot().status).toEqual({
+      kind: 'ready',
+      message: 'Ready.',
+      ref: { key: 'ready' },
+    });
   }
   expect(new Set(tokens).size).toBe(2);
   expect(await h.read('a.md')).toBe('- [ ] Existing [unknown:: keep]\n');
@@ -6864,7 +6885,11 @@ it('keeps a saved deletion selected after replacing a description preview and co
     selectedFinish,
   );
   await h.session.submit('Change my mind: delete this saved task instead');
-  expect(h.session.snapshot().status).toEqual({ kind: 'ready', message: 'Ready. Enter to save.' });
+  expect(h.session.snapshot().status).toEqual({
+    kind: 'ready',
+    message: 'Ready. Enter to save.',
+    ref: { key: 'readyToSave' },
+  });
   expect(h.session.snapshot().focus[0]).toMatchObject({ kind: 'task', target: saved.target });
   expect(writes).toHaveBeenCalledTimes(1);
   expect(await h.read('a.md')).toContain('- [ ] New');
@@ -10025,7 +10050,11 @@ it('finishes a valid local discovery sequence beyond six model answers without w
     finish('Context checked.'),
   );
   await h.session.submit('Inspect this task, its tags, statuses and source note');
-  expect(h.session.snapshot().status).toEqual({ kind: 'ready', message: 'Ready.' });
+  expect(h.session.snapshot().status).toEqual({
+    kind: 'ready',
+    message: 'Ready.',
+    ref: { key: 'ready' },
+  });
   expect(h.model.doGenerateCalls).toHaveLength(8);
   expect(await h.read('a.md')).toBe('- [ ] Existing [unknown:: keep]\n');
 });
@@ -10848,7 +10877,11 @@ it('finishes creation with canonical dates and time and publishes only trusted r
   );
   await h.session.submit('Gym tomorrow at 10');
   expect(hasMaterialCommandWork(h.session.snapshot())).toBe(true);
-  expect(h.session.snapshot().status).toEqual({ kind: 'ready', message: 'Ready. Enter to save.' });
+  expect(h.session.snapshot().status).toEqual({
+    kind: 'ready',
+    message: 'Ready. Enter to save.',
+    ref: { key: 'readyToSave' },
+  });
   expect(
     h.session.snapshot().exchanges.some((e) => e.text === 'Saved. Everything is written.'),
   ).toBe(false);
@@ -10929,8 +10962,9 @@ it('keeps a misaddressed catalog call from completing a requested project edit',
     await h.session.submit('Измени дату начала проекта Launch на 31 декабря.');
     const snapshot = h.session.snapshot();
     expect(snapshot.status.kind).toBe('error');
-    expect(snapshot.status.message).toContain('Не удалось выполнить запрос.');
-    expect(snapshot.status.message).toContain('Повторите невыполненную часть запроса.');
+    const displayed = displayCommand(snapshot.status.message, snapshot.status.ref);
+    expect(displayed).toContain('Не удалось выполнить запрос.');
+    expect(displayed).toContain('Повторите невыполненную часть запроса.');
     expect(snapshot.status.message).toContain('project: INVALID_ARGUMENTS');
     expect(snapshot.status.message).toContain('finish: UNRESOLVED');
     expect(snapshot.proposal.changes).toEqual([]);
@@ -11150,6 +11184,15 @@ it('renders absence from the issued query, never from unrelated model prose', as
   expect(h.session.snapshot().activeQuestion).toBe(
     'No task matches for “Root” in the searched scope. Change the search?',
   );
+  configureCommandLocale('ru');
+  try {
+    const { activeQuestion, activeQuestionRef } = h.session.snapshot();
+    expect(displayCommand(activeQuestion ?? '', activeQuestionRef)).toBe(
+      'По запросу «Root» (задачи) в проверенной области ничего не найдено. Изменить поиск?',
+    );
+  } finally {
+    configureCommandLocale('en');
+  }
   expect(h.session.snapshot().exchanges.some((entry) => entry.text === 'Contact is missing')).toBe(
     false,
   );
@@ -13975,6 +14018,7 @@ it('finishes a terminal discard of the last draft in that generation and accepts
   expect(h.session.snapshot().status).toEqual({
     kind: 'ready',
     message: 'There are no changes to save.',
+    ref: { key: 'nothingToSave' },
   });
   expect(h.session.snapshot().proposal.changes).toEqual([]);
   expect(h.session.snapshot().journal).toEqual([]);
@@ -14087,7 +14131,13 @@ it.each([
     expect(hasMaterialCommandWork(h.session.snapshot())).toBe(false);
     h.script(() => call('interpret', { intent: 'confirm', approval: currentApproval(h) }));
     await h.session.submit('Save it');
-    expect(h.session.snapshot().status).toEqual({ kind: 'ready', message });
+    const status = h.session.snapshot().status;
+    expect(status).toEqual({
+      kind: 'ready',
+      message: 'There are no changes to save.',
+      ref: { key: 'nothingToSave' },
+    });
+    expect(displayCommand(status.message, status.ref)).toBe(message);
     expect(h.session.snapshot().proposal).toEqual(proposal);
     expect(h.session.snapshot().journal).toEqual([]);
     expect(h.model.doGenerateCalls).toHaveLength(3);

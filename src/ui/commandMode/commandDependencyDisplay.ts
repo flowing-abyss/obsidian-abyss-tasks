@@ -5,8 +5,8 @@ import type {
   TaskDependencyRelationV1,
   TaskDtoV1,
 } from '../../../api';
-import { commandMessage } from '../../ai/commandMessages';
 import type { CommandSessionSnapshot } from '../../ai/commandTypes';
+import { t } from '../../languages/messages';
 
 function location({ source }: TaskDtoV1): string {
   return `${source.path}:${String(source.line + 1)}`;
@@ -41,8 +41,8 @@ export function dependencyContent(
 type Endpoint = TaskDtoV1 | { unavailable: string };
 function neighbor(relation: TaskDependencyRelationV1): Endpoint {
   if (relation.type === 'resolved') return relation.task;
-  const label = commandMessage(
-    relation.type === 'missing' ? 'Task unavailable' : 'Multiple tasks use this ID',
+  const label = t(
+    relation.type === 'missing' ? 'command.taskUnavailable' : 'command.duplicateTaskId',
   );
   return { unavailable: `${label} (${relation.dependencyId})` };
 }
@@ -106,7 +106,7 @@ function showDependencies(
   const heading = summary.createDiv({ cls: 'abyss-command-scope-label' });
   endpoint(heading, value.task, duplicates);
   heading.createSpan({
-    text: ` · ${commandMessage('Active blockers · {count}', {
+    text: ` · ${t('command.activeBlockers', {
       count: String(value.activeBlockedByCount),
     })}`,
   });
@@ -120,7 +120,7 @@ function showDependencies(
       if (relation.type === 'resolved' && relation.state === 'satisfied')
         row.createSpan({
           cls: 'abyss-command-scope-label',
-          text: ` · ${commandMessage('Satisfied')}`,
+          text: ` · ${t('command.satisfied')}`,
         });
     }
   }
@@ -140,7 +140,7 @@ function showDependencyPreview(
     });
     summary.createDiv({
       cls: 'abyss-command-scope-label',
-      text: commandMessage(action === 'add' ? 'Add dependency' : 'Remove dependency'),
+      text: t(action === 'add' ? 'command.addDependency' : 'command.removeDependency'),
     });
     for (const { blocker, dependent } of pairs) edge(summary, blocker, dependent, duplicates);
   }
@@ -182,7 +182,7 @@ function currentDependencies(host: HTMLElement, open: boolean): HTMLElement {
   details.open = open;
   details.createEl('summary', {
     cls: 'abyss-command-scope-label',
-    text: commandMessage('Current dependencies'),
+    text: t('command.currentDependencies'),
   });
   return details;
 }

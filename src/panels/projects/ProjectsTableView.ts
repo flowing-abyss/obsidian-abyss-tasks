@@ -1,6 +1,6 @@
 import { Component, Menu, Notice, setTooltip, TFile, type App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
-import { displayLocale, uiFragment, uiText } from '../../languages/messages';
+import { countWord, displayLocale, uiFragment, uiText } from '../../languages/messages';
 import { exactLinkToken, parseLinks } from '../../markdown/links';
 import { moment } from '../../obsidianMoment';
 import type { ProjectPropertyCatalog } from '../../projects/ObsidianProjectProperties';
@@ -512,7 +512,7 @@ export class ProjectsTableView {
     publish: ({ availableStatusGroups, uniqueVisibleCount }) => {
       this.toolbar_abyssPrivate.update(availableStatusGroups);
       this.count_abyssPrivate.setText(
-        `${uniqueVisibleCount} ${uniqueVisibleCount === 1 ? 'project' : 'projects'}`,
+        `${uniqueVisibleCount} ${countWord('project', uniqueVisibleCount)}`,
       );
     },
     settleSelection: () => {

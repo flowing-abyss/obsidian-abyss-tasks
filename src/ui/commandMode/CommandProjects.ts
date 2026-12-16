@@ -1,8 +1,8 @@
 import { Component } from 'obsidian';
 import type { ProjectDtoV1, ProjectFieldValueV1, ProjectStatusV1 } from '../../../api';
-import { commandMessage } from '../../ai/commandMessages';
 import { checkedWriteResult } from '../../ai/commandSchemas';
 import type { CommandChange, CommandSessionSnapshot } from '../../ai/commandTypes';
+import { t } from '../../languages/messages';
 import { formatProjectPrettyDate } from '../../panels/projects/projectDatePresentation';
 import { applyProjectStatusPresentation } from '../../panels/projects/projectStatusPresentation';
 import {
@@ -41,13 +41,13 @@ function savedProject(project: ProjectDtoV1, change?: ProjectChange): ProjectPre
 function projectProposal(change: CommandChange): ProjectPresentation | undefined {
   if (change.kind === 'project') return savedProject(change.before, change);
   if (change.kind === 'project-move')
-    return { ...savedProject(change.destination), label: commandMessage('Move to') };
+    return { ...savedProject(change.destination), label: t('command.moveTo') };
   if (change.kind !== 'project-create') return undefined;
   return {
     key: change.id,
     basis: change.id,
     name: change.name,
-    label: commandMessage('New project'),
+    label: t('command.newProject'),
     fields: [],
     change,
     status:
@@ -102,9 +102,7 @@ function displayedStatus(
 function statusLabel(value: ProjectStatusV1, configured: ProjectStatus | undefined): string {
   if (configured !== undefined) return projectStatusDisplayName(configured);
   if (value.state === 'unrecognized') return value.value;
-  return value.state === 'unsupported'
-    ? commandMessage('Unsupported status')
-    : commandMessage('No status');
+  return value.state === 'unsupported' ? t('command.unsupportedStatus') : t('command.noStatus');
 }
 function fieldValue(project: ProjectPresentation, id: string): ProjectFieldValueV1 | undefined {
   const field = project.fields.find((field) => field.fieldId === id);
@@ -284,8 +282,8 @@ export class CommandProjects {
     if (row === undefined) return;
     row.tasks ??= row.host.createDiv({
       cls: 'abyss-command-tree abyss-command-project-tasks',
-      attr: { 'aria-label': commandMessage('New tasks') },
     });
+    row.tasks.setAttribute('aria-label', t('command.newTasks'));
     return row.tasks;
   }
   private row(key: string): ProjectRow {
@@ -331,7 +329,7 @@ export class CommandProjects {
     const catalog = buildConfiguredProjectFieldCatalog(this.options.projectSettings());
     const field = this.propertyRow(row, id);
     field.label.textContent =
-      findProjectFieldById(catalog, id)?.label ?? commandMessage('Unavailable property');
+      findProjectFieldById(catalog, id)?.label ?? t('command.unavailableProperty');
     this.dateChange(field.host, assignment?.value, id);
     field.host.inert = field.host.dataset['change'] === 'removed';
     field.value.dataset['taskSourcePath'] = project.sourcePath ?? '';
@@ -375,7 +373,7 @@ export class CommandProjects {
         beforeOpenLink: async ({ href, sourcePath }) =>
           project.sourcePath !== undefined && this.callbacks.allowLink(href, sourcePath),
         onRenderFailure: () => {
-          field.value.textContent = commandMessage('Could not display property.');
+          field.value.textContent = t('command.propertyFailed');
         },
       },
     });
@@ -385,8 +383,7 @@ export class CommandProjects {
         if (field.pending === pending) pending.commit();
       },
       () => {
-        if (field.pending === pending)
-          field.value.textContent = commandMessage('Could not display property.');
+        if (field.pending === pending) field.value.textContent = t('command.propertyFailed');
       },
     );
   }
@@ -470,7 +467,7 @@ export class CommandProjects {
     date.label.textContent = text;
     date.element.setAttribute(
       'aria-label',
-      `${id === 'start' ? commandMessage('Start') : commandMessage('End')}: ${text}`,
+      `${id === 'start' ? t('command.start') : t('command.end')}: ${text}`,
     );
     this.dateChange(date.element, assignment?.value, id);
     if (this.changed.has(id)) this.dateDifference(date.label, previous, value === null);
@@ -543,6 +540,6 @@ function projectStatusLabel(
     change.statusId === undefined &&
     change.schema.defaultStatusId === undefined
   )
-    return commandMessage('Default status');
+    return t('command.defaultStatus');
   return statusLabel(value, configured);
 }

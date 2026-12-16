@@ -2020,7 +2020,11 @@ it('lets an already-open command owner use research after settings are corrected
     expect(plugin.getCommandSessionOwner()).toBe(owner);
     await owner.submit('Compare choices');
     expect(search).toHaveBeenCalledTimes(1);
-    expect(owner.snapshot().status).toEqual({ kind: 'ready', message: 'Ready.' });
+    expect(owner.snapshot().status).toEqual({
+      kind: 'ready',
+      message: 'Ready.',
+      ref: { key: 'ready' },
+    });
     owner.dispose();
   } finally {
     plugin.onunload();

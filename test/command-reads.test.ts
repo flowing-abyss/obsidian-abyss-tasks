@@ -151,7 +151,8 @@ it('keeps command diagnostics and their error codes when the read deadline expir
     await expect(read).rejects.toBeInstanceOf(CommandFailure);
     await expect(read).rejects.toMatchObject({
       code: 'INCOMPLETE_READ',
-      message: 'Хранилище ещё обновляется. Попробуйте чуть позже.',
+      message: 'The vault is still updating. Try again shortly.',
+      displayMessage: 'Хранилище ещё обновляется. Попробуйте чуть позже.',
     });
   } finally {
     configureCommandLocale('en');

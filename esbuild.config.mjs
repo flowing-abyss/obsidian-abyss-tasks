@@ -170,13 +170,9 @@ const embeddedAssets = {
     if (prod) {
       build.onLoad({ filter: /[/\\]i18n[/\\]en\.json$/ }, ({ path: file }) => {
         const { ui, command, dates, recurrence } = JSON.parse(readFileSync(file, 'utf8'));
-        // Most command identifiers already contain the complete English text.
-        const overrides = Object.fromEntries(
-          Object.entries(command).filter(([key, value]) => key !== value),
-        );
         const reader = packedReader(
           'abyss-english',
-          JSON.stringify({ ui, command: overrides, dates, recurrence }),
+          JSON.stringify({ ui, command, dates, recurrence }),
           'JSON.parse',
         );
         return {

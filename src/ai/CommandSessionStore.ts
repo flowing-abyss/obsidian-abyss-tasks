@@ -4,6 +4,7 @@ import {
   commandSessionMetadata,
   hasCommandHistoryContent,
 } from './commandHistoryMetadata';
+import { commandEnglish, commandRef, type CommandRef } from './commandMessages';
 import {
   hasUnresolvedCommandWrites,
   isCompletedCommandSession,
@@ -50,25 +51,27 @@ export type CommandPersistenceFailureCode =
   | 'LEGACY_DIVERGED'
   | 'LEGACY_CLEANUP_FAILED';
 export class CommandPersistenceFailure extends Error {
+  readonly ref: CommandRef;
   constructor(readonly code: CommandPersistenceFailureCode) {
-    super(FAILURE_MESSAGES[code]);
+    const ref = commandRef(FAILURE_MESSAGES[code]);
+    super(commandEnglish(ref));
+    this.ref = ref;
     this.name = 'CommandPersistenceFailure';
   }
 }
-const FAILURE_MESSAGES: Record<CommandPersistenceFailureCode, string> = {
-  UNREADABLE_HISTORY: 'Local history could not be loaded. Existing storage is preserved.',
-  INVALID_SNAPSHOT: 'This session could not be stored. Keep it open.',
-  HISTORY_LIMIT: 'This session is too large to save. Keep it open.',
-  WRITE_FAILED: 'Local history could not be saved. Keep this session open.',
-  READBACK_MISMATCH: 'Local history save could not be verified. Keep this session open.',
-  MISSING_SESSION: 'This session is unavailable.',
-  DELETED_SESSION: 'This session has been deleted.',
-  UNRESOLVED_WRITES: 'History contains an unresolved write. Review it before deleting history.',
-  DELETE_FAILED: 'Some history files could not be removed. Their deletion is retained.',
-  LEGACY_DIVERGED:
-    'An earlier draft on this device differs from the vault history. Its original local copy has been kept.',
-  LEGACY_CLEANUP_FAILED: 'History was imported, but its old copy could not be removed.',
-};
+const FAILURE_MESSAGES = {
+  UNREADABLE_HISTORY: 'historyUnreadable',
+  INVALID_SNAPSHOT: 'historyInvalidSnapshot',
+  HISTORY_LIMIT: 'historyLimitExceeded',
+  WRITE_FAILED: 'historyWriteFailed',
+  READBACK_MISMATCH: 'historyReadbackMismatch',
+  MISSING_SESSION: 'historyMissingSession',
+  DELETED_SESSION: 'historyDeletedSession',
+  UNRESOLVED_WRITES: 'historyUnresolvedWrites',
+  DELETE_FAILED: 'historyDeleteFailed',
+  LEGACY_DIVERGED: 'historyLegacyDiverged',
+  LEGACY_CLEANUP_FAILED: 'historyLegacyCleanupFailed',
+} as const satisfies Record<CommandPersistenceFailureCode, string>;
 export function isCommandSessionFileId(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }

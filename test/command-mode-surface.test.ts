@@ -3,7 +3,6 @@ import { MarkdownRenderer, Menu } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ContentPlanV1, ProjectDtoV1, TaskContentOperationV1, TasksApiV1 } from '../api';
 import { CommandAgent } from '../src/ai/CommandAgent';
-import { commandMessage } from '../src/ai/commandMessages';
 import { canonicalCommandPlan } from '../src/ai/commandReads';
 import { commandReferences } from '../src/ai/commandReferences';
 import { record } from '../src/ai/commandReferenceShapes';
@@ -14,8 +13,10 @@ import { CommandSessionStore } from '../src/ai/CommandSessionStore';
 import type { CommandAgentPort, CommandSessionSnapshot } from '../src/ai/commandTypes';
 import { NativeProviderTransport } from '../src/ai/providers/NativeProviderTransport';
 import { ProviderConnections } from '../src/ai/providers/ProviderConnections';
+import { ProviderFailure } from '../src/ai/providers/providerFailure';
 import { ProviderSecrets } from '../src/ai/providers/ProviderSecrets';
 import type { CommandTranscriptionPort } from '../src/ai/voice/ProviderTranscription';
+import { t } from '../src/languages/messages';
 import TaskCalendarPlugin from '../src/main';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import { StatusRegistry } from '../src/status/StatusRegistry';
@@ -246,6 +247,29 @@ it('localizes fixed Russian chrome while preserving the exact agent and user tex
     'Model supplied English phrase.',
   );
 });
+it('refreshes an open command and its question in place, keeping the draft and selection', async () => {
+  const h = await setup();
+  const surface = h.mount();
+  await flushMicrotasks();
+  h.owner.setInput('Saved.');
+  h.session.question({
+    key: 'searchIncomplete',
+    values: { entity: { key: 'searchTask' }, query: 'Root' },
+  });
+  surface.input.setSelectionRange(1, 4);
+  configureCommandLocale('ru');
+  expect(captureInputName(surface.input)).toBe('Команда');
+  expect(surface.element.querySelector('[aria-label="История"]')).not.toBeNull();
+  expect(surface.element.querySelector('.abyss-command-question')?.textContent).toBe(
+    'Поиск «Root» (задачи) ещё не завершён. Продолжить?',
+  );
+  expect(surface.input.value).toBe('Saved.');
+  expect([surface.input.selectionStart, surface.input.selectionEnd]).toEqual([1, 4]);
+  surface.destroy();
+  configureCommandLocale('en');
+  expect(surface.input.placeholder).toBe('Что вы хотите сделать?');
+});
+
 async function setup(
   files: Record<string, string> = {},
   configureApi: (api: TasksApiV1) => TasksApiV1 = (api) => api,
@@ -721,7 +745,11 @@ it('orders the four native toolbar controls and renders one canonical owner tree
   enter(surface, 'Create parent');
   await flushMicrotasks(0);
   await new Promise((resolve) => window.setTimeout(resolve, 20));
-  expect(h.owner.snapshot().status).toEqual({ kind: 'ready', message: 'Ready for review.' });
+  expect(h.owner.snapshot().status).toEqual({
+    kind: 'ready',
+    message: 'Ready for review.',
+    ref: { key: 'readyForReview' },
+  });
   expect(surface.element.querySelectorAll('.abyss-subtask-row')).toHaveLength(2);
   const children = surface.element.querySelectorAll(
     '.abyss-command-tree .abyss-subtask-content[data-task-display-key]',
@@ -1806,7 +1834,11 @@ it.each([
       enter(surface, 'Restore North Proof to November 18.');
       await vi.waitFor(() => {
         expect(h.owner.snapshot().input).toBe('');
-        expect(h.owner.snapshot().status).toEqual({ kind: 'ready', message });
+        expect(h.owner.snapshot().status).toEqual({
+          kind: 'ready',
+          message: 'There are no changes to save.',
+          ref: { key: 'nothingToSave' },
+        });
         const change = h.owner.snapshot().proposal.changes[0];
         expect(change?.kind).toBe('task');
         if (change?.kind === 'task') expect(change.plan).toHaveProperty('hasChanges', false);
@@ -1820,7 +1852,7 @@ it.each([
         );
         expect(phase?.textContent).toContain(message);
         expect(phase?.textContent).not.toContain('Enter to save');
-        expect(primary.getAttribute('aria-label')).toBe(commandMessage('Send'));
+        expect(primary.getAttribute('aria-label')).toBe(t('command.send'));
         expect(target.element.querySelector('[aria-label="Save proposal"]')).toBeNull();
       };
       expectNoSave(surface);
@@ -2590,6 +2622,7 @@ describe('tasks in a new project', () => {
         markdownTitle: 'Second task',
         initial: {
           scheduled: { type: 'set' as const, value: '2026-12-04' },
+          durationMinutes: { type: 'clear' as const },
           onCompletion: { type: 'set' as const, value: 'delete' as const },
           tags: { add: ['Urgent', 'Holiday'], remove: ['#urgent', 'unused'] },
         },
@@ -2622,6 +2655,7 @@ describe('tasks in a new project', () => {
         '2026-12-12',
         '2026-12-04',
         'Delete on completion',
+        'Clear duration',
         'unused',
       ])
         expect(preview.textContent).toContain(text);
@@ -2632,6 +2666,16 @@ describe('tasks in a new project', () => {
         'Confirm address',
       );
     });
+    const projectTasks = expectDefined(
+      surface.element.querySelector('.abyss-command-project-tasks'),
+    );
+    const proposal = h.session.snapshot().proposal;
+    configureCommandLocale('ru');
+    expect(projectTasks.textContent).toContain('Очистить длительность');
+    expect(projectTasks.getAttribute('aria-label')).toBe('Новые задачи');
+    expect(h.session.snapshot().proposal).toEqual(proposal);
+    configureCommandLocale('en');
+    expect(projectTasks.textContent).toContain('Clear duration');
     expect(h.session.snapshot().journal).toEqual([]);
     expect(app.vault.getMarkdownFiles()).toHaveLength(2);
     enter(surface, '');
@@ -6281,6 +6325,7 @@ it('reopens the discarded task tree from history without reviving its changes or
   expect(h.owner.snapshot().status).toEqual({
     kind: 'ready',
     message: 'Draft discarded. Ready to continue.',
+    ref: { key: 'draftDiscardedReady' },
   });
   expect(surface.element.querySelector('.abyss-command-phase')?.textContent).toBe(
     'Draft discarded. Ready to continue.',
@@ -6329,7 +6374,8 @@ it('shows the Russian acknowledgement on the accepted new session after discard'
   expect(await h.owner.newSession('discard')).toBe(true);
   expect(h.owner.snapshot().status).toEqual({
     kind: 'ready',
-    message: 'Черновик удалён. Можно продолжать.',
+    message: 'Draft discarded. Ready to continue.',
+    ref: { key: 'draftDiscardedReady' },
   });
   expect(surface.element.querySelector('.abyss-command-phase')?.textContent).toBe(
     'Черновик удалён. Можно продолжать.',
@@ -7109,6 +7155,30 @@ it.each([false, true])(
       expect(media.tracks[1]?.readyState).toBe('live');
       expect(description).toMatch(/listening/i);
     } else expect(description).toMatch(/could not release voice processing/i);
+  },
+);
+it.each(['permission', 'provider'])(
+  're-renders an existing %s warning after the language changes',
+  async (failure) => {
+    const h = await setup();
+    const media = voiceMediaHarness(window);
+    media.getUserMedia.mockRejectedValueOnce(new DOMException('secret detail', 'NotAllowedError'));
+    const surface = h.mount({
+      available: () => {
+        if (failure === 'provider') throw new ProviderFailure('missing-key');
+      },
+      transcribe: async () => '',
+    });
+    voiceButton(surface).click();
+    const phase = expectDefined(surface.element.querySelector('.abyss-command-voice-phase'));
+    await flushMicrotasks();
+    expect(phase.textContent).toContain(
+      failure === 'provider' ? 'Save an API key' : 'Could not use the microphone',
+    );
+    configureCommandLocale('ru');
+    expect(phase.textContent).toContain(
+      failure === 'provider' ? 'Сохраните API-ключ' : 'Не удалось включить микрофон',
+    );
   },
 );
 it.each(['Stop', 'microphone', 'empty', 'failure', 'timeout'])(
