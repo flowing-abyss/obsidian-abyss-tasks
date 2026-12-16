@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   dependency-audit:
-    name: Dependency audit
+    name: Weekly dependency audit
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository

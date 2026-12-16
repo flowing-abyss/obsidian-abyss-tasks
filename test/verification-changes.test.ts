@@ -22,6 +22,7 @@ const [
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    realpathSync,
     renameSync,
     rmSync,
     statSync,
@@ -205,9 +206,21 @@ cat "$RELEASES_FILE"
   writeFileSync(
     path.join(directory, 'bin', 'pnpm'),
     `#!/bin/sh
+if [ "$1 $2 $3" = 'exec vitest list' ]; then
+  [ "$6" = --changed ] && [ "$7" = "$EXPECTED_BASE" ] || exit 29
+  printf '%s' "$SELECTED_TESTS"
+  exit 0
+fi
 if [ "$*" = '--version' ]; then printf '12.15.0\\n'; exit 0; fi
 if [ "$*" = 'config list --json' ]; then cat "$CONFIG_FILE"; exit 0; fi
 printf '%s\\n' "$*" >> "$COMMAND_LOG"
+if [ -n "$SINCE_MAP" ] && [ ! -f "$SINCE_MAP" ]; then
+  case "$*" in
+    'exec eslint src/obsidianMoment.ts --max-warnings 0'|'run verify:checks')
+      mkdir -p "$(dirname "$SINCE_MAP")"
+      printf map > "$SINCE_MAP" ;;
+  esac
+fi
 if [ "$*" = 'run verify:checks' ] && [ "$HOLD_RUN" = yes ]; then
   printf ready > "$HOLD_DIRECTORY/ready"
   count=0
@@ -322,6 +335,34 @@ describe('full verification reuse', () => {
     CHILD_PROCESS_TIMEOUT_MS,
   );
 
+  it(
+    'records a cold install once and still detects edits to the Obsidian API map',
+    () => {
+      const modules = 'node_modules/.pnpm/obsidian@fixture/node_modules';
+      writeFiles({ [`${modules}/obsidian/obsidian.d.ts`]: 'fixture' });
+      symlinkSync(
+        '.pnpm/obsidian@fixture/node_modules/obsidian',
+        path.join(repository, 'node_modules/obsidian'),
+      );
+      const env = {
+        SINCE_MAP: path.join(repository, modules, '.cache/eslint-plugin-obsidianmd/since-map.json'),
+      };
+      commit({ 'src/main.ts': 'committed' });
+      verified({ env });
+      expect(push({ env }).status).toBe(0);
+      expect(commands()).toEqual([
+        'exec eslint src/obsidianMoment.ts --max-warnings 0',
+        'run verify:checks',
+        'run audit:dependencies',
+      ]);
+      verified({ env });
+      writeFileSync(env.SINCE_MAP, 'edited');
+      expect(push({ env }).status).toBe(0);
+      expect(commands().slice(3)).toEqual(['run verify:checks', 'run verify']);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
   it.each(['.vite/vitest/results.json', '.vitest-cache/module'])(
     'ignores generated Vitest cache %s while hashing installed dependencies',
     (cache) => {
@@ -406,7 +447,10 @@ describe('full verification reuse', () => {
     () => {
       commit({ 'src/main.ts': 'changed\n' });
       verified({ env: { TZ: 'UTC' } });
-      expect(push({ env: { TZ: 'Asia/Novosibirsk' } }).status).toBe(0);
+      const result = push({ env: { TZ: 'Asia/Novosibirsk' } });
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain('Verification inputs changed');
+      expect(result.stderr).not.toContain('Asia/Novosibirsk');
       expect(commands()).toEqual(['run verify:checks', 'run verify']);
     },
     CHILD_PROCESS_TIMEOUT_MS,
@@ -728,7 +772,10 @@ exec "$FIXTURE_REAL_GIT" "$@"
       const external = path.join(directory, 'external.js');
       writeFileSync(external, 'external\n');
       symlinkSync(external, path.join(repository, 'node_modules/external.js'));
-      verified();
+      const result = localInvocation({ args: ['--full'] });
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain('External symlink');
+      expect(result.stderr).not.toContain(external);
       expect(push().status).toBe(0);
       expect(commands()).toEqual(['run verify:checks', 'run verify']);
     },
@@ -1127,10 +1174,7 @@ describe('release preparation and command execution', () => {
       git('update-ref', 'refs/remotes/origin/master', git('rev-parse', 'HEAD'));
       expect(plan({ args: ['--plan', '--prepare-release'] })).toMatchObject({
         mode: 'full',
-        commands: [
-          ['run', 'verify'],
-          ['run', 'release:check'],
-        ],
+        commands: [['run', 'verify']],
       });
     },
     CHILD_PROCESS_TIMEOUT_MS,
@@ -1260,6 +1304,151 @@ describe('release preparation and command execution', () => {
       const result = invoke({ args: [], env: { GITHUB_OUTPUT: output } });
       expect(result.status, result.stderr).toBe(0);
       expect(readFileSync(output, 'utf8')).toContain('mode=light\n');
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+});
+
+describe('GitHub matrix', () => {
+  it.each(['shared', 'runtime'])(
+    'splits full verification for the %s job only in Actions',
+    (part) => {
+      commit({ 'src/main.ts': 'changed' });
+      const args = ['--plan', `--${part}`];
+      const env = { GITHUB_ACTIONS: 'true' };
+      expect(plan({ args, env }).commands).toEqual([['run', `verify:${part}`]]);
+      expect(localInvocation({ args }).status).not.toBe(0);
+      expect(invoke({ args: [...args, '--release'], env }).status).not.toBe(0);
+      expect(invoke({ args: [...args, '--pre-push'], env }).status).not.toBe(0);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+  it(
+    'partitions the original light checks without adding a full run',
+    () => {
+      commit({ 'README.md': 'docs' });
+      const shared = plan({ args: ['--plan', '--shared'], env: { GITHUB_ACTIONS: 'true' } });
+      const runtime = plan({ args: ['--plan', '--runtime'], env: { GITHUB_ACTIONS: 'true' } });
+      expect([...shared.commands, ...runtime.commands]).toEqual(plan().commands);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+});
+
+describe('local affected tests', () => {
+  function affected(selected = ['test/unit.test.ts']) {
+    return localInvocation({
+      args: ['--affected', '--plan'],
+      env: {
+        EXPECTED_BASE: base,
+        SELECTED_TESTS: JSON.stringify(
+          selected.map((file) => ({ file: path.join(realpathSync(repository), file) })),
+        ),
+      },
+    });
+  }
+
+  function selection(selected?: string[]) {
+    const result = affected(selected);
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout) as {
+      mode: string;
+      commands: string[][];
+      base?: string;
+      paths?: string[];
+    };
+  }
+
+  it(
+    'unions the Git range, index, working edits, untracked tests and source readers',
+    () => {
+      commit({ 'src/main.ts': 'committed' });
+      writeFiles({ 'test/staged.test.ts': 'staged' });
+      git('add', 'test/staged.test.ts');
+      writeFiles({ 'src/main.ts': 'edited', 'test/new.test.ts': 'new' });
+      expect(selection()).toMatchObject({
+        mode: 'affected',
+        base,
+        paths: ['src/main.ts', 'test/new.test.ts', 'test/staged.test.ts'],
+        commands: [
+          expect.arrayContaining([
+            'exec',
+            'vitest',
+            'run',
+            'test/unit.test.ts',
+            'test/staged.test.ts',
+            'test/new.test.ts',
+            'test/storage-authority.test.ts',
+            'test/i18n-catalog.test.ts',
+            'test/build-artifacts.test.ts',
+            'test/rules-worker.test.ts',
+            'test/tasks/task-search-worker.test.ts',
+          ]),
+        ],
+      });
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it.each([
+    'styles.css',
+    'i18n/zh.json',
+    'src/rules/rules.worker.ts',
+    'test/setup/obsidianMocks.ts',
+    'test/fixtures/data.json',
+    'pnpm-lock.yaml',
+    'vitest.config.ts',
+    'test/helper.ts',
+    'test/store/lint.test.ts',
+    'src/global.d.ts',
+  ])(
+    'runs every test for %s',
+    (file) => {
+      writeFiles({ [file]: 'changed' });
+      expect(selection()).toMatchObject({ mode: 'full', commands: [['run', 'test']] });
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it(
+    'falls back on deletions, missing history and empty or invalid Vitest output',
+    () => {
+      expect(selection().mode).toBe('full');
+      writeFiles({ 'src/main.ts': 'working' });
+      expect(selection([]).mode).toBe('full');
+      expect(selection(['../outside.test.ts']).mode).toBe('full');
+      writeFiles({ 'src/main.ts': null, 'src/renamed.ts': 'new' });
+      expect(selection().mode).toBe('full');
+      git('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+      expect(selection().mode).toBe('full');
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it(
+    'keeps test failures blocking and never runs a partial push',
+    () => {
+      writeFiles({ 'test/unit.test.ts': 'updated' });
+      const {
+        commands: [command],
+      } = selection();
+      expect(command).toContain('test/unit.test.ts');
+      expect(command).toContain('test/obsidian-lint-parity.test.ts');
+      const result = localInvocation({
+        args: ['--affected'],
+        env: {
+          EXPECTED_BASE: base,
+          SELECTED_TESTS: JSON.stringify([
+            { file: path.join(realpathSync(repository), 'test/unit.test.ts') },
+          ]),
+          FAIL_COMMAND: command?.join(' '),
+        },
+      });
+      expect(result.status).toBe(23);
+      expect(push({ args: ['--pre-push', '--affected'] }).status).not.toBe(0);
+      expect(
+        existsSync(path.join(realpathSync(repository), '.git/abyss-verification/success.json')),
+      ).toBe(false);
     },
     CHILD_PROCESS_TIMEOUT_MS,
   );

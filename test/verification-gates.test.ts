@@ -46,6 +46,8 @@ function runGate(
     pnpmPath,
     `#!/bin/sh
 if [ "$1" = run ] && [ "$2" = verify:checks ]; then exec /bin/sh -c "$VERIFY_CHECKS_SCRIPT"; fi
+if [ "$1" = verify:shared ]; then exec /bin/sh -c "$SHARED_SCRIPT"; fi
+if [ "$1" = verify:runtime ]; then exec /bin/sh -c "$RUNTIME_SCRIPT"; fi
 command="$1"
 if [ "$command" = 'release:artifacts' ]; then printf fresh > fresh-artifact; fi
 if [ "$command" = 'lint:css:artifact' ] && [ ! -e fresh-artifact ]; then exit 2; fi
@@ -59,6 +61,8 @@ exit 0
   const baseEnv = {
     ...process.env,
     COMMAND_LOG: commandLog,
+    SHARED_SCRIPT: scripts['verify:shared'] ?? '',
+    RUNTIME_SCRIPT: scripts['verify:runtime'] ?? '',
     VERIFY_CHECKS_SCRIPT: scripts['verify:checks'] ?? '',
     PATH: `${fixtureDirectory}${path.delimiter}${process.env['PATH'] ?? ''}`,
   };
@@ -88,7 +92,7 @@ describe('verification gates', () => {
 
       expect(result.status).not.toBe(0);
       expect(result.commands).toContain('lint:css');
-      expect(result.commands).not.toContain('test');
+      expect(result.commands).not.toContain('test:affected');
     },
     CHILD_PROCESS_TIMEOUT_MS,
   );
@@ -100,7 +104,7 @@ describe('verification gates', () => {
 
       expect(result.status).not.toBe(0);
       expect(result.commands).toContain('arch');
-      expect(result.commands).not.toContain('test');
+      expect(result.commands).not.toContain('test:affected');
     },
     CHILD_PROCESS_TIMEOUT_MS,
   );
@@ -110,7 +114,7 @@ describe('verification gates', () => {
     () => {
       const result = runGate(scripts['verify'] ?? '', 'lint:regex');
       expect(result.status).not.toBe(0);
-      expect(result.commands).toEqual(['i18n:check', 'format:check', 'lint', 'lint:regex']);
+      expect(result.commands).toEqual(['format:check', 'lint', 'lint:regex']);
     },
     CHILD_PROCESS_TIMEOUT_MS,
   );
@@ -139,6 +143,53 @@ describe('verification gates', () => {
     CHILD_PROCESS_TIMEOUT_MS,
   );
 
+  it('reserves affected tests for the development gate', () => {
+    expect(scripts['verify:task']).toMatch(/&& pnpm test:affected$/u);
+    expect(scripts['test:affected']).toBe('node tooling/verify-changes.mjs --affected');
+    expect(scripts['test']).toBe('vitest run');
+  });
+
+  it('keeps standalone builds checked and both translation suites in coverage', () => {
+    expect(scripts['build']).toBe('pnpm typecheck && pnpm build:bundle');
+    expect(scripts['build:bundle']).toBe('node esbuild.config.mjs production');
+    expect(scripts['i18n:check']).toBe('vitest run test/i18n-catalog.test.ts test/i18n.test.ts');
+    expect(scripts['test:coverage']).toBe('vitest run --coverage');
+  });
+
+  it(
+    'discovers both translation suites in the default Vitest project',
+    () => {
+      const result = spawnSync(
+        process.execPath,
+        ['node_modules/vitest/vitest.mjs', 'list', '--filesOnly'],
+        {
+          cwd: repositoryRoot,
+          encoding: 'utf8',
+        },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout.split(/\r?\n/u)).toEqual(
+        expect.arrayContaining(['test/i18n-catalog.test.ts', 'test/i18n.test.ts']),
+      );
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it('keeps full coverage on both runtimes and shares the static checks and dependency audit', () => {
+    const workflow = readFileSync(path.join(repositoryRoot, '.github/workflows/ci.yml'), 'utf8');
+    expect(workflow).toContain('node-version: [22.x, 24.x]');
+    expect(workflow).toContain('pnpm run ci --runtime');
+    expect(workflow).toContain('pnpm run ci --shared');
+    expect(workflow).toContain('pnpm audit:dependencies');
+    expect(workflow).toContain('needs: [runtime, shared, dependency-audit]');
+    for (const job of ['runtime', 'shared', 'dependency-audit']) {
+      expect(workflow).toContain(`needs.${job}.result == 'success'`);
+    }
+    expect(workflow).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+    expect(scripts['verify:runtime']).toContain('pnpm test:coverage');
+    expect(scripts['verify:shared']).toContain('pnpm lint &&');
+  });
+
   it(
     'runs every established stage of the full verification gate',
     () => {
@@ -146,18 +197,17 @@ describe('verification gates', () => {
 
       expect(result.status).toBe(0);
       expect(result.commands).toEqual([
-        'i18n:check',
         'format:check',
         'lint',
         'lint:regex',
         'lint:css',
         'lint:store',
-        'typecheck',
         'arch',
         'deadcode',
+        'typecheck',
         'test:ai',
         'test:coverage',
-        'build',
+        'build:bundle',
         'release:artifacts',
         'lint:css:artifact',
         'release:check',

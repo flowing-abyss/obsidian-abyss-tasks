@@ -180,7 +180,7 @@ function onlyVersionsChanged(range) {
   return historyUnchanged && additionsAreCurrent;
 }
 
-/** @param {string} reason @returns {Decision} */
+/** @param {string} reason @returns {{mode: 'full', reason: string}} */
 function full(reason) {
   return { mode: 'full', reason };
 }
@@ -375,8 +375,9 @@ function pushedRange(ref, remote, head) {
   }
 }
 
-/** @param {Decision} decision @param {boolean} release @param {boolean} releaseReady @returns {string[][]} */
-function commandsFor(decision, release, releaseReady) {
+/** @param {Decision} decision @param {boolean} release @param {boolean} releaseReady @param {boolean} [reused] @returns {string[][]} */
+function commandsFor(decision, release, releaseReady, reused = false) {
+  if (reused) return [['run', 'audit:dependencies']];
   const commands =
     decision.mode === 'full'
       ? [['run', 'verify']]
@@ -389,9 +390,10 @@ function commandsFor(decision, release, releaseReady) {
     if (decision.mode === 'light') {
       commands.push(['run', 'build'], ['run', 'release:artifacts'], ['run', 'lint:css:artifact']);
     }
-    commands.push(
-      releaseReady ? ['run', 'release:check', '--release-ready'] : ['run', 'release:check'],
-    );
+    if (releaseReady || decision.mode === 'light')
+      commands.push(
+        releaseReady ? ['run', 'release:check', '--release-ready'] : ['run', 'release:check'],
+      );
   }
   return commands;
 }
@@ -416,19 +418,203 @@ function verifyFull(args, context) {
   );
 }
 
+/** @param {string[]} args @returns {'shared' | 'runtime' | undefined} */
+function matrixJob(args) {
+  const part = args.includes('--runtime') ? 'runtime' : undefined;
+  const job = part ?? (args.includes('--shared') ? 'shared' : undefined);
+  if (!job) return undefined;
+  if (
+    process.env['GITHUB_ACTIONS'] !== 'true' ||
+    !['push', 'pull_request'].includes(process.env['GITHUB_EVENT_NAME'] ?? '') ||
+    process.env['GITHUB_REF_TYPE'] === 'tag' ||
+    args.some((arg) => arg !== '--plan' && arg !== '--' + job)
+  ) {
+    throw new Error('Partial jobs are only valid in the branch and pull request CI workflow.');
+  }
+  return job;
+}
+
+/** @param {Decision} decision @param {'shared' | 'runtime'} part */
+function matrixCommands(decision, part) {
+  if (decision.mode === 'full') return [['run', 'verify:' + part]];
+  const light = commandsFor(decision, false, false);
+  return light.filter((command) => (command[1] === 'release:check') === (part === 'runtime'));
+}
+
+// These tests walk sources, invoke other tools or exercise embedded bundles outside Vite's graph.
+// Keep the test-tree scans even when the only edits are to test files.
+const testReaders = [
+  'test/obsidian-lint-parity.test.ts',
+  'test/test-timeouts.test.ts',
+  'test/tasks/task-consumer-contract.test.ts',
+];
+const sourceReaders = [
+  'test/architecture-boundaries.test.ts',
+  'test/build-artifacts.test.ts',
+  'test/css-policy.test.ts',
+  'test/helpers.test.ts',
+  'test/i18n-catalog.test.ts',
+  'test/link-reading-layers.test.ts',
+  'test/performance-build.test.ts',
+  'test/preceding-code-point.test.ts',
+  'test/product-metadata.test.ts',
+  'test/provider-compatibility.test.ts',
+  'test/public-api-contract.test.ts',
+  'test/regex-runtime-scaling.test.ts',
+  'test/rules-worker.test.ts',
+  'test/settings-persistence.test.ts',
+  'test/storage-authority.test.ts',
+  'test/store-review.test.ts',
+  'test/tasks/task-index.test.ts',
+  'test/tasks/task-input-artifact.test.ts',
+  'test/tasks/task-search-worker.test.ts',
+];
+
+/** @param {string} file */
+function unitTest(file) {
+  return (
+    file.startsWith('test/') &&
+    file.endsWith('.test.ts') &&
+    !['test/perf/', 'test/store/', 'test/setup/'].some((prefix) => file.startsWith(prefix))
+  );
+}
+
+/** @param {string} file */
+function narrowInput(file) {
+  if (!/^[\w./-]+$/u.test(file)) return false;
+  if (unitTest(file)) return true;
+  return (
+    file.startsWith('src/') &&
+    file.endsWith('.ts') &&
+    !file.endsWith('.d.ts') &&
+    !file.endsWith('.worker.ts')
+  );
+}
+
+/** Match Vitest's Git inputs, including intermediate staged changes and both sides of renames.
+ * @param {string} base
+ */
+function changedPaths(base) {
+  const paths = new Set(
+    git(['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean),
+  );
+  for (const range of [[base, 'HEAD'], ['--cached'], []]) {
+    const entries = git(['diff', '--name-status', '--no-renames', '-z', ...range]).split('\0');
+    for (let i = 0; i < entries.length - 1; i += 2) {
+      const file = entries[i + 1];
+      if (!file || !['A', 'M'].includes(entries[i] ?? ''))
+        throw new Error('Unsupported file change.');
+      paths.add(file);
+    }
+  }
+  return [...paths].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+/** @param {string} base */
+function vitestSelection(base) {
+  /** @type {unknown} */
+  const result = JSON.parse(
+    output('pnpm', ['exec', 'vitest', 'list', '--filesOnly', '--json', '--changed', base]),
+  );
+  if (!Array.isArray(result)) throw new Error('Invalid Vitest list.');
+  return result.map((entry) => {
+    if (!isRecord(entry) || typeof entry['file'] !== 'string')
+      throw new Error('Invalid Vitest entry.');
+    const file = relative(cwd, entry['file']).split(sep).join('/');
+    if (!unitTest(file) || !narrowInput(file)) throw new Error('Unexpected Vitest path.');
+    return file;
+  });
+}
+
+/** @returns {{mode: 'affected' | 'full', reason: string, commands: string[][], base?: string, paths?: string[], count?: number}} */
+function affectedTests() {
+  /** @type {{base?:string,paths?:string[]}} */
+  const scope = {};
+  /** @param {string} reason */
+  const all = (reason) => ({ ...scope, ...full(reason), commands: [['run', 'test']] });
+  try {
+    scope.base = localRange().base;
+    scope.paths = changedPaths(scope.base);
+  } catch {
+    return all('Missing Git history, deletion, rename or unsupported change.');
+  }
+  const paths = scope.paths;
+  if (!paths.length) return all('No changes relative to the local base.');
+  const broad = paths.find((file) => !narrowInput(file));
+  if (broad) return all('Shared or unknown input ' + JSON.stringify(broad));
+  try {
+    const selected = vitestSelection(scope.base);
+    if (!selected.length) return all('Vitest found no related tests.');
+    const files = new Set([...selected, ...paths.filter(unitTest), ...testReaders]);
+    if (paths.some((file) => file.startsWith('src/'))) {
+      for (const file of sourceReaders) files.add(file);
+    }
+    return {
+      ...scope,
+      mode: 'affected',
+      count: files.size,
+      reason: `${files.size} test files including repository checks since ${scope.base.slice(0, 12)}.`,
+      commands: [['exec', 'vitest', 'run', ...[...files].sort((a, b) => a.localeCompare(b, 'en'))]],
+    };
+  } catch {
+    return all('Could not establish the affected Vitest files.');
+  }
+}
+
+/** @param {string[][]} commands */
+function runCommands(commands) {
+  for (const command of commands) {
+    const result = spawnSync(executable('pnpm'), command, {
+      cwd,
+      env: process.env,
+      stdio: 'inherit',
+    });
+    if (result.status !== 0) {
+      process.stderr.write(`Verification stopped at pnpm ${command.join(' ')}.\n`);
+      process.exitCode = result.status ?? 1;
+      return false;
+    }
+  }
+  return true;
+}
+
+/** @param {string[]} args */
+function runAffected(args) {
+  if (args.some((arg) => arg !== '--affected' && arg !== '--plan'))
+    throw new Error('--affected only accepts --plan.');
+  const tests = affectedTests();
+  if (args.includes('--plan')) process.stdout.write(JSON.stringify(tests) + '\n');
+  else {
+    process.stdout.write(`Tests ${tests.mode}: ${tests.reason}\n`);
+    runCommands(tests.commands);
+  }
+}
+
 function main() {
   const args = process.argv.slice(2).filter((arg) => arg !== '--');
   if (
     args.some(
-      (arg) => !['--plan', '--pre-push', '--prepare-release', '--release', '--full'].includes(arg),
+      (arg) =>
+        ![
+          '--plan',
+          '--affected',
+          '--pre-push',
+          '--prepare-release',
+          '--release',
+          '--full',
+          '--shared',
+          '--runtime',
+        ].includes(arg),
     )
   ) {
     throw new Error(
-      'Supported verification options are --plan, --pre-push, --prepare-release, --release and --full.',
+      'Supported verification options are --plan, --pre-push, --prepare-release, --release, --full, --affected, --shared and --runtime.',
     );
   }
   const context = { cwd, git: executable('git'), pnpm: executable('pnpm') };
   if (args.includes('--full')) return verifyFull(args, context);
+  if (args.includes('--affected')) return runAffected(args);
+  const part = matrixJob(args);
   const releaseReady = args.includes('--release') || process.env['GITHUB_REF_TYPE'] === 'tag';
   const release = releaseReady || args.includes('--prepare-release');
   const decision = args.includes('--pre-push') ? prePushDecision() : contextDecision(release);
@@ -440,9 +626,9 @@ function main() {
     decision.branchesOnly === true &&
     selected.mode === 'full' &&
     canReuseVerification(context);
-  const commands = reused
-    ? [['run', 'audit:dependencies']]
-    : commandsFor(selected, release, releaseReady);
+  const commands = part
+    ? matrixCommands(selected, part)
+    : commandsFor(selected, release, releaseReady, reused);
   if (args.includes('--plan')) {
     process.stdout.write(`${JSON.stringify({ ...selected, commands })}\n`);
     return;
@@ -454,18 +640,7 @@ function main() {
     );
   const githubOutput = process.env['GITHUB_OUTPUT'];
   if (githubOutput !== undefined) appendFileSync(githubOutput, `mode=${selected.mode}\n`);
-  for (const command of commands) {
-    const result = spawnSync(executable('pnpm'), command, {
-      cwd,
-      env: process.env,
-      stdio: 'inherit',
-    });
-    if (result.status !== 0) {
-      process.stderr.write(`Verification stopped at pnpm ${command.join(' ')}.\n`);
-      process.exitCode = result.status ?? 1;
-      return;
-    }
-  }
+  if (!runCommands(commands)) return;
   if (reused && !canReuseVerification(context)) {
     throw new Error(
       'Verification inputs changed during pre-push. Run pnpm verify before retrying.',

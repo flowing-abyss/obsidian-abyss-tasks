@@ -6,12 +6,17 @@ on:
   pull_request:
     branches: ['**']
 
+# Never group master pushes together. Tagging waits for that exact successful CI run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Verify
+  runtime:
+    name: Runtime
     runs-on: ubuntu-latest
 
     strategy:
@@ -36,10 +41,9 @@ jobs:
       - name: Verify changed content
         id: verification
         env:
-          # Type-aware ESLint checks the plugin, native tooling, and tests in one process.
           NODE_OPTIONS: --max-old-space-size=6144
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm run ci
+        run: pnpm run ci --runtime
       - name: Obsidian community preflight
         if: matrix.node-version == '24.x'
         uses: obsidianmd/obsidian-workflows@8167caed39664214d82c86fdfa32e06d8d55f61d # v1
@@ -52,6 +56,60 @@ jobs:
           lint: 'false'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  shared:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run ci --shared
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+      - name: Use Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: 'pnpm'
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Audit installed dependency graph
+        run: pnpm audit:dependencies
+
+  # Preserve the existing required Verify contexts. A failing shared check must block both.
+  verify:
+    name: Verify
+    needs: [runtime, shared, dependency-audit]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22.x, 24.x]
+    steps:
+      - name: Require all verification jobs
+        env:
+          PASSED: >-
+            ${{ needs.runtime.result == 'success' &&
+                needs.shared.result == 'success' &&
+                needs.dependency-audit.result == 'success' }}
+        run: test "$PASSED" = true
 
   commit-messages:
     name: Commit messages

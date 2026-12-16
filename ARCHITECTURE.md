@@ -527,7 +527,21 @@ cannot establish freshness or the final redirect.
 
 ## Verifying a change
 
-Run `pnpm verify:task` during development and `pnpm verify` before integration. The
+Run `pnpm verify:task` during development. Its `pnpm test:affected` step compares the working
+tree, index and unpushed commits with the upstream merge base. Preview the test files and
+selection reason with `pnpm test:affected --plan`. For TypeScript edits, the
+[selector](tooling/verify-changes.mjs) adds source readers and bundle tests to Vitest's
+dependency graph. Extend those lists when adding tests that read repository files directly.
+Unknown inputs, missing history, deletions and empty selections run the full unit suite.
+
+Run `pnpm verify` before integration. Only a full pass can produce a
+[local receipt](tooling/verification-receipt.mjs). A branch push with matching sources,
+dependencies, environment and artifacts within 24 hours refreshes the dependency audit.
+Install dependencies separately in each checkout. External symlinks prevent reuse.
+CI runs shared static checks and the audit once per event. Full CI runs test coverage,
+type checks and builds on both supported matrix runtimes.
+
+The
 [dependency rules](dependency-cruiser.config.cjs) and [architecture tests](test/architecture-boundaries.test.ts)
 enforce import boundaries. Exercise UI interactions in `dev-vault-tasks` and inspect the DOM,
 screenshots and runtime errors. Compare the same workload before and after performance-sensitive
