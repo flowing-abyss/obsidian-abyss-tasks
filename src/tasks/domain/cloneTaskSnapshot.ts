@@ -1,3 +1,4 @@
+import { parseTaskLineSourceModel } from './taskLineSourceModel';
 import type {
   SubtaskSnapshot,
   TaskCommentSnapshot,
@@ -27,6 +28,26 @@ function cloneComment(comment: TaskCommentSnapshot): TaskCommentSnapshot {
 
 type NodeCopies = Map<TaskSnapshot | SubtaskSnapshot, TaskSnapshot | SubtaskSnapshot>;
 
+/** An authored cancellation takes precedence even after a checkbox is remapped. */
+export function currentTaskStatus(
+  task: TaskSnapshot | SubtaskSnapshot,
+  statusForSymbol?: (symbol: string) => TaskStatus,
+): TaskStatus {
+  if (statusForSymbol === undefined) return task.status;
+  if (task.planning.cancelled !== undefined) return 'cancelled';
+  // An impossible calendar date still carries cancellation in Markdown, but
+  // cannot appear in the validated planning fields.
+  if (task.status === 'cancelled') {
+    const line =
+      'source' in task
+        ? task.source.originalMarkdown
+        : (task.ref.originalBlock.split(/\r?\n/u, 1)[0] ?? '');
+    if (line.includes('❌') && parseTaskLineSourceModel(line)?.planning.cancelled !== undefined)
+      return 'cancelled';
+  }
+  return statusForSymbol(task.statusSymbol);
+}
+
 function cloneSubtask(
   task: SubtaskSnapshot,
   statusForSymbol?: (symbol: string) => TaskStatus,
@@ -34,7 +55,7 @@ function cloneSubtask(
 ): SubtaskSnapshot {
   const copy = {
     ...task,
-    status: statusForSymbol?.(task.statusSymbol) ?? task.status,
+    status: currentTaskStatus(task, statusForSymbol),
     ref: { ...task.ref, parent: cloneNodeRef(task.ref.parent) },
     planning: { ...task.planning },
     tags: [...task.tags],
@@ -57,7 +78,7 @@ export function taskSnapshotWithStatuses(
 ): TaskSnapshot {
   const copy = {
     ...task,
-    status: statusForSymbol?.(task.statusSymbol) ?? task.status,
+    status: currentTaskStatus(task, statusForSymbol),
     ref: { ...task.ref },
     planning: { ...task.planning },
     tags: [...task.tags],

@@ -9,6 +9,7 @@ import type { TaskCommandOutcome } from '../../domain/commands';
 import type { TaskOccurrenceWitness } from '../../domain/taskOccurrence';
 import { taskNodeSourceLine, taskTreeNodes } from '../../domain/taskSearchProjection';
 import type { TaskSnapshot } from '../../domain/types';
+import { invalidTaskTarget } from '../../domain/validation';
 import { taskEditBatchIssues, type PreparedTaskEditBatch } from '../TaskEditBatch';
 import { editedOccurrenceWitnesses } from '../taskOccurrenceEdits';
 import type {
@@ -55,7 +56,7 @@ interface ReversalContext extends ReversalOptions {
   readonly sources: Source[];
   owner: OwnedSourceMutation | undefined;
   phase: DependencyReversalPhase;
-  started?: boolean;
+  readonly forwarded: Set<Source>;
 }
 
 function enterPhase(context: ReversalContext, phase: DependencyReversalPhase): void {
@@ -70,17 +71,18 @@ async function run(context: ReversalContext): Promise<TaskRepositoryResult> {
     const outcome = install(context, contents);
     return { type: 'committed', changed: true, outcome };
   } catch (error) {
-    diagnose(
-      context,
-      context.phase,
-      error instanceof ReversalFailure ? 'proof-rejected' : 'io-error',
-    );
-    if (context.owner !== undefined)
-      return failure((await restore(context)) ? 'unchanged' : 'unknown');
-    return (error instanceof ReversalFailure ? error.result : undefined) ?? failure('unchanged');
+    return await recover(context, error);
   } finally {
     context.owner?.release();
   }
+}
+
+async function recover(context: ReversalContext, error: unknown): Promise<TaskRepositoryResult> {
+  const rejection = error instanceof ReversalFailure ? error : undefined;
+  if (context.forwarded.size === 0 && rejection?.result !== undefined) return rejection.result;
+  diagnose(context, context.phase, rejection === undefined ? 'io-error' : 'proof-rejected');
+  if (context.owner === undefined) return failure('unchanged');
+  return failure((await restore(context)) ? 'unchanged' : 'unknown');
 }
 
 async function write(context: ReversalContext): Promise<void> {
@@ -193,19 +195,23 @@ function prove(context: ReversalContext, roots: readonly TaskSnapshot[]): TaskCo
   return outcome;
 }
 
+function checkWriteBasis(context: ReversalContext): void {
+  if (context.forwarded.size === 0 && context.request.checkBasis?.() === false)
+    throw new ReversalFailure(invalidTaskTarget('dependency-basis'));
+}
+
 function forward(context: ReversalContext, source: Source | undefined, content: string): string {
   if (source === undefined) throw new ReversalFailure();
   resolveFile(context, source.filePath, source.file);
-  if (context.started !== true && source.before !== source.after) {
-    if (context.request.checkBasis?.() === false) throw new ReversalFailure();
-    context.started = true;
-  }
+  const changed = source.before !== source.after;
+  if (changed) checkWriteBasis(context);
   const candidate = context.owner?.forward(source.filePath, content);
   if (candidate === undefined) throw new ReversalFailure();
   if (!predecessorsCurrent(context, source, content)) {
     context.owner?.rejectSource(source.filePath);
     throw new ReversalFailure();
   }
+  if (changed) context.forwarded.add(source);
   return candidate;
 }
 
@@ -280,6 +286,9 @@ async function restore(context: ReversalContext): Promise<boolean> {
       resolveFile(context, source.filePath, source.file);
       await processSource(context, source, (content) => {
         resolveFile(context, source.filePath, source.file);
+        // Matching candidate bytes can belong to another writer until we hand them to the host.
+        if (!context.forwarded.has(source) && content !== source.before)
+          throw new ReversalFailure();
         const original = context.owner?.restore(source.filePath, content);
         if (original === undefined) throw new ReversalFailure();
         restored.add(source.filePath);
@@ -405,6 +414,7 @@ export async function commitDependencyEdits(
     app,
     request,
     sources: [],
+    forwarded: new Set(),
     owner: undefined,
     phase: 'reservation',
   });

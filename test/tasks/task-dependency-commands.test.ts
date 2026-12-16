@@ -779,6 +779,18 @@ describe('external review regressions', () => {
     ]);
   });
 
+  it('keeps cancellation local to one prerequisite in a completion preview', async () => {
+    const h = await harness({
+      'tasks.md': '- [ ] Publish\n- [ ] Draft 🆔 a\n- [ ] Review ❌ 2026-01-02 🆔 b\n',
+    });
+    const before = h.node('Publish');
+    const current = expectDefined(
+      h.index.snapshotsFromContent('tasks.md', '\n- [ ] Publish ⛔ a, b\n')[0],
+    );
+    const blockers = h.dependencyService.blockersForCompletion(current, before.target);
+    expect(blockers.map((row) => row.dependencyId)).toEqual(['a']);
+  });
+
   it('removes the explicit old root when its preview moves away from the indexed address', async () => {
     const h = await harness({ 'tasks.md': '- [ ] Root ⛔ id\n  - [ ] Blocker 🆔 id\n' });
     const before = h.node('Root');

@@ -345,15 +345,9 @@ function graph(
   context: DependencyContext,
   overlays: ReadonlyArray<{ root: TaskSnapshot; predecessor: TaskRef }> = [],
 ): TaskDependencyGraph {
-  return graphForNodes(dependencyNodes(context, overlays));
-}
-
-function graphForNodes(
-  nodes: readonly TaskNodeSnapshot[],
-  without?: Parameters<typeof buildTaskDependencyGraph>[2],
-): TaskDependencyGraph {
-  const statuses = new Map(nodes.map(({ node }) => [node.statusSymbol, node.status]));
-  return buildTaskDependencyGraph(nodes, (symbol) => statuses.get(symbol) ?? 'open', without);
+  // These snapshots are already classified. A stamp can cancel just one of
+  // several tasks sharing the same checkbox.
+  return buildTaskDependencyGraph(dependencyNodes(context, overlays));
 }
 
 function resolve(
@@ -646,7 +640,7 @@ function prepareReversal(
           .map(occurrence),
       },
     };
-  const eligibility = graphForNodes(nodes, {
+  const eligibility = buildTaskDependencyGraph(nodes, undefined, {
     blocker: original.target,
     dependent: next.target,
   }).eligibility(next.target, original.target);

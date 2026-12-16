@@ -454,7 +454,13 @@ export function canEditDependencies(
   change: TaskDependencyEdit,
 ): boolean {
   const plan = prepareDependencyEdit(context, change);
-  return !('type' in plan) && plan.add.length === change.add.length;
+  if ('type' in plan || plan.add.length !== change.add.length) return false;
+  for (const endpoint of plan.endpoints.values()) {
+    const source = dependencySourceLine(endpoint.before.node);
+    if (context.repository.canEditDependencyLine?.(source, editsFor(endpoint)) !== true)
+      return false;
+  }
+  return true;
 }
 
 export async function applyDependencyEdit(

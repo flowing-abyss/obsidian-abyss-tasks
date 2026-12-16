@@ -362,6 +362,8 @@ the same task graph as Canvas. Every resolved task is projected through the publ
 registry and checked for disclosure. List and search calls keep their existing payloads.
 
 Preview and Save use the [native dependency planner](src/tasks/application/taskDependencyEdits.ts).
+The repository checks the proposed edits on indexed lines with the same Markdown codec it uses
+for writes. During rollback, only a file handed to the host for writing can have its edits undone.
 The provider binds each endpoint to its revision and the edit to the preview generation.
 The application queue and the first changed file both check that basis. Metadata edits preserve
 physical task offsets. The repository supplies those occurrence witnesses to the reference

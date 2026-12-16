@@ -1,4 +1,4 @@
-import { taskSnapshotWithStatuses } from './cloneTaskSnapshot';
+import { currentTaskStatus, taskSnapshotWithStatuses } from './cloneTaskSnapshot';
 import {
   sameTaskNodeRef,
   stableTaskOrder,
@@ -14,6 +14,8 @@ export interface TaskNodeSnapshot {
   readonly target: TaskNodeRef;
   readonly node: TaskSnapshot | SubtaskSnapshot;
 }
+
+type StatusForSymbol = (symbol: string) => TaskStatus;
 
 export type DependencyDirection = 'blocked-by' | 'blocks';
 
@@ -79,7 +81,7 @@ function freeze<T>(value: T): T {
 
 export function enumerateTaskNodes(
   tasks: readonly TaskSnapshot[],
-  statusForSymbol?: (symbol: string) => TaskStatus,
+  statusForSymbol?: StatusForSymbol,
 ): readonly TaskNodeSnapshot[] {
   const nodes: TaskNodeSnapshot[] = [];
   const visit = (
@@ -150,10 +152,10 @@ function reaches(
 }
 
 function isActive(
-  statusForSymbol: (symbol: string) => TaskStatus,
+  statusForSymbol: StatusForSymbol | undefined,
   { node }: TaskNodeSnapshot,
 ): boolean {
-  const status = statusForSymbol(node.statusSymbol);
+  const status = currentTaskStatus(node, statusForSymbol);
   return status === 'open' || status === 'in-progress';
 }
 
@@ -167,7 +169,7 @@ function exact(
 
 function blockedByRelation(
   byId: ReadonlyMap<string, readonly TaskNodeSnapshot[]>,
-  statusForSymbol: (symbol: string) => TaskStatus,
+  statusForSymbol: StatusForSymbol | undefined,
   dependent: TaskNodeSnapshot,
   dependencyId: string,
 ): TaskDependencyRelation {
@@ -230,7 +232,7 @@ export function validDependencyAdditions(
 /** Synchronous compatibility driver over the same checkpointed assembly. */
 export function assembleTaskDependencyGraph(
   input: Iterable<TaskNodeSnapshot>,
-  statusForSymbol: (symbol: string) => TaskStatus,
+  statusForSymbol?: StatusForSymbol,
   without?: DependencyEdge,
 ): TaskDependencyGraph {
   const cursor = assembleTaskDependencyGraphSteps(input, statusForSymbol, without);
@@ -337,7 +339,7 @@ function* expandDependencyCandidates(
 /** Inward borrowed assembly. Each yield completes one node, declared ID or expanded edge. */
 export function* assembleTaskDependencyGraphSteps(
   input: Iterable<TaskNodeSnapshot>,
-  statusForSymbol: (symbol: string) => TaskStatus,
+  statusForSymbol?: StatusForSymbol,
   without?: DependencyEdge,
 ): Generator<void, TaskDependencyGraph> {
   const { byRevision, addresses, byId, prerequisites, dependents } = yield* dependencyIndexes(
@@ -391,7 +393,7 @@ export function* assembleTaskDependencyGraphSteps(
 /** Defensive public builder; assembly itself also serves the index's private borrowed adapter. */
 export function buildTaskDependencyGraph(
   input: readonly TaskNodeSnapshot[],
-  statusForSymbol: (symbol: string) => TaskStatus,
+  statusForSymbol?: StatusForSymbol,
   without?: DependencyEdge,
 ): TaskDependencyGraph {
   const requested: RevisionLookup<TaskNodeRef> = new Map();

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ApiResultV1, TaskDependencyChangeV1, TaskDtoV1 } from '../api';
 import { runTaskFileMutation } from '../src/tasks/infrastructure/obsidian/taskFileMutationQueue';
-import { deferred, expectDefined, flushMicrotasks } from './helpers';
+import { deferred, expectDefined, flushMicrotasks, setVaultSource } from './helpers';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';
 const owners: PublicApiHarness[] = [];
 afterEach(() => {
@@ -120,6 +120,7 @@ it('reports missing and ambiguous ids and completed prerequisites of nested task
 it('stops at the actual file queue when a different note changes after admission', async () => {
   const { tasks, lookup, h, change } = await setup();
   const original = await h.read('a.md');
+  const untouched = await lookup('C');
   const req = await change({ add: [edge(await lookup('A'), await lookup('B'))], remove: [] });
   const gate = deferred<void>();
   const hold = runTaskFileMutation(h.app, 'a.md', () => gate.promise);
@@ -128,8 +129,88 @@ it('stops at the actual file queue when a different note changes after admission
   await h.external('b.md', '- [ ] Other\n');
   gate.resolve();
   await hold;
-  expect(await pending).toMatchObject({ ok: false, effects: 'unchanged', recovery: 'reread' });
+  expect(await pending).toMatchObject({
+    ok: false,
+    error: { code: 'REVISION_CONFLICT' },
+    effects: 'unchanged',
+    recovery: 'reread',
+  });
   expect(await h.read('a.md')).toEqual(original);
+  expect(ok(await tasks.get(untouched.target))).toEqual(untouched);
+});
+it('preserves a concurrent edit identical to the queued candidate before the first write', async () => {
+  const { tasks, lookup, h, change } = await setup('- [ ] A 🆔 a\n', '- [ ] B\n');
+  const req = await change({ add: [edge(await lookup('A'), await lookup('B'))], remove: [] });
+  const gate = deferred<void>();
+  const hold = runTaskFileMutation(h.app, 'b.md', () => gate.promise);
+  const reservation = vi.spyOn(h.authority, 'reserveMutation');
+  const process = vi.spyOn(h.app.vault, 'process');
+  const pending = tasks.editDependencies(req);
+  const external = '- [ ] B ⛔ a\n';
+  try {
+    await vi.waitFor(() => {
+      expect(reservation).toHaveBeenCalledOnce();
+    });
+    setVaultSource(h.app, 'b.md', external);
+    expect(reservation.mock.calls[0]?.[0].find((source) => source.filePath === 'b.md')?.after).toBe(
+      external,
+    );
+  } finally {
+    gate.resolve();
+    await hold;
+  }
+  const result = await pending;
+  expect(await h.read('b.md')).toBe(external);
+  expect(process).toHaveBeenCalledOnce();
+  expect(result).toMatchObject({
+    ok: false,
+    error: { code: 'REVISION_CONFLICT' },
+    effects: 'unchanged',
+  });
+});
+it('does not undo a matching external edit to a file it never reached during rollback', async () => {
+  const { tasks, lookup, h, change } = await setup('- [ ] A\n', '- [ ] B\n');
+  const req = await change({ add: [edge(await lookup('A'), await lookup('B'))], remove: [] });
+  const reservation = vi.spyOn(h.authority, 'reserveMutation');
+  let external = '';
+  vi.spyOn(h.app.vault, 'process').mockImplementationOnce(async (file, transform) => {
+    const candidate = transform(await h.app.vault.read(file));
+    await h.app.vault.modify(file, candidate);
+    external = expectDefined(
+      reservation.mock.calls[0]?.[0].find((source) => source.filePath === 'b.md'),
+    ).after;
+    setVaultSource(h.app, 'b.md', external);
+    throw new Error('Failure after the first write');
+  });
+  const result = await tasks.editDependencies(req);
+  expect(external).toContain('⛔');
+  expect(await h.read('a.md')).toBe('- [ ] A\n');
+  expect(await h.read('b.md')).toBe(external);
+  expect(result).toMatchObject({ ok: false, effects: 'unknown', recovery: 'reconcile' });
+});
+it.each([
+  '- [ ] A 🆔 a 🆔 b\n- [ ] B\n',
+  '- [ ] A 🆔 bad.id\n- [ ] B\n',
+  '- [ ] A\n  - [ ] B ⛔ c ⛔ d\n- [ ] C 🆔 c\n- [ ] D 🆔 d\n',
+  '- [ ] A\n- [ ] B ⛔ bad.id\n',
+])('rejects uneditable dependency metadata before preview or write: %s', async (content) => {
+  const { tasks, h } = await setup(content);
+  const [a, b] = ok(await tasks.list()).items;
+  const patch = { add: [edge(expectDefined(a), expectDefined(b))], remove: [] };
+  const process = vi.spyOn(h.app.vault, 'process');
+  const invalid = { ok: false, error: { code: 'INVALID_DEPENDENCY' } };
+  expect(await tasks.previewDependencies(patch)).toMatchObject(invalid);
+  const { generation } = ok(await tasks.dependencies(endpoint(expectDefined(a))));
+  expect(
+    await tasks.editDependencies({
+      ...patch,
+      expectedGeneration: generation,
+      requestId: 'invalid',
+      expiresAt,
+    }),
+  ).toMatchObject({ ...invalid, effects: 'unchanged' });
+  expect(process).not.toHaveBeenCalled();
+  expect(await h.read('a.md')).toBe(content);
 });
 it('does not present a duplicate ID owner as a proven blocker', async () => {
   const { tasks, lookup } = await setup('- [ ] A 🆔 dup\n- [ ] B 🆔 dup\n- [ ] C ⛔ dup\n');
@@ -137,27 +218,33 @@ it('does not present a duplicate ID owner as a proven blocker', async () => {
     { type: 'ambiguous', dependencyId: 'dup' },
   ]);
 });
-it('protects undisclosed owners and their related counts during exclusion refresh', async () => {
-  const { tasks, lookup, h } = await setup('- [ ] A 🆔 a\n- [ ] B ⛔ a\n', '- [ ] C 🆔 a\n');
-  const b = endpoint(await lookup('B'));
-  const pending = deferred<void>(),
-    read = h.app.vault.cachedRead.bind(h.app.vault);
-  vi.spyOn(h.app.vault, 'cachedRead').mockImplementation(async (file) => {
-    if (file.path === 'b.md') await pending.promise;
-    return read(file);
-  });
-  const refresh = h.index.refreshSourceExclusion(
-    (source) => source.filePath === 'b.md',
-    (path) => path === 'b.md',
-  );
-  await flushMicrotasks();
-  try {
-    expect(await tasks.dependencies(b)).toMatchObject({ ok: false });
-  } finally {
-    pending.resolve();
-    await refresh;
-  }
-});
+it.each([
+  ['- [ ] A 🆔 a\n- [ ] B ⛔ a\n', '- [ ] C 🆔 a\n', 'B'],
+  ['- [ ] A 🆔 a\n- [ ] B 🆔 a\n', '- [ ] C ⛔ a\n', 'A'],
+])(
+  'protects undisclosed neighbors and counts during exclusion refresh: %s',
+  async (visible, hidden, title) => {
+    const { tasks, lookup, h } = await setup(visible, hidden);
+    const b = endpoint(await lookup(title));
+    const pending = deferred<void>(),
+      read = h.app.vault.cachedRead.bind(h.app.vault);
+    vi.spyOn(h.app.vault, 'cachedRead').mockImplementation(async (file) => {
+      if (file.path === 'b.md') await pending.promise;
+      return read(file);
+    });
+    const refresh = h.index.refreshSourceExclusion(
+      (source) => source.filePath === 'b.md',
+      (path) => path === 'b.md',
+    );
+    await flushMicrotasks();
+    try {
+      expect(await tasks.dependencies(b)).toMatchObject({ ok: false });
+    } finally {
+      pending.resolve();
+      await refresh;
+    }
+  },
+);
 it('refuses bad input and stale handles, reports uncertain effects and replays without a second write', async () => {
   const { tasks, lookup, h, change } = await setup();
   const a = await lookup('A'),

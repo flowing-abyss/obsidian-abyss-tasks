@@ -39,6 +39,7 @@ import type { TaskStatusReadBasisApi } from '../application/TaskStatusMutationAp
 import {
   cloneNodeRef,
   cloneTaskSnapshot,
+  currentTaskStatus,
   taskSnapshotWithStatuses,
 } from '../domain/cloneTaskSnapshot';
 import type { TaskResolutionCandidate } from '../domain/commands';
@@ -596,7 +597,7 @@ function filterTasksByStatus(
   statusForSymbol?: (symbol: string) => TaskSnapshot['status'],
 ): readonly TaskSnapshot[] {
   return statuses !== undefined && statuses.length > 0
-    ? tasks.filter((task) => statuses.includes(statusForSymbol?.(task.statusSymbol) ?? task.status))
+    ? tasks.filter((task) => statuses.includes(currentTaskStatus(task, statusForSymbol)))
     : tasks;
 }
 
@@ -965,21 +966,10 @@ export class TaskIndex
         },
       ) !== true,
     catalog: () => this.statusCatalog_abyssPrivate,
-    status: (value) => {
-      const markdown =
-        value.target.type === 'task'
-          ? value.root.source.originalMarkdown
-          : (value.target.ref.originalBlock.split(/\r?\n/u)[0] ?? '');
-      const parsed = this.integrationCodec_abyssPrivate.parseLine(markdown, {
-        filePath: value.root.source.filePath,
-        line: 0,
-      });
-      return parsed?.planning.cancelled !== undefined && parsed.planning.cancelled.length > 0
-        ? 'cancelled'
-        : this.statusCatalog_abyssPrivate.statusForSymbol(value.node.statusSymbol);
-    },
+    status: (value) => currentTaskStatus(value.node, this.statusForSymbol_abyssPrivate),
   });
-  private integrationCodec_abyssPrivate: TaskMarkdownCodec;
+  private readonly statusForSymbol_abyssPrivate = (symbol: string): TaskSnapshot['status'] =>
+    this.statusCatalog_abyssPrivate.statusForSymbol(symbol);
   private integrationStatusKey_abyssPrivate: string | undefined;
 
   constructor(
@@ -987,7 +977,6 @@ export class TaskIndex
     private readonly options_abyssPrivate: TaskIndexOptions,
   ) {
     this.statusCatalog_abyssPrivate = options_abyssPrivate.statusCatalog;
-    this.integrationCodec_abyssPrivate = new TaskMarkdownCodec(this.statusCatalog_abyssPrivate);
     this.locator_abyssPrivate = new TaskLocator(options_abyssPrivate.refAuthority);
     this.excludeSource_abyssPrivate = options_abyssPrivate.excludeSource;
     this.excludePath_abyssPrivate = options_abyssPrivate.excludePath;
@@ -1431,7 +1420,6 @@ export class TaskIndex
     const changed = key !== this.integrationStatusKey_abyssPrivate;
     this.integrationStatusKey_abyssPrivate = key;
     this.statusCatalog_abyssPrivate = statusCatalog;
-    this.integrationCodec_abyssPrivate = new TaskMarkdownCodec(statusCatalog);
     if (changed) this.integrationReadState_abyssPrivate.advanceSemantics();
     this.invalidateDependencies_abyssPrivate();
     this.publishSearch_abyssPrivate({
@@ -1918,9 +1906,7 @@ export class TaskIndex
       if (canonical === undefined) throw new TaskSearchError('stale', 'Task changed');
       let detached = roots.get(hit.address.rootId);
       if (detached === undefined) {
-        detached = taskSnapshotWithStatuses(canonical, (symbol) =>
-          this.statusCatalog_abyssPrivate.statusForSymbol(symbol),
-        );
+        detached = taskSnapshotWithStatuses(canonical, this.statusForSymbol_abyssPrivate);
         roots.set(hit.address.rootId, detached);
       }
       output.push({
@@ -1982,7 +1968,7 @@ export class TaskIndex
     const record = taskOrganizationRecord(
       task,
       { ...address, childLines: task.path.map((child) => child.ref.relativeLine) },
-      this.statusCatalog_abyssPrivate.statusForSymbol(task.node.statusSymbol),
+      currentTaskStatus(task.node, this.statusForSymbol_abyssPrivate),
     );
     if (!includeBlocking || task.node.dependsOn.length === 0) return record;
     return { ...record, blocked: this.dependencySummary(task.target).activeBlockedByCount > 0 };
@@ -2236,14 +2222,12 @@ export class TaskIndex
   }
 
   listNodes(query?: TaskQuery): readonly TaskNodeSnapshot[] {
-    const statusForSymbol = (symbol: string): TaskSnapshot['status'] =>
-      this.statusCatalog_abyssPrivate.statusForSymbol(symbol);
     const roots = filterQueryTasks(
       initialQueryTasks(this.taskMap_abyssPrivate, query),
       query,
-      statusForSymbol,
+      this.statusForSymbol_abyssPrivate,
     );
-    return enumerateTaskNodes(roots, statusForSymbol);
+    return enumerateTaskNodes(roots, this.statusForSymbol_abyssPrivate);
   }
 
   dependencies(target: TaskNodeRef): TaskDependencyProjection {
@@ -2252,9 +2236,7 @@ export class TaskIndex
     const detach = (task: TaskNodeSnapshot): TaskNodeSnapshot => {
       let root = roots.get(task.root);
       if (root === undefined) {
-        root = taskSnapshotWithStatuses(task.root, (symbol) =>
-          this.statusCatalog_abyssPrivate.statusForSymbol(symbol),
-        );
+        root = taskSnapshotWithStatuses(task.root, this.statusForSymbol_abyssPrivate);
         roots.set(task.root, root);
       }
       return nodeAtSearchAddress(root, {

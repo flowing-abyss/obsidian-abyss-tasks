@@ -380,6 +380,8 @@ export interface TaskRepository {
   editBatch(request: TaskEditBatchRequest): Promise<TaskRepositoryResult>;
   /** Owns same-file atomicity or two-file exact-source compensation through final proof. */
   reverseDependency?(request: ReverseDependencyRequest): Promise<TaskRepositoryResult>;
+  /** Check the indexed line with the same Markdown edits that a dependency write will apply. */
+  canEditDependencyLine?(source: string, edits: readonly TaskEditRequest[]): boolean;
   /** One atomic metadata edit per note, with exact-source compensation across notes. */
   editDependencies?(request: DependencyEditRequest): Promise<TaskRepositoryResult>;
   /** Creates a direct child and its dependency edge in one guarded root edit. */

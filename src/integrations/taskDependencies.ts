@@ -123,7 +123,7 @@ function invalidGraph(): ReturnType<typeof readError> {
   return readError(
     'validation',
     'INVALID_DEPENDENCY',
-    'Check for cycles, duplicate or missing links and unresolved task IDs.',
+    'Check for cycles, duplicate or missing links, and invalid or ambiguous task IDs and dependency fields.',
   );
 }
 function addressOf({ root, target }: TaskNodeSnapshot): TaskReadNode['address'] {
@@ -178,8 +178,9 @@ function outgoing(
   return relations(api, links);
 }
 function visibleCandidates(api: TaskApiContext, links: readonly TaskDependencyRelation[]): boolean {
-  // A pending scope change can leave excluded ID owners in the native graph.
+  // During a scope refresh even an ambiguous link or a count can reveal an excluded neighbor.
   for (const link of links) {
+    if (link.type === 'resolved' && !api.reads.canDisclose(addressOf(link.task))) return false;
     if (
       link.type === 'ambiguous' &&
       link.candidates.some((task) => !api.reads.canDisclose(addressOf(task)))
@@ -201,8 +202,9 @@ function neighbors(
   if (query.expectedRevision !== undefined && query.expectedRevision !== task.revision)
     return stale();
   const links = ports.queries.dependencies(node.value.target);
+  if (!visibleCandidates(api, links.blockedBy) || !visibleCandidates(api, links.blocks))
+    return readFailure('unavailable');
   if (links.blocks.length + links.blockedBy.length > MAX_RELATIONS) return tooManyRelations();
-  if (!visibleCandidates(api, links.blockedBy)) return readFailure('unavailable');
   const blockedBy = relations(api, links.blockedBy);
   if (!blockedBy.ok) return blockedBy;
   const blocks = outgoing(api, links.blocks, task);

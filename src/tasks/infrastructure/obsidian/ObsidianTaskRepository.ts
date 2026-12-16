@@ -3326,6 +3326,16 @@ export class ObsidianTaskRepository implements TaskRepository {
     return this.editDependencies({ ...request, batches, prove: request.proveReversal });
   }
 
+  canEditDependencyLine(source: string, edits: readonly TaskEditRequest[]): boolean {
+    let line = source;
+    for (const { command } of edits) {
+      const result = applyTaskCommand(this.codec_abyssPrivate, line, command);
+      if (result.type === 'invalid') return false;
+      if (result.type === 'changed') line = result.content;
+    }
+    return true;
+  }
+
   editDependencies(request: DependencyEditRequest): Promise<TaskRepositoryResult> {
     if (
       request.batches.some((batch) => batch.edits.some((edit) => edit.strictStatus !== undefined))
