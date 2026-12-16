@@ -96,8 +96,12 @@ function validPack(value: unknown, id: LocaleId): value is LocalePack {
   );
 }
 
-function parse(text: string): unknown {
-  if (text.length > 1_048_576 || new TextEncoder().encode(text).length > 1_048_576) return null;
+const packLimit = 1_048_576;
+// Fixed JSON keys, schema, locale, attempt version and failure flag wrap the pack on disk.
+const cacheLimit = packLimit + 256;
+
+function parse(text: string, limit: number): unknown {
+  if (text.length > limit || new TextEncoder().encode(text).length > limit) return null;
   try {
     return JSON.parse(text) as unknown;
   } catch {
@@ -118,7 +122,7 @@ function isVersion(value: unknown): value is string {
 }
 
 function readCache(text: string, id: LocaleId): Cache {
-  const value = parse(text);
+  const value = parse(text, cacheLimit);
   if (
     !object(value) ||
     Object.keys(value).length !== 5 ||
@@ -175,6 +179,10 @@ function untilTimeout(
   });
 }
 
+function requireActive(signal: AbortSignal): void {
+  if (signal.aborted) throw Error('Locale operation cancelled');
+}
+
 function transient(status: number): boolean {
   return status >= 500 || status === 408 || status === 429;
 }
@@ -187,15 +195,20 @@ async function download(
   const timer = options.schedule ?? schedule;
   for (const delay of [0, 500, 1500]) {
     if (delay !== 0) await untilTimeout(signal, timer, delay);
-    signal.throwIfAborted();
+    requireActive(signal);
     const response = await untilTimeout(signal, timer, 10000, options.storage.download(id));
-    signal.throwIfAborted();
+    requireActive(signal);
     if (response === null || transient(response.status)) continue;
     if (response.status !== 200) return 'unavailable';
-    const value = parse(response.text);
+    const value = parse(response.text, packLimit);
     return validPack(value, id) ? value : 'invalid';
   }
   return 'network';
+}
+
+interface Snapshot {
+  readonly raw: string;
+  readonly entry: Cache;
 }
 
 interface Operation {
@@ -208,7 +221,8 @@ interface Operation {
 export class LocaleService {
   private selected: LocaleId = 'en';
   private disposed = false;
-  private readonly cache = new Map<LocaleId, { raw: string; entry: Cache } | null>();
+  private readonly cache = new Map<LocaleId, Snapshot | null>();
+  private readonly unconfirmed = new Map<LocaleId, Snapshot>();
   private readonly installed = new Map<LocaleId, LocalePack>();
   private readonly failures = new Map<LocaleId, LocaleFailure>();
   private readonly jobs = new Map<LocaleId, Operation>();
@@ -240,7 +254,8 @@ export class LocaleService {
         try {
           await this.load(locale);
         } catch {
-          this.fail(locale, 'storage', false);
+          if (!this.cache.has(locale) && !this.jobs.has(locale))
+            this.fail(locale, 'storage', false);
           return;
         }
         if (this.disposed || this.jobs.has(locale)) return;
@@ -320,9 +335,10 @@ export class LocaleService {
     const { signal } = job.controller;
     try {
       await previous;
-      signal.throwIfAborted();
+      requireActive(signal);
       if (!this.cache.has(id)) await this.load(id);
-      signal.throwIfAborted();
+      else if (this.unconfirmed.has(id)) await this.reconcile(id);
+      requireActive(signal);
       if (job.kind === 'remove') await this.forget(id);
       else await this.install(id, job);
     } catch {
@@ -358,12 +374,27 @@ export class LocaleService {
     this.failures.delete(id);
   }
 
+  // A write may have reached disk even if the host failed to confirm it. Only the
+  // exact attempted bytes or the original snapshot can be used on the next operation.
+  private async reconcile(id: LocaleId): Promise<void> {
+    const attempted = this.unconfirmed.get(id);
+    if (attempted === undefined) return;
+    const observed = await this.options.storage.read(id);
+    if (observed === attempted.raw) this.cache.set(id, attempted);
+    else if (observed !== (this.cache.get(id)?.raw ?? null)) throw Error('Locale cache changed');
+    this.unconfirmed.delete(id);
+  }
+
   private async save(entry: Cache): Promise<void> {
     const raw = JSON.stringify(entry);
     const id = entry.locale;
     const expected = this.cache.get(id)?.raw ?? null;
-    if (raw !== expected) await this.options.storage.replace(id, expected, raw);
-    this.cache.set(id, { raw, entry });
+    if (raw === expected) return;
+    const snapshot = { raw, entry };
+    this.unconfirmed.set(id, snapshot);
+    await this.options.storage.replace(id, expected, raw);
+    this.unconfirmed.delete(id);
+    this.cache.set(id, snapshot);
   }
 
   private needsInstall(id: LocaleId): boolean {
@@ -387,15 +418,15 @@ export class LocaleService {
     // Persist the attempt before going online. A failed replacement or an interrupted
     // request leaves the previous pack available and an explicit retry on next load.
     await this.save(marker);
-    signal.throwIfAborted();
+    requireActive(signal);
     const result = await download(id, signal, this.options);
-    signal.throwIfAborted();
+    requireActive(signal);
     if (typeof result === 'string') {
       this.fail(id, result, job.explicit);
       return;
     }
     await this.save({ ...marker, failed: false, pack: result });
-    signal.throwIfAborted();
+    requireActive(signal);
     this.installed.set(id, result);
     this.failures.delete(id);
   }

@@ -201,6 +201,70 @@ describe('language selection', () => {
 });
 
 describe('durable failures', () => {
+  it('reloads a full 1 MiB UTF-8 upgrade with its cache envelope and rejects one extra byte', async () => {
+    const { create, download, requests } = fixture();
+    const first = create();
+    await first.add('ru');
+    first.dispose();
+    const ui: Record<string, string> = { last: '' };
+    for (let i = 0; i < 255; i++) ui[String(i)] = 'x'.repeat(4096);
+    const pack = { ...russian, ui };
+    const bytes = () => new TextEncoder().encode(JSON.stringify(pack)).byteLength;
+    ui['last'] = 'y'.repeat(1_048_576 - bytes());
+    expect(bytes()).toBe(1_048_576);
+    download.mockResolvedValue(ok(pack));
+    const upgrade = create('2.5.0');
+    await upgrade.start('ru', []);
+    await settle();
+    expect(upgrade.current?.ui['last']).toBe(ui['last']);
+    upgrade.dispose();
+    const reload = create('2.5.0');
+    await reload.start('ru', []);
+    await settle();
+    expect(reload.current?.ui['last']).toBe(ui['last']);
+    expect(requests).toHaveLength(2);
+    download.mockResolvedValue({ status: 200, text: `${JSON.stringify(pack)} ` });
+    await reload.retry('ru');
+    expect(reload.errors.get('ru')?.reason).toBe('invalid');
+    expect(reload.current?.ui['last']).toBe(ui['last']);
+  });
+
+  it.each(['marker', 'pack'])(
+    'recovers a committed %s after its first readback fails',
+    async (step) => {
+      const { create, vault, download, failures } = fixture();
+      const service = create();
+      const failRead = () => {
+        vi.spyOn(vault.adapter, 'read').mockRejectedValueOnce(Error('read interrupted'));
+      };
+      if (step === 'marker') failRead();
+      else
+        download.mockImplementationOnce(() => {
+          failRead();
+          return Promise.resolve(ok(russian));
+        });
+      await service.change('ru');
+      expect(service.current).toBeUndefined();
+      expect(failures).toEqual([{ error: { locale: 'ru', reason: 'storage' }, explicit: true }]);
+      await service.retry('ru');
+      expect(service.current).toEqual(russian);
+      expect(service.errors.size).toBe(0);
+      expect(failures).toHaveLength(1);
+    },
+  );
+
+  it('refuses unrelated content after an ambiguous write', async () => {
+    const { create, vault } = fixture();
+    const service = create();
+    vi.spyOn(vault.adapter, 'read').mockRejectedValueOnce(Error('read interrupted'));
+    await service.change('ru');
+    vault.files.set(ru, 'unrelated data');
+    await service.retry('ru');
+    expect(service.errors.get('ru')?.reason).toBe('storage');
+    expect(vault.files.get(ru)).toBe('unrelated data');
+    expect(service.current).toBeUndefined();
+  });
+
   it('caps retries, reports one sanitized explicit failure and waits for manual retry after reload', async () => {
     const { create, requests, download, failures } = fixture();
     download.mockImplementation(offline);
@@ -359,6 +423,36 @@ describe('durable failures', () => {
 });
 
 describe('download lifetime', () => {
+  it('supports hosts without AbortSignal.throwIfAborted', async () => {
+    vi.spyOn(AbortSignal.prototype, 'throwIfAborted').mockImplementation(() => {
+      throw Error('unsupported');
+    });
+    const { create } = fixture();
+    const service = create();
+    await service.change('ru');
+    expect(service.current).toEqual(russian);
+  });
+
+  it.each(['add', 'remove'] as const)(
+    'ignores a delayed startup failure after a successful %s',
+    async (action) => {
+      const { storage, create, failures } = fixture();
+      const delayed = deferred<void>();
+      vi.spyOn(storage, 'read').mockImplementationOnce(async () => {
+        await delayed.response;
+        throw Error('stale read');
+      });
+      const service = create();
+      const startup = service.start('en', ['ru']);
+      await service[action]('ru');
+      delayed.finish();
+      await startup;
+      expect(service.packs.has('ru')).toBe(action === 'add');
+      expect(service.errors.has('ru')).toBe(false);
+      expect(failures).toEqual([]);
+    },
+  );
+
   it('returns from startup before network, joins an in-flight request and never replaces the later selection', async () => {
     const { create, download, requests } = fixture();
     const waiting = deferred();
