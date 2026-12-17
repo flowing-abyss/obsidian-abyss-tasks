@@ -1,3 +1,4 @@
+import { chineseClockPrefix } from './chineseClockInput.ts';
 import { englishOrdinal, type RecurrenceInputLocale } from './RecurrenceInputLocale.ts';
 
 const UNITS: Readonly<Record<string, string>> = {
@@ -38,18 +39,5 @@ export const chineseRecurrenceInput: RecurrenceInputLocale = {
   hasLeadingRestriction: (prefix) =>
     /(?:不是|并非|不要|不能|从不|仅限|只在|除了?|截止|直到)$/u.test(prefix),
   clockCues: [],
-  clockPrefix: (source) => {
-    const period = /^(?:[上下中]午|早上|晚上|凌晨|夜晚)/u.exec(source)?.[0] ?? '';
-    const clock = /^(?:\d{1,2}[:：]\d{2}|[零〇一二两三四五六七八九十\d]{1,3}[点时])/u.exec(
-      source.slice(period.length),
-    );
-    if (clock === null) return undefined;
-    const end = period.length + clock[0].length;
-    if (!/[点时]$/u.test(clock[0])) {
-      const suffix = /^[^\S\r\n]*[ap](?:m|\.m\.?)/iu.exec(source.slice(end));
-      return end + (suffix?.[0].length ?? 0);
-    }
-    const minutes = /^(?:[半整]|[零〇一二三四五六七八九十\d]{1,3}分?)/u.exec(source.slice(end));
-    return end + (minutes?.[0].length ?? 0);
-  },
+  clockPrefix: chineseClockPrefix,
 };

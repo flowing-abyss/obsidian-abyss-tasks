@@ -1,5 +1,12 @@
 import type { DurationMinutes, LocalDate, LocalTime } from './types';
 
+/** An annual date without an explicit year may fall on February 29. */
+export function isCalendarDay(year: number | undefined, month: number, day: number): boolean {
+  const leap = year === undefined || (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0));
+  const monthLengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return Number.isInteger(day) && day >= 1 && day <= (monthLengths[month - 1] ?? 0);
+}
+
 export function localDate(value: string): LocalDate {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
   if (match == null) throw new Error('invalid-date');
@@ -7,9 +14,7 @@ export function localDate(value: string): LocalDate {
   const year = Number(years);
   const month = Number(months);
   const day = Number(days);
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const monthLengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  if (month < 1 || month > 12 || day < 1 || day > (monthLengths[month - 1] ?? 0)) {
+  if (!isCalendarDay(year, month, day)) {
     throw new Error('invalid-date');
   }
   return value as LocalDate;

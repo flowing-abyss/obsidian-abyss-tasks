@@ -561,6 +561,9 @@ it.each(['tooling/regex-audit.mjs', 'tooling/regex-audit-policy.mjs'])(
 describe('pure task input helpers', () => {
   it.each([
     'src/tasks/domain/taskInputGuards.ts',
+    'src/tasks/domain/taskInputFragments.ts',
+    'src/tasks/domain/taskInputClock.ts',
+    'src/tasks/infrastructure/input/recurrence/chineseClockInput.ts',
     'src/tasks/domain/taskInputState.ts',
     'src/tasks/domain/taskInputProjection.ts',
   ])(

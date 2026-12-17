@@ -94,6 +94,9 @@ describe('multilingual task capture', () => {
         ['明天买二点五公斤肉', '买二点五公斤肉', '2026-10-14'],
         ['明天下午二点五分开会', '开会', '2026-10-14', '14:05'],
         ['明天开会', '开会', '2026-10-14'],
+        ['每天下午3点2027年8月12日开会', '开会', '2027-08-12', '15:00', 'every day'],
+        ['每天下午3点30分 8月12日开会', '开会', '2027-08-12', '15:30', 'every day'],
+        ['每天下午3点30分8月12日开会', '开会', '2027-08-12', '15:30', 'every day'],
         ['明天三点开会', '开会', '2026-10-14', '03:00'],
         ['今天总结三点建议', '总结三点建议', '2026-10-13'],
         ['每天三点开会', '开会', '2026-10-14', '03:00', 'every day'],
@@ -103,6 +106,14 @@ describe('multilingual task capture', () => {
         ['开会每周一下午两点', '开会', '2026-10-19', '14:00', 'every week on Monday'],
         ['开会每周一14:00', '开会', '2026-10-19', '14:00', 'every week on Monday'],
         ['录音10月20日', '录音', '2026-10-20'],
+        ['下午3点8月12日游戏', '游戏', '2027-08-12', '15:00'],
+        ['下午3点2月29日游戏', '游戏', '2028-02-29', '15:00'],
+        ['8月12日下午3点游戏', '游戏', '2027-08-12', '15:00'],
+        ['下午三点八月十二日游戏', '游戏', '2027-08-12', '15:00'],
+        ['早上8点10月20日开会', '开会', '2026-10-20', '08:00'],
+        ['下午3点2027年8月12日游戏', '游戏', '2027-08-12', '15:00'],
+        ['下午3点8分8月12日游戏', '游戏', '2027-08-12', '15:08'],
+        ['下午3点8分游戏', '游戏', '2026-10-13', '15:08'],
         ['开会2026年11月13日', '开会', '2026-11-13'],
         ['下周三开会', '开会', '2026-10-21'],
         ['下周日开会', '开会', '2026-10-25'],
@@ -150,6 +161,18 @@ describe('multilingual task capture', () => {
     '明天下午2:30 AM开会',
     '明天上午2:30pm开会',
     '明晚2:30am开会',
+    '每天下午3点8月32日开会',
+    '下午3点2月30日开会',
+    '下午3点2027年2月29日开会',
+    '每天下午3点2027年2月29日开会',
+    '每天下午3点30分8月32日开会',
+    '下午3点8月12日-8月14日开会',
+    '下午3点8月12日到8月14日开会',
+    '下午3点8月12日至15日开会',
+    'во вторник в 12:0 завтра игра',
+    'Tuesday at 12:0 tomorrow game',
+    'игра завтра с 9:0 по 12',
+    'игра с 9:0 по 12 августа',
     '开会明天到后天',
     '开会上午九点到十一点',
     '开会明天或者后天',
@@ -184,6 +207,22 @@ describe('multilingual task capture', () => {
     '每个月底写报告',
     '每周最后一个工作日开会',
     '开会明天或下午三点',
+    '明天 下午三点 或 12:0 开会',
+    'завтра игра в 12:0 по Москве',
+    'Позвонить завтра с 12:0 до 14',
+    'Call tomorrow at 9:0 or 11.30',
+    'завтра в 9 или 11:3 игра',
+    'Call tomorrow at 9 - 11:3',
+    'завтра игра в 12:0 или в 16',
+    'завтра игра в 12:0 или в 16.',
+    'завтра с 9 – 11:3 игра',
+    'завтра с 9 по 11:3 игра',
+    'завтра в 9, 11:3 игра',
+    'Call tomorrow at 9– 11:3',
+    'Call tomorrow from 9 until 11:3',
+    'Call tomorrow at 9:0 or at 10, please',
+    'Call tomorrow at 9:0 or 10',
+    'Call tomorrow at 9:0 or 3 p.m.',
     '开会明天; 后天',
     'Call not tmrw',
     'Call `tmrw` [[annually]]',
@@ -211,6 +250,27 @@ describe('multilingual task capture', () => {
     expect(root.markdownTitle).toBe(raw);
     expect(root.planning.due).toBeUndefined();
     expect(root.recurrence).toBeUndefined();
+  });
+
+  it('uses the language snapshot of each newly opened capture for date cues', async () => {
+    for (const languages of [enOnly, all, enOnly]) {
+      const { root } = await capture('Call в 12 August 9:05', languages);
+      expect(root.markdownTitle).toBe(languages === all ? 'Call' : 'Call в');
+      expect(root.planning.due).toBe('2027-08-12');
+      expect(root.planning.time).toBe('09:05');
+    }
+  });
+
+  it.each([
+    ['明天12:0开会', '12:0开会'],
+    ['明天12：0开会', '12：0开会'],
+    ['明天开会12:0', '开会12:0'],
+    ['明天下午3:0开会', '下午3:0开会'],
+  ])('keeps the date while typing an unspaced clock in %s', async (raw, title) => {
+    const { root } = await capture(raw);
+    expect(root.markdownTitle).toBe(title);
+    expect(root.planning.due).toBe('2026-10-14');
+    expect(root.planning.time).toBeUndefined();
   });
 
   it('retains the built-in Russian grammar for upgrades without a downloaded pack', async () => {

@@ -34,6 +34,23 @@ it.each([
   expect(recognize(text)).toMatchObject([{ date, dateOrigin: 'weekday' }]);
 });
 
+it.each([
+  ['12 août à 9:05 réunion', ['12 août', 'à 9:05']],
+  ['📆9:05 12 août réunion', ['9:05', '12 août']],
+  ['à 9:05 12 août réunion', ['à 9:05', '12 août']],
+] as const)('uses the registered parser for adjacent clock and date in %s', (text, spans) => {
+  const results = recognize(text);
+  expect(results).toMatchObject([{ date: '2027-08-12', time: '09:05' }]);
+  expect(results[0]?.ranges.map(({ from, to }) => text.slice(from, to))).toEqual(spans);
+});
+
+it.each(['9:05 au 12 août réunion', 'du 12 au 15 août à 9:05 réunion'])(
+  'preserves a range expressed in the registered language in %s',
+  (text) => {
+    expect(recognize(text)).toContainEqual(expect.objectContaining({ status: 'range' }));
+  },
+);
+
 it('includes the active grammar’s clock cue but leaves the title intact', () => {
   const text = 'Réunion demain à 14:00';
   const [result] = recognize(text);

@@ -28,6 +28,119 @@ describe('task input literal corpus', () => {
   });
 });
 
+describe('named days next to masked input', () => {
+  it.each([
+    ['в среду завтра игра', '2026-10-14', undefined, 'игра'],
+    ['Wednesday tomorrow game', '2026-10-14', undefined, 'game'],
+    ['во вторник в 12:00 10 игр', '2026-10-13', '12:00', '10 игр'],
+    ['во вторник в 12:0 игра', '2026-10-13', undefined, 'в 12:0 игра'],
+    ['12 августа в 12:00 игра', '2027-08-12', '12:00', 'игра'],
+    ['в 12:00 игра 12 августа', '2027-08-12', '12:00', 'игра'],
+    ['в 9:05 12 августа    2029 игра', '2029-08-12', '09:05', 'игра'],
+    ['в 9:05 первого мая    2028 игра', '2028-05-01', '09:05', 'игра'],
+    ['в 9:05 12 августа игра', '2027-08-12', '09:05', 'игра'],
+    ['🎮9:05 12 августа', '2027-08-12', '09:05', '🎮'],
+    ['🎮9:05 12 August', '2027-08-12', '09:05', '🎮'],
+    ['игра,9:05 12 августа', '2027-08-12', '09:05', 'игра,'],
+    ['9:05 29 февраля игра', '2028-02-29', '09:05', 'игра'],
+    ['игра 14:30 1 мая', '2027-05-01', '14:30', 'игра'],
+    ['игра 14:30 первого мая', '2027-05-01', '14:30', 'игра'],
+    ['игра 12 августа 12:00', '2027-08-12', '12:00', 'игра'],
+    ['12 августа 2029 в 12:00 игра', '2029-08-12', '12:00', 'игра'],
+    ['12 августа   2029 в 12:00 игра', '2029-08-12', '12:00', 'игра'],
+    ['12 августа       2029 в 12:00 игра', '2029-08-12', '12:00', 'игра'],
+    ['12 августа, в 12:00 игра', '2027-08-12', '12:00', ', игра'],
+    ['12 августа    игра', '2027-08-12', undefined, '   игра'],
+    ['игра 12 августа    ', '2027-08-12', undefined, 'игра    '],
+    ['первого мая в 9:00 игра', '2027-05-01', '09:00', 'игра'],
+    ['12 августа в 12:00', '2027-08-12', '12:00', ''],
+    ['1 мая в 9:00 игра', '2027-05-01', '09:00', 'игра'],
+    ['🎮 игра 12 авг в 12.00 #дом', '2027-08-12', '12:00', '🎮 игра #дом'],
+    ['29 февраля в 18:30 встреча', '2028-02-29', '18:30', 'встреча'],
+    ['игра 31 декабря #дом в 23:59', '2026-12-31', '23:59', 'игра #дом'],
+    ['12 August at 12:00 game', '2027-08-12', '12:00', 'game'],
+    ['1 May at 2pm Run', '2027-05-01', '14:00', 'Run'],
+    ['Play on 12th August at 9:00', '2027-08-12', '09:00', 'Play'],
+    ['12 августа 12:0 игра', '2027-08-12', undefined, '12:0 игра'],
+    ['игра 12 августа `в 12:00`', '2027-08-12', undefined, 'игра `в 12:00`'],
+    ['12 августа в 12:00 10 игр', '2027-08-12', '12:00', '10 игр'],
+    ['12 августа -12345 игра', '2027-08-12', undefined, '-12345 игра'],
+    ['12 August at 12:00 10 games', '2027-08-12', '12:00', '10 games'],
+    ['12 августа 2029 в 9:05 10 игр', '2029-08-12', '09:05', '10 игр'],
+    ['October 15 at 9:05 10 games', '2026-10-15', '09:05', '10 games'],
+    ['October 15 at 9:05 2028 game', '2028-10-15', '09:05', 'game'],
+    ['12 августа в 12:00 - игра', '2027-08-12', '12:00', 'игра'],
+    ['12 августа в 12:00, игра', '2027-08-12', '12:00', ', игра'],
+    ['12 августа в 12:00 2029 год', '2027-08-12', '12:00', '2029 год'],
+  ])('preserves the date and source ranges for %s', (raw, due, time, body) => {
+    const result = project(createTaskInputState(raw));
+    expect(result.initial.due).toEqual({ type: 'set', value: due });
+    expect(result.initial.time).toEqual(
+      time === undefined ? undefined : { type: 'set', value: time },
+    );
+    expect(result.markdownBody).toBe(body);
+  });
+
+  it('maps compacted calendar text back to exact spans after protected markup', () => {
+    const raw = '🎮 `не трогать` 12      августа в 9:05 игра';
+    const result = project(createTaskInputState(raw));
+    const [day] = result.candidates;
+    expect(day?.dateRanges.map(({ from, to }) => raw.slice(from, to))).toEqual(['12      августа']);
+    expect(day?.timeRanges.map(({ from, to }) => raw.slice(from, to))).toEqual(['в 9:05']);
+    expect(result.markdownBody).toBe('🎮 `не трогать` игра');
+  });
+
+  it.each([
+    '12 августа в 12:00 игра 15 сентября',
+    'игра с 12 по 15 августа в 12:00',
+    'игра в 9:05 с 12 по 15 августа',
+    'Call tomorrow 9am-11am',
+    'завтра в 9:05-11 игра',
+    'tomorrow 9:05-11:0',
+    'в 9:05 12 августа-15 августа игра',
+    'в 9:00 12 августа-15 сентября игра',
+    '12 августа-15 сентября в 9:0 игра',
+    '12 августа - 15 сентября в 9:0 игра',
+    '12 августа до 15 сентября в 9:0 игра',
+    '12 August - 15 August at 9:0 game',
+    'August 12-August 15 at 9:05 game',
+    'August 12-September 1 at 9:05 game',
+    'Plan August 1-September 2 at 9:00',
+    'не 12 августа в 12:0 игра',
+    'не 12 августа в 12:00 игра',
+    'Not 12 August at 12:00 game',
+    'во вторник завтра игра',
+    'во вторник в 12:00 завтра игра',
+    'во вторник в 12:0 завтра игра',
+    'Tuesday at 12:0 tomorrow game',
+    'Tuesday tomorrow game',
+    'Sunday August 12 game',
+    'игра 9:05 12-15 августа',
+    'игра 9:05 12 августа - 15 августа',
+    'игра 9:05 12 августа до 15 августа',
+    'с 12 по 15 августа #совещание в 12:00 игра',
+    'игра 9:05 до 12 августа',
+    'игра 9:05 по 12 августа',
+    'игра 9:05 - 12 августа',
+    'игра 9:05 12 августа или 13 августа',
+    'игра 9:05 12 августа в 18:00',
+    '12 августа в 12:00 UTC игра',
+    'игра `12 августа в 12:00`',
+    'игра [[12 августа]]',
+    'данные за 12 августа       отчёт',
+    'август       игра',
+    'August 2027       review',
+    '31 июня       игра',
+    'October 15 -123456 2028',
+    'через 2 дня -123456 10 игр',
+  ])('leaves ambiguous, unsupported and protected input intact for %s', (raw) => {
+    const result = project(createTaskInputState(raw));
+    expect(result.initial.due).toBeUndefined();
+    expect(result.initial.time).toBeUndefined();
+    expect(result.markdownBody).toBe(raw);
+  });
+});
+
 describe('minimized property regressions: null library end is a point', () => {
   // Seeds 2026101301 path 0:0:0:0:0; 1302 path 0:0:0:0; 1304 path 0:0:0.
   it.each([
@@ -188,6 +301,87 @@ describe('library certainty and exact clock ownership', () => {
   );
 });
 
+describe('dates during clock entry', () => {
+  it.each([
+    ['в пятницу в 12:0, title', 'в 12:0, title', '2026-10-16'],
+    ['Monday at 12:, title', 'at 12:, title', '2026-10-19'],
+    ['в 12:0 12 августа игра', 'в 12:0 игра', '2027-08-12'],
+    ['в 12: 12 августа игра', 'в 12: игра', '2027-08-12'],
+    ['at 9:0 12 August game', 'at 9:0 game', '2027-08-12'],
+    ['12 августа в 12:0 10 игр', 'в 12:0 10 игр', '2027-08-12'],
+    ['завтра игра с 2 друзьями в 12:0', 'игра с 2 друзьями в 12:0', '2026-10-14'],
+    ['завтра игра в 12:', 'игра в 12:', '2026-10-14'],
+    ['завтра игра в 12:0', 'игра в 12:0', '2026-10-14'],
+    ['послезавтра в 9:5', 'в 9:5', '2026-10-15'],
+    ['в 9:5 игра завтра', 'в 9:5 игра', '2026-10-14'],
+    ['игра сегодня 0:0 #дом', 'игра 0:0 #дом', '2026-10-13'],
+    ['игра завтра в 12:0, дома', 'игра в 12:0, дома', '2026-10-14'],
+    ['игра завтра (12:0)', 'игра (12:0)', '2026-10-14'],
+    ['Завтра в 10:0 прогулка по Москве', 'в 10:0 прогулка по Москве', '2026-10-14'],
+    ['Call tomorrow at 9:0 pm', 'Call at 9:0 pm', '2026-10-14'],
+    ['Call tomorrow #or at 9:0', 'Call #or at 9:0', '2026-10-14'],
+    ['Call tomorrow build+07:00 at 12:0', 'Call build+07:00 at 12:0', '2026-10-14'],
+    ['Звонок! завтра игра в 12:0', 'Звонок! игра в 12:0', '2026-10-14'],
+    ['завтра игра в 12.0', 'игра в 12.0', '2026-10-14'],
+    ['👩‍💻 завтра #work в 08:4', '👩‍💻 #work в 08:4', '2026-10-14'],
+    ['Tomorrow at 12:0', 'at 12:0', '2026-10-14'],
+    ['Call at 9: tomorrow', 'Call at 9:', '2026-10-14'],
+    ['Call on October 15 at 23:5', 'Call at 23:5', '2026-10-15'],
+    ['Call on 2026-10-16 at 12:3', 'Call at 12:3', '2026-10-16'],
+    ['Call Friday at 12:0', 'Call at 12:0', '2026-10-16'],
+    ['Call tomorrow at 12:0 #work', 'Call at 12:0 #work', '2026-10-14'],
+  ])('keeps the incomplete clock literal in %s', (raw, body, due) => {
+    const result = project(createTaskInputState(raw));
+    expect(result.initial.due).toEqual({ type: 'set', value: due });
+    expect(result.initial.time).toBeUndefined();
+    expect(result.markdownBody).toBe(body);
+  });
+
+  it.each(Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0')))(
+    'keeps the day through each minute prefix for hour %s',
+    (hour) => {
+      for (const minute of ['', '0', '1', '2', '3', '4', '5']) {
+        const clock = `${hour}:${minute}`;
+        const result = project(createTaskInputState(`завтра игра в ${clock}`));
+        expect(result.initial.due, clock).toEqual({ type: 'set', value: '2026-10-14' });
+        expect(result.initial.time).toBeUndefined();
+        expect(result.markdownBody).toBe(`игра в ${clock}`);
+      }
+    },
+  );
+
+  it.each([
+    'игра в 12:0',
+    'не завтра игра в 12:0',
+    'завтра игра не в 12:0',
+    'завтра игра в 24:0',
+    'завтра игра в 12:6',
+    'завтра игра в 12:9',
+    'завтра игра в 12:60',
+    'завтра игра в 12::0',
+    'завтра игра в 12:00:0',
+    'завтра игра в 12:0 МСК',
+    'завтра игра в 12:0 по Москве',
+    'завтра игра в 12: по московскому времени',
+    'завтра игра с 12:0 до 14',
+    'завтра игра в 12:0 или 11.30',
+    'Call tomorrow at 12:0 in the afternoon',
+    'Call tomorrow from 12:0 to 14',
+    'завтра игра с 12:00 до 13:0',
+    'Call tomorrow at 12:0 or 14:00',
+    'Call tomorrow at 12:0 or 14:3',
+    'Call tomorrow at 12:0-13:0',
+    'Call tomorrow at 12:0 UTC',
+    'Call tomorrow around 12:0',
+    'Call "tomorrow" at 12:0',
+  ])('does not infer a date or time for %s', (raw) => {
+    const result = project(createTaskInputState(raw));
+    expect(result.initial.due).toBeUndefined();
+    expect(result.initial.time).toBeUndefined();
+    expect(result.markdownBody).toBe(raw);
+  });
+});
+
 describe('clock lexical boundaries', () => {
   it.each(['Call model2pm tomorrow', 'Call at 2pmish tomorrow'])(
     'does not consume a clock nested in an authored word: %s',
@@ -201,16 +395,18 @@ describe('clock lexical boundaries', () => {
 });
 
 describe('review regressions: alternatives and numeric content dates', () => {
-  it.each(['Call tomorrow or at 14:00', 'Позвонить завтра или в 14:00'])(
-    'keeps alternatives neutral and literal: %s',
-    (raw) => {
-      const result = project(createTaskInputState(raw));
-      expect(result.initial.due).toBeUndefined();
-      expect(result.initial.time).toBeUndefined();
-      expect(result.ambiguity).toBe(true);
-      expect(result.markdownBody).toBe(raw);
-    },
-  );
+  it.each([
+    'Call tomorrow or at 14:00',
+    'Позвонить завтра или в 14:00',
+    'Call tomorrow or at 14:0',
+    'Позвонить завтра или в 14:',
+  ])('keeps alternatives neutral and literal: %s', (raw) => {
+    const result = project(createTaskInputState(raw));
+    expect(result.initial.due).toBeUndefined();
+    expect(result.initial.time).toBeUndefined();
+    expect(result.ambiguity).toBe(true);
+    expect(result.markdownBody).toBe(raw);
+  });
   it.each(['report for 2026-10-15', 'Подготовить отчёт за 15.10.2026'])(
     'keeps numeric report dates literal: %s',
     (raw) => {

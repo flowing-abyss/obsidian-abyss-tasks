@@ -35,6 +35,59 @@ const reference = {
   offsetMinutes: 420,
 };
 describe('smart Q canonical commit', () => {
+  it.each(['enter', 'blur'] as const)(
+    'leaves an unfinished range intact on %s',
+    async (trigger) => {
+      const h = await smartHarness();
+      const raw = 'игра с 9:0 по 12 августа';
+      h.controller.setDraft(raw, { deferRecognition: true });
+      await h.controller.submit(trigger);
+      const root = h.readCanonicalRoot(expectDefined(h.repositoryWrites[0]));
+      expect(root.markdownTitle).toBe(raw);
+      expect(root.planning.due).toBeUndefined();
+      expect(root.planning.time).toBeUndefined();
+    },
+  );
+
+  it('keeps the named day while editing the clock and writes the previewed task', async () => {
+    const h = await smartHarness();
+    const due = '2027-08-12';
+    for (const clock of ['12:', '12:0', '12:00', '12:0', '12:00']) {
+      h.controller.setDraft(`12 августа в ${clock} игра`, { deferRecognition: true });
+      h.controller.flushRecognition();
+      const preview = h.controller.snapshot().metadata?.preview;
+      if (preview?.type !== 'valid') throw new Error('Expected a task preview');
+      expect(preview.metadata.planning).toEqual(clock === '12:00' ? { due, time: clock } : { due });
+      expect(preview.metadata.markdownTitle).toBe(clock === '12:00' ? 'игра' : `в ${clock} игра`);
+    }
+    await h.controller.submit('enter');
+    expect(h.readCanonicalRoot(expectDefined(h.repositoryWrites[0]))).toMatchObject({
+      markdownTitle: 'игра',
+      planning: { due, time: '12:00' },
+    });
+  });
+
+  it.each([
+    ['завтра игра в 12:', 'игра в 12:', undefined],
+    ['завтра игра в 12:0', 'игра в 12:0', undefined],
+    ['игра в 12: завтра', 'игра в 12:', undefined],
+    ['завтра игра в 12:00', 'игра', '12:00'],
+  ])('writes only the clock shown in the preview for %s', async (raw, title, time) => {
+    const h = await smartHarness();
+    h.controller.setDraft(raw, { deferRecognition: true });
+    h.controller.flushRecognition();
+    const planning = time === undefined ? { due: '2026-10-14' } : { due: '2026-10-14', time };
+    const preview = h.controller.snapshot().metadata?.preview;
+    if (preview?.type !== 'valid') throw new Error('Expected a task preview');
+    expect(preview.metadata.planning).toEqual(planning);
+    expect(preview.metadata.markdownTitle).toBe(title);
+    await h.controller.submit('enter');
+    const root = h.readCanonicalRoot(expectDefined(h.repositoryWrites[0]));
+    expect(root.markdownTitle).toBe(title);
+    expect(root.planning.due).toBe('2026-10-14');
+    expect(root.planning.time).toBe(time);
+  });
+
   it.each([true, false])(
     'previews and writes the user example with remove Inbox %s',
     async (removeInbox) => {
@@ -470,7 +523,7 @@ describe('Q context before authored input', () => {
     expect(h.repositoryWrites).toHaveLength(0);
   });
 
-  it('does not revive the resolver context exception after real authored input and equal-byte history', async () => {
+  it('shows a restored date without treating it as an untouched seed', async () => {
     const h = await smartHarness(
       { prefix: '#prefix' },
       { resolveContext: { type: 'list', selection: 'today', date: localDate('2026-10-20') } },
@@ -478,10 +531,14 @@ describe('Q context before authored input', () => {
     expect(h.controller.snapshot().metadata?.context?.type).toBe('ready');
     h.controller.setDraft('Call 📅 2026-10-20');
     h.controller.setDraft(' 📅 2026-10-20', { editKind: 'history' });
-    expect(h.controller.snapshot().metadata?.context).toBeUndefined();
+    expect(h.controller.snapshot().metadata?.context).toMatchObject({
+      type: 'ready',
+      metadata: { planning: { due: '2026-10-20' }, tags: ['#prefix'] },
+    });
     expect(h.controller.snapshot().metadata?.preview.type).toBe('invalid');
     expect(h.controller.isEmpty()).toBe(false);
     await h.controller.submit('enter');
+    expect(h.controller.snapshot().phase).toBe('error');
     expect(h.repositoryWrites).toHaveLength(0);
   });
 

@@ -106,6 +106,111 @@ async function canonicalSurface(
 }
 
 describe('canonical Q context representation', () => {
+  it('updates Inbox membership before a title is added and saves only after naming the task', async () => {
+    const h = await canonicalSurface(
+      { type: 'list', selection: 'inbox' },
+      { inbox: { mode: 'tag', tag: '#task/inbox', removeTagOnAssign: true } },
+    );
+    try {
+      h.controller.setDraft('завтра #work');
+      expect(h.contents()).toEqual(['2026-10-14', '#work']);
+      h.button('Remove #work').click();
+      expect(h.contents()).toEqual(['Inbox', '2026-10-14', 'Restore']);
+      h.button('Restore').click();
+      expect(h.contents()).toEqual(['2026-10-14', '#work']);
+      await h.controller.submit('blur');
+      expect(await h.readCreated()).toBe('');
+      h.controller.setDraft('завтра #work игра');
+      await h.controller.submit('enter');
+      const created = await h.readCreated();
+      expect(created).toContain('игра');
+      expect(created).toContain('#work');
+      expect(created).toContain('📅 2026-10-14');
+      expect(created).not.toContain('#task/inbox');
+    } finally {
+      h.close();
+    }
+  });
+
+  it('keeps the Inbox date while typing, deleting and replacing minutes', async () => {
+    const h = await canonicalSurface({ type: 'list', selection: 'inbox' });
+    try {
+      const input = h.surface.input;
+      const type = (text: string) => {
+        input.value = text;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        h.controller.flushRecognition();
+        expect(input.value).toBe(text);
+      };
+      type('завтра');
+      const date = h.button('Remove due date');
+      const prefix = 'завтра игра в ';
+      for (const suffix of ['1', '12', '12:', '12:0', '12:00', '12:0', '12:', '12:3', '12:35']) {
+        type(prefix + suffix);
+        const time = suffix.length === 5 ? [suffix] : [];
+        expect(h.contents(), suffix).toEqual(['Inbox', '2026-10-14', ...time]);
+        expect(h.button('Remove due date')).toBe(date);
+      }
+      type('послезавтра игра в 12:3');
+      expect(h.contents()).toEqual(['Inbox', '2026-10-15']);
+      type('игра в 12:3');
+      expect(h.contents()).toEqual(['Inbox']);
+      type('сегодня игра в 12:3');
+      expect(h.contents()).toEqual(['Inbox', '2026-10-13']);
+      expect(await h.readCreated()).toBe('');
+    } finally {
+      h.close();
+    }
+  });
+
+  it('keeps the date and default tag visible while typing a date before the title', async () => {
+    const h = await canonicalSurface(
+      { type: 'list', selection: 'today' },
+      { taskPrefix: '#task/one-off' },
+    );
+    try {
+      const date = h.button('Remove due date');
+      const type = (text: string) => {
+        h.surface.input.value = text;
+        h.surface.input.dispatchEvent(new Event('input', { bubbles: true }));
+        h.controller.flushRecognition();
+      };
+      type('завтр');
+      expect(h.contents()).toEqual(['2026-10-13', '#task/one-off']);
+      type('завтра');
+      expect(h.contents()).toEqual(['2026-10-14', '#task/one-off']);
+      expect(h.button('Remove due date')).toBe(date);
+      await h.controller.submit('enter');
+      expect(h.controller.snapshot().phase).toBe('error');
+      expect(await h.readCreated()).toBe('');
+      type('послезавтра');
+      expect(h.contents()).toEqual(['2026-10-15', '#task/one-off']);
+      type('послезавтра позвонить');
+      expect(h.contents()).toEqual(['2026-10-15', '#task/one-off']);
+      type('');
+      expect(h.contents()).toEqual(['2026-10-13', '#task/one-off']);
+    } finally {
+      h.close();
+    }
+  });
+
+  it('previews tags and explicit dates without a title and keeps their controls usable', async () => {
+    const h = await canonicalSurface({ type: 'list', selection: 'today' });
+    try {
+      h.controller.setDraft('#work');
+      expect(h.contents()).toEqual(['2026-10-13', '#work']);
+      h.controller.setDraft('#work 📅 2026-10-21');
+      expect(h.contents()).toEqual(['2026-10-21', '#work']);
+      h.button('Remove #work').click();
+      expect(h.contents()).toEqual(['2026-10-21', 'Restore']);
+      h.button('Restore').click();
+      expect(h.contents()).toEqual(['2026-10-21', '#work']);
+      expect(h.surface.input.value).toBe('#work 📅 2026-10-21');
+    } finally {
+      h.close();
+    }
+  });
+
   it.each(['untagged', 'tag'] as const)(
     'keeps the %s Inbox caption mounted while the first character is being recognized',
     async (mode) => {

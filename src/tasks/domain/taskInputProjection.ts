@@ -443,11 +443,15 @@ function projectedBody(
     .filter((binding) => bindingFullyRepresented(decision, binding))
     .flatMap((binding) => binding.ranges);
   const { state, inspection } = decision.input;
+  // The colon in "9: tomorrow" belongs to the unfinished clock, not the date separator.
+  const unfinishedClocks = decision.candidates.flatMap((candidate) =>
+    candidate.status === 'partial' ? candidate.timeRanges : [],
+  );
   const body = buildInputBody(
     state.raw,
     [...inactiveCanonicalRanges(state, inspection), ...naturalRanges],
     [...naturalRanges, ...canonicalTitleRanges(inspection)],
-    inspection.protectedRanges,
+    [...inspection.protectedRanges, ...unfinishedClocks],
   );
   const target = capitalizationTarget(decision, body, [...naturalRanges, ...body.separators]);
   return {

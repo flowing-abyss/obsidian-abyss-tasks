@@ -200,6 +200,19 @@ valid pack. No polling, executable downloads or network calls from the parsers.
 [Task input](src/tasks/infrastructure/input/) gets a vocabulary snapshot when Quick Capture
 opens. The supported Chrono parsers are explicit build-time imports. Localized date and
 repeat adapters keep canonical metadata and English recurrence rules in Markdown.
+
+The [language registry](src/tasks/infrastructure/input/languageRegistry.ts) can supply
+`parseCivil` for locale-specific date references and `clockTokens` for clock syntax beyond
+the shared numeric forms. Active grammars define which date prepositions belong to a
+match, how a clock can touch adjacent text and which connectors indicate a second hour.
+When a disabled grammar owns the cue of a numeric clock, capture preserves the phrase.
+A clock adapter can ask `startsDate` whether an optional suffix
+begins a calendar date. The [Chinese clock grammar](src/tasks/infrastructure/input/recurrence/chineseClockInput.ts)
+also supplies clock prefixes to the recurrence parser. The [recognizer](src/tasks/infrastructure/input/ChronoTaskInputRecognizer.ts)
+reconciles whole-phrase matches with dates from [visible fragments](src/tasks/domain/taskInputFragments.ts)
+in the same locale. Each fragment maps recognized spans back to the original UTF-16 offsets
+so capture removes only the text it recognized.
+
 [Cache tests](test/locale-service.test.ts) · [Capture tests](test/tasks/multilingual-input.test.ts)
 
 ### Create a task or change completion behavior
