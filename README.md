@@ -44,6 +44,8 @@ Click a feature name to see it in use.
   or a command. In manual mode, you can edit the transcript before sending it.
 - **[Custom statuses](assets/screenshots/custom-statuses.png)**. Define statuses such
   as Review, Waiting or Approved, with their own checkbox symbols and icons.
+- **[Rules](assets/screenshots/rules.png)**. Define your workflow logic with declarative
+  rules that run automatically as tasks and their dependencies change.
 - **[Filtering and grouping](assets/screenshots/grouping.png)**. Group by priority,
   date or tag, sort the list and choose which statuses to show. Each list remembers its view.
 - **Calendar and time blocks**. Plan your [day](assets/screenshots/calendar-day.png),
@@ -56,6 +58,8 @@ Click a feature name to see it in use.
   or adjust dates.
 - **[Dependencies](assets/screenshots/task-details.png)**. Link tasks to their
   prerequisites. See what is blocked and what becomes available when you finish a task.
+- **[Canvas](assets/screenshots/canvas.png)**. Build complex workflows by drawing
+  the dependencies that determine task order.
 - **[Search](assets/screenshots/search.png)**. Find tasks across your vault with fuzzy
   matching, including text in descriptions and subtasks.
 - **[Time tracking](assets/screenshots/time-tracking.png)**. Start or pause a timer on
