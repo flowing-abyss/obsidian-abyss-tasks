@@ -306,6 +306,25 @@ function touchCanvas() {
   };
 }
 describe('Canvas touch gestures', () => {
+  it('pans from a search control created in another window', () => {
+    const { stage, plane } = touchCanvas();
+    const frame = document.body.createEl('iframe');
+    cleanups.push(() => {
+      frame.remove();
+    });
+    const popout = frame.contentDocument?.defaultView;
+    if (popout == null) throw new Error('Missing popout');
+    Object.defineProperty(popout.Node.prototype, 'constructorWin', { value: popout });
+    const button = popout.document.createElementNS('http://www.w3.org/1999/xhtml', 'button');
+    stage.append(button);
+    const before = plane.style.transform;
+    touch(button, 'pointerdown', 210, 230);
+    touch(button, 'pointermove', 140, 180);
+    vi.advanceTimersByTime(40);
+    touch(button, 'pointerup', 140, 180);
+    expect(plane.style.transform).not.toBe(before);
+  });
+
   it('reads an oversized card with a swipe or wheel without moving the graph or disabling zoom', () => {
     const { card, plane, commit } = touchCanvas();
     const source = card('1').createDiv({ cls: 'abyss-task-title-row' });

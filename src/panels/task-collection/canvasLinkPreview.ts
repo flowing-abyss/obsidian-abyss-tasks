@@ -33,13 +33,8 @@ export class CanvasLinkPreview {
     private readonly source: HTMLElement,
     private readonly side: 'in' | 'out',
   ) {
-    const doc = host.ownerDocument;
-    this.#layer = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    this.#layer.setAttribute('class', 'abyss-canvas-lines abyss-canvas-wire');
-    this.#path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
-    this.#path.setAttribute('class', 'abyss-canvas-link-preview');
-    this.#layer.append(this.#path);
-    host.append(this.#layer);
+    this.#layer = host.createSvg('svg', { cls: ['abyss-canvas-lines', 'abyss-canvas-wire'] });
+    this.#path = this.#layer.createSvg('path', { cls: 'abyss-canvas-link-preview' });
   }
 
   move(event: PointerEvent, target: HTMLElement | undefined): void {

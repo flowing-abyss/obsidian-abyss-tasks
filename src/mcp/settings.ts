@@ -1,4 +1,3 @@
-import type * as Http from 'node:http';
 import { Notice, Platform, Setting, type App, type ButtonComponent } from 'obsidian';
 import * as z from 'zod/v4';
 import type { TasksApiV1 } from '../../api';
@@ -13,6 +12,7 @@ import {
   restoreSettingsRenderContext,
 } from '../settings/settingsRenderState';
 
+import type { McpHttpRuntime } from './http';
 import { McpPort } from './port';
 import { createAbyssMcp } from './server';
 
@@ -21,7 +21,6 @@ const journalKey = 'abyss-tasks-mcp-writes';
 const secretKey = 'abyss-tasks-mcp-token';
 type Client = 'Codex' | 'Claude Code';
 type Handler = Awaited<ReturnType<typeof createAbyssMcp>>;
-type Runtime = Pick<typeof Http, 'createServer'>;
 const defaults = { enabled: false, port: 27124, authorization: false };
 
 export function configFor(client: Client, url: string, token?: string): string {
@@ -51,7 +50,8 @@ export function desktopMcp(
   preferences: McpPreferencesStore,
 ): McpService | undefined {
   if (!Platform.isDesktop || typeof window === 'undefined') return undefined;
-  const host: Window & { process?: { getBuiltinModule?: (name: 'http') => Runtime } } = window;
+  const host: Window & { process?: { getBuiltinModule?: (name: 'http') => McpHttpRuntime } } =
+    window;
   const runtime = host.process?.getBuiltinModule?.('http');
   if (runtime === undefined) return undefined;
   return new McpService(app, runtime, open, { version, preferences });
@@ -79,7 +79,7 @@ export class McpService {
   private failure = '';
   constructor(
     private readonly app: App,
-    private readonly runtime: Runtime,
+    private readonly runtime: McpHttpRuntime,
     private readonly open: () => TasksApiV1,
     private readonly options: { version: string; preferences: McpPreferencesStore },
   ) {}

@@ -14,10 +14,12 @@ export class CanvasSearch {
     signal: AbortSignal,
     private readonly reveal: (key: string) => void,
   ) {
-    const counter = input.ownerDocument.createElement('button');
-    counter.type = 'button';
-    counter.className = 'clickable-icon abyss-canvas-matches';
-    counter.setAttribute('aria-label', uiText('nextMatch'));
+    const counter = stage.ownerDocument.adoptNode(
+      createEl('button', {
+        cls: 'clickable-icon abyss-canvas-matches',
+        attr: { type: 'button', 'aria-label': uiText('nextMatch') },
+      }),
+    );
     this.#counter = counter;
     counter.addEventListener(
       'click',

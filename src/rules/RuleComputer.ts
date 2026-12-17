@@ -18,7 +18,7 @@ export type RuleCompute = (
 /** Each evaluation owns a cancellable worker; one blocked regex cannot occupy the renderer. */
 export function createRuleComputer(owner: Window): RuleCompute {
   const scheduler = createBrowserTaskScheduler(owner),
-    realm = owner as Window & typeof globalThis;
+    realm = owner as Window & typeof window;
   return async (mode, input, background, signal) => {
     signal.throwIfAborted();
     if (!background) return runRuleWork(mode, input);

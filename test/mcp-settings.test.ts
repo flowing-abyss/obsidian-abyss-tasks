@@ -1,10 +1,33 @@
 import * as http from 'node:http';
+import { Platform } from 'obsidian';
 import { expect, it, vi } from 'vitest';
-import { McpService, configFor } from '../src/mcp/settings';
+import { McpService, configFor, desktopMcp } from '../src/mcp/settings';
 import { CalendarSettingsTab } from '../src/settings/SettingsTab';
 import { expectDefined, useRealMoment } from './helpers';
 import { mcpHarness, mcpStore } from './support/mcpHarness';
 useRealMoment();
+
+it('only acquires the HTTP listener on desktop, even with synced MCP enabled', async () => {
+  const { app, open, plugin } = await mcpHarness({});
+  const preferences = mcpStore();
+  await preferences.saveDesktopMcp({ enabled: true, port: 27124, authorization: true });
+  const desktop = vi.spyOn(Platform, 'isDesktop', 'get').mockReturnValue(false);
+  const getBuiltinModule = vi.fn(() => http);
+  try {
+    vi.stubGlobal('window', { process: { getBuiltinModule } });
+    expect(desktopMcp(app, open, 'test', preferences)).toBeUndefined();
+    expect(getBuiltinModule).not.toHaveBeenCalled();
+    desktop.mockReturnValue(true);
+    const service = desktopMcp(app, open, 'test', preferences);
+    expect(service).toBeInstanceOf(McpService);
+    expect(getBuiltinModule).toHaveBeenCalledExactlyOnceWith('http');
+    await service?.close();
+  } finally {
+    vi.unstubAllGlobals();
+    desktop.mockRestore();
+    plugin.onunload();
+  }
+});
 
 it('uses minimal working config for each client and keeps authorized config explicit', () => {
   const url = 'http://127.0.0.1:27124/mcp';

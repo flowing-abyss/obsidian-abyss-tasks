@@ -1,6 +1,8 @@
-import type { IncomingMessage, ServerResponse, createServer } from 'node:http';
-
-type Runtime = { createServer: typeof createServer };
+// Only desktopMcp resolves this module at runtime. Keep its socket types local to this adapter.
+type DesktopHttp = ReturnType<typeof process.getBuiltinModule<'http'>>;
+type IncomingMessage = InstanceType<DesktopHttp['IncomingMessage']>;
+type ServerResponse = InstanceType<DesktopHttp['ServerResponse']>;
+export type McpHttpRuntime = Pick<DesktopHttp, 'createServer'>;
 export interface McpListener {
   url: string;
   close(): void;
@@ -169,7 +171,7 @@ function drain(response: ServerResponse): Promise<void> {
 }
 
 export function listenMcp(
-  runtime: Runtime,
+  runtime: McpHttpRuntime,
   port: number,
   endpoint: Endpoint,
   signal?: AbortSignal,

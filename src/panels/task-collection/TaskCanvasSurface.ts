@@ -18,7 +18,7 @@ import {
   type TaskCanvasSettings,
 } from '../../task-lists/taskCanvasSettings';
 import { sameTaskNodeRef, type TaskDependencyProjection, type TaskNodeSnapshot } from '../../tasks';
-import { isRealmHTMLElement } from '../../ui/domRealm';
+import { isRealmHTMLElement, isRealmNode } from '../../ui/domRealm';
 import { writeTooltip } from '../../ui/guardedDomWrites';
 import type { CreationEditor } from '../../ui/inspectorCreation';
 import { indexedRows, type TaskListRows } from '../task-list/taskListRows';
@@ -156,7 +156,7 @@ function iconButton(
   return button;
 }
 function place(el: HTMLElement, x: number, y: number): void {
-  el.setCssProps({ left: px(x), top: px(y) });
+  el.setCssStyles({ left: px(x), top: px(y) });
 }
 function inConnectorGap(offset: number): boolean {
   return (offset >= WIDTH - STEP && offset < 0) || (offset > WIDTH && offset <= STEP);
@@ -183,11 +183,7 @@ function side(edges: readonly CanvasEdge[], key: string, before: boolean): Canva
     : { kind: before ? 'before' : 'after', key };
 }
 function svgPath(parent: SVGElement, d: string, cls: string): SVGPathElement {
-  const path = parent.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', d);
-  path.setAttribute('class', cls);
-  parent.append(path);
-  return path;
+  return parent.createSvg('path', { attr: { d, class: cls } });
 }
 function taskFinished(task: TaskNodeSnapshot | undefined): boolean {
   return task === undefined || task.node.status === 'done' || task.node.status === 'cancelled';
@@ -212,7 +208,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
   readonly #strip: HTMLElement;
   readonly #rail: HTMLElement;
   readonly #toggle: HTMLButtonElement;
-  readonly #owner: Window & typeof globalThis;
+  readonly #owner: Window & typeof window;
   readonly #touch: CanvasTouch;
   readonly #abort: AbortController;
   readonly #observer: ResizeObserver | undefined;
@@ -297,11 +293,9 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       },
     });
     this.#plane = this.#stage.createDiv({ cls: 'abyss-canvas-plane' });
-    this.#lines = host.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    this.#lines.setAttribute('width', '1');
-    this.#lines.setAttribute('height', '1');
-    this.#lines.setAttribute('class', 'abyss-canvas-lines');
-    this.#plane.append(this.#lines);
+    this.#lines = this.#plane.createSvg('svg', {
+      attr: { width: '1', height: '1', class: 'abyss-canvas-lines' },
+    });
     this.#controls = this.#plane.createDiv({ cls: 'abyss-canvas-inserts' });
     this.#cameraButtons();
     if (actions.search !== undefined)
@@ -590,7 +584,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       text: uiText('unlinkedTasksValue', { value: String(this.#unlinked.length) }),
     });
     this.#toggle.setAttribute('aria-expanded', String(!this.#collapsed));
-    this.#rail.setCssProps({
+    this.#rail.setCssStyles({
       width: px(Math.ceil(this.#unlinked.length / this.#trayRows) * (WIDTH + 8)),
     });
   }
@@ -605,7 +599,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     this.#paint();
   }
   #positionTray(box: HTMLElement, index: number): void {
-    box.setCssProps({ 'grid-row': String((index % this.#trayRows) + 1) });
+    box.setCssStyles({ gridRow: String((index % this.#trayRows) + 1) });
     place(box, Math.floor(index / this.#trayRows) * (WIDTH + 8), 0);
   }
   get #step(): number {
@@ -725,14 +719,14 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
   }
   #visible(w: number, h: number): Set<string> {
     const { x, y, scale: z } = this.#camera;
-    this.#plane.setCssProps({
+    this.#plane.setCssStyles({
       transform: `translate(${px(x)},${px(y)}) scale(${z})`,
     });
     const origin = `${px(x - ((STEP - WIDTH) * z) / 2)} ${px(y - (GAP * z) / 2)}`;
     const cell = `${px(STEP * z)} ${px(this.#step * z)}`;
-    this.#stage.setCssProps({
-      'background-position': `${origin},${origin},${px(x)} ${px(y)}`,
-      'background-size': `${cell},${cell},${px(Math.max(6, 16 * z))} ${px(Math.max(6, 16 * z))}`,
+    this.#stage.setCssStyles({
+      backgroundPosition: `${origin},${origin},${px(x)} ${px(y)}`,
+      backgroundSize: `${cell},${cell},${px(Math.max(6, 16 * z))} ${px(Math.max(6, 16 * z))}`,
     });
     if (z < DETAIL_SCALE) return new Set();
     return this.#geometry.cards({
@@ -958,8 +952,8 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     this.#decorate(entry, key, slot);
   }
   #decorate({ box, mount }: Mounted<T>, key: string, slot: CanvasSlot | undefined): void {
-    mount.element.setCssProps({
-      'max-height': slot === undefined ? '' : px(this.#height),
+    mount.element.setCssStyles({
+      maxHeight: slot === undefined ? '' : px(this.#height),
     });
     const orphan = this.#isolated.has(key);
     const hasWarning = orphan || this.#graph.issues.has(key);
@@ -970,10 +964,10 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       this.#settings.descriptionLines !== 0 &&
         Boolean(this.#graph.nodes.get(key)?.node.description),
     );
-    box.setCssProps({ width: px(WIDTH) });
+    box.setCssStyles({ width: px(WIDTH) });
     if (slot === undefined) this.#positionTray(box, this.#unlinked.indexOf(key));
     else {
-      box.setCssProps({ 'grid-row': '' });
+      box.setCssStyles({ gridRow: '' });
       place(box, slot.col * STEP, slot.row * this.#step + this.#height / 2);
     }
     box.querySelector('.abyss-canvas-extra')?.remove();
@@ -1172,7 +1166,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     host.addEventListener(
       'contextmenu',
       (e) => {
-        if (e.target instanceof this.#owner.Element) {
+        if (isRealmNode(e.target, 'Element')) {
           const site = this.#sites.get(e.target.closest('button') ?? e.target);
           if (site?.kind === 'edge') this.#edgeMenu(e, site.a, site.b);
         }
@@ -1217,8 +1211,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     host.addEventListener(
       'dragleave',
       (e) => {
-        if (!(e.relatedTarget instanceof this.#owner.Node) || !host.contains(e.relatedTarget))
-          clear();
+        if (!isRealmNode(e.relatedTarget, 'Node') || !host.contains(e.relatedTarget)) clear();
       },
       { signal },
     );
@@ -1319,7 +1312,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       ((this.#busy || this.#cancelDraft !== undefined) &&
         e.target !== this.#stage &&
         e.target !== this.#plane) ||
-      !(e.target instanceof this.#owner.Element)
+      !isRealmNode(e.target, 'Element')
     )
       return;
     this.#start(e, e.target);
@@ -1681,7 +1674,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
   #mountDraft(): HTMLElement {
     const card = this.#plane.createDiv({ cls: 'abyss-canvas-draft' });
     this.options.host.addClass('is-creating');
-    card.setCssProps({ width: px(WIDTH) });
+    card.setCssStyles({ width: px(WIDTH) });
     return card;
   }
   #removeDraft(
@@ -1726,7 +1719,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     this.#slots = slots;
     card
       .querySelector<HTMLElement>('.abyss-task-card')
-      ?.setCssProps({ 'max-height': px(this.#height) });
+      ?.setCssStyles({ maxHeight: px(this.#height) });
     place(card, p.col * STEP, p.row * this.#step + this.#height / 2);
     this.#painted = '';
     this.#paint(true);
@@ -1799,7 +1792,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     // Keep the editor at reading size and inside the visible pane at every zoom.
     const prompt = this.#stage.createDiv({ cls: 'abyss-canvas-prompt' });
     const width = Math.min(WIDTH, Math.max(0, stage.width - 16));
-    prompt.setCssProps({ width: px(width) });
+    prompt.setCssStyles({ width: px(width) });
     place(
       prompt,
       bound(rect.left - stage.left, 8, stage.width - width - 8),

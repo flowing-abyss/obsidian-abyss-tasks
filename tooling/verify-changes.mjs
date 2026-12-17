@@ -388,7 +388,12 @@ function commandsFor(decision, release, releaseReady, reused = false) {
         ];
   if (release) {
     if (decision.mode === 'light') {
-      commands.push(['run', 'build'], ['run', 'release:artifacts'], ['run', 'lint:css:artifact']);
+      commands.push(
+        ['run', 'lint:store'],
+        ['run', 'build'],
+        ['run', 'release:artifacts'],
+        ['run', 'lint:css:artifact'],
+      );
     }
     if (releaseReady || decision.mode === 'light')
       commands.push(

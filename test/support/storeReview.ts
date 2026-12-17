@@ -1,15 +1,16 @@
-import type { Linter } from 'eslint';
+import type { Linter, Rule } from 'eslint';
 import obsidianmd from 'eslint-plugin-obsidianmd';
 import { Platform } from 'obsidian';
 import type { Config, LintResult } from 'stylelint';
 import obsidianCss from 'stylelint-config-obsidianmd';
+import type { Type } from 'typescript';
 
 const loadNodeTools = async () => {
   if (!Platform.isDesktop)
     throw new Error('The Store review configuration requires a desktop runtime');
-  return Promise.all([import('node:fs'), import('node:path')]);
+  return Promise.all([import('node:fs'), import('node:path'), import('node:module')]);
 };
-const [{ readFileSync, realpathSync }, path] = await loadNodeTools();
+const [{ readFileSync, realpathSync }, path, { isBuiltin }] = await loadNodeTools();
 
 /**
  * The names the community directory's review skips, from its FAQ
@@ -77,6 +78,64 @@ const SCANNER_IGNORES = SCANNER_SKIPPED_NAMES.map((name) =>
   ROOT_SKIPPED_NAMES.has(name) ? name : `**/${name}`,
 );
 
+const documentFactories = [
+  'CallExpression[callee.property.name=createElement][arguments.length=1]',
+  'CallExpression[callee.property.name=createDocumentFragment][arguments.length=0]',
+  'CallExpression[callee.property.name=createElementNS][arguments.0.value="http://www.w3.org/2000/svg"]',
+].join(', ');
+
+// The 2.5.0 findings reproduce with obsidianmd 0.4.2 but pass 0.6.0. Also check
+// createSvg tokens because the test DOM accepts space-separated classes that Obsidian rejects.
+const directoryCompatibility: Rule.RuleModule = {
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: {
+      desktop: 'Keep Node modules behind the desktop platform check, including type dependencies.',
+      window: 'Use the owning window and typeof window for its browser APIs.',
+      css: 'Use camelCase keys with setCssStyles for dynamic styles and setCssProps for CSS variables.',
+      svg: 'Pass multiple createSvg classes as an array. Obsidian treats a string as one token.',
+      dom: 'Use createEl, createSvg or createFragment in the owning document.',
+    },
+  },
+  create(context) {
+    const services = context.sourceCode.parserServices as {
+      getTypeAtLocation(node: Omit<Rule.Node, 'parent'>): Type;
+    };
+    return {
+      ImportDeclaration(node) {
+        if (typeof node.source.value === 'string' && isBuiltin(node.source.value))
+          context.report({ node, messageId: 'desktop' });
+      },
+      'TSTypeQuery > Identifier.exprName, TSQualifiedName > Identifier.left'(node: Rule.Node) {
+        if (node.type === 'Identifier' && (node.name === 'globalThis' || node.name === 'global'))
+          context.report({ node, messageId: 'window' });
+      },
+      'CallExpression[callee.property.name=/^setCss(Props|Styles)$/] > ObjectExpression > Property[key.type=Literal]:not([key.value=/^--/])'(
+        node: Rule.Node,
+      ) {
+        context.report({ node, messageId: 'css' });
+      },
+      'CallExpression:matches([callee.property.name=createSvg], [callee.name=createSvg]) > ObjectExpression > Property[key.name=cls] > Literal.value'(
+        node: Rule.Node,
+      ) {
+        if (node.type === 'Literal' && typeof node.value === 'string' && /\s/u.test(node.value))
+          context.report({ node, messageId: 'svg' });
+      },
+      [documentFactories](node: Rule.Node) {
+        if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return;
+        const receiver = services.getTypeAtLocation(node.callee.object);
+        if (
+          ['defaultView', 'createElementNS', 'createDocumentFragment'].every(
+            (key) => receiver.getProperty(key) !== undefined,
+          )
+        )
+          context.report({ node, messageId: 'dom' });
+      },
+    };
+  },
+};
+
 /**
  * The review's ESLint configuration: eslint-plugin-obsidianmd's recommended config as published,
  * after the parser options its maintainers document for the scanner, and the review's skips.
@@ -94,6 +153,11 @@ export function scannerLintConfig(root: string): Linter.Config[] {
       },
     },
     ...obsidianmd.configs.recommended,
+    {
+      files: ['src/**/*.{ts,tsx,js,jsx}'],
+      plugins: { directory: { rules: { compatibility: directoryCompatibility } } },
+      rules: { 'directory/compatibility': 'error' },
+    },
     { ignores: SCANNER_IGNORES },
   ];
 }

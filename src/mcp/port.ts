@@ -1,5 +1,4 @@
-import type { createServer } from 'node:http';
-import { listenMcp, type Endpoint, type McpListener } from './http';
+import { listenMcp, type Endpoint, type McpHttpRuntime, type McpListener } from './http';
 
 const firstDelay = 1000;
 const maxDelay = 60000;
@@ -13,7 +12,7 @@ export class McpPort {
   private delay = firstDelay;
   private boundAt = 0;
   constructor(
-    private readonly runtime: { createServer: typeof createServer },
+    private readonly runtime: McpHttpRuntime,
     private readonly port: number,
     private readonly endpoint: Endpoint,
     private readonly status: (interruption?: unknown) => void,

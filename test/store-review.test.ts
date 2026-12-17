@@ -160,6 +160,40 @@ describe('Store review configuration', () => {
     LINTER_TIMEOUT_MS,
   );
 
+  it(
+    'blocks directory findings and invalid SVG class tokens missed by the current plugin',
+    async () => {
+      const source = [
+        "import type { Server } from 'node:http';",
+        "import type { Stats } from 'fs';",
+        'export type Owner = Window & typeof globalThis;',
+        'export function draw(host: HTMLElement, size: string): void {',
+        "  host.setCssProps({ 'grid-row': size });",
+        "  host.setCssStyles({ 'max-height': size });",
+        "  host.ownerDocument.createElement('button');",
+        "  host.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');",
+        '  host.ownerDocument.createDocumentFragment();',
+        "  host.setCssProps({ '--abyss-size': size });",
+        '  host.setCssStyles({ maxHeight: size });',
+        "  host.createSvg('svg');",
+        "  host.ownerDocument.createElement('button', { is: 'custom-button' });",
+        '}',
+        'export type BrowserEvent = globalThis.Event;',
+        'declare const factory: { createElement(tag: string): void };',
+        "factory.createElement('widget');",
+        "createSvg('svg', { cls: 'one two' });",
+        "createSvg('svg', { cls: ['one', 'two'] });",
+      ].join('\n');
+      const [result] = await scanner.lintText(source, { filePath: `${ROOT}/src/main.ts` });
+      expect(
+        result?.messages
+          .filter(({ ruleId }) => ruleId === 'directory/compatibility')
+          .map(({ line }) => line),
+      ).toEqual([1, 2, 3, 5, 6, 7, 8, 9, 15, 18]);
+    },
+    LINTER_TIMEOUT_MS,
+  );
+
   it('finds nothing in styles.css at the manifest baseline', async () => {
     const results = await reviewCss({ files: [`${ROOT}/styles.css`] }, manifestMinAppVersion(ROOT));
 

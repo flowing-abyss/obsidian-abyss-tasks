@@ -1180,7 +1180,7 @@ describe('release preparation and command execution', () => {
     CHILD_PROCESS_TIMEOUT_MS,
   );
   it(
-    'always prepares fresh artifacts for a metadata-only release',
+    'checks directory compatibility and prepares fresh artifacts for a metadata-only release',
     () => {
       commit(versionBump());
       const result = invoke({ args: ['--release'] });
@@ -1190,6 +1190,7 @@ describe('release preparation and command execution', () => {
           'run format:check',
           'exec eslint package.json manifest.json LICENSE --max-warnings 0',
           'run release:check --metadata-only',
+          'run lint:store',
           'run build',
           'run release:artifacts',
           'run lint:css:artifact',

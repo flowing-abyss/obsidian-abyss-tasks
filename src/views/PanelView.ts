@@ -1258,7 +1258,7 @@ export class PanelView extends ItemView {
     }
     const services = this.rules_abyssPrivate;
     if (!active || services === undefined || this.rulesSurface_abyssPrivate !== undefined) return;
-    const saved = elements.right.ownerDocument.createDocumentFragment();
+    const saved = elements.right.ownerDocument.adoptNode(createFragment());
     saved.append(...elements.right.childNodes);
     this.inspectorContent_abyssPrivate = saved;
     this.rulesSurface_abyssPrivate = new RulesSurface({
