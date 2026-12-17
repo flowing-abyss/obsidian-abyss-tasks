@@ -259,6 +259,10 @@ async function captureScroll(context: MeasurementContext, id: string): Promise<v
 
 async function captureTaskCollection(context: MeasurementContext, id: string): Promise<void> {
   if (!context.diagnostic) return;
+  if (id.endsWith('-bulk-menu')) {
+    await context.cdp?.screenshot(id.replace('ui.tasks.', 'task-'));
+    return;
+  }
   if (id === 'ui.tasks.list-scroll') {
     const list = element('.abyss-center .abyss-task-list-surface');
     context.bridge.save('task-list-dom.json', { viewport: context.viewport, html: list.outerHTML });

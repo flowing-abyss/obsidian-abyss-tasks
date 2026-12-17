@@ -515,6 +515,89 @@ export async function prepareProfileTasks(): Promise<void> {
   await frames();
 }
 
+async function scrollBeforeMenu(list: HTMLElement): Promise<HTMLElement[]> {
+  const step = Math.max(180, Math.round(list.clientHeight * 0.6));
+  for (let i = 0; i < 7; i++) {
+    const top = list.scrollTop;
+    list.scrollTop += step;
+    await frames();
+    if (list.scrollTop <= top) throw new Error('Task list did not advance before selection');
+  }
+  const viewport = list.getBoundingClientRect();
+  const cards = [...list.querySelectorAll<HTMLElement>('.abyss-task-card')];
+  const index = cards.findIndex((card) => {
+    const bounds = card.getBoundingClientRect();
+    return bounds.top >= viewport.top && bounds.top < viewport.bottom && bounds.height > 0;
+  });
+  if (index < 0) throw new Error('Missing visible card for scrolled menu');
+  return cards.slice(index, index + 5);
+}
+
+async function taskListBulkMenu(
+  measure: Measure,
+  scenario: 'ui.tasks.list-bulk-menu' | 'ui.tasks.list-scrolled-bulk-menu',
+): Promise<void> {
+  const scrolled = scenario === 'ui.tasks.list-scrolled-bulk-menu';
+  const list = element('.abyss-center .abyss-task-list-surface');
+  const cards = scrolled
+    ? await scrollBeforeMenu(list)
+    : [...list.querySelectorAll<HTMLElement>('.abyss-task-card')].slice(0, 5);
+  const first = cards[0];
+  if (first === undefined || cards.length !== 5 || activeDocument.querySelector('.menu') !== null)
+    throw new Error('Expected five tasks and no open menu');
+  const escape = (target: Element): void => {
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+  };
+  try {
+    for (const card of cards)
+      card.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
+    if (!cards.every((card) => card.hasClass('abyss-multi-selected')))
+      throw new Error('Task selection missing');
+    await measure(scenario, async () => {
+      if (!scrolled) {
+        // Trigger the same reserve as the delayed warmup without racing its 350 ms timer.
+        // Queue the menu behind the first frame of work. Synthetic wheel input does not scroll.
+        list.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 1 }));
+        await new Promise<void>((resolve) => {
+          window.requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }
+      const bounds = first.getBoundingClientRect();
+      first.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          button: 2,
+          clientX: bounds.left + 12,
+          clientY: bounds.top + 12,
+        }),
+      );
+      await frames();
+      const menu = element('.menu');
+      if (
+        menu.clientHeight === 0 ||
+        menu.querySelector('.menu-item')?.textContent.trim() !== '5 tasks selected' ||
+        !menu.contains(activeDocument.activeElement)
+      )
+        throw new Error('Five-task context menu did not open with focus');
+      return { selected: cards.length, menuFocused: true };
+    });
+  } finally {
+    const focused = activeDocument.querySelector('.menu .menu-item:focus');
+    if (focused !== null) escape(focused);
+    await frames();
+    escape(first);
+    await frames();
+  }
+  if (activeDocument.querySelector('.menu, .abyss-multi-selected') !== null)
+    throw new Error('Task menu or selection still active');
+}
+
 function uncoveredTaskListHeight(scroller: HTMLElement, top: number, bottom: number): number {
   let cursor = top;
   let covered = 0;
@@ -608,12 +691,16 @@ export async function taskBoardScenarios(
     expected.set(key, (expected.get(key) ?? 0) + 1);
   }
   await prepareProfileTasks();
+  await taskListBulkMenu(measure, 'ui.tasks.list-bulk-menu');
+  await click('.abyss-rail-btn[aria-label="Calendar"]');
+  await prepareProfileTasks();
   let uncovered: number[] = [];
   await measure('ui.tasks.list-scroll', async () => {
     uncovered = await scrollTaskList();
     return { steps: uncovered.length };
   });
   recordScroll(uncovered);
+  await taskListBulkMenu(measure, 'ui.tasks.list-scrolled-bulk-menu');
   let target: HTMLElement | undefined;
   await measure(
     'ui.tasks.list-scroll-inspector',

@@ -269,10 +269,10 @@ function harness(
     resize() {
       resize?.([], {} as ResizeObserver);
     },
-    frame() {
+    frame(time = 0) {
       const pending = [...frames.values()];
       frames.clear();
-      for (const cb of pending) cb(0);
+      for (const cb of pending) cb(time);
     },
     pending: () => frames.size,
   };
@@ -2231,6 +2231,135 @@ it('keeps the opening window small when the list appears under a stationary poin
   h.surface.destroy();
 });
 
+it('keeps the scrolled list intact when a menu pins and releases its visible opener', () => {
+  const h = harness(false, true, false, { scrollReservePx: 400 });
+  try {
+    h.surface.update(rows(500), presentation);
+    for (let step = 1; step <= 7; step++) {
+      h.scrollTo(step * 288);
+      h.frame();
+    }
+    const before = h.surface.mountedKeys();
+    const opener = expectDefined(h.surface.element('n.md:44'));
+    expect(before).toContain('n.md:0');
+    h.mountedChanged.mockClear();
+    h.destroyed.length = 0;
+    const hide = h.surface.pin('n.md:44');
+    h.frame();
+    expect(h.surface.mountedKeys()).toEqual(before);
+    hide();
+    h.frame();
+    expect(h.surface.element('n.md:44')).toBe(opener);
+    expect(h.surface.mountedKeys()).toEqual(before);
+    expect(h.mountedChanged).not.toHaveBeenCalled();
+    expect(h.destroyed).toEqual([]);
+    expect(h.scroll.scrollTop).toBe(2016);
+    expect(h.reportFailure).not.toHaveBeenCalled();
+  } finally {
+    h.surface.destroy();
+  }
+});
+
+it('keeps already visible frames connected as the opening list grows', () => {
+  const h = harness(false, true, false, { scrollReservePx: 400 });
+  const observer = new MutationObserver(() => {});
+  try {
+    h.surface.update(rows(100), presentation);
+    const original = new Set(h.host.querySelectorAll('.abyss-virtual-row-frame'));
+    observer.observe(h.host, { childList: true });
+    h.scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));
+    h.frame();
+    expect(h.surface.mountedKeys().length).toBeGreaterThan(original.size);
+    for (const record of observer.takeRecords()) {
+      // Inserting before even a hidden sibling invalidates positional selectors across the list.
+      expect(record.nextSibling).toBeNull();
+      for (const el of record.removedNodes)
+        if (el instanceof Element) expect(original.has(el)).toBe(false);
+    }
+  } finally {
+    observer.disconnect();
+    h.surface.destroy();
+  }
+});
+
+it('yields between warmup batches and pauses for an open task menu', async () => {
+  vi.useFakeTimers();
+  const h = harness(false, true, false, { scrollReservePx: 400 });
+  try {
+    h.surface.update(rows(100), presentation);
+    const opener = expectDefined(h.surface.element('n.md:2'));
+    opener.focus();
+    const opening = h.surface.mountedKeys().length;
+    vi.advanceTimersByTime(350);
+    h.frame();
+    h.surface.refreshMeasurements();
+    await Promise.resolve();
+    const partial = h.surface.mountedKeys();
+    expect(partial.length).toBeGreaterThan(opening);
+    expect(partial.length).toBeLessThanOrEqual(opening + 4);
+    const hide = h.surface.pin('n.md:2');
+    h.frame();
+    expect(h.surface.mountedKeys()).toEqual(partial);
+    expect(h.pending()).toBe(0);
+    hide();
+    for (let i = 0; i < 10 && h.pending() > 0; i++) h.frame();
+    expect(h.pending()).toBe(0);
+    expect(h.surface.element('n.md:29')?.isConnected).toBe(true);
+    expect(document.activeElement).toBe(opener);
+    expect(h.reportFailure).not.toHaveBeenCalled();
+  } finally {
+    h.surface.destroy();
+    vi.useRealTimers();
+  }
+});
+
+it('gives a real scroll priority over the next warmup batch', async () => {
+  const h = harness(false, true, false, { scrollReservePx: 400 });
+  try {
+    h.surface.update(rows(1000), presentation);
+    h.scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));
+    h.frame();
+    expect(h.pending()).toBeGreaterThan(0);
+    h.scrollTo(24000);
+    await Promise.resolve();
+    h.frame();
+    expect(h.surface.element('n.md:500')?.isConnected).toBe(true);
+    expect(h.surface.element('n.md:0')).toBeUndefined();
+    expect(h.scroll.scrollTop).toBe(24000);
+    expect(h.pending()).toBe(0);
+    expect(h.reportFailure).not.toHaveBeenCalled();
+  } finally {
+    h.surface.destroy();
+  }
+});
+
+it('limits warmup on both sides of a restored list while row heights settle', () => {
+  const h = harness(false, true, false, { scrollReservePx: 400 });
+  try {
+    h.surface.restoreScroll({ top: 4800, anchor: undefined });
+    h.surface.update(rows(500), presentation);
+    const anchor = expectDefined(h.surface.element('n.md:100'));
+    const opening = new Set(h.surface.mountedKeys());
+    for (let i = 0; i < 200; i++) {
+      const key = `n.md:${i}`;
+      if (!opening.has(key)) h.heights.set(key, 46);
+    }
+    h.scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));
+    h.frame();
+    const added = h.surface.mountedKeys().filter((key) => !opening.has(key));
+    expect(added.length).toBeGreaterThan(0);
+    expect(added.length).toBeLessThanOrEqual(4);
+    expect(anchor.getBoundingClientRect().top).toBe(0);
+    h.size(600, 960);
+    h.resize();
+    h.frame();
+    expect(h.surface.element('n.md:119')?.isConnected).toBe(true);
+    expect(h.reportFailure).not.toHaveBeenCalled();
+  } finally {
+    h.surface.destroy();
+  }
+});
+
 it('warms an idle ordinary list after opening and cancels old-owner work on suspension', () => {
   vi.useFakeTimers();
   const h = harness(false, false, false, { scrollReservePx: 400 });
@@ -2309,6 +2438,47 @@ it('publishes a window once when measuring an incoming row only changes its natu
     expect(h.surface.element('n.md:45')?.getBoundingClientRect().height).toBe(49);
     expect(h.mountedChanged).toHaveBeenCalledTimes(1);
     expect(h.scroll.scrollHeight).toBe(600 * 48 + 1);
+  } finally {
+    h.surface.destroy();
+  }
+});
+
+it('stops Android momentum and leaves swipes native while a card is pinned', async () => {
+  vi.spyOn(Platform, 'isAndroidApp', 'get').mockReturnValue(true);
+  const h = harness(false, true, false, { scrollReservePx: 400 });
+  try {
+    h.surface.update(rows(1000), presentation);
+    h.scrollTo(860);
+    h.frame();
+    const row = expectDefined(h.surface.element('n.md:20'));
+    const touch = (type: string, y: number, time: number): boolean => {
+      const contact = { identifier: 1, clientX: 60, clientY: y } as Touch;
+      const event = new TouchEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        touches: type === 'touchend' ? [] : [contact],
+        changedTouches: [contact],
+      });
+      Object.defineProperty(event, 'timeStamp', { value: time });
+      row.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    touch('touchstart', 350, 0);
+    expect(touch('touchmove', 230, 20)).toBe(true);
+    touch('touchend', 230, 21);
+    await Promise.resolve();
+    expect(h.scroll.scrollTop).toBe(980);
+
+    const release = h.surface.pin('n.md:20');
+    h.frame(41);
+    await Promise.resolve();
+    expect(h.scroll.scrollTop).toBe(980);
+    touch('touchstart', 350, 50);
+    expect(touch('touchmove', 230, 70)).toBe(false);
+    touch('touchend', 230, 71);
+    h.frame(91);
+    expect(h.scroll.scrollTop).toBe(980);
+    release();
   } finally {
     h.surface.destroy();
   }

@@ -201,6 +201,7 @@ export class TaskListSurface<T = TaskSnapshot> implements MountedTaskListRows<T>
   readonly #bufferedList: boolean;
   readonly #activeBuffer: 'scroll' | InteractiveBuffer;
   #scrollBuffer: ScrollBuffer = 'initial';
+  #warmRows: number | undefined;
   #renderedRange: RowWindow | undefined;
   readonly #mounts = new Map<string, TaskRowMount<T>>();
   readonly #frames = new Map<string, HTMLElement>();
@@ -774,6 +775,9 @@ export class TaskListSurface<T = TaskSnapshot> implements MountedTaskListRows<T>
       const frame: number | undefined = owner?.requestAnimationFrame(() => {
         if (generation !== this.#nativeGeneration || frame !== this.#frame) return;
         this.#frame = undefined;
+        // Hydration receipts can flush several times before paint. Only a new frame
+        // admits another two neighbors per side, and a menu pin pauses the refill.
+        if (this.#warmRows !== undefined && this.#canBufferRange()) this.#warmRows += 2;
         this.#flushFrame(owner);
       });
       this.#frame = frame;
@@ -963,6 +967,7 @@ export class TaskListSurface<T = TaskSnapshot> implements MountedTaskListRows<T>
     const warm = (): void => {
       if (generation !== this.#nativeGeneration || this.#scrollBuffer !== 'initial') return;
       this.#scrollBuffer = this.#activeBuffer;
+      if (this.#activeBuffer === 'scroll') this.#warmRows = 0;
       this.#schedule();
     };
     const scroll = this.#options.scroll;
@@ -1018,6 +1023,7 @@ export class TaskListSurface<T = TaskSnapshot> implements MountedTaskListRows<T>
       return false;
     }
     if (!this.#bufferedList) return false;
+    this.#warmRows = undefined;
     const prior = this.#scrollBuffer;
     this.#scrollBuffer = this.#nextListBuffer(prior, distance);
     // A one-page reversal after a distant seek may already extend beyond the compact landing.
@@ -1125,6 +1131,7 @@ export class TaskListSurface<T = TaskSnapshot> implements MountedTaskListRows<T>
     this.#paneSize = undefined;
     this.#endTimelineSeek();
     this.#scrollBuffer = 'initial';
+    this.#warmRows = undefined;
     this.#renderedRange = undefined;
     this.#clearInput();
     this.#ownedWrite = undefined;
@@ -1648,6 +1655,17 @@ export class TaskListSurface<T = TaskSnapshot> implements MountedTaskListRows<T>
   #canBufferRange(): boolean {
     return this.#bufferedList && this.#pins.size === 0 && this.#nativeObservers.size === 0;
   }
+  #canRenderBufferedRange(): boolean {
+    if (this.#pins.size === 0) return this.#canBufferRange();
+    // Keep the scroll history when a menu pins its opener. This exception is for
+    // rendering only. A pin still stops Android gestures and pauses list warmup.
+    return (
+      this.#bufferedList &&
+      this.#activeBuffer === 'scroll' &&
+      this.#warmRows === undefined &&
+      this.#nativeOwners() === undefined
+    );
+  }
   #windowBuffer(update: boolean, buffered: boolean, compressed: boolean): ScrollBuffer {
     // Label measurements can reach a new native position before its coalesced scroll event.
     if (this.#activeBuffer === 'search' && this.#scrollBuffer === 'initial')
@@ -1665,6 +1683,16 @@ export class TaskListSurface<T = TaskSnapshot> implements MountedTaskListRows<T>
     if (this.#focusedKey !== undefined) pinned.push(this.#focusedKey);
     return pinned;
   }
+  #rowWindow(top: number, pinned: string[], buffer: ScrollBuffer): RowWindow {
+    const extraRows = this.#warmRows;
+    if (extraRows === undefined) return this.#viewport.window(top, this.#height(), pinned, buffer);
+    const window = this.#viewport.window(top, this.#height(), pinned, { mode: buffer, extraRows });
+    if (buffer === 'scroll') {
+      if (window.warming === true) this.#schedule();
+      else this.#warmRows = undefined;
+    }
+    return window;
+  }
   #renderWindow(
     update: boolean,
     top: number,
@@ -1672,10 +1700,10 @@ export class TaskListSurface<T = TaskSnapshot> implements MountedTaskListRows<T>
     current: () => boolean,
   ): 'retained' | 'published' | undefined {
     const pinned = this.#windowPins(anchorKey);
-    const buffered = this.#canBufferRange();
+    const buffered = this.#canRenderBufferedRange();
     const compressed = this.#scrollWindow.isCompressed(this.#viewport.totalHeight);
     const buffer = this.#windowBuffer(update, buffered, compressed);
-    const window = this.#viewport.window(top, this.#height(), pinned, buffer);
+    const window = this.#rowWindow(top, pinned, buffer);
     // Focus and reveal keep the scroll reserve. Range endpoints describe the entire
     // mounted set only when they also cover every protected row.
     const reusable =
@@ -1721,12 +1749,38 @@ export class TaskListSurface<T = TaskSnapshot> implements MountedTaskListRows<T>
       if (!this.#placeRows(rendered.keys, current)) return;
       this.#evictOutside(rendered.keys, current);
       if (!current()) return;
-      for (const spacer of rendered.obsolete) spacer.remove();
-      this.#order(rendered.desired, established, guard?.parentElement === host ? guard : undefined);
+      if (!this.#appendStaged(staging, rendered)) {
+        for (const spacer of rendered.obsolete) spacer.remove();
+        this.#order(rendered.desired, established, guard ?? staging);
+      }
       this.#ordered = [...rendered.keys];
     } finally {
       if (staging !== undefined) this.#finishStaging(staging, oldOrder);
     }
+  }
+  // At the top of a growing list, insertBefore can invalidate styles on all preceding
+  // rows even when its reference is hidden. Publish the suffix at the very end instead.
+  #appendStaged(
+    staging: HTMLElement | undefined,
+    { desired, obsolete }: RenderedSegments,
+  ): boolean {
+    const host = this.#options.host;
+    if (staging === undefined || host.lastChild !== staging || obsolete.length !== 1) return false;
+    // A scroll guard between the old spacer and staging also forces normal ordering.
+    const spacer = obsolete[0];
+    if (spacer === undefined || staging.previousSibling !== spacer) return false;
+    const retained = host.childElementCount - 2;
+    if (retained + staging.childElementCount !== desired.length) return false;
+    if (
+      !desired.every((row, i) =>
+        i < retained ? row === host.children[i] : row === staging.children[i - retained],
+      )
+    )
+      return false;
+    staging.remove();
+    spacer.remove();
+    host.append(...staging.children);
+    return true;
   }
   #createStaging(): HTMLElement {
     const host = this.#options.host;
@@ -1915,20 +1969,24 @@ export class TaskListSurface<T = TaskSnapshot> implements MountedTaskListRows<T>
       return key !== undefined && keys.has(key) ? [key] : [];
     });
   }
-  #order(
-    desired: readonly HTMLElement[],
-    established: ReadonlySet<string>,
-    guard?: HTMLElement,
-  ): void {
+  #protectedFrames(established: ReadonlySet<string>): Set<HTMLElement> {
     const protectedElements = new Set<HTMLElement>();
     const focused = this.#options.host.ownerDocument.activeElement;
     for (const [key, frame] of this.#frames)
       if (frame.contains(focused) || (established.has(key) && this.#pins.has(key)))
         protectedElements.add(frame);
+    return protectedElements;
+  }
+  #order(
+    desired: readonly HTMLElement[],
+    established: ReadonlySet<string>,
+    boundary?: HTMLElement,
+  ): void {
+    const protectedElements = this.#protectedFrames(established);
     // New mounts must first enter logical order. Only established pins own their position;
     // actual focus is protected regardless of when its row mounted.
     // Move ordinary neighbors around owners; never detach an interaction-owned subtree.
-    let next: HTMLElement | null = guard ?? null;
+    let next: HTMLElement | null = boundary?.parentElement === this.#options.host ? boundary : null;
     for (const element of [...desired].reverse()) {
       if (
         element.parentElement !== this.#options.host ||

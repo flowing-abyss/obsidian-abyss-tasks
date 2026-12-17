@@ -150,6 +150,8 @@ cannot measure physical input-to-display latency.
 | `panel.first-open`, `ui.search`, `ui.scroll`         | Open the panel, apply results and scroll through three changed, hydrated ranges.                                                          |
 | `ui.inspector*`                                      | Open a task, verify highlighted suggestions for five wiki-link prefixes, cancel the draft and exercise the dependency picker.             |
 | `ui.calendar.*`                                      | Enter Day, then Week and Month. Verify the active view, full date range and cards or selected agenda.                                     |
+| `ui.tasks.list-bulk-menu`                            | Select five tasks, trigger list warmup with a wheel event and open the menu on the next frame. Verify the count and keyboard focus.       |
+| `ui.tasks.list-scrolled-bulk-menu`                   | Scroll seven times by 60% of the pane height, select five tasks and open the menu from a visible card. Check the count and focus.         |
 | `ui.tasks.list-scroll*`                              | Scroll 12 steps each way at 280 px per frame. Separately time a visible card click through inspector title and a paint opportunity.       |
 | `ui.tasks.kanban*`                                   | Open the full Profile collection. Verify each status count, bounded card mounts and three hydrated column ranges.                         |
 | `ui.tasks.timeline*`                                 | Verify the full Profile count, bounded ready rows and populated date axis. Both task views exclude List setup and collection selection.   |
@@ -184,6 +186,17 @@ invalidates the sample even if the Worker recovers. Compare like backends. These
 isolate maintenance CPU or prove that maintenance overlapped the edit.
 
 ### Scrolling and selection
+
+**List context menu.** Timing starts after selection. A synthetic wheel event requests
+offscreen rows without moving the list. The measurement includes the first frame of that
+work and two frame opportunities after the context menu event. Check
+`task-list-bulk-menu.png` in the diagnostic pass. The runner dismisses the menu, clears the
+selection and reopens List before testing scroll.
+
+**Context menu after scrolling.** Each large step keeps recently visited rows available
+for reverse scrolling. Select five tasks starting at the first card in view. Time only
+the context menu event through two frame opportunities, including the frame that pins
+the opener. Check `task-list-scrolled-bulk-menu.png` in the diagnostic pass.
 
 **Horizontal Timeline.** Both Tasks and Projects use Month scale. Setup selects Today and
 aligns January 1 of the host year with the left edge. Timed scrolls target January 8, 29 and

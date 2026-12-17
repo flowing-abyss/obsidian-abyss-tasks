@@ -343,7 +343,11 @@ its note. [Graph tests](test/task-canvas-model.test.ts) · [Markdown edits](test
 Task and project surfaces share [row geometry](src/panels/virtualization/rowViewport.ts).
 Each owns its mounted window, including pinned editors and focused rows. Restore scroll by
 row key and offset, using neighboring keys if a row disappeared. Measurements must preserve
-newer gestures and explicit reveals. [Timeline](src/panels/task-collection/TaskTimelineSurface.ts)
+newer gestures and explicit reveals. [List](src/panels/task-list/TaskListSurface.ts) adds
+offscreen rows over several frames after opening. Pinning a card pauses this work.
+A menu keeps the recent scroll range mounted while it holds its opener.
+Scrolling takes priority and renders the requested range immediately.
+[Timeline](src/panels/task-collection/TaskTimelineSurface.ts)
 mounts destination cards first and prepares neighboring cards after the gesture pauses. A
 change in summary width or card layout invalidates wrapping estimates. Mobile lists and
 Timeline retain height estimates with scroll position. On Android, touch takes precedence

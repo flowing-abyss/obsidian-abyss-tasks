@@ -71,6 +71,7 @@ export function bookmarkRowAnchor(anchor: RowAnchor | undefined): RowBookmark | 
 export type RowSegment = { readonly index: number } | { readonly height: number };
 
 export interface RowWindow {
+  readonly warming?: boolean;
   readonly start: number;
   readonly end: number;
   readonly scrollTop: number;
@@ -97,7 +98,13 @@ function interactiveMargins(
     : { reserve: Math.min(600, height * 0.65), keepRows: 7, refillRows: 12 };
 }
 
+interface ListWarmup {
+  readonly mode: ScrollBuffer;
+  readonly extraRows: number;
+}
+
 interface BufferedRange {
+  readonly warming?: true;
   readonly buffer: ScrollBuffer;
   readonly start: number;
   readonly end: number;
@@ -232,14 +239,18 @@ export class RowViewport {
     requestedTop: number,
     viewportHeight: number,
     pinned: readonly string[],
-    buffer: ScrollBuffer = 'scroll',
+    buffer: ScrollBuffer | ListWarmup = 'scroll',
   ): RowWindow {
     const count = this.#geometry.source.length;
     const measuredHeight = viewportHeight > 0 ? viewportHeight : 0;
     const height = measuredHeight > 0 ? measuredHeight : 340;
     const total = this.#geometry.offset(count);
     const scrollTop = Math.max(0, Math.min(requestedTop, Math.max(0, total - measuredHeight)));
-    const { start, end } = this.#rangeFor(scrollTop, height, buffer);
+    const range =
+      typeof buffer === 'string'
+        ? this.#rangeFor(scrollTop, height, buffer)
+        : this.#warmListRange(scrollTop, height, buffer);
+    const { start, end } = range;
     const indices = new Set<number>();
     for (let index = start; index < end; index++) indices.add(index);
     for (const key of pinned) {
@@ -252,7 +263,24 @@ export class RowViewport {
         return row === undefined ? [] : [row.key];
       }),
     );
-    return { start, end, scrollTop, segments: this.#segments(indices) };
+    return {
+      start,
+      end,
+      scrollTop,
+      segments: this.#segments(indices),
+      ...(range.warming && { warming: true }),
+    };
+  }
+
+  // Keep the full scroll target cached, but publish only part of its offscreen reserve.
+  // Recompute the opening bounds so resize and height corrections always cover the pane.
+  #warmListRange(top: number, height: number, { mode, extraRows }: ListWarmup): BufferedRange {
+    const target = this.#rangeFor(top, height, mode);
+    const margin = this.#scrollReservePx + this.#overscanPx;
+    const start = Math.max(target.start, this.#geometry.boundary(top - margin) - 1 - extraRows);
+    const end = Math.min(target.end, this.#geometry.boundary(top + height + margin) + extraRows);
+    if (start === target.start && end === target.end) return target;
+    return { ...target, start, end, warming: true };
   }
 
   /** Grow the last published wheel destination without measuring DOM or admitting more than four neighbors. */
