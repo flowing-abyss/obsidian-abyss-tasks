@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - '*'
+  workflow_dispatch:
 
 jobs:
   build:
@@ -21,6 +22,22 @@ jobs:
           # misreads as the repo's root commit, producing an empty "no changes" log.
           fetch-depth: 0
 
+      - name: Verify release tag
+        id: release
+        run: |
+          tag=$(node -p "require('./manifest.json').version")
+          target=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            # Retry a failed tag build after fixing only this workflow on master.
+            test "$GITHUB_REF" = refs/heads/master
+            git diff --exit-code "$target" HEAD -- . ':(exclude).github/workflows/release.yml'
+            git checkout --detach "$target"
+          else
+            test "$GITHUB_REF" = "refs/tags/$tag"
+            test "$(git rev-parse HEAD)" = "$target"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - name: Install pnpm
         uses: pnpm/action-setup@v6
 
@@ -32,6 +49,7 @@ jobs:
 
       - name: Verify and build plugin
         env:
+          NODE_OPTIONS: --max-old-space-size=6144
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           pnpm install --frozen-lockfile
@@ -65,6 +83,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           mode: 'COMMIT'
+          toTag: ${{ steps.release.outputs.tag }}
           configurationJson: |
             {
               "label_extractor": [{
@@ -84,11 +103,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_NOTES: ${{ steps.release_notes.outputs.changelog }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
-          tag="${GITHUB_REF#refs/tags/}"
-
-          gh release create "$tag" \
-            --title="$tag" \
+          gh release create "$RELEASE_TAG" \
+            --verify-tag \
+            --title="$RELEASE_TAG" \
             --draft \
             --notes "$RELEASE_NOTES" \
             main.js manifest.json dist/styles.css
