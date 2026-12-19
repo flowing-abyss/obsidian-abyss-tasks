@@ -1311,16 +1311,50 @@ describe('release preparation and command execution', () => {
 });
 
 describe('GitHub matrix', () => {
-  it.each(['shared', 'runtime'])(
+  it.each([
+    [
+      'shared',
+      [
+        ['run', 'format:check'],
+        ['run', 'verify:static'],
+      ],
+    ],
+    ['lint', [['run', 'lint']]],
+    [
+      'runtime',
+      [
+        ['run', 'typecheck'],
+        ['run', 'test:ai'],
+        ['run', 'test:merge'],
+        ['run', 'verify:bundle'],
+      ],
+    ],
+    ['shard', [['run', 'test:shard', '--shard=2/2', '--outputFile.blob=docs/vitest-blobs/2.json']]],
+  ] as const)(
     'splits full verification for the %s job only in Actions',
-    (part) => {
+    (part, commands) => {
       commit({ 'src/main.ts': 'changed' });
       const args = ['--plan', `--${part}`];
-      const env = { GITHUB_ACTIONS: 'true' };
-      expect(plan({ args, env }).commands).toEqual([['run', `verify:${part}`]]);
+      const env = { GITHUB_ACTIONS: 'true', VITEST_SHARD: '2' };
+      expect(plan({ args, env }).commands).toEqual(commands);
       expect(localInvocation({ args }).status).not.toBe(0);
       expect(invoke({ args: [...args, '--release'], env }).status).not.toBe(0);
       expect(invoke({ args: [...args, '--pre-push'], env }).status).not.toBe(0);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+  it(
+    'rejects missing and invalid shard indices before running tests',
+    () => {
+      commit({ 'src/main.ts': 'changed' });
+      for (const index of [undefined, '0', '3']) {
+        const result = invoke({
+          args: ['--shard'],
+          env: { GITHUB_ACTIONS: 'true', VITEST_SHARD: index },
+        });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain('VITEST_SHARD');
+      }
     },
     CHILD_PROCESS_TIMEOUT_MS,
   );
@@ -1331,6 +1365,11 @@ describe('GitHub matrix', () => {
       const shared = plan({ args: ['--plan', '--shared'], env: { GITHUB_ACTIONS: 'true' } });
       const runtime = plan({ args: ['--plan', '--runtime'], env: { GITHUB_ACTIONS: 'true' } });
       expect([...shared.commands, ...runtime.commands]).toEqual(plan().commands);
+      for (const part of ['shard', 'lint']) {
+        expect(
+          plan({ args: ['--plan', `--${part}`], env: { GITHUB_ACTIONS: 'true' } }).commands,
+        ).toEqual([]);
+      }
     },
     CHILD_PROCESS_TIMEOUT_MS,
   );

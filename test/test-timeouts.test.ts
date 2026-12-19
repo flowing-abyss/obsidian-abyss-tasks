@@ -2,6 +2,8 @@
 import { Platform } from 'obsidian';
 import type ts from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
+import base from '../vitest.config';
+import shard from '../vitest.shard.config';
 import {
   configValue,
   suiteTimeoutFindings,
@@ -9,7 +11,7 @@ import {
   vitestTestOptions,
 } from './architecture/testTimeouts';
 import * as limits from './support/timeouts';
-import { TYPESCRIPT_PROGRAM_TIMEOUT_MS } from './support/timeouts';
+import { CHILD_PROCESS_TIMEOUT_MS, TYPESCRIPT_PROGRAM_TIMEOUT_MS } from './support/timeouts';
 
 const loadNodeTools = async () => {
   if (!Platform.isDesktop) throw new Error('Test time limit rows require a desktop runtime');
@@ -949,6 +951,17 @@ describe('gate time limits', () => {
     expect(Object.entries(limits).filter(([, limit]) => limit <= light)).toEqual([]);
   });
 
+  it(
+    'keeps shard execution identical to the full suite apart from coverage reporting',
+    () => {
+      expect(shard.test).toEqual({
+        ...base.test,
+        coverage: { ...base.test?.coverage, reporter: [], thresholds: {} },
+      });
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
   it('pins both gate configs and keeps every script off the flags that would change a run', () => {
     for (const [config, expected] of Object.entries(GATE_OPTIONS)) {
       const options = vitestTestOptions(repositoryRoot, config);
@@ -967,6 +980,7 @@ describe('gate time limits', () => {
 
     expect(runFlags(scripts)).toEqual([
       'lint:store: --config vitest.store.config.ts',
+      'test:shard: --config vitest.shard.config.ts',
       'bench: --config vitest.bench.config.ts',
       'arch: --config dependency-cruiser.config.cjs',
     ]);

@@ -555,8 +555,11 @@ Run `pnpm verify` before integration. Only a full pass can produce a
 [local receipt](tooling/verification-receipt.mjs). A branch push with matching sources,
 dependencies, environment and artifacts within 24 hours refreshes the dependency audit.
 Install dependencies separately in each checkout. External symlinks prevent reuse.
-CI runs shared static checks and the audit once per event. Full CI runs test coverage,
-type checks and builds on both supported matrix runtimes.
+Full [CI](.github/workflows/ci.yml) runs ESLint, the other static checks and the dependency
+audit in parallel. Each Node version runs two [Vitest shards](vitest.shard.config.ts).
+The runtime job requires both reports for its Node version and applies the
+[coverage thresholds](vitest.config.ts) to their merged results. Type checks and builds
+also run on both versions. Local verification and release checks keep a single coverage run.
 
 The
 [dependency rules](dependency-cruiser.config.cjs) and [architecture tests](test/architecture-boundaries.test.ts)

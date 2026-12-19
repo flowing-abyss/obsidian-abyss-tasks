@@ -10,6 +10,7 @@ import { projectAmbientRule } from './eslint-project-policy.mts';
 const testFiles = [
   'test/**/*.ts',
   'vitest.config.ts',
+  'vitest.shard.config.ts',
   'vitest.bench.config.ts',
   'vitest.store.config.ts',
 ];

@@ -423,10 +423,12 @@ function verifyFull(args, context) {
   );
 }
 
-/** @param {string[]} args @returns {'shared' | 'runtime' | undefined} */
+const matrixJobs = /** @type {const} */ (['shared', 'runtime', 'lint', 'shard']);
+/** @typedef {typeof matrixJobs[number]} MatrixJob */
+
+/** @param {string[]} args @returns {MatrixJob | undefined} */
 function matrixJob(args) {
-  const part = args.includes('--runtime') ? 'runtime' : undefined;
-  const job = part ?? (args.includes('--shared') ? 'shared' : undefined);
+  const job = matrixJobs.find((name) => args.includes('--' + name));
   if (!job) return undefined;
   if (
     process.env['GITHUB_ACTIONS'] !== 'true' ||
@@ -439,11 +441,42 @@ function matrixJob(args) {
   return job;
 }
 
-/** @param {Decision} decision @param {'shared' | 'runtime'} part */
+/** @param {Decision} decision @param {MatrixJob} part @returns {string[][]} */
 function matrixCommands(decision, part) {
-  if (decision.mode === 'full') return [['run', 'verify:' + part]];
-  const light = commandsFor(decision, false, false);
-  return light.filter((command) => (command[1] === 'release:check') === (part === 'runtime'));
+  if (decision.mode === 'light') {
+    if (part === 'lint' || part === 'shard') return [];
+    return commandsFor(decision, false, false).filter(
+      (command) => (command[1] === 'release:check') === (part === 'runtime'),
+    );
+  }
+  switch (part) {
+    case 'shared':
+      return [
+        ['run', 'format:check'],
+        ['run', 'verify:static'],
+      ];
+    case 'lint':
+      return [['run', 'lint']];
+    case 'runtime':
+      return [
+        ['run', 'typecheck'],
+        ['run', 'test:ai'],
+        ['run', 'test:merge'],
+        ['run', 'verify:bundle'],
+      ];
+    case 'shard': {
+      const index = process.env['VITEST_SHARD'];
+      if (index !== '1' && index !== '2') throw new Error('VITEST_SHARD must be 1 or 2.');
+      return [
+        [
+          'run',
+          'test:shard',
+          `--shard=${index}/2`,
+          `--outputFile.blob=docs/vitest-blobs/${index}.json`,
+        ],
+      ];
+    }
+  }
 }
 
 // These tests walk sources, invoke other tools or exercise embedded bundles outside Vite's graph.
@@ -607,13 +640,12 @@ function main() {
           '--prepare-release',
           '--release',
           '--full',
-          '--shared',
-          '--runtime',
+          ...matrixJobs.map((job) => '--' + job),
         ].includes(arg),
     )
   ) {
     throw new Error(
-      'Supported verification options are --plan, --pre-push, --prepare-release, --release, --full, --affected, --shared and --runtime.',
+      'Supported verification options are --plan, --pre-push, --prepare-release, --release, --full, --affected, --shared, --runtime, --lint and --shard.',
     );
   }
   const context = { cwd, git: executable('git'), pnpm: executable('pnpm') };

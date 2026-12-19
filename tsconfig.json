@@ -38,6 +38,7 @@
     "src/**/*.ts",
     "test/**/*.ts",
     "vitest.config.ts",
+    "vitest.shard.config.ts",
     "vitest.bench.config.ts",
     "vitest.store.config.ts",
     "vitest.command-live.config.ts"
