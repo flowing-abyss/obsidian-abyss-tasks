@@ -1,5 +1,5 @@
 // @vitest-environment node
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseTask } from '../../src/parser/TaskParser';
 import { parseTaskLineSourceModel } from '../../src/tasks/domain/taskLineSourceModel';
@@ -175,8 +175,8 @@ describe('HTML task attributes are authored title syntax', () => {
     expect(codec.parseLine(source, location)?.original).toBe(source);
   });
 
-  it('preserves independently generated quoted colors, names and line endings', () => {
-    fc.assert(
+  it('preserves independently generated quoted colors, names and line endings', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('font', 'span', 'a', 'img', 'svg', 'my-widget'),
         fc.constantFrom('"', "'", ''),

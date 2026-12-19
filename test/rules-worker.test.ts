@@ -1,5 +1,5 @@
 import source from 'abyss-rules-worker';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { Worker } from 'node:worker_threads';
 import { expect, it } from 'vitest';
 import type { RuleFact } from '../src/rules/ruleFacts';
@@ -44,7 +44,7 @@ it(
     );
     try {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.boolean(), { minLength: 1, maxLength: 20 }),
           fc.boolean(),
           async (flags, inspect) => {

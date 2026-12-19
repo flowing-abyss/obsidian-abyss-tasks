@@ -1,5 +1,5 @@
 // @vitest-environment node
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { plainGhostTaskTitle } from '../src/ui/plainGhostTaskTitle';
 import { task } from './helpers';
@@ -12,8 +12,8 @@ const delimiter = fc.constantFrom('**', '__', '~~', '`', '``', '```');
 
 // These expectations come from the input grammar, never another stripping implementation.
 describe('independent ghost-title grammar', () => {
-  it('strips paired delimiters around known safe content', () => {
-    fc.assert(
+  it('strips paired delimiters around known safe content', async () => {
+    await fc.assert(
       fc.property(safeText, delimiter, (content, pair) => {
         expect(plainGhostTaskTitle(task({ title: pair + content + pair }))).toBe(content);
       }),
@@ -21,8 +21,8 @@ describe('independent ghost-title grammar', () => {
     );
   });
 
-  it('strips nested strong, strike and code over repeated passes', () => {
-    fc.assert(
+  it('strips nested strong, strike and code over repeated passes', async () => {
+    await fc.assert(
       fc.property(
         safeText,
         fc.shuffledSubarray(['**', '~~', '``'], { minLength: 3, maxLength: 3 }),
@@ -35,8 +35,8 @@ describe('independent ghost-title grammar', () => {
     );
   });
 
-  it('removes decreasing-width nested code over the full fixed point', () => {
-    fc.assert(
+  it('removes decreasing-width nested code over the full fixed point', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 12 }), (depth) => {
         let title = 'z';
         for (let width = 1; width <= depth; width++) {
@@ -51,8 +51,8 @@ describe('independent ghost-title grammar', () => {
     );
   });
 
-  it('retains escaped fragments beside independently stripped plain fragments', () => {
-    fc.assert(
+  it('retains escaped fragments beside independently stripped plain fragments', async () => {
+    await fc.assert(
       fc.property(
         safeText,
         safeText,
@@ -66,8 +66,8 @@ describe('independent ghost-title grammar', () => {
     );
   });
 
-  it('retains the unmatched tick in odd runs including neighboring text', () => {
-    fc.assert(
+  it('retains the unmatched tick in odd runs including neighboring text', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 40 }), safeText, (width, suffix) => {
         expect(plainGhostTaskTitle(task({ title: '`'.repeat(width) + suffix }))).toBe(
           (width % 2 === 1 ? '`' : '') + suffix,

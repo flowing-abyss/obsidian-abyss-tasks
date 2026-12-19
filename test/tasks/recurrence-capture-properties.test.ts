@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { localDate, localTime } from '../../src/tasks/domain/validation';
 import { RecurrenceTextInputParser } from '../../src/tasks/infrastructure/input/RecurrenceTextInputParser';
@@ -17,7 +17,7 @@ const reference = {
 
 it('preserves opaque text in short, medium and long drafts while saving exact recurrence/planning', async () => {
   await fc.assert(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(1, 12, 90),
       fc.constantFrom(
         '👩‍💻',
@@ -64,7 +64,7 @@ it('preserves opaque text in short, medium and long drafts while saving exact re
 
 it('keeps raw/history and dismissed occurrence across outside edits, with frozen Restore', async () => {
   await fc.assert(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom('input', 'paste', 'history', 'composition'),
       fc.constantFrom(' ', '  ', '\t', '\u00a0'),
       fc.constantFrom('every day', 'каждый день'),
@@ -102,7 +102,7 @@ it('keeps raw/history and dismissed occurrence across outside edits, with frozen
 
 it('pairs dates around recurrence and canonical tags without changing opaque title text', async () => {
   await fc.assert(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom('every day', 'каждый день'),
       fc.constantFrom('#work', '#work/project', '#семья'),
       fc.boolean(),

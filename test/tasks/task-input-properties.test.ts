@@ -1,5 +1,5 @@
 // @vitest-environment node
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { inspectTaskInput } from '../../src/tasks/domain/taskInputInspection';
 import type { TaskInputProjection } from '../../src/tasks/domain/taskInputProjection';
@@ -86,8 +86,8 @@ function modelDue(model: SuppressionModel, phrase: string): string | undefined {
   return model.cleared ? undefined : '2026-10-13';
 }
 describe('bounded temporal properties', () => {
-  it('conservation: 500 accepted dates, seed 2026101301', () => {
-    fc.assert(
+  it('conservation: 500 accepted dates, seed 2026101301', async () => {
+    await fc.assert(
       fc.property(temporal, safeWords, safeWords, (t, left, right) => {
         const prefix = `${left}\t  details`;
         const suffix = `notes  ${right}`;
@@ -104,8 +104,8 @@ describe('bounded temporal properties', () => {
       { numRuns: 500, seed: 2026101301 },
     );
   });
-  it('equivariance: 500 accepted dates, seed 2026101302', () => {
-    fc.assert(
+  it('equivariance: 500 accepted dates, seed 2026101302', async () => {
+    await fc.assert(
       fc.property(temporal, safeWords, (t, prefix) => {
         const before = createTaskInputState(`Call ${t.phrase}`);
         const accepted = project(before);
@@ -134,8 +134,8 @@ describe('bounded temporal properties', () => {
       { numRuns: 500, seed: 2026101302 },
     );
   });
-  it('suppression: 250 independent model sequences, seed 2026101303', () => {
-    fc.assert(
+  it('suppression: 250 independent model sequences, seed 2026101303', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.constantFrom('outside', 'inside', 'erase', 'manual', 'dismiss'), {
           minLength: 1,
@@ -157,8 +157,8 @@ describe('bounded temporal properties', () => {
       { numRuns: 250, seed: 2026101303 },
     );
   });
-  it('protected independence: 500 accepted outside dates, seed 2026101304', () => {
-    fc.assert(
+  it('protected independence: 500 accepted outside dates, seed 2026101304', async () => {
+    await fc.assert(
       fc.property(
         temporal,
         safeWords,
@@ -178,9 +178,9 @@ describe('bounded temporal properties', () => {
       { numRuns: 500, seed: 2026101304 },
     );
   });
-  it('temporal validity: 500 literal past and named dates, seed 2026101306', () => {
+  it('temporal validity: 500 literal past and named dates, seed 2026101306', async () => {
     let accepted = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(
           { raw: 'Позвонить вчера', due: '2026-10-12' },
@@ -204,9 +204,9 @@ describe('bounded temporal properties', () => {
 });
 
 describe('restore after outside edits', () => {
-  it('retains last dismissal across 250 UTF-16 prefix/suffix variants, seed 2026101308', () => {
+  it('retains last dismissal across 250 UTF-16 prefix/suffix variants, seed 2026101308', async () => {
     let accepted = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(safeWords, safeWords, (prefix, suffix) => {
         const state = createTaskInputState('Call tomorrow');
         const removed = applyTaskInputAction(
@@ -233,8 +233,8 @@ describe('restore after outside edits', () => {
 });
 
 describe('bounded separator preservation', () => {
-  it('retains signed tokens, casing and internal delimiters, seed 2026101402', () => {
-    fc.assert(
+  it('retains signed tokens, casing and internal delimiters, seed 2026101402', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(
           '-5 degrees',
@@ -259,8 +259,8 @@ describe('bounded separator preservation', () => {
   });
 });
 
-it('conserves signed title numbers at relative date boundaries, seed 2026101403', () => {
-  fc.assert(
+it('conserves signed title numbers at relative date boundaries, seed 2026101403', async () => {
+  await fc.assert(
     fc.property(
       fc.constantFrom('Tomorrow', 'Завтра'),
       fc.constantFrom('', ' '),

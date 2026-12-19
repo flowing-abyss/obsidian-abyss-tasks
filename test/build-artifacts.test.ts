@@ -359,7 +359,7 @@ describe('production JavaScript artifact', () => {
     expect(Buffer.byteLength(code)).toBeLessThan(4_662_856);
   });
   it('documents AI SDK optimizations and excludes the implicit gateway', () => {
-    expect(code).toContain('lazy UI message schema initializers marked pure.');
+    expect(code).not.toContain('lazy UI message schema initializers marked pure.');
     expect(code).toContain('implicit gateway registration removed');
     expect(code).not.toContain('https://ai-gateway.vercel.sh/v1');
   });
@@ -370,7 +370,7 @@ describe('production JavaScript artifact', () => {
   it('ships the exact installed license texts for the approved runtime inventory', () => {
     for (const file of [
       'node_modules/@modelcontextprotocol/server/LICENSE',
-      'node_modules/.pnpm/@modelcontextprotocol+core@2.5.0/node_modules/@modelcontextprotocol/core/LICENSE',
+      'node_modules/.pnpm/@modelcontextprotocol+core@2.6.0/node_modules/@modelcontextprotocol/core/LICENSE',
       'node_modules/.pnpm/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/LICENSE',
       'node_modules/@tanstack/charts/LICENSE',
       'node_modules/.pnpm/d3-array@3.2.4/node_modules/d3-array/LICENSE',
@@ -387,14 +387,14 @@ describe('production JavaScript artifact', () => {
       'node_modules/@ai-sdk/anthropic/LICENSE',
       'node_modules/@ai-sdk/groq/LICENSE',
       'node_modules/@ai-sdk/cerebras/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+openai-compatible@3.0.106_zod@4.6.7/node_modules/@ai-sdk/openai-compatible/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+openai-compatible@3.0.109_zod@4.6.7/node_modules/@ai-sdk/openai-compatible/LICENSE',
       'node_modules/@openrouter/ai-sdk-provider/LICENSE',
       'node_modules/zod/LICENSE',
       'node_modules/ai/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+gateway@4.0.168_zod@4.6.7/node_modules/@ai-sdk/gateway/LICENSE',
-      'node_modules/.pnpm/@vercel+oidc@3.2.0/node_modules/@vercel/oidc/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+provider@4.0.41/node_modules/@ai-sdk/provider/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+openai@4.0.135_zod@4.6.7/node_modules/@ai-sdk/provider-utils/src/to-json-schema/zod3-to-json-schema/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+gateway@4.0.175_zod@4.6.7/node_modules/@ai-sdk/gateway/LICENSE',
+      'node_modules/.pnpm/@vercel+oidc@6.0.3/node_modules/@vercel/oidc/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+provider@4.0.43/node_modules/@ai-sdk/provider/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+openai@4.0.140_zod@4.6.7/node_modules/@ai-sdk/provider-utils/src/to-json-schema/zod3-to-json-schema/LICENSE',
       'node_modules/.pnpm/eventsource-parser@3.1.1/node_modules/eventsource-parser/LICENSE',
       'node_modules/.pnpm/@workflow+serde@4.1.0/node_modules/@workflow/serde/LICENSE.md',
     ])
@@ -414,22 +414,22 @@ describe('production JavaScript artifact', () => {
       'chrono-node@2.10.3',
       'jose@6.3.1',
       'rrule@2.8.1',
-      'ai@7.1.6',
-      '@ai-sdk/gateway@4.0.168',
-      '@ai-sdk/openai@4.0.135',
-      '@ai-sdk/anthropic@4.0.121',
-      '@ai-sdk/groq@4.0.96',
-      '@ai-sdk/cerebras@3.0.107',
-      '@ai-sdk/openai-compatible@3.0.106',
-      '@ai-sdk/provider@4.0.41',
-      '@ai-sdk/provider-utils@5.0.93',
-      '@vercel/oidc@3.2.0',
+      'ai@7.1.14',
+      '@ai-sdk/gateway@4.0.175',
+      '@ai-sdk/openai@4.0.140',
+      '@ai-sdk/anthropic@4.0.125',
+      '@ai-sdk/groq@4.0.99',
+      '@ai-sdk/cerebras@3.0.110',
+      '@ai-sdk/openai-compatible@3.0.109',
+      '@ai-sdk/provider@4.0.43',
+      '@ai-sdk/provider-utils@5.0.96',
+      '@vercel/oidc@6.0.3',
       '@openrouter/ai-sdk-provider@3.1.0',
       'zod@4.6.7',
       'eventsource-parser@3.1.1',
       '@workflow/serde@4.1.0',
-      '@modelcontextprotocol/server@2.5.0',
-      '@modelcontextprotocol/core@2.5.0',
+      '@modelcontextprotocol/server@2.6.0',
+      '@modelcontextprotocol/core@2.6.0',
       '@opentelemetry/api@1.9.1',
     ]);
     const rewrittenProviders = [

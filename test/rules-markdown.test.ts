@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NoteTemplateService } from '../src/notes/NoteTemplateService';
 import { projectRuleFacts, type RuleIntent } from '../src/rules';
@@ -266,7 +266,7 @@ describe('rule writes through the task application', () => {
   });
   it('leaves unrelated authored content intact across repeated rule edits', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.stringMatching(/^[a-z]{1,14}$/u), async (suffix) => {
+      fc.property(fc.stringMatching(/^[a-z]{1,14}$/u), async (suffix) => {
         const prefix = `## ${suffix}\n- [ ] ${suffix} #keep\n`;
         const original = `${prefix}- [ ] Target\n`;
         const h = await harness({ 'a.md': original });

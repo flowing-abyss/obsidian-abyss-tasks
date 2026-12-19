@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { TFile } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskSnapshot } from '../../src/tasks/domain/types';
@@ -198,7 +198,7 @@ describe('canonical index and persistent search transitions', () => {
 
   it('matches an authored Map through committed puts, removals and re-adds', async () => {
     await fc.assert(
-      fc.asyncProperty(operationsArbitrary, async (operations) => {
+      fc.property(operationsArbitrary, async (operations) => {
         const app = await createAppWithFiles({});
         const index = new TaskIndex(app, { statusCatalog: canonicalStatusCatalog() });
         const search = canonicalSearchForIndex(index);
@@ -276,8 +276,9 @@ describe('canonical index and persistent search transitions', () => {
       cases = 0;
     const expectedFailure = new Error('Intentional shrink cleanup probe');
     const cleanupFailures: unknown[] = [];
-    const result = await fc.check(
-      fc.asyncProperty(fc.integer({ min: 1, max: 100 }), async (count) => {
+    let result: fc.RunDetails<[number]> | undefined;
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 100 }), async (count) => {
         cases++;
         const app = await createAppWithFiles({ 'a.md': `- [ ] ${allToken}` });
         const vaultOn = vi.spyOn(app.vault, 'on');
@@ -344,13 +345,25 @@ describe('canonical index and persistent search transitions', () => {
           }
         }
       }),
-      { seed: 20261012, numRuns: 1 },
+      {
+        seed: 20261012,
+        numRuns: 1,
+        // Inspect the intentional failure and its shrinks instead of throwing the default report.
+        noDefaultPlugins: true,
+        plugins: [
+          () => ({
+            onAllRunsComplete(details) {
+              result = details;
+            },
+          }),
+        ],
+      },
     );
     expect(cleanupFailures).toEqual([]);
     expect(acquired).toBe(cases);
-    expect(result.failed).toBe(true);
-    expect(result.errorInstance).toBe(expectedFailure);
-    expect(result.numShrinks).toBeGreaterThan(0);
+    expect(result?.failed).toBe(true);
+    expect(result?.errorInstance).toBe(expectedFailure);
+    expect(result?.numShrinks).toBeGreaterThan(0);
     expect(cases).toBeGreaterThan(1);
     expect(released).toBe(acquired);
   });

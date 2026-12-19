@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { TaskPriority } from '../../src/tasks/domain/types';
 
 export interface TaskSyntaxCase {

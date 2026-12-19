@@ -16,7 +16,7 @@ overrides:
 allowBuilds:
   esbuild: true
 patchedDependencies:
-  '@ai-sdk/provider-utils@5.0.93': patches/@ai-sdk__provider-utils@5.0.93.patch
+  '@ai-sdk/provider-utils@5.0.96': patches/@ai-sdk__provider-utils@5.0.96.patch
   '@openrouter/ai-sdk-provider@3.1.0': patches/@openrouter__ai-sdk-provider@3.1.0.patch
 permissions:
   '@tanstack/charts':

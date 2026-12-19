@@ -1,5 +1,5 @@
 // @vitest-environment node
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { normalizeTag, sameTag, tagComparisonKey } from '../src/markdown/tagSyntax';
 import { validTagArbitrary, validTagChunks } from './support/taskSyntaxArbitraries';
@@ -23,8 +23,8 @@ describe('independent tag grammar', () => {
     expect(normalizeTag(source)).toBe(expected);
   });
 
-  it('accepts Unicode hierarchical spelling without rewriting it', () => {
-    fc.assert(
+  it('accepts Unicode hierarchical spelling without rewriting it', async () => {
+    await fc.assert(
       fc.property(validTagArbitrary(), (tag) => {
         expect(normalizeTag(tag)).toBe(tag);
         expect(normalizeTag(` \t${tag.slice(1)}\r\n`)).toBe(tag);
@@ -38,8 +38,8 @@ describe('independent tag grammar', () => {
     expect(normalizeTag(`#a${chunk}/Я`)).toBe(`#a${chunk}/Я`);
   });
 
-  it('rejects numeric-only tags even across slash segments', () => {
-    fc.assert(
+  it('rejects numeric-only tags even across slash segments', async () => {
+    await fc.assert(
       fc.property(fc.array(numericSegment, { minLength: 1, maxLength: 4 }), (parts) => {
         expect(normalizeTag(`#${parts.join('/')}`)).toBeNull();
       }),
@@ -47,8 +47,8 @@ describe('independent tag grammar', () => {
     );
   });
 
-  it('rejects empty segments and forbidden interior delimiters', () => {
-    fc.assert(
+  it('rejects empty segments and forbidden interior delimiters', async () => {
+    await fc.assert(
       fc.property(
         validTagArbitrary(),
         fc.constantFrom('', '/', '//', ' ', '.', '#', '[', ']'),
@@ -66,8 +66,8 @@ describe('independent tag grammar', () => {
     );
   });
 
-  it('rejects lone UTF-16 surrogate code units inside tags', () => {
-    fc.assert(
+  it('rejects lone UTF-16 surrogate code units inside tags', async () => {
+    await fc.assert(
       fc.property(validTagArbitrary(), fc.integer({ min: 0xd800, max: 0xdfff }), (tag, unit) => {
         expect(normalizeTag(`${tag}/${String.fromCharCode(unit)}a`)).toBeNull();
       }),
@@ -75,8 +75,8 @@ describe('independent tag grammar', () => {
     );
   });
 
-  it('keeps authored case and normalization while deriving case identity', () => {
-    fc.assert(
+  it('keeps authored case and normalization while deriving case identity', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(
           { authored: '#Я/A', alias: '#я/a', key: '#я/a' },

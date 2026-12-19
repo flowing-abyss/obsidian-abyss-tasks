@@ -1,5 +1,5 @@
 // @vitest-environment node
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseTaskLineSourceModel } from '../../src/tasks/domain/taskLineSourceModel';
 import {
@@ -63,8 +63,8 @@ function expectFields(
 }
 
 describe('independent canonical task grammar', () => {
-  it('reads generated authored fields and partitions every UTF-16 source unit', () => {
-    fc.assert(
+  it('reads generated authored fields and partitions every UTF-16 source unit', async () => {
+    await fc.assert(
       fc.property(taskSyntaxArbitrary(), (value) => {
         expectFields(expectDefined(codec.parseLine(value.source, location)), value, value.source);
         expectFields(expectDefined(parseTaskLineSourceModel(value.source)), value, value.source);
@@ -73,8 +73,8 @@ describe('independent canonical task grammar', () => {
     );
   });
 
-  it('changes only the fixture status byte and makes the repeated edit idempotent', () => {
-    fc.assert(
+  it('changes only the fixture status byte and makes the repeated edit idempotent', async () => {
+    await fc.assert(
       fc.property(
         taskSyntaxArbitrary(),
         fc.constantFrom('-', '> \t12)', '  *'),
@@ -103,8 +103,8 @@ describe('independent canonical task grammar', () => {
     );
   });
 
-  it('refuses a done transition without today even when completion stamping is disabled', () => {
-    fc.assert(
+  it('refuses a done transition without today even when completion stamping is disabled', async () => {
+    await fc.assert(
       fc.property(endings, (ending) => {
         expect(
           codec.applyLineEdit(`- [ ] Task${ending}`, {
@@ -118,8 +118,8 @@ describe('independent canonical task grammar', () => {
     );
   });
 
-  it('replaces tags through case aliases while preserving unrelated authored bytes', () => {
-    fc.assert(
+  it('replaces tags through case aliases while preserving unrelated authored bytes', async () => {
+    await fc.assert(
       fc.property(taskSyntaxArbitrary(), (value) => {
         const prefix = `> \t12) [${value.status}] ${value.title}`;
         const suffix = `🧩 future 📅 ${value.due} 🆔 ${value.dependencyId} ⛔ ${value.dependsOn.join(', ')} ^keep${value.lineEnding}`;
@@ -152,40 +152,43 @@ describe('independent canonical task grammar', () => {
     ['🆔 bad.id', 'task-id'],
     ['⛔ one,,two', 'depends-on'],
     ['^bad/value', 'block-id'],
-  ] as const)('preserves the malformed-known suffix %s and its exact span', (suffix, kind) => {
-    fc.assert(
-      fc.property(endings, (ending) => {
-        const source = `- [ ] Task ${suffix}${ending}`;
-        const parsed = expectDefined(codec.parseLine(source, location));
-        expect(parsed.markdownTitle).toBe('Task');
-        expect(
-          parsed.spans
-            .filter((span) => span.kind === 'malformed-known')
-            .map((span) => ({
-              kind: span.malformedKind,
-              text: source.slice(span.from, span.to),
-            })),
-        ).toEqual([{ kind, text: suffix }]);
-        expectPartition(parsed, source);
-        expect(
-          codec.applyLineEdit(source, {
-            type: 'set-status',
-            symbol: 'x',
-            today: '2026-10-11',
-            addCompletionDate: false,
-          }),
-        ).toEqual({ type: 'changed', content: `- [x] Task ${suffix}${ending}` });
-      }),
-      parameters,
-    );
-  });
+  ] as const)(
+    'preserves the malformed-known suffix %s and its exact span',
+    async (suffix, kind) => {
+      await fc.assert(
+        fc.property(endings, (ending) => {
+          const source = `- [ ] Task ${suffix}${ending}`;
+          const parsed = expectDefined(codec.parseLine(source, location));
+          expect(parsed.markdownTitle).toBe('Task');
+          expect(
+            parsed.spans
+              .filter((span) => span.kind === 'malformed-known')
+              .map((span) => ({
+                kind: span.malformedKind,
+                text: source.slice(span.from, span.to),
+              })),
+          ).toEqual([{ kind, text: suffix }]);
+          expectPartition(parsed, source);
+          expect(
+            codec.applyLineEdit(source, {
+              type: 'set-status',
+              symbol: 'x',
+              today: '2026-10-11',
+              addCompletionDate: false,
+            }),
+          ).toEqual({ type: 'changed', content: `- [x] Task ${suffix}${ending}` });
+        }),
+        parameters,
+      );
+    },
+  );
 
   it.each([
     { suffix: '📅 2026-10-01 📅 2026-10-02', due: '2026-10-01', priority: 'D', kind: 'due' },
     { suffix: '🔽 🔺', due: undefined, priority: 'A', kind: 'priority' },
     { suffix: '🆔 first 🆔 second', due: undefined, priority: 'D', kind: 'task-id' },
-  ] as const)('retains duplicate occurrences in $suffix', (value) => {
-    fc.assert(
+  ] as const)('retains duplicate occurrences in $suffix', async (value) => {
+    await fc.assert(
       fc.property(endings, (ending) => {
         const source = `- [ ] Task ${value.suffix}${ending}`;
         const parsed = expectDefined(codec.parseLine(source, location));
@@ -200,8 +203,8 @@ describe('independent canonical task grammar', () => {
     );
   });
 
-  it.each(['🧩 future', '🧭 next'])('keeps the unknown suffix %s in the title', (suffix) => {
-    fc.assert(
+  it.each(['🧩 future', '🧭 next'])('keeps the unknown suffix %s in the title', async (suffix) => {
+    await fc.assert(
       fc.property(endings, (ending) => {
         const source = `- [ ] Task ${suffix}${ending}`;
         const parsed = expectDefined(codec.parseLine(source, location));
@@ -222,8 +225,8 @@ describe('independent canonical task grammar', () => {
     'Task [#literal 🆔 bad.id](https://example.test)',
     'Task `#literal ⛔ one,,two`',
     'Task ![[Doc|#literal 📅 nope]]',
-  ])('keeps link or code-contained metadata in %s', (title) => {
-    fc.assert(
+  ])('keeps link or code-contained metadata in %s', async (title) => {
+    await fc.assert(
       fc.property(endings, (ending) => {
         const source = `- [ ] ${title} #real 📅 2026-10-11${ending}`;
         const parsed = expectDefined(codec.parseLine(source, location));
@@ -283,30 +286,35 @@ describe('independent canonical task grammar', () => {
         ['due', '📅 2026-10-11'],
       ],
     },
-  ] as const)('retains backslash bytes and the baseline metadata semantics of $body', (value) => {
-    fc.assert(
-      fc.property(endings, (ending) => {
-        const source = `- [ ] ${value.body}${ending}`;
-        const parsed = expectDefined(codec.parseLine(source, location));
-        expect(parsed.markdownTitle).toBe(value.title);
-        expect(parsed.tags).toEqual(value.tags);
-        expect(parsed.planning.due).toBe(value.due);
-        expect(parsed.spans.map((span) => [span.kind, source.slice(span.from, span.to)])).toEqual([
-          ['prefix', '- [ ]'],
-          ['separator', ' '],
-          ...value.spans,
-          ...(ending.length > 0 ? [['separator', ending]] : []),
-        ]);
-        expectPartition(parsed, source);
-        const result = codec.applyLineEdit(source, {
-          type: 'set-status',
-          symbol: 'x',
-          today: '2026-10-11',
-          addCompletionDate: false,
-        });
-        expect(result).toEqual({ type: 'changed', content: `- [x] ${value.body}${ending}` });
-      }),
-      parameters,
-    );
-  });
+  ] as const)(
+    'retains backslash bytes and the baseline metadata semantics of $body',
+    async (value) => {
+      await fc.assert(
+        fc.property(endings, (ending) => {
+          const source = `- [ ] ${value.body}${ending}`;
+          const parsed = expectDefined(codec.parseLine(source, location));
+          expect(parsed.markdownTitle).toBe(value.title);
+          expect(parsed.tags).toEqual(value.tags);
+          expect(parsed.planning.due).toBe(value.due);
+          expect(parsed.spans.map((span) => [span.kind, source.slice(span.from, span.to)])).toEqual(
+            [
+              ['prefix', '- [ ]'],
+              ['separator', ' '],
+              ...value.spans,
+              ...(ending.length > 0 ? [['separator', ending]] : []),
+            ],
+          );
+          expectPartition(parsed, source);
+          const result = codec.applyLineEdit(source, {
+            type: 'set-status',
+            symbol: 'x',
+            today: '2026-10-11',
+            addCompletionDate: false,
+          });
+          expect(result).toEqual({ type: 'changed', content: `- [x] ${value.body}${ending}` });
+        }),
+        parameters,
+      );
+    },
+  );
 });

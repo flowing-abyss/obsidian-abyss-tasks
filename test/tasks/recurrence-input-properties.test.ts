@@ -1,5 +1,5 @@
 // @vitest-environment node
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseRecurrenceRule } from '../../src/tasks/domain/recurrence';
 import { inputRangesOverlap, validInputRange } from '../../src/tasks/domain/taskInputGuards';
@@ -25,8 +25,8 @@ const spacing = fc.constantFrom(' ', '\t', '   ', '\u00a0');
 
 // Missing normalization, original-source coordinates, or barrier checks break these properties.
 describe('fixed-seed recurrence extraction properties', () => {
-  it('keeps safe Unicode prose and original UTF-16 ownership around a canonical rule', () => {
-    fc.assert(
+  it('keeps safe Unicode prose and original UTF-16 ownership around a canonical rule', async () => {
+    await fc.assert(
       fc.property(
         fc.tuple(phrase, prose, prose, spacing, fc.boolean()),
         ([entry, prefix, suffix, space, uppercase]) => {
@@ -57,8 +57,8 @@ describe('fixed-seed recurrence extraction properties', () => {
       { seed: 2026101401, numRuns: 200 },
     );
   });
-  it('never acquires recurrence source hidden in protected atoms', () => {
-    fc.assert(
+  it('never acquires recurrence source hidden in protected atoms', async () => {
+    await fc.assert(
       fc.property(
         phrase,
         prose,
@@ -81,8 +81,8 @@ describe('fixed-seed recurrence extraction properties', () => {
       { seed: 2026101402, numRuns: 120 },
     );
   });
-  it('does not accept a prefix after clocks, tags, or commas hide a reserved qualifier', () => {
-    fc.assert(
+  it('does not accept a prefix after clocks, tags, or commas hide a reserved qualifier', async () => {
+    await fc.assert(
       fc.property(
         prose,
         spacing,
@@ -108,8 +108,8 @@ describe('fixed-seed recurrence extraction properties', () => {
 });
 
 describe('fixed-seed review boundary properties', () => {
-  it('protects parenthesized exceptions before and after a clock', () => {
-    fc.assert(
+  it('protects parenthesized exceptions before and after a clock', async () => {
+    await fc.assert(
       fc.property(
         prose,
         spacing,
@@ -130,8 +130,8 @@ describe('fixed-seed review boundary properties', () => {
       { seed: 2026101411, numRuns: 100 },
     );
   });
-  it('protects leading restrictions through their current clause', () => {
-    fc.assert(
+  it('protects leading restrictions through their current clause', async () => {
+    await fc.assert(
       fc.property(
         prose,
         fc.constantFrom('until June every day', 'до июня каждый день', '3 times every day'),
@@ -156,8 +156,8 @@ describe('fixed-seed review boundary properties', () => {
       { seed: 2026101412, numRuns: 100 },
     );
   });
-  it('keeps finite weekday abbreviation dots inside unsupported source', () => {
-    fc.assert(
+  it('keeps finite weekday abbreviation dots inside unsupported source', async () => {
+    await fc.assert(
       fc.property(prose, spacing, fc.boolean(), (prefix, space, uppercase) => {
         const source = uppercase ? 'EVERY DAY ON MON. AND FRI.' : 'every day on Mon. and Fri.';
         const expression = source.replaceAll(' ', space);
@@ -177,8 +177,8 @@ describe('fixed-seed review boundary properties', () => {
 });
 
 describe('final review source ownership properties', () => {
-  it('owns each reverse monthly selector across Unicode, spacing, suffixes and separators', () => {
-    fc.assert(
+  it('owns each reverse monthly selector across Unicode, spacing, suffixes and separators', async () => {
+    await fc.assert(
       fc.property(
         fc.tuple(prose, spacing, fc.constantFrom(' и ', ', '), fc.boolean(), fc.boolean()),
         ([prefix, space, joiner, ordinal, uppercase]) => {
@@ -206,8 +206,8 @@ describe('final review source ownership properties', () => {
       { seed: 2026101421, numRuns: 100 },
     );
   });
-  it('protects invalid leading selectors through the clause instead of picking a valid suffix', () => {
-    fc.assert(
+  it('protects invalid leading selectors through the clause instead of picking a valid suffix', async () => {
+    await fc.assert(
       fc.property(
         prose,
         spacing,
@@ -230,8 +230,8 @@ describe('final review source ownership properties', () => {
       { seed: 2026101422, numRuns: 100 },
     );
   });
-  it('protects locale restrictions through punctuation and delegated clocks', () => {
-    fc.assert(
+  it('protects locale restrictions through punctuation and delegated clocks', async () => {
+    await fc.assert(
       fc.property(
         fc.tuple(
           prose,
@@ -266,8 +266,8 @@ describe('final review source ownership properties', () => {
   });
 });
 
-it('never extracts a valid suffix after an astral identifier in any reverse list position', () => {
-  fc.assert(
+it('never extracts a valid suffix after an astral identifier in any reverse list position', async () => {
+  await fc.assert(
     fc.property(
       prose,
       spacing,

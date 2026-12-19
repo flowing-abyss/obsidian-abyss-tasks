@@ -1,12 +1,12 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { createRuleWorld, evaluateRule, ruleExamples } from '../src/rules';
 import { expectDefined } from './helpers';
 import { fact } from './support/ruleFixtures';
 
-it('missing and nonunique dependency IDs never authorize all-blockers-done', () => {
+it('missing and nonunique dependency IDs never authorize all-blockers-done', async () => {
   const rule = expectDefined(ruleExamples[6]);
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(fc.string(), { maxLength: 8 }), (titles) => {
       const nodes = titles.map((title, i) =>
         fact(String(i), { title, status: 'x', dependencyId: 'duplicate' }),
@@ -21,8 +21,8 @@ it('missing and nonunique dependency IDs never authorize all-blockers-done', () 
 import { applyRuleIntents, ruleCatalog, validateRule, type RuleCondition } from '../src/rules';
 import { definition } from './support/ruleFixtures';
 
-it('normalized tag writes converge and preserve the original spelling, order, and all other tasks', () => {
-  fc.assert(
+it('normalized tag writes converge and preserve the original spelling, order, and all other tasks', async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.constantFrom('#Tag', '#TAG', '#unrelated', '#tag/deeper'), { maxLength: 15 }),
       (tags) => {
@@ -44,9 +44,9 @@ it('normalized tag writes converge and preserve the original spelling, order, an
     ),
   );
 });
-it('shifts Gregorian civil dates independently of the local timezone and handles leap days', () => {
+it('shifts Gregorian civil dates independently of the local timezone and handles leap days', async () => {
   const dayMs = 86400000;
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.integer({ min: 0, max: 30000 }),
       fc.integer({ min: -500, max: 500 }),
@@ -70,11 +70,11 @@ it('shifts Gregorian civil dates independently of the local timezone and handles
     ),
   );
 });
-it('captured replacements preserve unrelated Unicode text on both sides and all other comment owners', () => {
+it('captured replacements preserve unrelated Unicode text on both sides and all other comment owners', async () => {
   const clean = fc
     .array(fc.constantFrom('α', '🙂', ' ', 'м', '/', '<', '&', '\n'), { maxLength: 20 })
     .map((parts) => parts.join(''));
-  fc.assert(
+  await fc.assert(
     fc.property(clean, clean, (left, right) => {
       const rule = definition(
         { id: 'p', kind: 'predicate', field: 'description', op: 'regex', value: 'ID-([0-9]+)' },
@@ -95,8 +95,8 @@ it('captured replacements preserve unrelated Unicode text on both sides and all 
     }),
   );
 });
-it('bounds externally authored nesting before evaluation', () => {
-  fc.assert(
+it('bounds externally authored nesting before evaluation', async () => {
+  await fc.assert(
     fc.property(fc.integer({ min: 0, max: 100 }), (depth) => {
       let p: RuleCondition = {
         kind: 'predicate',

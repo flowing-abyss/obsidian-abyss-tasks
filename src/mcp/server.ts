@@ -131,8 +131,10 @@ export async function createAbyssMcp(
   const open = (): TasksApiV1 => queue.instrument(acquire());
   const ctx = new McpContext(open(), open, life.signal);
   const handler = createMcpHandler(({ requestInfo }) => {
-    const server = new McpServer({ name: 'abyss-tasks', version }, { instructions });
-    skills.attach(server);
+    const server = new McpServer(
+      { name: 'abyss-tasks', version },
+      { instructions, extensions: [skills] },
+    );
     registerTools(server, ctx, queue, requestInfo);
     return server;
   });

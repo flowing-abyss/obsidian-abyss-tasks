@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../src/settings/defaults';
 import { toStatusRules } from '../../src/settings/statusCatalogAdapter';
@@ -795,7 +795,7 @@ describe('smart Q settlement and failure contracts', () => {
     vi.useFakeTimers();
     try {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(
             'Call tomorrow at 14:00',
             'Позвонить послезавтра в 12:00',
@@ -971,7 +971,7 @@ describe('canonical agreement independent oracles', () => {
   });
   it('compares 250 previews with independent literal fixtures and actual saved codec bytes', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...agreementCases),
         fc
           .array(fc.constantFrom('alpha', 'Бета', '👩‍💻', 'code', 'link'), {
@@ -1546,7 +1546,7 @@ describe('Q caption capitalization after a consumed natural prefix', () => {
 
   it('conserves title bytes except the first letter across bounded whitespace and word lengths', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc
           .array(fc.constantFrom('a', 'b', 'c', 'я'), { minLength: 1, maxLength: 24 })
           .map((letters) => letters.join('')),
@@ -1772,7 +1772,7 @@ describe('separator decisions retain capture session authority', () => {
   });
   it('saves literal expected roots over supported separators and horizontal gaps', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom('-', '‐', '‑', '‒', '–', '—', '―', '--', '---', ':'),
         fc.constantFrom(' ', '  ', '\t', '\u00a0'),
         fc.constantFrom(

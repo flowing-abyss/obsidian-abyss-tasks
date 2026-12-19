@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { RuleFact } from '../src/rules/ruleFacts';
 import { reconcileRules, type RulePlanInput } from '../src/rules/ruleReconciliation';
@@ -443,8 +443,8 @@ describe('reconciling enabled rules', () => {
       ).intents,
     ).toEqual([]);
   });
-  it('uses the captured date and returns stable first-pass intents under permutations of independent rules', () => {
-    fc.assert(
+  it('uses the captured date and returns stable first-pass intents under permutations of independent rules', async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(fc.integer({ min: 0, max: 10 }), { minLength: 1, maxLength: 5 }),
         (ids) => {

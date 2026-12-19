@@ -1,5 +1,5 @@
 // @vitest-environment node
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   projectSearchText,
@@ -105,8 +105,8 @@ describe('independently authored search origins', () => {
 
   it.each(['title', 'prose'] as const)(
     'preserves generated %s text, destinations and every authored origin',
-    (presentation) => {
-      fc.assert(
+    async (presentation) => {
+      await fc.assert(
         fc.property(labels, destinations, (label, destination) => {
           const fixture = authorProjection(label, destination, presentation === 'prose');
           const actual = projectSearchText(fixture.source, presentation);

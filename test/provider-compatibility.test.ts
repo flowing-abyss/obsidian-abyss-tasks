@@ -19,10 +19,17 @@ const sdkRequire = createRequire(require.resolve('@ai-sdk/openai'));
 // The legacy converter is bundled privately. Exercise its actual installed function,
 // rather than inventing a public provider option or duplicating its implementation.
 function converter(entry: string): (regex: RegExp, refs: object) => string {
-  const text = readFileSync(
-    (entry.startsWith('@ai-sdk/') ? sdkRequire : require).resolve(entry),
-    'utf8',
-  );
+  const sdk = entry === '@ai-sdk/provider-utils';
+  const file = (sdk ? sdkRequire : require).resolve(entry);
+  let text = readFileSync(file, 'utf8');
+  if (sdk) {
+    // The SDK re-exports its one converter from a content-hashed schema module.
+    const schema = ts
+      .preProcessFile(text)
+      .importedFiles.find(({ fileName }) => fileName.startsWith('./schema-'));
+    if (schema === undefined) throw new Error('Cannot locate the installed provider schema module');
+    text = readFileSync(createRequire(file).resolve(schema.fileName), 'utf8');
+  }
   const source = ts.createSourceFile(
     'provider.js',
     text,
@@ -44,9 +51,6 @@ describe.each([
   '@openrouter/ai-sdk-provider',
   '@openrouter/ai-sdk-provider/internal',
   '@ai-sdk/provider-utils',
-  '@ai-sdk/provider-utils/experimental-decision',
-  '@ai-sdk/provider-utils/experimental-evaluation',
-  '@ai-sdk/provider-utils/experimental-extraction',
 ])('pinned converter in %s', (entry) => {
   it('refuses multiline flag expansion while preserving default and i/s semantics', () => {
     const convert = converter(entry);
@@ -58,6 +62,20 @@ describe.each([
     expect(pattern.test('A\nB')).toBe(true);
     expect(pattern.test('acbd')).toBe(false);
   });
+});
+
+it.each([
+  '@ai-sdk/provider-utils/experimental-decision',
+  '@ai-sdk/provider-utils/experimental-evaluation',
+  '@ai-sdk/provider-utils/experimental-extraction',
+])('uses the shared JSON parser without a private schema converter in %s', (entry) => {
+  const text = readFileSync(sdkRequire.resolve(entry), 'utf8');
+  expect(text).toContain(
+    'import { safeParseJSON as sharedSafeParseJSON } from "@ai-sdk/provider-utils"',
+  );
+  expect(text).toContain('await sharedSafeParseJSON({ text })');
+  expect(text).not.toContain('stringifyRegExpWithFlags');
+  expect(text).not.toMatch(/\?<[=!]/u);
 });
 
 type Adapter = (

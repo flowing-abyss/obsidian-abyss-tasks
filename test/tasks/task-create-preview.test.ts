@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../src/settings/defaults';
 import { toStatusRules } from '../../src/settings/statusCatalogAdapter';
@@ -445,7 +445,7 @@ describe('retained canonical create preview', () => {
 
   it('agrees with real writes over bounded tag, prefix, context and clear combinations', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom('', '#prefix', '📅 2026-10-15'),
         fc.constantFrom('Call #new/tag', 'Call 📅 2026-10-14', 'Call 📅 nope'),
         fc.constantFrom<TaskCreateRequest['initial']>(

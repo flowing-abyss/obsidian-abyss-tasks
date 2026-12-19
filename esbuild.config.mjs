@@ -193,7 +193,7 @@ function explicitModelProviders(file) {
   const { pkg } = installedPackage('@ai-sdk/gateway', file);
   const source = readFileSync(file, 'utf8');
   const registration = 'const gateway = createGateway();';
-  if (pkg.version !== '4.0.168' || !source.includes(registration))
+  if (pkg.version !== '4.0.175' || !source.includes(registration))
     throw new Error('Review the AI SDK default gateway registration after upgrading the SDK.');
   const contents = source
     .replace(registration, 'const gateway = undefined;')
@@ -204,25 +204,13 @@ function explicitModelProviders(file) {
   return { contents, loader: 'js' };
 }
 
-// In the pinned provider-utils, lazySchema only returns a memoized closure.
-// Let esbuild discard the SDK's UI validators when no chat UI transport uses them.
-function treeShakeUiSchemas(file) {
-  let contents = readFileSync(file, 'utf8');
-  for (const name of ['uiMessageChunkSchema', 'uiMessagesSchema']) {
-    const declaration = `const ${name} = lazySchema(() =>`;
-    if (!contents.includes(declaration))
-      throw new Error(`Review the AI SDK ${name} initializer after upgrading the SDK.`);
-    contents = contents.replace(declaration, `const ${name} = /* @__PURE__ */ lazySchema(() =>`);
-  }
-  return { contents, loader: 'js' };
-}
-
 const providerImports = {
   name: 'provider-imports',
   setup(build) {
+    build.onLoad({ filter: /[/\\]gateway-provider-[\w-]+\.js$/ }, ({ path: file }) => {
+      if (path.dirname(file) === path.dirname(gatewayEntry)) return explicitModelProviders(file);
+    });
     build.onLoad({ filter: /[/\\]dist[/\\]index\.js$/ }, ({ path: file }) => {
-      if (file === gatewayEntry) return explicitModelProviders(file);
-      if (file === aiEntry) return treeShakeUiSchemas(file);
       if (!providerEntries.has(file)) return;
       const contents = readFileSync(file, 'utf8').replace(
         /^import \{ z(?: as (z\d+))? \} from "zod\/v4";$/gm,
@@ -308,9 +296,7 @@ function dependencyNotice(name, entry, licenseFile) {
       ? '\nModified by Abyss Tasks: Zod 3 conversion uses the AI SDK peer. Legacy multiline regex flag expansion explicitly rejects unsupported lookbehind. See the pinned pnpm patch.'
       : name === '@ai-sdk/gateway'
         ? '\nModified by Abyss Tasks: implicit gateway registration removed, unused schema and tool factories marked pure.'
-        : name === 'ai'
-          ? '\nModified by Abyss Tasks: lazy UI message schema initializers marked pure.'
-          : '';
+        : '';
   return {
     attribution: `Package: ${name}@${pkg.version}\nLicense: ${pkg.license}${zodImportNotice}${modification}`,
     license: installedLicense(directory, licenseFile),
@@ -324,15 +310,15 @@ function installedLicense(directory, file) {
   return license;
 }
 
-// @ai-sdk/provider-utils@5.0.93 omits a root LICENSE. The vercel/ai repository
-// at that tag uses the same Vercel Apache notice as the installed ai@7.1.6.
+// @ai-sdk/provider-utils@5.0.96 omits a root LICENSE. The vercel/ai repository
+// at that tag uses the same Vercel Apache notice as the installed ai@7.1.14.
 // Full Apache terms are included by OpenRouter's installed LICENSE above.
 function providerUtilsNotices() {
   const { directory, pkg } = installedPackage('@ai-sdk/provider-utils', providerUtilsEntry);
   const shared = installedPackage('ai', aiEntry);
   if (
-    pkg.version !== '5.0.93' ||
-    shared.pkg.version !== '7.1.6' ||
+    pkg.version !== '5.0.96' ||
+    shared.pkg.version !== '7.1.14' ||
     pkg.license !== 'Apache-2.0' ||
     shared.pkg.license !== 'Apache-2.0'
   )

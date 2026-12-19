@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { ruleCatalog, type RuleCondition, type RuleDefinition } from '../src/rules/ruleSchema';
 import { RuleStorageConflict, RulesStore, type RuleStoragePort } from '../src/rules/RuleStore';
@@ -335,7 +335,7 @@ describe('Rules configuration', () => {
 
   it('retains the last accepted rule edit and every confirmed fix over generated save schedules', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(fc.nat(8), { minLength: 1, maxLength: 20 }), async (increments) => {
+      fc.property(fc.array(fc.nat(8), { minLength: 1, maxLength: 20 }), async (increments) => {
         const h = setup();
         await h.store.load();
         await h.store.addRule(rule());

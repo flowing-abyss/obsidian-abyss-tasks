@@ -1,5 +1,5 @@
 diff --git a/dist/experimental-decision/index.js b/dist/experimental-decision/index.js
-index 6ebac62f1cc35e0fbd2a6bcd9649df51f033696b..801746b0a102ae996d02b1283ec6679f590b9555 100644
+index 83fbf8d3635e40e2e873b6a4fed3466c139f4816..82fce9df266b767d45f57c28b867096882c02f19 100644
 --- a/dist/experimental-decision/index.js
 +++ b/dist/experimental-decision/index.js
 @@ -1,3 +1,4 @@
@@ -7,34 +7,7 @@ index 6ebac62f1cc35e0fbd2a6bcd9649df51f033696b..801746b0a102ae996d02b1283ec6679f
  import { Experimental_DecisionUnsupportedQuestionTypeError, InvalidArgumentError, InvalidResponseDataError, JSONParseError, TypeValidationError, UnsupportedFunctionalityError } from "@ai-sdk/provider";
  import { WORKFLOW_DESERIALIZE, WORKFLOW_SERIALIZE } from "@workflow/serde";
  import { safeParseAsync } from "zod/v4";
-@@ -458,6 +459,10 @@ function addPattern(schema, regex, message, refs) {
- }
- function stringifyRegExpWithFlags(regex, refs) {
- 	if (!refs.applyRegexFlags || !regex.flags) return regex.source;
-+	// Abyss Tasks compatibility patch: older mobile WebViews cannot compile lookbehind.
-+	if (regex.flags.includes("m")) {
-+	  throw new Error("Multiline regex flag expansion is unsupported");
-+	}
- 	const flags = {
- 		i: regex.flags.includes("i"),
- 		m: regex.flags.includes("m"),
-@@ -492,15 +497,6 @@ function stringifyRegExpWithFlags(regex, refs) {
- 				continue;
- 			}
- 		}
--		if (flags.m) {
--			if (source[i] === "^") {
--				pattern += `(^|(?<=[\r\n]))`;
--				continue;
--			} else if (source[i] === "$") {
--				pattern += `($|(?=[\r\n]))`;
--				continue;
--			}
--		}
- 		if (flags.s && source[i] === ".") {
- 			pattern += inCharGroup ? `${source[i]}\r\n` : `[${source[i]}\r\n]`;
- 			continue;
-@@ -1299,7 +1295,7 @@ var DecisionLanguageModel = class DecisionLanguageModel {
+@@ -329,7 +330,7 @@ var DecisionLanguageModel = class DecisionLanguageModel {
  			message: `Decision did not complete: ${result.finishReason.unified}.`
  		});
  		const text = result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
@@ -44,7 +17,7 @@ index 6ebac62f1cc35e0fbd2a6bcd9649df51f033696b..801746b0a102ae996d02b1283ec6679f
  			data: text,
  			message: "Decision did not return valid JSON."
 diff --git a/dist/experimental-evaluation/index.js b/dist/experimental-evaluation/index.js
-index 59afb58157f62c52b69f16aeebd4c755313a399d..e5e6c2e9f4b10930490c8f1194bc51b8910b5971 100644
+index c5e1ebff8eb3e0121e477408374cc293979907b9..14e9b99ff5b11f4ac63dcf20062a825016fe59e1 100644
 --- a/dist/experimental-evaluation/index.js
 +++ b/dist/experimental-evaluation/index.js
 @@ -1,3 +1,4 @@
@@ -52,34 +25,7 @@ index 59afb58157f62c52b69f16aeebd4c755313a399d..e5e6c2e9f4b10930490c8f1194bc51b8
  import { Experimental_DecisionUnsupportedQuestionTypeError, InvalidArgumentError, InvalidResponseDataError, JSONParseError, TypeValidationError, UnsupportedFunctionalityError } from "@ai-sdk/provider";
  import { WORKFLOW_DESERIALIZE, WORKFLOW_SERIALIZE } from "@workflow/serde";
  import { safeParseAsync } from "zod/v4";
-@@ -458,6 +459,10 @@ function addPattern(schema, regex, message, refs) {
- }
- function stringifyRegExpWithFlags(regex, refs) {
- 	if (!refs.applyRegexFlags || !regex.flags) return regex.source;
-+	// Abyss Tasks compatibility patch: older mobile WebViews cannot compile lookbehind.
-+	if (regex.flags.includes("m")) {
-+	  throw new Error("Multiline regex flag expansion is unsupported");
-+	}
- 	const flags = {
- 		i: regex.flags.includes("i"),
- 		m: regex.flags.includes("m"),
-@@ -492,15 +497,6 @@ function stringifyRegExpWithFlags(regex, refs) {
- 				continue;
- 			}
- 		}
--		if (flags.m) {
--			if (source[i] === "^") {
--				pattern += `(^|(?<=[\r\n]))`;
--				continue;
--			} else if (source[i] === "$") {
--				pattern += `($|(?=[\r\n]))`;
--				continue;
--			}
--		}
- 		if (flags.s && source[i] === ".") {
- 			pattern += inCharGroup ? `${source[i]}\r\n` : `[${source[i]}\r\n]`;
- 			continue;
-@@ -1299,7 +1295,7 @@ const Experimental_EvaluationLanguageModel = class DecisionLanguageModel {
+@@ -329,7 +330,7 @@ const Experimental_EvaluationLanguageModel = class DecisionLanguageModel {
  			message: `Decision did not complete: ${result.finishReason.unified}.`
  		});
  		const text = result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
@@ -89,7 +35,7 @@ index 59afb58157f62c52b69f16aeebd4c755313a399d..e5e6c2e9f4b10930490c8f1194bc51b8
  			data: text,
  			message: "Decision did not return valid JSON."
 diff --git a/dist/experimental-extraction/index.js b/dist/experimental-extraction/index.js
-index 2276754fedccc8826150994f7f2d9c27d91dda85..c1e1bf9f905bf4f755368a4b2920c4a46a3ad2c4 100644
+index 43e5f1d7263700f51b32a12d688f76f468893743..54baeb1e34a07293e47a1319535f24049ae9111c 100644
 --- a/dist/experimental-extraction/index.js
 +++ b/dist/experimental-extraction/index.js
 @@ -1,3 +1,4 @@
@@ -97,34 +43,7 @@ index 2276754fedccc8826150994f7f2d9c27d91dda85..c1e1bf9f905bf4f755368a4b2920c4a4
  import { Experimental_ExtractionUnsupportedFieldTypeError, InvalidArgumentError, InvalidResponseDataError, JSONParseError, TypeValidationError, UnsupportedFunctionalityError } from "@ai-sdk/provider";
  import { WORKFLOW_DESERIALIZE, WORKFLOW_SERIALIZE } from "@workflow/serde";
  import { safeParseAsync } from "zod/v4";
-@@ -466,6 +467,10 @@ function addPattern(schema, regex, message, refs) {
- }
- function stringifyRegExpWithFlags(regex, refs) {
- 	if (!refs.applyRegexFlags || !regex.flags) return regex.source;
-+	// Abyss Tasks compatibility patch: older mobile WebViews cannot compile lookbehind.
-+	if (regex.flags.includes("m")) {
-+	  throw new Error("Multiline regex flag expansion is unsupported");
-+	}
- 	const flags = {
- 		i: regex.flags.includes("i"),
- 		m: regex.flags.includes("m"),
-@@ -500,15 +505,6 @@ function stringifyRegExpWithFlags(regex, refs) {
- 				continue;
- 			}
- 		}
--		if (flags.m) {
--			if (source[i] === "^") {
--				pattern += `(^|(?<=[\r\n]))`;
--				continue;
--			} else if (source[i] === "$") {
--				pattern += `($|(?=[\r\n]))`;
--				continue;
--			}
--		}
- 		if (flags.s && source[i] === ".") {
- 			pattern += inCharGroup ? `${source[i]}\r\n` : `[${source[i]}\r\n]`;
- 			continue;
-@@ -1374,7 +1370,7 @@ var ExtractionLanguageModel = class ExtractionLanguageModel {
+@@ -404,7 +405,7 @@ var ExtractionLanguageModel = class ExtractionLanguageModel {
  			message: `Extraction did not complete: ${result.finishReason.unified}.`
  		});
  		const text = result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
@@ -133,11 +52,11 @@ index 2276754fedccc8826150994f7f2d9c27d91dda85..c1e1bf9f905bf4f755368a4b2920c4a4
  		if (!parsed.success) throw new InvalidResponseDataError({
  			data: text,
  			message: "Extraction did not return valid JSON."
-diff --git a/dist/index.js b/dist/index.js
-index 6a690d2b25464d314c12ce301ac90350fde55a7d..7938b6df9771d94673fc85a8399cd38a6b827f03 100644
---- a/dist/index.js
-+++ b/dist/index.js
-@@ -2623,6 +2623,10 @@ function addPattern(schema, regex, message, refs) {
+diff --git a/dist/schema-CX_Kn4S0.js b/dist/schema-CX_Kn4S0.js
+index 360bb127aba52bbb38709c3db74a3f8141875991..4187bf1bbdca151927e56501b9fd2adab9d4c7dd 100644
+--- a/dist/schema-CX_Kn4S0.js
++++ b/dist/schema-CX_Kn4S0.js
+@@ -402,6 +402,10 @@ function addPattern(schema, regex, message, refs) {
  }
  function stringifyRegExpWithFlags(regex, refs) {
  	if (!refs.applyRegexFlags || !regex.flags) return regex.source;
@@ -148,7 +67,7 @@ index 6a690d2b25464d314c12ce301ac90350fde55a7d..7938b6df9771d94673fc85a8399cd38a
  	const flags = {
  		i: regex.flags.includes("i"),
  		m: regex.flags.includes("m"),
-@@ -2657,15 +2661,6 @@ function stringifyRegExpWithFlags(regex, refs) {
+@@ -436,15 +440,6 @@ function stringifyRegExpWithFlags(regex, refs) {
  				continue;
  			}
  		}
@@ -165,7 +84,7 @@ index 6a690d2b25464d314c12ce301ac90350fde55a7d..7938b6df9771d94673fc85a8399cd38a
  			pattern += inCharGroup ? `${source[i]}\r\n` : `[${source[i]}\r\n]`;
  			continue;
 diff --git a/src/to-json-schema/zod3-to-json-schema/parsers/string.ts b/src/to-json-schema/zod3-to-json-schema/parsers/string.ts
-index accd9408be5299c24b15414e2623275439fe6ea6..ca0ae16bd2905ea5dd581e687d298062abb25f1c 100644
+index 4af6d8e2b8a4f5e23694449d70a2ba016f6627b0..576152d4cbcaf02249e0c41f383b06ed6358a23e 100644
 --- a/src/to-json-schema/zod3-to-json-schema/parsers/string.ts
 +++ b/src/to-json-schema/zod3-to-json-schema/parsers/string.ts
 @@ -345,6 +345,10 @@ function stringifyRegExpWithFlags(regex: RegExp, refs: Refs): string {
