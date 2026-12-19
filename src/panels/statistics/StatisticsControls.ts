@@ -59,6 +59,7 @@ export class StatisticsControls {
   private document_abyssPrivate: Document | undefined;
   private closing_abyssPrivate = false;
   private languageVersion_abyssPrivate = -1;
+  private period_abyssPrivate: { dropdown: DropdownComponent; language: number } | undefined;
   private dataset_abyssPrivate: StatisticsDataset | undefined;
   private inventory_abyssPrivate: Array<readonly [StatisticsScope, string, string]> = [];
   private picker_abyssPrivate: ScopePicker | undefined;
@@ -72,18 +73,31 @@ export class StatisticsControls {
   render(host: HTMLElement, choices: StatisticsChoices): void {
     this.document_abyssPrivate = host.ownerDocument;
     this.closing_abyssPrivate = false;
-    const focused = host.querySelector(':focus');
+    if (choices.view === 'aging' || choices.view === 'dependencies') {
+      this.period_abyssPrivate = undefined;
+      host.empty();
+      return;
+    }
+    // Replacing a focused select dismisses Android's open picker, even if focus is restored.
+    const current = this.period_abyssPrivate;
+    const language = messagesVersion();
+    if (current?.language === language && host.contains(current.dropdown.selectEl)) {
+      if (current.dropdown.selectEl.value !== choices.period)
+        current.dropdown.setValue(choices.period);
+      return;
+    }
+    const focused = host.querySelector(':focus') !== null;
     host.empty();
-    if (choices.view !== 'aging' && choices.view !== 'dependencies')
-      this.select_abyssPrivate(host, uiText('period'), periods(), {
-        value: choices.period,
-        change: (value) => {
-          const period = periods().find(([key]) => key === value)?.[0];
-          if (period !== undefined)
-            this.change_abyssPrivate({ period, page: undefined, weekStart: undefined });
-        },
-      });
-    restoreStatisticsControlFocus(host, focused);
+    const dropdown = this.select_abyssPrivate(host, uiText('period'), periods(), {
+      value: choices.period,
+      change: (value) => {
+        const period = periods().find(([key]) => key === value)?.[0];
+        if (period !== undefined)
+          this.change_abyssPrivate({ period, page: undefined, weekStart: undefined });
+      },
+    });
+    this.period_abyssPrivate = { dropdown, language };
+    if (focused) dropdown.selectEl.focus({ preventScroll: true });
   }
   renderProjectStatus(
     host: HTMLElement,
@@ -114,12 +128,13 @@ export class StatisticsControls {
     label: string,
     options: ReadonlyArray<readonly [string, string]>,
     selected: { value: string; change: (value: string) => void },
-  ): void {
+  ): DropdownComponent {
     const wrapper = host.createEl('label');
     const dropdown = new DropdownComponent(wrapper);
     dropdown.selectEl.setAttribute('aria-label', label);
     for (const [key, title] of options) dropdown.addOption(key, title);
     dropdown.setValue(selected.value).onChange(selected.change);
+    return dropdown;
   }
   async prepare(dataset: StatisticsDataset, work: StatisticsWork): Promise<void> {
     const version = messagesVersion();
@@ -265,6 +280,7 @@ export class StatisticsControls {
   }
   destroy(): void {
     this.closing_abyssPrivate = true;
+    this.period_abyssPrivate = undefined;
     this.picker_abyssPrivate?.close();
     this.picker_abyssPrivate = undefined;
     this.groupPicker_abyssPrivate?.close();

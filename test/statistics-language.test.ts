@@ -19,7 +19,7 @@ afterEach(() => {
 
 it('refreshes the mounted header, period, scope and cached charts when the language changes', async () => {
   const snapshot = source([task('Tasks', { planning: { created: date('2026-10-04') } })]);
-  const host = createDiv();
+  const host = document.body.createDiv();
   const first = deferred<void>(),
     second = deferred<void>();
   const renders = [first, second];
@@ -63,12 +63,16 @@ it('refreshes the mounted header, period, scope and cached charts when the langu
     await first.promise;
     expect(host.querySelector('h2')?.textContent).toBe('Ритм');
     const original = expectDefined(charts.get('rhythm'));
+    expectDefined(host.querySelector('select')).focus();
     setMessages(zh);
 
     mode.render(host);
     await second.promise;
     expect(host.querySelector('h2')?.textContent).toBe('节奏');
-    expect(host.querySelector('select')?.getAttribute('aria-label')).toBe('时段');
+    const period = expectDefined(host.querySelector('select'));
+    expect(period.getAttribute('aria-label')).toBe('时段');
+    expect(period.selectedOptions[0]?.textContent).toBe('本周');
+    expect(document.activeElement).toBe(period);
     expect(host.querySelector('.abyss-statistics-context')?.textContent).toContain('整个仓库');
     expect(host.querySelector('h3')?.textContent).toBe('任务日期记录');
     const chart = expectDefined(charts.get('rhythm'));
@@ -78,6 +82,7 @@ it('refreshes the mounted header, period, scope and cached charts when the langu
     );
   } finally {
     mode.destroy();
+    host.remove();
   }
 });
 

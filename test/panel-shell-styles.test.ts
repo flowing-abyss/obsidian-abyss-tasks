@@ -17,6 +17,7 @@ const centerHeaders = [
   '.abyss-layout--tasks > .abyss-center-shell > .abyss-center > .abyss-center-header',
   '.abyss-layout--search > .abyss-center-shell > .abyss-center > .abyss-center-header',
   '.abyss-center-shell > .abyss-center > .abyss-rule-surface > .abyss-center-header',
+  '.abyss-center-shell > .abyss-center > .abyss-statistics > .abyss-center-header',
   '.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar',
 ].join(', ');
 

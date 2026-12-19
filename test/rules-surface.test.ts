@@ -226,6 +226,124 @@ it.each([
     }
   },
 );
+it('uses native mobile group menus for filtering and editing without opening a Rules popover', async () => {
+  const { get, rule, store, surface, center, runtime } = await harness();
+  const mobile = vi.spyOn(Platform, 'isMobile', 'get').mockReturnValue(true);
+  const modal = vi.spyOn(RuleGroupModal.prototype, 'open').mockImplementation(() => {});
+  document.body.append(center);
+  const select = (label: string) => {
+    const control = ruleControl<HTMLSelectElement>(center, label);
+    expect(control.tagName).toBe('SELECT');
+    return control;
+  };
+  const choose = (control: HTMLSelectElement, value: string) => {
+    control.value = value;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  try {
+    expect(center.querySelector('.abyss-center-controls select')).toBeNull();
+    await store.putGroup(
+      { id: 'reading', name: 'Reading' },
+      { ruleId: rule.id, revision: expectDefined(store.state.rules[0]).revision },
+    );
+    const other = expectDefined(ruleExamples[1]);
+    await store.addRule(other);
+    const filter = select('Group filter');
+    expect(Array.from(filter.options, (option) => [option.value, option.text])).toEqual([
+      ['', 'All groups'],
+      ['reading', 'Reading'],
+    ]);
+    filter.focus();
+    filter.click();
+    runtime.notify();
+    expect(select('Group filter')).toBe(filter);
+    expect(document.querySelector('.abyss-rule-picker')).toBeNull();
+    choose(filter, 'reading');
+    expect(surface.state.filter).toBe('reading');
+    expect(select('Group filter')).toBe(filter);
+    expect(document.activeElement).toBe(filter);
+    expect(center.querySelectorAll('.abyss-rule-open')).toHaveLength(1);
+    choose(select('Group filter'), '');
+    expect(center.querySelectorAll('.abyss-rule-open')).toHaveLength(2);
+    get(other.name).click();
+    const group = select('Rule group');
+    expect(group.value).toBe('');
+    choose(group, 'reading');
+    expect(store.state.rules[1]?.definition.groupId).toBe('reading');
+    expect(select('Rule group')).toBe(group);
+    for (const action of ['$new', '$edit']) {
+      choose(group, action);
+      expect(group.value).toBe('reading');
+    }
+    expect(modal).toHaveBeenCalledTimes(2);
+    choose(group, '');
+    expect(store.state.rules[1]?.definition.groupId).toBeUndefined();
+    expect(Array.from(group.options, (option) => option.value)).toEqual(['', 'reading', '$new']);
+    get('Back to rules').click();
+    get(rule.name).click();
+    choose(group, '');
+    expect(store.state.rules[0]?.definition.groupId).toBe('reading');
+  } finally {
+    surface.dispose();
+    center.remove();
+    mobile.mockRestore();
+    modal.mockRestore();
+  }
+});
+it('keeps the native group filter focused while an archive starts and finishes', async () => {
+  const { get, rule, store, surface, center } = await harness();
+  const mobile = vi.spyOn(Platform, 'isMobile', 'get').mockReturnValue(true);
+  document.body.append(center);
+  try {
+    await store.putGroup({ id: 'group', name: 'Group' }, { ruleId: rule.id, revision: 1 });
+    const enabled = await store.setEnabled(rule.id, 2, true);
+    const filter = get('Group filter');
+    filter.focus();
+    await store.beginArchive(rule.id, enabled.revision, {
+      source: 'Inbox.md',
+      line: 9,
+      destination: 'Archive.md',
+      token: 'receipt',
+    });
+    expect(
+      center
+        .querySelector('.abyss-rule-row > .abyss-rule-recovery')
+        ?.contains(get('Resume archive')),
+    ).toBe(true);
+    expect(document.activeElement).toBe(filter);
+    await store.resumeArchive(rule.id, 'receipt', enabled.revision);
+    expect(center.querySelector('.abyss-rule-recovery')).toBeNull();
+    expect(document.activeElement).toBe(filter);
+  } finally {
+    surface.dispose();
+    center.remove();
+    mobile.mockRestore();
+  }
+});
+it.each([' ', '', 'removed'])(
+  'allows clearing unavailable mobile group "%s" with no other groups',
+  async (groupId) => {
+    const { get, rule, store, surface, center } = await harness();
+    const mobile = vi.spyOn(Platform, 'isMobile', 'get').mockReturnValue(true);
+    document.body.append(center);
+    try {
+      await store.addRule({ ...rule, id: 'broken', name: 'Broken', groupId });
+      get('Broken').click();
+      const group = ruleControl<HTMLSelectElement>(center, 'Rule group');
+      expect(group.selectedOptions[0]?.disabled).toBe(true);
+      expect(group.value).not.toBe('');
+      group.value = '';
+      group.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(store.state.rules[1]?.definition).not.toHaveProperty('groupId');
+      expect(group.selectedOptions[0]?.text).toBe('Ungrouped');
+      expect(get('Rule group issue').hidden).toBe(true);
+    } finally {
+      surface.dispose();
+      center.remove();
+      mobile.mockRestore();
+    }
+  },
+);
 it('validates once per editor rebuild and shares the issues between the form and preview', async () => {
   const { get, rule, surface, right, services } = await harness();
   const validate = vi.spyOn(ruleValidation, 'validateRule');
@@ -514,6 +632,7 @@ it('keeps an enabled rule with a missing group visible in Ungrouped with its rec
   });
   get('Resume archive').click();
   expect(runtime.resumeArchive).toHaveBeenCalledWith(definition.id, 'receipt', 3);
+  expect(center.querySelector('.abyss-rule-recovery')).toBeNull();
   get(`Enable ${definition.name}`).dispatchEvent(
     new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
   );

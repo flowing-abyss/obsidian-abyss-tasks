@@ -18,7 +18,7 @@ import {
   type QuickCapturePhase,
 } from '../src/ui/taskCapture/QuickCaptureCoordinator';
 import { TaskCaptureController } from '../src/ui/taskCapture/TaskCaptureController';
-import { cssDeclarations } from './cssHelpers';
+import { cssDeclarations, cssDeclarationText } from './cssHelpers';
 import {
   cssRuleParts,
   deferred,
@@ -163,9 +163,7 @@ describe('QuickCaptureCoordinator', () => {
   });
 
   it('lets narrow task-header controls wrap only when their content requires it', () => {
-    const compactControls = declarationsFor(
-      ':is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-controls',
-    );
+    const compactControls = declarationsFor('.abyss-task-header .abyss-center-controls');
 
     expect(compactControls).toContain('flex: 1 1 auto');
     expect(compactControls).toContain('min-inline-size: 0');
@@ -206,9 +204,12 @@ describe('QuickCaptureCoordinator', () => {
     expect(css).toMatch(
       /:is\(\.abyss-layout--tasks,\s*\.abyss-layout--rules\)\s*>\s*\.abyss-right\.is-compact-open\s*\{[\s\S]*?position:\s*absolute[\s\S]*?z-index:/u,
     );
-    expect(css).toMatch(
-      /\.abyss-layout--tasks\s+button\.abyss-compact-pane-button\.is-compact-available\s*\{\s*display:\s*inline-flex/u,
-    );
+    expect(
+      cssDeclarationText(
+        css,
+        ':is(.abyss-layout--tasks, .abyss-layout--statistics, .abyss-layout--project-dashboard) button.abyss-compact-pane-button.is-compact-available',
+      ),
+    ).toContain('display: inline-flex');
   });
 
   it('keeps the hovered Q input on the menu surface and uses one softened theme accent for focus', () => {

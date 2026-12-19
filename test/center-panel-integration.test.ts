@@ -2396,10 +2396,12 @@ describe('CenterPanel.renderWithGrouping (date grouping)', () => {
 });
 
 it.each([
-  { isMacOS: true, placeholder: 'Search (⌘+F)' },
-  { isMacOS: false, placeholder: 'Search (Ctrl+F)' },
-])('advertises the existing Tasks search shortcut on $isMacOS', ({ isMacOS, placeholder }) => {
-  const previous = Platform.isMacOS;
+  { isPhone: true, isMacOS: false, placeholder: 'Search' },
+  { isPhone: false, isMacOS: true, placeholder: 'Search (⌘+F)' },
+  { isPhone: false, isMacOS: false, placeholder: 'Search (Ctrl+F)' },
+])('uses the Tasks search hint "$placeholder"', ({ isPhone, isMacOS, placeholder }) => {
+  const previous = { isPhone: Platform.isPhone, isMacOS: Platform.isMacOS };
+  Platform.isPhone = isPhone;
   Platform.isMacOS = isMacOS;
   const state = new AppState();
   const panel = makeStaticPanel(state, []);
@@ -2408,13 +2410,17 @@ it.each([
     document.body.append(container);
     panel.mount(container);
     const input = expectDefined(container.querySelector<HTMLInputElement>('.abyss-center-search'));
+    expect(input.closest('.abyss-task-header')).not.toBeNull();
     expect(input.placeholder).toBe(placeholder);
     expect(input.getAttribute('aria-label')).toBe('Search tasks');
     expect(panel.localSearchTarget()?.input).toBe(input);
+    panel.refreshLanguage();
+    expect(input.placeholder).toBe(placeholder);
   } finally {
     panel.destroy();
     container.remove();
-    Platform.isMacOS = previous;
+    Platform.isPhone = previous.isPhone;
+    Platform.isMacOS = previous.isMacOS;
   }
 });
 

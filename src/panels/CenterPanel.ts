@@ -215,6 +215,12 @@ interface TaskSurfaceState {
     readonly revealOwner?: TaskSearchAddress | undefined;
   };
 }
+
+function taskSearchPlaceholder(): string {
+  if (Platform.isPhone) return uiText('search');
+  return Platform.isMacOS ? uiText('searchF') : uiText('searchCtrlF');
+}
+
 function searchRevealOwner(organization: TaskSearchOrganization): TaskSearchAddress | undefined {
   const key =
     organization.revealIndex === undefined
@@ -3080,7 +3086,7 @@ export class CenterPanel {
   refreshLanguage(): void {
     const shell = this.taskShell_abyssPrivate;
     if (shell !== null) {
-      shell.filterInput.placeholder = Platform.isMacOS ? uiText('searchF') : uiText('searchCtrlF');
+      shell.filterInput.placeholder = taskSearchPlaceholder();
       shell.filterInput.setAttribute('aria-label', uiText('searchTasks'));
       shell.addBar.querySelector('.abyss-add-task-label')?.setText(uiText('addTask'));
       shell.viewSwitcher.relabelIcons(uiText('taskView'), {
@@ -3481,7 +3487,7 @@ export class CenterPanel {
       return this.taskShell_abyssPrivate;
     }
     this.clearTaskShell_abyssPrivate();
-    const header = host.createDiv({ cls: 'abyss-center-header' });
+    const header = host.createDiv({ cls: 'abyss-center-header abyss-task-header' });
     const title = header.createEl('h2', { cls: 'abyss-center-title' });
     const controls = header.createDiv({ cls: 'abyss-center-controls' });
     const filterChipsHost = controls.createDiv({ cls: 'abyss-task-collection-filters' });
@@ -3571,7 +3577,7 @@ export class CenterPanel {
       cls: 'abyss-center-search',
       attr: {
         type: 'text',
-        placeholder: Platform.isMacOS ? uiText('searchF') : uiText('searchCtrlF'),
+        placeholder: taskSearchPlaceholder(),
         'aria-label': uiText('searchTasks'),
       },
     });

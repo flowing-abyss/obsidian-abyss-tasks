@@ -1097,39 +1097,37 @@ it('refreshes an open scope picker when a new inventory is accepted, preserving 
   expect(opened).toHaveLength(1);
   controls.destroy();
 });
-it('retains focused Period controls across accepted navigation', async () => {
-  const { StatisticsControls } = await import('../src/panels/statistics/StatisticsControls');
-  const app = await createAppWithFiles({});
-  const host = document.body.createDiv();
-  let choices: StatisticsChoices = {
-    view: 'allocation',
-    period: 'week',
-    scope: { type: 'all' },
-    group: 'project',
-  };
-  const controls = new StatisticsControls(app, (next) => {
-    choices = { ...choices, ...next };
-    controls.render(host, choices);
-  });
-  controls.render(host, choices);
-  for (const selector of ['select[aria-label="Period"]']) {
-    const control = host.querySelector<HTMLElement>(selector);
-    if (control === null) throw new Error(`Missing control ${selector}`);
-    control.focus();
-    if (control.tagName === 'SELECT') {
-      (control as HTMLSelectElement).value = selector.includes('Period') ? 'month' : 'tag';
-      control.dispatchEvent(new Event('change'));
-    } else control.click();
-    expect(document.activeElement).toBe(host.querySelector(selector));
-    expect(control.isConnected).toBe(false);
-  }
-  const outside = document.body.createEl('button');
+it('keeps the native period picker attached during loading, source updates and selection', async () => {
+  const h = await harness();
+  h.mode.render(h.host);
+  const selector = 'select[aria-label="Period"]';
+  const period = expectDefined(h.host.querySelector<HTMLSelectElement>(selector));
+  const blur = vi.fn();
+  period.addEventListener('blur', blur);
+  period.focus();
+  await h.wait();
+  expect(h.host.querySelector(selector)).toBe(period);
+
+  h.reset();
+  h.replace(source([task('Updated')]));
+  await h.wait();
+  expect(h.host.querySelector(selector)).toBe(period);
+
+  h.reset();
+  period.value = 'month';
+  period.dispatchEvent(new Event('change'));
+  await h.wait();
+  expect(h.host.querySelector(selector)).toBe(period);
+  expect(period.value).toBe('month');
+  expect(document.activeElement).toBe(period);
+  expect(blur).not.toHaveBeenCalled();
+
+  const outside = h.host.createEl('button');
   outside.focus();
-  controls.render(host, choices);
+  h.reset();
+  h.replace(source([task('Another update')]));
+  await h.wait();
   expect(document.activeElement).toBe(outside);
-  controls.destroy();
-  host.remove();
-  outside.remove();
 });
 
 it('observes transient navigation without acquiring source subscriptions while hidden', async () => {

@@ -340,21 +340,37 @@
     box-shadow: none;
   }
 
-  :is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-header {
+  .abyss-task-header {
     flex-wrap: wrap;
   }
 
-  :is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-controls {
+  .abyss-task-header .abyss-center-controls {
     flex: 1 1 auto;
     flex-wrap: wrap;
     min-inline-size: 0;
     justify-content: flex-end;
   }
 
-  :is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-search {
+  .abyss-task-header .abyss-center-search {
     flex: 1 1 6rem;
     min-inline-size: 0;
     width: auto;
+  }
+
+  .abyss-task-collection-filters {
+    order: 2;
+    flex: 0 0 100%;
+    flex-wrap: wrap;
+  }
+
+  .abyss-task-collection-filters .abyss-filter-chip {
+    max-inline-size: 100%;
+    box-sizing: border-box;
+  }
+
+  .abyss-task-collection-filters .abyss-filter-chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -427,7 +443,8 @@ button.abyss-compact-pane-button {
 }
 
 .abyss-layout--rules button.abyss-compact-pane-button--right.is-compact-available,
-.abyss-layout--tasks button.abyss-compact-pane-button.is-compact-available {
+:is(.abyss-layout--tasks, .abyss-layout--statistics, .abyss-layout--project-dashboard)
+  button.abyss-compact-pane-button.is-compact-available {
   display: inline-flex;
 }
 
@@ -512,6 +529,7 @@ button.abyss-project-dashboard-title,
 .abyss-settings-card-title,
 .abyss-detached-draft-label,
 .abyss-tracked-day-name,
+.abyss-statistics .abyss-center-title,
 .abyss-command-note-path {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2362,13 +2380,13 @@ body.is-phone .abyss-settings-tab .setting-item-control > select:not([aria-hidde
 /* ---- Center Panel ---- */
 .abyss-center-header {
   padding: var(--size-4-3) var(--size-4-4);
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--background-modifier-border);
 }
 
 :is(.abyss-center-header, .abyss-cal-nav) {
   box-sizing: border-box;
+  flex-shrink: 0;
   min-height: var(--abyss-center-toolbar-height);
+  border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .abyss-center-title {
@@ -3403,8 +3421,6 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   flex-wrap: wrap;
   justify-content: space-between;
   padding: var(--size-4-2) var(--size-4-3);
-  border-bottom: 1px solid var(--background-modifier-border);
-  flex-shrink: 0;
 }
 
 .abyss-cal-nav-right {
@@ -9152,7 +9168,10 @@ button.abyss-project-dashboard-property-label {
   > .abyss-center-shell
   > .abyss-center
   > .abyss-center-header,
-.abyss-center-shell > .abyss-center > .abyss-rule-surface > .abyss-center-header,
+.abyss-center-shell
+  > .abyss-center
+  > :is(.abyss-rule-surface, .abyss-statistics)
+  > .abyss-center-header,
 .abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar {
   padding-top: calc(
     var(--abyss-toolbar-top-padding, var(--size-4-3)) + min(var(--abyss-shell-top-inset), 5px)
@@ -9258,6 +9277,25 @@ body.is-phone .abyss-panel-view .abyss-center-title {
   display: none;
 }
 
+/* Keep the pane buttons aligned in Tasks, Analysis and Rules. The task switcher cells are
+   4px smaller than the standalone controls, so keep the latter at least 28px wide. */
+body.is-phone
+  :is(.abyss-layout--tasks, .abyss-statistics, .abyss-rule-surface)
+  .abyss-center-header {
+  --abyss-toolbar-control-size: clamp(28px, 10cqi, 36px);
+
+  gap: var(--size-4-1);
+}
+
+body.is-phone
+  :is(.abyss-layout--tasks, .abyss-statistics, .abyss-rule-surface)
+  .abyss-center-controls {
+  flex: 1;
+  min-inline-size: 0;
+  justify-content: flex-end;
+  gap: var(--size-4-1);
+}
+
 /* The native header names the project; keep controls first and metadata underneath. */
 body.is-phone .abyss-project-tasks > .abyss-center-header {
   flex-wrap: wrap;
@@ -9270,7 +9308,7 @@ body.is-phone .abyss-project-tasks .abyss-center-controls {
   gap: var(--size-4-1);
 }
 
-body.is-phone .abyss-project-tasks .abyss-center-search {
+body.is-phone .abyss-task-header .abyss-center-search {
   flex: 1 1 var(--size-4-8);
   min-inline-size: 0;
   width: auto;
@@ -10199,6 +10237,8 @@ span + span.abyss-time-row-node {
 
 /* The owned tooltip carries its theme inputs through the owner-document portal. */
 .abyss-statistics-tooltip {
+  overflow-wrap: anywhere;
+
   --ts-chart-tooltip-background: var(--background-secondary);
   --ts-chart-tooltip-color: var(--text-normal);
   --ts-chart-tooltip-border: 1px solid var(--background-modifier-border);
@@ -10267,10 +10307,6 @@ span + span.abyss-time-row-node {
   border-radius: var(--radius-s);
 }
 
-.abyss-statistics-tooltip {
-  overflow-wrap: anywhere;
-}
-
 /* Analysis shares the native left navigation; the task inspector is an explicit overlay. */
 :is(.abyss-layout--statistics, .abyss-layout--project-dashboard)
   > .abyss-right:not(.is-compact-open) {
@@ -10283,11 +10319,6 @@ span + span.abyss-time-row-node {
   inset-block: var(--abyss-compact-overlay-top, var(--abyss-center-toolbar-height)) 0;
   inset-inline-end: 0;
   inline-size: min(20rem, calc(100cqi - 48px));
-}
-
-:is(.abyss-layout--statistics, .abyss-layout--project-dashboard)
-  button.abyss-compact-pane-button.is-compact-available {
-  display: inline-flex;
 }
 
 .abyss-statistics {
@@ -10303,23 +10334,6 @@ span + span.abyss-time-row-node {
 
 .abyss-statistics button.abyss-view-state-btn {
   box-shadow: none;
-}
-
-.abyss-statistics > .abyss-center-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.abyss-statistics .abyss-center-title {
-  min-inline-size: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.abyss-statistics .abyss-center-controls {
-  margin-inline-start: 0;
-  flex-wrap: nowrap;
 }
 
 .abyss-statistics-content {
@@ -10354,7 +10368,6 @@ span + span.abyss-time-row-node {
   grid-column: 1 / -1;
 }
 
-.abyss-statistics-controls,
 .abyss-statistics-metrics,
 .abyss-statistics-legend,
 .abyss-statistics-intensity,
@@ -10365,13 +10378,20 @@ span + span.abyss-time-row-node {
   gap: var(--size-4-3);
 }
 
-.abyss-statistics-controls {
-  flex-wrap: nowrap;
-  gap: var(--size-4-2);
+/* The period slot keeps the pane buttons at opposite edges even in views without
+   a period. Style only the visible select and preserve the native arrow. */
+body.is-phone .abyss-statistics-controls {
+  flex: 1;
+  min-inline-size: 0;
 }
 
-.abyss-statistics-controls label {
-  min-inline-size: 0;
+body.is-phone .abyss-center-controls select[aria-label] {
+  flex: 1;
+  max-width: 100%;
+  inline-size: 100%;
+  block-size: var(--abyss-toolbar-control-size);
+  border-radius: 8px;
+  background-color: var(--background-modifier-border);
 }
 
 .abyss-statistics-section {
@@ -10389,11 +10409,15 @@ span + span.abyss-time-row-node {
   line-height: var(--line-height-normal);
 }
 
+.abyss-statistics-details h3,
 .abyss-statistics-section-heading h3 {
   margin: 0;
   font-size: var(--font-ui-small);
   font-weight: var(--font-semibold);
   font-family: var(--font-interface, var(--font-interface-theme));
+}
+
+.abyss-statistics-section-heading h3 {
   color: var(--text-normal);
 }
 
@@ -10469,8 +10493,9 @@ button.abyss-statistics-evidence-action:hover,
   opacity: var(--abyss-statistics-key-opacity, 1);
 }
 
+.abyss-statistics-evidence-header,
 .abyss-statistics-context-row {
-  flex: 0 0 auto;
+  flex: none;
   flex-wrap: wrap;
   padding: var(--size-4-2) var(--size-4-4);
 }
@@ -10496,12 +10521,6 @@ button.abyss-statistics-evidence-action:hover,
   min-inline-size: 0;
   overflow: hidden;
   border-block-start: 1px solid var(--background-modifier-border);
-}
-
-.abyss-statistics-evidence-header {
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  padding: var(--size-4-2) var(--size-4-4);
 }
 
 .abyss-statistics-evidence-header h3 {
@@ -10538,10 +10557,7 @@ button.abyss-statistics-evidence-action:hover,
 }
 
 .abyss-statistics-details h3 {
-  font-family: var(--font-interface, var(--font-interface-theme));
-  margin: 0 0 var(--size-4-2);
-  font-size: var(--font-ui-small);
-  font-weight: var(--font-semibold);
+  margin-bottom: var(--size-4-2);
 }
 
 .abyss-statistics-details p {
@@ -11028,11 +11044,14 @@ button.abyss-calendar-date[aria-current='date'] .abyss-calendar-date-number {
 /* A 320px phone leaves 272px beside the rail; keep all eight controls on that row. */
 @container abyss-task-list (max-width: 20rem) {
   .abyss-cal-nav,
-  body.is-phone .abyss-panel-view .abyss-cal-nav {
+  body.is-phone .abyss-panel-view .abyss-cal-nav,
+  body.is-phone
+    :is(.abyss-layout--tasks, .abyss-statistics, .abyss-rule-surface)
+    .abyss-center-header {
     padding-inline: var(--size-4-1);
-    gap: var(--size-2-1);
   }
 
+  .abyss-cal-nav,
   .abyss-cal-nav-right {
     gap: var(--size-2-1);
   }
@@ -11047,6 +11066,14 @@ button.abyss-calendar-date[aria-current='date'] .abyss-calendar-date-number {
 
   .abyss-cal-nav button:is(.abyss-cal-nav-month, .abyss-cal-nav-year) {
     padding-inline: var(--size-2-1);
+  }
+}
+
+/* Below 246px the buttons (190px), gaps (16px), search (32px) and padding (8px)
+   no longer fit. Wrap search first so the two pane buttons stay together. */
+@container abyss-task-list (width < 246px) {
+  .abyss-layout--tasks .abyss-center-search {
+    order: 1;
   }
 }
 
@@ -11147,29 +11174,12 @@ button.abyss-calendar-date[aria-current='date'] .abyss-calendar-date-number {
 }
 
 @container abyss-panel-layout (max-width: 26rem) {
-  :is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-title {
+  .abyss-task-header .abyss-center-title {
     display: none;
   }
 
-  :is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-search {
-    flex: 1 1 4rem;
-    min-inline-size: 0;
-  }
-
-  .abyss-task-collection-filters:not(:empty) {
-    order: 1;
-    flex: 0 0 100%;
-    flex-wrap: wrap;
-  }
-
-  .abyss-task-collection-filters .abyss-filter-chip {
-    max-inline-size: 100%;
-    box-sizing: border-box;
-  }
-
-  .abyss-task-collection-filters .abyss-filter-chip-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .abyss-task-header .abyss-center-search {
+    flex-basis: 4rem;
   }
 }
 
