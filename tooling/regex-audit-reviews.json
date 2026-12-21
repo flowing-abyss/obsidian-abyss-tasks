@@ -299,9 +299,9 @@
   {
     "finding": {
       "file": "src/tasks/domain/taskLineSourceModel.ts",
-      "line": 106,
+      "line": 112,
       "column": 34,
-      "endLine": 106,
+      "endLine": 112,
       "endColumn": 77,
       "ruleId": "regexp/no-super-linear-backtracking",
       "messageId": "trade",
@@ -309,7 +309,7 @@
       "raw": "const DEPENDS_ON_RE = new RegExp(`⛔\\\\uFE0F? *(${TASK_ID_SEQUENCE})(?=$|\\\\s)`, 'uy');",
       "unproven": false
     },
-    "sourceHash": "55514425ef07d9a3122748145eee292d9ff681e711bc1c366542644251e88842",
+    "sourceHash": "bbc7729884cfb5e88263647e0f2d6c5718e23aaf4493bf2bb5f07a838095c798",
     "guards": {
       "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
       "src/tasks/domain/taskLineAtomicRanges.ts": "2c1b42c281344db4c06d004cbcd5f5f65aa43aae27b09e86d88018b12735b41c",
@@ -363,7 +363,7 @@
     "sourceHash": "f56d9e6c08771b5012d8a62daf2795ace394c18d4da3dcf2af44ca649a5e6faf",
     "guards": {
       "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
-      "src/tasks/domain/taskLineSourceModel.ts": "55514425ef07d9a3122748145eee292d9ff681e711bc1c366542644251e88842",
+      "src/tasks/domain/taskLineSourceModel.ts": "bbc7729884cfb5e88263647e0f2d6c5718e23aaf4493bf2bb5f07a838095c798",
       "src/markdown/links.ts": "ccc66cd02760e1628ef3a0250064c1f70aa815cfbda7fac995c9fa53f3757ab3",
       "tooling/regex-audit-process.mjs": "8e741dff6bb995e4c08f299902acaeba4990c7a09e8413cbba89e5e14f8da5d3"
     },
