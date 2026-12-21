@@ -1,7 +1,11 @@
 // @vitest-environment node
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { parseTaskLineSourceModel } from '../../src/tasks/domain/taskLineSourceModel';
+import {
+  mayContainTaskLine,
+  parseTaskLineSourceModel,
+  readTaskLinePrefix,
+} from '../../src/tasks/domain/taskLineSourceModel';
 import {
   TaskMarkdownCodec,
   type ParsedTaskLine,
@@ -63,11 +67,23 @@ function expectFields(
 }
 
 describe('independent canonical task grammar', () => {
+  it('keeps every recognized task prefix eligible for indexing', () => {
+    for (const marker of ['-', '+', '*', '12.', '> \t2)']) {
+      for (const separator of ['', ' ', '  ', '\t', '\u00a0']) {
+        const line = `${marker}${separator}[🟡]Task`;
+        if (readTaskLinePrefix(line) !== null) {
+          expect(mayContainTaskLine(`# Notes\r\n${line}`), line).toBe(true);
+        }
+      }
+    }
+  });
+
   it('reads generated authored fields and partitions every UTF-16 source unit', async () => {
     await fc.assert(
       fc.property(taskSyntaxArbitrary(), (value) => {
         expectFields(expectDefined(codec.parseLine(value.source, location)), value, value.source);
         expectFields(expectDefined(parseTaskLineSourceModel(value.source)), value, value.source);
+        expect(mayContainTaskLine(value.source)).toBe(true);
       }),
       parameters,
     );
