@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { FIXTURE_FOLDER, type FixtureKind } from './types.ts';
+import { FIXTURE_FOLDER, PROSE_FOLDER, type FixtureKind } from './types.ts';
 export { FIXTURE_FOLDER } from './types.ts';
 
 export interface Fixture {
@@ -103,6 +103,19 @@ function projectFile(anchor: string, project: number, kind: FixtureKind): string
   return `${lines.join('\n')}\n`;
 }
 
+function addProseNotes(files: Record<string, string>): void {
+  const body = Array.from(
+    { length: 48 },
+    (_, n) =>
+      `- Observation ${n + 1} from the meeting\n  Supporting details and follow-up questions.`,
+  ).join('\n');
+  for (let i = 0; i < 2048; i++) {
+    const link = i % 8 === 0 ? ' See [[Profile reference]].' : '';
+    files[`${PROSE_FOLDER}Note-${i}.md`] =
+      `---\nsection: ${i}\n---\n# Meeting ${i}\nNotes for #profile/prose.${link}\n\n${body}\n`;
+  }
+}
+
 export function createFixture(anchor: string, kind: FixtureKind = 'standard'): Fixture {
   if (
     !/^\d{4}-\d{2}-\d{2}$/u.test(anchor) ||
@@ -124,6 +137,7 @@ export function createFixture(anchor: string, kind: FixtureKind = 'standard'): F
   ).join('\n');
   files[`${FIXTURE_FOLDER}/inbox.md`] = '# Performance command sandbox\n';
   if (kind === 'single-note') addSearchSources(files);
+  if (kind === 'sparse') addProseNotes(files);
   const blocks = Array.from({ length: 4000 }, (_, id) => taskBlock(anchor, id, kind));
   const rootsPerFile = Object.fromEntries(
     Object.entries(files)

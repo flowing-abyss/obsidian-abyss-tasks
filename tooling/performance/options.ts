@@ -22,11 +22,12 @@ export interface Options {
 function fixtureKind(value: string): FixtureKind {
   if (
     value !== 'standard' &&
+    value !== 'sparse' &&
     value !== 'wide-tree' &&
     value !== 'single-note' &&
     value !== 'canvas'
   )
-    throw new Error('--fixture must be standard, wide-tree, canvas or single-note');
+    throw new Error('--fixture must be standard, sparse, wide-tree, canvas or single-note');
   return value;
 }
 
@@ -155,8 +156,13 @@ function setCommand(options: Options, command: CommandProfile): void {
   options.command = command;
 }
 function validateSelection(options: Options): void {
+  if (options.fixture === 'sparse' && !options.startup)
+    throw new Error('The sparse fixture requires --startup');
   if (options.fixture === 'canvas' && (options.startup || options.api))
     throw new Error('Canvas measures the task view without --startup or --api');
+  validateCommandProfile(options);
+}
+function validateCommandProfile(options: Options): void {
   if (options.command === 'none') {
     if (options.fixture === 'single-note')
       throw new Error('single-note requires a command profile');

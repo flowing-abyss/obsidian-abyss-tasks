@@ -1,8 +1,9 @@
 import { DEFAULT_SETTINGS } from '../../src/settings/defaults';
-import { localDate } from '../../src/tasks';
+import { localDate, type ProjectSourceReadApi } from '../../src/tasks';
 import { projectCalendarOccurrences } from '../../src/views/calendarOccurrences';
-import type { Host, ProfilePlugin } from './native-types.ts';
+import type { Host, NativeOptions, ProfilePlugin } from './native-types.ts';
 import { bounded } from './profiler.ts';
+import { PROSE_FOLDER } from './types.ts';
 
 export function assertViewport(expected: string): void {
   const actual = `${window.innerWidth}x${window.innerHeight}`;
@@ -122,6 +123,25 @@ export async function indexed(host: Host): Promise<void> {
 export function assertRoots(host: Host, expected = 4000): void {
   const count = plugin(host).queries.list().length;
   if (count !== expected) throw new Error(`Fixture roots: expected ${expected}, received ${count}`);
+}
+
+export function assertProseSources(
+  sources: ProjectSourceReadApi,
+  sizes: NativeOptions['sourceSizes'],
+): void {
+  const paths = new Set(sources.paths());
+  const notes = Object.entries(sizes ?? {}).filter(([path]) => path.startsWith(PROSE_FOLDER));
+  if (notes.length === 0) throw new Error('Missing sparse fixture notes');
+  for (const [path, size] of notes) {
+    const result = sources.get(path);
+    if (
+      !paths.has(path) ||
+      result.type !== 'ok' ||
+      result.value?.content.length !== size.characters ||
+      result.value.roots.length !== 0
+    )
+      throw new Error(`Invalid indexed prose source: ${path}`);
+  }
 }
 
 export async function closePanels(host: Host): Promise<void> {

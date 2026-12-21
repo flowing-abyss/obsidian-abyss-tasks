@@ -3,6 +3,7 @@ import { canvasScenarios } from './native-canvas.ts';
 import { NativeCdp } from './native-cdp.ts';
 import { commandFeatureScenarios, commandStressScenarios } from './native-command.ts';
 import {
+  assertProseSources,
   assertRoots,
   assertViewport,
   calendarDiagnostics,
@@ -385,6 +386,16 @@ interface NativeHarness {
   cleanup(): Promise<void>;
 }
 
+function assertPopulation(host: Host, options: NativeOptions): void {
+  assertRoots(host, options.expectedRoots);
+  const { queries } = plugin(host);
+  if (options.fixtureKind === 'sparse')
+    assertProseSources(queries.projectSources(), options.sourceSizes);
+  const nodes = queries.listNodes().length;
+  if (nodes !== options.expectedNodes)
+    throw new Error(`Fixture nodes: expected ${options.expectedNodes}, received ${nodes}`);
+}
+
 export function install(host: Host, bridge: NativeBridge, options: NativeOptions): NativeHarness {
   if (host.vault.getName() !== 'dev-vault-tasks') throw new Error('Wrong vault');
   const resources = new Map<string, NativeCdp>();
@@ -435,10 +446,7 @@ export function install(host: Host, bridge: NativeBridge, options: NativeOptions
       await indexed(host);
       return { roots: options.expectedRoots, nodes: options.expectedNodes };
     });
-    assertRoots(host, options.expectedRoots);
-    const nodes = plugin(host).queries.listNodes().length;
-    if (nodes !== options.expectedNodes)
-      throw new Error(`Fixture nodes: expected ${options.expectedNodes}, received ${nodes}`);
+    assertPopulation(host, options);
     if (options.fixtureKind === 'canvas')
       await canvasScenarios(host, measure, resources.get('cdp'));
     else if (options.command === 'stress') await commandStressScenarios(host, options, measure);

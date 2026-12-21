@@ -1,4 +1,4 @@
-export type FixtureKind = 'standard' | 'wide-tree' | 'single-note' | 'canvas';
+export type FixtureKind = 'standard' | 'wide-tree' | 'single-note' | 'canvas' | 'sparse';
 export type CommandProfile = 'none' | 'stress' | 'feature';
 
 export interface Sample {
@@ -53,6 +53,7 @@ export interface Comparison {
   scenarios: ScenarioComparison[];
 }
 export const FIXTURE_FOLDER = '__abyss_profile_fixture_v1__';
+export const PROSE_FOLDER = `${FIXTURE_FOLDER}/notes/`;
 
 export const ANALYSIS = [
   'rhythm',
@@ -180,6 +181,7 @@ function apiSelection(identity: ProfileRun['identity']): boolean | undefined {
 }
 
 function validWorkload(kind: unknown, startup: unknown, api: boolean): kind is FixtureKind {
+  if (kind === 'sparse') return startup === true && !api;
   if (kind === 'canvas') return startup === false && !api;
   return kind === 'standard' || kind === 'wide-tree' || kind === 'single-note';
 }

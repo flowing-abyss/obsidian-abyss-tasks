@@ -49,6 +49,7 @@ Use the ordinary suite for both versions. Run narrower or heavier workloads as s
 
 ```sh
 pnpm profile:startup --runs 10
+pnpm run profile --startup --fixture sparse --runs 20
 pnpm run profile --runs 30
 pnpm run profile --width 360 --out docs/performance/narrow
 pnpm run profile --fixture wide-tree --anchor 2026-10-16 --out docs/performance/wide-before
@@ -68,7 +69,8 @@ pnpm run profile --fixture single-note --command-mode
 | `--command-stress` | Time native edits supported by the older product.                                                                 |
 | `--command-mode`   | Measure public task and note operations, paging and search without starting a chat, model or microphone.          |
 
-Use `standard` or `wide-tree` for startup and API runs. The command options require `single-note`
+Use `standard` or `wide-tree` for startup and API runs. The `sparse` fixture requires `--startup`.
+The command options require `single-note`
 and exclude each other, `--api` and `--startup`. Ordinary runs never open a public API client.
 Report absolute costs for features missing from the older version.
 
@@ -112,14 +114,17 @@ descriptions, comments, archived history and project metadata. Both `standard` a
 2,000 live time entries. The duplicate blocks in `single-note` leave 1,998.
 The Canvas fixture replaces the usual 1,000 dependencies with 4,399.
 
-| Fixture       | Live nodes | Distribution                                                                                                   |
-| ------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
-| `standard`    | 6,000      | 4,000 roots and 2,000 children across the projects.                                                            |
-| `wide-tree`   | 6,999      | Adds 999 long-titled siblings after Child 0 of `profile-0` in Project-000. The widest root has 1,000 children. |
-| `canvas`      | 6,000      | A chain of 2,000 tasks and 200 independent graphs with four parallel branches each.                            |
-| `single-note` | 6,000      | All tasks in Project-000, including two identical root and child blocks. The other 99 projects have no tasks.  |
+| Fixture       | Live nodes | Distribution                                                                                                     |
+| ------------- | ---------- | ---------------------------------------------------------------------------------------------------------------- |
+| `standard`    | 6,000      | 4,000 roots and 2,000 children across the projects.                                                              |
+| `sparse`      | 6,000      | Standard tasks plus 2,048 eligible notes with frontmatter and ordinary lists. Every eighth note has a wiki link. |
+| `wide-tree`   | 6,999      | Adds 999 long-titled siblings after Child 0 of `profile-0` in Project-000. The widest root has 1,000 children.   |
+| `canvas`      | 6,000      | A chain of 2,000 tasks and 200 independent graphs with four parallel branches each.                              |
+| `single-note` | 6,000      | All tasks in Project-000, including two identical root and child blocks. The other 99 projects have no tasks.    |
 
-Each repetition resets the inbox, Project-000 and view state, then reloads the plugin.
+After timing sparse startup, the runner checks that every extra note appears in the index
+with its expected text length and zero tasks. Each repetition resets the inbox, Project-000
+and view state, then reloads the plugin.
 Before timing, the runner waits for metadata from the same file and verifies fresh and cached
 text and exact UTF-8 bytes. Host text may omit one leading BOM only if file identity and stamp
 stay stable. Other text, line ending or byte differences fail readiness.

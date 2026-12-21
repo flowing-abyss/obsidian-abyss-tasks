@@ -30,7 +30,8 @@ function checkCancellation(): void {
 }
 
 const HELP = `pnpm run profile [--runs 10] [--startup | --api] [--anchor YYYY-MM-DD] [--out DIR] [--baseline DIR]
-             [--vault-path PATH] [--width 420] [--fixture standard|wide-tree|single-note|canvas] [--no-diagnostics]
+             [--vault-path PATH] [--width 420] [--fixture standard|sparse|wide-tree|single-note|canvas] [--no-diagnostics]
+             --fixture sparse requires --startup
              [--command-stress | --command-mode] (requires single-note; excludes startup/api)
 pnpm profile:startup [--runs 10]
 pnpm run profile --api --out <fresh-output>
@@ -98,6 +99,9 @@ export async function prepareVault(
   fixture: Pick<Fixture, 'settings' | 'files'>,
 ): Promise<void> {
   await evaluate(`await app.plugins.disablePlugin('abyss-tasks');return true;`);
+  // Each new path flushes the recovery journal. Record notes before the large bundle backup.
+  for (const [relative, content] of Object.entries(fixture.files))
+    await tx.write(relative, Buffer.from(content));
   for (const name of ['main.js', 'styles.css', 'manifest.json'])
     await tx.write(
       `${before.configDir}/plugins/abyss-tasks/${name}`,
@@ -118,8 +122,6 @@ export async function prepareVault(
     `${before.configDir}/plugins/abyss-tasks/state.json`,
     Buffer.from(JSON.stringify({ schemaVersion: 2, views: {} })),
   );
-  for (const [relative, content] of Object.entries(fixture.files))
-    await tx.write(relative, Buffer.from(content));
   await evaluate(
     `await window.__abyssProfile.prepareFixture(JSON.parse(require('fs').readFileSync(${JSON.stringify(path.join(output, 'fixture-contents.json'))},'utf8')));return true;`,
   );
