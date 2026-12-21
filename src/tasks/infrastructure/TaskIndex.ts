@@ -310,6 +310,8 @@ function prepareTaskSource(
   metadata.listItems = fallbackItems.map((item) => ({
     ...cachedByLine.get(item.position.start.line),
     ...item,
+    // A plain list item omits this field. A stale checkbox would hide its children.
+    task: item.task,
   }));
   return { cache: metadata, rootBlocks };
 }

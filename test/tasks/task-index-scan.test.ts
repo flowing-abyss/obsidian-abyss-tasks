@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { TaskAcceptedOccurrenceChange } from '../../src/tasks/application/TaskIntegrationReadApi';
 import * as timestamps from '../../src/tasks/domain/commentTimestamp';
 import * as editor from '../../src/tasks/infrastructure/markdown/TaskBlockEditor';
 import * as syntax from '../../src/tasks/infrastructure/markdown/taskBlockSyntax';
@@ -15,6 +16,32 @@ import {
 } from '../helpers';
 
 describe('task source discovery', () => {
+  it('keeps a task under an ordinary list item when the cache still marks its parent as a task', async () => {
+    const path = 'group.md';
+    const content = '- Group\n  - [ ] Still here';
+    const app = await createAppWithFiles({ [path]: content });
+    const file = expectDefined(app.vault.getFileByPath(path));
+    seedTaskCache(app, path, [{ line: 0, parent: -1, task: 'x' }]);
+    const index = new TaskIndex(app, { statusCatalog: canonicalStatusCatalog() });
+    try {
+      await index.initialize();
+      const expected = [{ title: 'Still here', source: { line: 1 } }];
+      expect(index.previewContent(path, content)).toMatchObject(expected);
+      expect(index.list()).toMatchObject(expected);
+
+      const parent = '- [x] Group\n  - [ ] Still here';
+      setVaultSource(app, path, parent);
+      seedTaskCache(app, path, [{ line: 0, parent: -1, task: 'x' }]);
+      expect(index.list()).toMatchObject([{ title: 'Group', subtasks: [{ title: 'Still here' }] }]);
+      const stale = expectDefined(app.metadataCache.getFileCache(file));
+      setVaultSource(app, path, content);
+      metadataChangedEmitter(app)(file, content, stale);
+      expect(index.list()).toMatchObject(expected);
+    } finally {
+      index.destroy();
+    }
+  });
+
   it('accepts prose with metadata without building task lists, even with stale checkboxes', async () => {
     const path = 'plain.md';
     const content = '---\nstatus: active\n---\n# Notes\n- ordinary list #work\n';
@@ -54,17 +81,28 @@ describe('task source discovery', () => {
       await index.initialize();
       const original = expectDefined(index.list()[0]);
       expect(original).toMatchObject({ title: 'Task', subtasks: [{ title: 'Child' }] });
+      const reads = index.integrationReads();
+      reads.activateOccurrences();
+      const changes: TaskAcceptedOccurrenceChange[] = [];
+      reads.subscribe((event) => {
+        if (event.type === 'accepted') changes.push(event.change);
+      });
       const change = metadataChangedEmitter(app);
       const plain = '# Notes\n- ordinary list';
       setVaultSource(app, path, plain);
       change(file, plain, {});
       expect(index.listNodes()).toEqual([]);
       expect(index.resolve(original.ref).type).toBe('not-found');
+      expect(changes.flatMap((entry) => entry.invalidated)).toMatchObject([
+        { rootRevision: original.ref.revision, nodeOffset: 0 },
+        { rootRevision: original.ref.revision, nodeOffset: 1 },
+      ]);
       setVaultSource(app, path, content);
       change(file, content, {});
       const current = expectDefined(index.list()[0]);
       expect(current.ref.revision).not.toBe(original.ref.revision);
       expect(current.source.originalBlock).toBe(content);
+      expect(changes.flatMap((entry) => entry.witnesses)).toEqual([]);
     } finally {
       index.destroy();
     }
