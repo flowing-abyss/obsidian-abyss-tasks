@@ -277,6 +277,24 @@ function deliverIsolated<T>(
   }
 }
 
+/** API cursors use string order, even when startup reads finish out of order. */
+function insertIntegrationPath(paths: string[], path: string): void {
+  const last = paths[paths.length - 1];
+  if (last === undefined || last < path) {
+    paths.push(path);
+    return;
+  }
+  let low = 0;
+  let high = paths.length - 1;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const candidate = paths[middle];
+    if (candidate !== undefined && candidate < path) low = middle + 1;
+    else high = middle;
+  }
+  paths.splice(low, 0, path);
+}
+
 function prepareTaskSource(
   data: string,
   cache: CachedMetadata | null | undefined,
@@ -2797,13 +2815,7 @@ export class TaskIndex
     const prior = this.acceptedStatisticsSources_abyssPrivate.get(path);
     const currentFile = this.app_abyssPrivate.vault.getAbstractFileByPath(path);
     const fileIdentity = currentFile instanceof TFile ? currentFile : undefined;
-    if (prior === undefined) {
-      this.integrationPaths_abyssPrivate.push(path);
-      this.integrationPaths_abyssPrivate.sort((left, right) => {
-        if (left === right) return 0;
-        return left < right ? -1 : 1;
-      });
-    }
+    if (prior === undefined) insertIntegrationPath(this.integrationPaths_abyssPrivate, path);
     const changed =
       prior?.content !== content ||
       prior.frontmatterSignature !== frontmatterSignature ||

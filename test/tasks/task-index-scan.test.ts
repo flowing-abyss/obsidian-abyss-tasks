@@ -2,9 +2,45 @@ import { describe, expect, it, vi } from 'vitest';
 import * as timestamps from '../../src/tasks/domain/commentTimestamp';
 import * as syntax from '../../src/tasks/infrastructure/markdown/taskBlockSyntax';
 import { TaskIndex } from '../../src/tasks/infrastructure/TaskIndex';
-import { canonicalStatusCatalog, createAppWithFiles, seedTaskCache } from '../helpers';
+import {
+  canonicalStatusCatalog,
+  createAppWithFiles,
+  flushMicrotasks,
+  seedTaskCache,
+} from '../helpers';
 
 describe('task source discovery', () => {
+  it('keeps source paths in API order without re-sorting accepted paths', async () => {
+    const app = await createAppWithFiles({
+      'я.md': 'Prose',
+      'Z.md': '- [ ] Last uppercase',
+      'a.md': 'Prose',
+      'A.md': '- [ ] First uppercase',
+    });
+    const index = new TaskIndex(app, { statusCatalog: canonicalStatusCatalog() });
+    const sources = index.projectSources();
+    const sort = vi.spyOn(sources.paths() as string[], 'sort');
+    try {
+      await index.initialize();
+      expect([...sources.paths()]).toEqual(['A.md', 'Z.md', 'a.md', 'я.md']);
+      const created = await app.vault.create('AA.md', 'Plain text');
+      await flushMicrotasks();
+      expect([...sources.paths()]).toEqual(['A.md', 'AA.md', 'Z.md', 'a.md', 'я.md']);
+      await app.vault.rename(created, '0.md');
+      await index.refreshSourceExclusion(undefined);
+      expect([...sources.paths()]).toEqual(['0.md', 'A.md', 'Z.md', 'a.md', 'я.md']);
+      await app.fileManager.trashFile(created);
+      expect([...sources.paths()]).toEqual(['A.md', 'Z.md', 'a.md', 'я.md']);
+      await app.vault.create('0.md', '- [ ] Recreated');
+      await flushMicrotasks();
+      expect([...sources.paths()]).toEqual(['0.md', 'A.md', 'Z.md', 'a.md', 'я.md']);
+      expect(sort).not.toHaveBeenCalled();
+    } finally {
+      sort.mockRestore();
+      index.destroy();
+    }
+  });
+
   it('scans list structure once and parses single-line timestamps only for the snapshot', async () => {
     const lines = [
       '- [ ] Root',
