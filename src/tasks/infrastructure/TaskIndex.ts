@@ -52,6 +52,7 @@ import {
   type TaskDependencyProjection,
   type TaskNodeSnapshot,
 } from '../domain/taskDependencies';
+import { mayContainTaskLine } from '../domain/taskLineSourceModel';
 import type { TaskOccurrenceAddress, TaskOccurrenceWitness } from '../domain/taskOccurrence';
 import { reconcileOccurrenceWitnesses } from '../domain/taskOccurrence';
 import {
@@ -144,7 +145,7 @@ export interface TaskIndexOptions {
 
 interface PreparedTaskSource {
   readonly cache: CachedMetadata;
-  readonly rootBlocks: () => readonly TaskRootBlock[];
+  readonly rootBlocks: (() => readonly TaskRootBlock[]) | undefined;
 }
 
 interface PreparedObservation {
@@ -299,17 +300,18 @@ function prepareTaskSource(
   data: string,
   cache: CachedMetadata | null | undefined,
 ): PreparedTaskSource {
+  const frontmatter = cache?.frontmatter ?? frontmatterFromContent(data);
+  const metadata = { ...cache, ...(frontmatter !== undefined && { frontmatter }) };
+  // Preserve ordinary note structure. Only the source can rule out a task.
+  if (!mayContainTaskLine(data)) return { cache: metadata, rootBlocks: undefined };
+
   const { listItems: fallbackItems, rootBlocks } = scanTaskSource(data);
   const cachedByLine = metadataItemsByLine(cache?.listItems ?? []);
-  const listItems = fallbackItems.map((item) => ({
+  metadata.listItems = fallbackItems.map((item) => ({
     ...cachedByLine.get(item.position.start.line),
     ...item,
   }));
-  const frontmatter = cache?.frontmatter ?? frontmatterFromContent(data);
-  return {
-    cache: { ...cache, listItems, ...(frontmatter !== undefined && { frontmatter }) },
-    rootBlocks,
-  };
+  return { cache: metadata, rootBlocks };
 }
 
 function frontmatterFromContent(data: string): Record<string, unknown> | undefined {
@@ -2763,7 +2765,7 @@ export class TaskIndex
     accepted: AcceptedStatisticsSource,
     current: () => boolean,
   ): readonly TaskSnapshot[] | Promise<readonly TaskSnapshot[]> {
-    if (kind === 'live') return accepted.tasks;
+    if (kind === 'live' || !mayContainTaskLine(accepted.content)) return accepted.tasks;
     return this.parseStatisticsArchive_abyssPrivate(path, accepted, current);
   }
 
@@ -2850,8 +2852,13 @@ export class TaskIndex
     const { cache } = input;
     const overrides =
       input.noAuthority === true ? [] : this.observeAuthorityTransition_abyssPrivate(input);
-    if (cache.listItems == null) return [];
-    const context = this.createParseContext_abyssPrivate(input, overrides);
+    if (input.rootBlocks === undefined || cache.listItems == null) return [];
+    const context = this.assembleParseContext_abyssPrivate(
+      input,
+      overrides,
+      new Map(input.rootBlocks().map((block) => [block.line, block] as const)),
+      metadataItemsByLine(cache.listItems),
+    );
     const snapshots: TaskSnapshot[] = [];
     for (const item of cache.listItems) {
       const snapshot = this.parseRootItem_abyssPrivate(item, context);
@@ -2872,19 +2879,6 @@ export class TaskIndex
       input.captureAuthorityTransitions?.(authorityObservation);
     }
     return overrides;
-  }
-
-  private createParseContext_abyssPrivate(
-    input: ParseFileInput & PreparedTaskSource,
-    overrides: readonly RootRevisionOverride[],
-  ): FileParseContext {
-    const blocks = new Map(input.rootBlocks().map((block) => [block.line, block] as const));
-    return this.assembleParseContext_abyssPrivate(
-      input,
-      overrides,
-      blocks,
-      metadataItemsByLine(input.cache.listItems ?? []),
-    );
   }
 
   private assembleParseContext_abyssPrivate(

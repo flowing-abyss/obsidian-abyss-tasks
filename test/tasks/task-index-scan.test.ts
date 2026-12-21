@@ -1,15 +1,75 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as timestamps from '../../src/tasks/domain/commentTimestamp';
+import * as editor from '../../src/tasks/infrastructure/markdown/TaskBlockEditor';
 import * as syntax from '../../src/tasks/infrastructure/markdown/taskBlockSyntax';
 import { TaskIndex } from '../../src/tasks/infrastructure/TaskIndex';
+import { TaskRefAuthority } from '../../src/tasks/infrastructure/TaskRefAuthority';
 import {
   canonicalStatusCatalog,
   createAppWithFiles,
+  expectDefined,
   flushMicrotasks,
+  metadataChangedEmitter,
   seedTaskCache,
+  setVaultSource,
 } from '../helpers';
 
 describe('task source discovery', () => {
+  it('accepts prose with metadata without building task lists, even with stale checkboxes', async () => {
+    const path = 'plain.md';
+    const content = '---\nstatus: active\n---\n# Notes\n- ordinary list #work\n';
+    const app = await createAppWithFiles({ [path]: content });
+    seedTaskCache(app, path, [{ line: 4, parent: -1, task: 'x' }]);
+    const index = new TaskIndex(app, { statusCatalog: canonicalStatusCatalog() });
+    const scan = vi.spyOn(editor, 'scanTaskSource');
+    try {
+      await index.initialize();
+      expect(index.projectSources().get(path)).toMatchObject({
+        type: 'ok',
+        value: {
+          content,
+          roots: [],
+          metadata: { tags: ['#work'], frontmatter: { status: 'active' } },
+        },
+      });
+      expect(index.previewContent(path, content)).toEqual([]);
+      expect(scan).not.toHaveBeenCalled();
+    } finally {
+      scan.mockRestore();
+      index.destroy();
+    }
+  });
+
+  it('retires the last root on prose and discovers the next root without host list items', async () => {
+    const path = 'notes.md',
+      content = '> 2) [🟡]Task\r\n>    * [/] Child';
+    const app = await createAppWithFiles({ [path]: content });
+    const file = expectDefined(app.vault.getFileByPath(path));
+    seedTaskCache(app, path, []);
+    const index = new TaskIndex(app, {
+      statusCatalog: canonicalStatusCatalog(),
+      refAuthority: new TaskRefAuthority('prose'),
+    });
+    try {
+      await index.initialize();
+      const original = expectDefined(index.list()[0]);
+      expect(original).toMatchObject({ title: 'Task', subtasks: [{ title: 'Child' }] });
+      const change = metadataChangedEmitter(app);
+      const plain = '# Notes\n- ordinary list';
+      setVaultSource(app, path, plain);
+      change(file, plain, {});
+      expect(index.listNodes()).toEqual([]);
+      expect(index.resolve(original.ref).type).toBe('not-found');
+      setVaultSource(app, path, content);
+      change(file, content, {});
+      const current = expectDefined(index.list()[0]);
+      expect(current.ref.revision).not.toBe(original.ref.revision);
+      expect(current.source.originalBlock).toBe(content);
+    } finally {
+      index.destroy();
+    }
+  });
+
   it('keeps source paths in API order without re-sorting accepted paths', async () => {
     const app = await createAppWithFiles({
       'я.md': 'Prose',

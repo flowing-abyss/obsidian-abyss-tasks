@@ -72,6 +72,12 @@ export interface TaskLineSourceModel {
 type Candidate = TaskLineSourceCarrier;
 
 const TASK_LINE_RE = /^[\s>]*(?:[-*+]|\d+[.)]) \[(.)\]/u;
+
+/** Every prefix accepted by TASK_LINE_RE contains this literal, including custom statuses. */
+export function mayContainTaskLine(content: string): boolean {
+  return content.includes(' [');
+}
+
 export function readTaskLinePrefix(source: string): {
   readonly prefixEnd: number;
   readonly statusSymbol: string;
