@@ -566,7 +566,6 @@ function relocateSubtask(task: SubtaskSnapshot, parent: TaskNodeRef): SubtaskSna
 function relocateSnapshot(task: TaskSnapshot, filePath: string): TaskSnapshot {
   const ref = { ...task.ref, filePath };
   const node: TaskNodeRef = { type: 'task', ref };
-  const { linkCount, noteColor, noteTextColor, noteIcon } = task.presentation;
   return {
     ...task,
     ref,
@@ -576,12 +575,7 @@ function relocateSnapshot(task: TaskSnapshot, filePath: string): TaskSnapshot {
       ...comment,
       ref: { ...comment.ref, parent: node },
     })),
-    presentation: {
-      linkCount,
-      ...(Boolean(noteColor) && { noteColor }),
-      ...(Boolean(noteTextColor) && { noteTextColor }),
-      ...(Boolean(noteIcon) && { noteIcon }),
-    },
+    presentation: { ...task.presentation },
   };
 }
 

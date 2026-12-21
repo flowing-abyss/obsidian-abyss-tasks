@@ -1209,6 +1209,11 @@ describe('TaskIndex lifecycle and events', () => {
 
   it('handles create, rename with oldPath, and delete after applying each change', async () => {
     const { app, index } = await setup({ 'old.md': '- [ ] old' });
+    seedTaskCache(app, 'old.md', [{ line: 0, parent: -1, task: ' ' }], {
+      color: '#bada55',
+      textColor: '#222',
+      icon: 'book',
+    });
     await index.initialize();
     const events: unknown[] = [];
     index.subscribe((event) => events.push(event));
@@ -1221,7 +1226,9 @@ describe('TaskIndex lifecycle and events', () => {
     await app.vault.rename(mdFile(app, 'old.md'), 'new.md');
     await flushMicrotasks();
     expect(index.list({ filePath: 'old.md' })).toEqual([]);
-    expect(index.list({ filePath: 'new.md' })).toHaveLength(1);
+    expect(index.list({ filePath: 'new.md' }).map((task) => task.presentation)).toEqual([
+      { linkCount: 0, noteColor: '#bada55', noteTextColor: '#222', noteIcon: 'book' },
+    ]);
 
     await app.fileManager.trashFile(created);
     await flushMicrotasks();
