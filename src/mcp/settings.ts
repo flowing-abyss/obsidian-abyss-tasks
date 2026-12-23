@@ -1,6 +1,7 @@
 import { Notice, Platform, Setting, type App, type ButtonComponent } from 'obsidian';
 import * as z from 'zod/v4';
 import type { TasksApiV1 } from '../../api';
+import type { ReadActiveTask } from '../app/ActiveTaskContext';
 import { uiText } from '../languages/messages';
 import {
   mcpPreferencesSchema as config,
@@ -43,18 +44,23 @@ export function configFor(client: Client, url: string, token?: string): string {
     2,
   );
 }
+interface McpOptions {
+  version: string;
+  preferences: McpPreferencesStore;
+  activeTask?: ReadActiveTask;
+}
+
 export function desktopMcp(
   app: App,
   open: () => TasksApiV1,
-  version: string,
-  preferences: McpPreferencesStore,
+  options: McpOptions,
 ): McpService | undefined {
   if (!Platform.isDesktop || typeof window === 'undefined') return undefined;
   const host: Window & { process?: { getBuiltinModule?: (name: 'http') => McpHttpRuntime } } =
     window;
   const runtime = host.process?.getBuiltinModule?.('http');
   if (runtime === undefined) return undefined;
-  return new McpService(app, runtime, open, { version, preferences });
+  return new McpService(app, runtime, open, options);
 }
 function report(error: unknown): string {
   if (error instanceof Error && 'code' in error && error.code === 'EADDRINUSE')
@@ -81,7 +87,7 @@ export class McpService {
     private readonly app: App,
     private readonly runtime: McpHttpRuntime,
     private readonly open: () => TasksApiV1,
-    private readonly options: { version: string; preferences: McpPreferencesStore },
+    private readonly options: McpOptions,
   ) {}
   async start(): Promise<void> {
     const stored = this.options.preferences.readDesktopMcp();
@@ -194,6 +200,7 @@ export class McpService {
         },
       },
       this.options.version,
+      this.options.activeTask,
     );
   }
   private async prepareActivation(next: Config, rotate: boolean): Promise<string | undefined> {

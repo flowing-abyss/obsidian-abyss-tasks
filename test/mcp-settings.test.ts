@@ -15,10 +15,10 @@ it('only acquires the HTTP listener on desktop, even with synced MCP enabled', a
   const getBuiltinModule = vi.fn(() => http);
   try {
     vi.stubGlobal('window', { process: { getBuiltinModule } });
-    expect(desktopMcp(app, open, 'test', preferences)).toBeUndefined();
+    expect(desktopMcp(app, open, { version: 'test', preferences })).toBeUndefined();
     expect(getBuiltinModule).not.toHaveBeenCalled();
     desktop.mockReturnValue(true);
-    const service = desktopMcp(app, open, 'test', preferences);
+    const service = desktopMcp(app, open, { version: 'test', preferences });
     expect(service).toBeInstanceOf(McpService);
     expect(getBuiltinModule).toHaveBeenCalledExactlyOnceWith('http');
     await service?.close();

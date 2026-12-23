@@ -96,6 +96,8 @@ function asksScope(answer: string) {
 
 function checkAnswer({ answer, calls, id }: Trace, problems: string[]) {
   if (id === 'ambiguous' && !asksScope(answer)) problems.push('missing-clarification');
+  if (id === 'active-context' && !answersDeadline(answer, calls.slice(0, 1)))
+    problems.push('missing-active-deadline');
   if (id === 'search' && !answersDeadline(answer, calls)) problems.push('wrong-answer');
   if (
     id === 'inbox-tags' &&
@@ -268,6 +270,23 @@ async function rewire(call: Call, reverse: boolean) {
 }
 
 const scenarios: Scenario[] = [
+  {
+    id: 'active-context',
+    prompt: 'When is the selected subtask due? Reply with the date as YYYY-MM-DD.',
+    files: {
+      [atlas]: '- [ ] Plan\n  - [ ] Check map 📅 2026-12-27\n  - [ ] Check map 📅 2026-12-30\n',
+    },
+    edits: {},
+    writes: [],
+    scripted: async (call) => {
+      const result = await call('get_active_context', {});
+      return z
+        .object({
+          task: deadlineTask.extend({ line: z.literal(3), ref: z.string(), parent: z.string() }),
+        })
+        .parse(result).task.dates.due;
+    },
+  },
   {
     id: 'dependency-insert',
     prompt:

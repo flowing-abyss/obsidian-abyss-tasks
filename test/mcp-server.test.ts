@@ -2,15 +2,17 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import * as http from 'node:http';
 import { expect, it } from 'vitest';
 import * as z from 'zod/v4';
+import { AppState } from '../src/app/AppState';
 import { listenMcp } from '../src/mcp/http';
 import { createAbyssMcp } from '../src/mcp/server';
-import { useRealMoment } from './helpers';
+import { expectDefined, useRealMoment } from './helpers';
 import { mcpHarness } from './support/mcpHarness';
 
 useRealMoment();
 it('discovers the task and project tools and skill over HTTP and uses the public API through two independent clients', async () => {
   const { plugin, open } = await mcpHarness({
     'Tasks.md': '- [ ] Read #reading',
+    'Tree.md': '- [ ] Plan\n  - [ ] Read\n  - [ ] Read',
     'Other.md': '- [ ] Prepare\n- [ ] Publish\n',
   });
   let journal: unknown;
@@ -23,6 +25,7 @@ it('discovers the task and project tools and skill over HTTP and uses the public
       },
     },
     '1.0.0',
+    plugin['activeTaskContext'].read,
   );
   const server = await listenMcp(http, 0, {
     secret: () => undefined,
@@ -46,6 +49,7 @@ it('discovers the task and project tools and skill over HTTP and uses the public
       'create_tasks',
       'find_projects',
       'find_tasks',
+      'get_active_context',
       'get_tasks',
       'update_projects',
       'update_tasks',
@@ -58,6 +62,48 @@ it('discovers the task and project tools and skill over HTTP and uses the public
     expect(skill.contents[0]).toMatchObject({
       text: expect.stringContaining('include:["dependencies"]') as unknown,
     });
+    const active = list.tools.find((t) => t.name === 'get_active_context');
+    expect(active?.annotations?.readOnlyHint).toBe(true);
+    expect(a.getInstructions()).toContain('get_active_context');
+    expect(skill.contents[0]).toMatchObject({
+      text: expect.stringContaining('get_active_context') as unknown,
+    });
+    const context = { name: 'get_active_context', arguments: {} };
+    expect((await a.callTool(context)).structuredContent).toMatchObject({ status: 'none' });
+    const state = new AppState(plugin['activeTaskContext']);
+    const root = expectDefined(plugin.queries.list({ filePath: 'Tree.md' })[0]);
+    state.set('taskStack', [root, expectDefined(root.subtasks[1])]);
+    const selected = (await a.callTool(context)).structuredContent;
+    expect(selected).toMatchObject({
+      status: 'active',
+      task: { title: 'Read', path: 'Tree.md', line: 3 },
+    });
+    const {
+      task: { ref, parent },
+    } = z
+      .object({
+        task: z.object({ ref: z.string(), parent: z.string() }),
+      })
+      .parse(selected);
+    expect(
+      (await b.callTool({ name: 'get_tasks', arguments: { refs: [ref, parent] } }))
+        .structuredContent,
+    ).toMatchObject({ tasks: [{ title: 'Read' }, { title: 'Plan' }] });
+    const edit = {
+      name: 'update_tasks',
+      arguments: {
+        key: 'child',
+        changes: [{ target: ref, set: { title: 'Reviewed' } }],
+      },
+    };
+    expect((await b.callTool(edit)).structuredContent).toMatchObject({ changed: 1 });
+    expect((await a.callTool(context)).structuredContent).toMatchObject({
+      status: 'active',
+      task: { title: 'Reviewed', line: 3 },
+    });
+    expect(
+      (await a.callTool({ ...edit, arguments: { ...edit.arguments, key: 'old-child' } })).isError,
+    ).toBe(true);
     const update = list.tools.find((t) => t.name === 'update_tasks');
     expect(update?.inputSchema.properties).toHaveProperty('dependencies');
     expect(update?.description).toContain('fresh dependent refs');

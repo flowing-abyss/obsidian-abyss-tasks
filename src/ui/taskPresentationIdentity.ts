@@ -46,3 +46,19 @@ export function renderedTaskNodeElements(
     (element) => element.getAttribute(TASK_NODE_REF_ATTRIBUTE) === key,
   );
 }
+
+// Restoring the keyboard position after a render or dialog close is not a user selection.
+const restoringFocus = new WeakSet<EventTarget>();
+
+export function restoreTaskFocus(element: HTMLElement, preventScroll: boolean): void {
+  restoringFocus.add(element);
+  try {
+    element.focus({ preventScroll });
+  } finally {
+    restoringFocus.delete(element);
+  }
+}
+
+export function isRestoringTaskFocus(target: EventTarget | null): boolean {
+  return target !== null && restoringFocus.has(target);
+}

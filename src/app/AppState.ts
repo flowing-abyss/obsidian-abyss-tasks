@@ -12,6 +12,7 @@ import {
   type TaskSnapshot,
 } from '../tasks';
 import { taskNodeRef, type TaskSelectionNode } from '../ui/taskSelection';
+import type { ActiveTaskContext, TaskChoice } from './ActiveTaskContext';
 
 export type ViewMode = 'tasks' | 'calendar' | 'search' | 'projects' | 'rules' | 'statistics';
 
@@ -168,6 +169,26 @@ function taskRemovalKey(ref: TaskRef): string {
 }
 
 export class AppState {
+  private selectionOwner: object | undefined = {};
+  private pendingChoice: readonly TaskSelectionNode[] | undefined;
+
+  constructor(readonly activeTaskContext?: ActiveTaskContext) {}
+
+  selectTaskRows(choice: TaskChoice | undefined): void {
+    if (this.selectionOwner !== undefined)
+      this.activeTaskContext?.select(this.selectionOwner, choice, true);
+  }
+
+  clearTaskRows(): void {
+    if (this.selectionOwner !== undefined)
+      this.activeTaskContext?.release(this.selectionOwner, true);
+  }
+
+  releaseActiveTask(): void {
+    if (this.selectionOwner !== undefined) this.activeTaskContext?.release(this.selectionOwner);
+    this.selectionOwner = undefined;
+  }
+
   private data: AppStateData = {
     mode: 'tasks',
     selectedList: 'today',
@@ -194,6 +215,11 @@ export class AppState {
   private selectionBegun = false;
   private selectionIntentGeneration = 0;
 
+  /** A delayed reveal must also respect newer choices in other panels and dialogs. */
+  get taskActivationGeneration(): number {
+    return this.selectionIntentGeneration + (this.activeTaskContext?.intent ?? 0);
+  }
+
   get taskSelectionIntentGeneration(): number {
     return this.selectionIntentGeneration;
   }
@@ -214,7 +240,9 @@ export class AppState {
       return;
     }
     if (key === 'taskStack') {
-      this.assignTaskSelection(value as AppStateData['taskStack'], true);
+      const stack = value as AppStateData['taskStack'];
+      this.recordChoice(stack);
+      this.assignTaskSelection(stack, true);
       return;
     }
     if (key === 'inspectorBackStack') {
@@ -257,6 +285,7 @@ export class AppState {
   /** Explicit navigation within the current inspector frame, retaining dependency history. */
   navigateInspectorSelection(stack: TaskSelectionNode[]): void {
     this.beginSelectionIntent('taskStack');
+    this.recordChoice(stack);
     this.updateInspectorSelection(stack);
   }
 
@@ -289,7 +318,10 @@ export class AppState {
     const selected = destination.taskStack[destination.taskStack.length - 1];
     const current = this.data.taskStack[this.data.taskStack.length - 1];
     if (selected === undefined || !sameTaskNodeRef(taskNodeRef(selected), task.target)) return;
-    if (current !== undefined && sameTaskNodeRef(taskNodeRef(current), task.target)) return;
+    if (current !== undefined && sameTaskNodeRef(taskNodeRef(current), task.target)) {
+      this.recordChoice(this.data.taskStack);
+      return;
+    }
     const previous = inspectorFrame(this.data.taskStack);
     this.batch(() => {
       if (previous !== undefined) {
@@ -438,7 +470,32 @@ export class AppState {
     }
   }
 
+  private recordChoice(stack: readonly TaskSelectionNode[]): void {
+    // An identical stack skips normal state notifications but can reclaim a selection.
+    this.pendingChoice = stack;
+    if (this.batchDepth === 0 && stack === this.data.taskStack) this.publishChoice();
+  }
+
+  private publishChoice(): void {
+    // Publish only explicit navigation after the batch. A reconciled inspector may
+    // show a parent or a visual replacement when the chosen occurrence is gone.
+    const choice = this.pendingChoice;
+    this.pendingChoice = undefined;
+    if (
+      choice !== undefined &&
+      choice === this.data.taskStack &&
+      this.selectionOwner !== undefined
+    ) {
+      const current = choice[choice.length - 1];
+      this.activeTaskContext?.select(
+        this.selectionOwner,
+        current === undefined ? undefined : taskNodeRef(current),
+      );
+    }
+  }
+
   private notifySelectionBegun(errors: unknown[]): void {
+    this.publishChoice();
     if (!this.selectionBegun) return;
     this.selectionBegun = false;
     for (const listener of [...this.selectionBegunListeners]) {

@@ -460,6 +460,15 @@ check the configured schema and resolve exact targets. Shifts recheck task ident
 metadata changes. The task service supplies and applies Inbox policy.
 [Tools and workflows](MCP.md) · [Evaluation](MCP_EVALUATION.md)
 
+[ActiveTaskContext](src/app/ActiveTaskContext.ts) holds one explicit task choice per plugin
+instance. Panel and modal AppState instances publish the selected leaf after navigation.
+The center panel uses the same distinct nodes as bulk actions for modified clicks and ranges.
+Blur and background inspector refreshes leave that choice alone. Closing its owner clears it.
+The provider projects the exact occurrence through the same bridge as Command mode. On
+`get_active_context`, [task reads](src/mcp/taskReads.ts) check the live v1 target and issue
+ordinary revision-bound refs for the task and its parent. A lost identity, ambiguous selection
+or selection change during a read yields no ref. The selection never enters saved view state.
+
 All MCP clients in a vault share [one FIFO write queue](src/mcp/operations.ts). Each job covers
 an entire operation. A key and argument digest identify a write. Device-local fingerprints
 outlive the in-memory results. After reload or an uncertain outcome, check current state

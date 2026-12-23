@@ -816,7 +816,7 @@ export class CenterPanel {
     request: TaskListNavigationRequest,
   ): ListActivation {
     const controller = new AbortController();
-    const intent = this.state_abyssPrivate.taskSelectionIntentGeneration;
+    const intent = this.state_abyssPrivate.taskActivationGeneration;
     const window = this.el.ownerDocument.defaultView;
     const source: { generation?: number; observed?: TaskSearchState } = {};
     const current = (): boolean =>
@@ -825,7 +825,7 @@ export class CenterPanel {
       request.isCurrent() &&
       this.el.isConnected &&
       this.el.ownerDocument.defaultView === window &&
-      this.state_abyssPrivate.taskSelectionIntentGeneration === intent;
+      this.state_abyssPrivate.taskActivationGeneration === intent;
     let offSource = (): void => {};
     let offState = (): void => {};
     const cancel = (): void => {
@@ -1219,6 +1219,7 @@ export class CenterPanel {
 
   private clearResultsSelection_abyssPrivate(): void {
     const selected = this.rowSelection_abyssPrivate.size > 0;
+    this.state_abyssPrivate.clearTaskRows();
     this.rowSelection_abyssPrivate.clear();
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
     this.updateSelectionVisuals_abyssPrivate();
@@ -2026,10 +2027,10 @@ export class CenterPanel {
 
   /** Selection permission survives blur, but not a later selection or list context change. */
   captureCreationSelection(): () => boolean {
-    const selection = this.state_abyssPrivate.taskSelectionIntentGeneration;
+    const selection = this.state_abyssPrivate.taskActivationGeneration;
     const context = this.captureContextRevision_abyssPrivate;
     return () =>
-      selection === this.state_abyssPrivate.taskSelectionIntentGeneration &&
+      selection === this.state_abyssPrivate.taskActivationGeneration &&
       context === this.captureContextRevision_abyssPrivate;
   }
 
@@ -2589,6 +2590,7 @@ export class CenterPanel {
 
   private initializeOwnedUi_abyssPrivate(): void {
     this.taskModal_abyssPrivate = new TaskModal({
+      activeTaskContext: this.state_abyssPrivate.activeTaskContext,
       aiContext: this.aiContext_abyssPrivate,
       recurrenceInput: this.recurrenceInput_abyssPrivate,
       app: this.app_abyssPrivate,
@@ -2649,6 +2651,7 @@ export class CenterPanel {
     this.wholeCardFocus_abyssPrivate = null;
     this.clearCardReturn_abyssPrivate();
     this.captureSessions_abyssPrivate.cancelStaleListCapture();
+    this.state_abyssPrivate.clearTaskRows();
     this.rowSelection_abyssPrivate.clear();
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
   }
@@ -2800,6 +2803,7 @@ export class CenterPanel {
   }
 
   private clearTaskSelection_abyssPrivate(): void {
+    this.state_abyssPrivate.selectTaskRows(undefined);
     this.rowSelection_abyssPrivate.clear();
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
     this.updateSelectionVisuals_abyssPrivate();
@@ -2839,7 +2843,7 @@ export class CenterPanel {
     event.stopPropagation();
     this.rowSelection_abyssPrivate.selectAll(order, origin, span);
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
-    this.updateSelectionVisuals_abyssPrivate();
+    this.updateSelectionVisuals_abyssPrivate(true);
     return true;
   }
 
@@ -2871,7 +2875,7 @@ export class CenterPanel {
         : this.rowSelection_abyssPrivate.move(direction, order, origin, extend);
     if (next === undefined) return;
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
-    this.updateSelectionVisuals_abyssPrivate();
+    this.updateSelectionVisuals_abyssPrivate(extend);
     if (this.taskSurface_abyssPrivate?.search !== undefined) {
       void this.readyKeyboardTarget_abyssPrivate(next, extend).catch((error: unknown) => {
         this.reportTaskRenderFailure_abyssPrivate(error);
@@ -2899,7 +2903,7 @@ export class CenterPanel {
     const doc = this.el.ownerDocument,
       owner = doc.defaultView,
       opener = doc.activeElement;
-    const intent = this.state_abyssPrivate.taskSelectionIntentGeneration;
+    const intent = this.state_abyssPrivate.taskActivationGeneration;
     const current = (): boolean =>
       !controller.signal.aborted &&
       !compact.identity.signal.aborted &&
@@ -2907,7 +2911,7 @@ export class CenterPanel {
       retained.search === compact &&
       this.rowSelection_abyssPrivate.focus === key &&
       this.isTaskCollection_abyssPrivate() &&
-      this.state_abyssPrivate.taskSelectionIntentGeneration === intent &&
+      this.state_abyssPrivate.taskActivationGeneration === intent &&
       this.keyboardFocusCurrent_abyssPrivate(doc, owner, opener, retained.host);
     const abort = (): void => {
       controller.abort();
@@ -3180,6 +3184,7 @@ export class CenterPanel {
   }
 
   private releaseTaskSelection_abyssPrivate(): void {
+    this.state_abyssPrivate.clearTaskRows();
     this.rowSelection_abyssPrivate.clear();
     this.rowSelection_abyssPrivate.bind(NO_TASK_LIST_ROWS);
     this.selectionRows_abyssPrivate = NO_TASK_LIST_ROWS;
@@ -3610,7 +3615,9 @@ export class CenterPanel {
   ): void {
     // The anchored editor ignores presses on its own anchor, so close it before the modal opens.
     this.dismissRecurrenceEditor_abyssPrivate();
-    this.taskModal_abyssPrivate?.open(source.root);
+    if (source.target.type === 'subtask')
+      this.taskModal_abyssPrivate?.open(source.root, undefined, source.target);
+    else this.taskModal_abyssPrivate?.open(source.root);
     const modal = activeDocument.querySelector<HTMLElement>('.abyss-modal');
     if (modal == null) return;
     const context = modal.createDiv({
@@ -4286,13 +4293,13 @@ export class CenterPanel {
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
     if (event.ctrlKey || event.metaKey) {
       this.rowSelection_abyssPrivate.toggle(key);
-      this.updateSelectionVisuals_abyssPrivate();
+      this.updateSelectionVisuals_abyssPrivate(true);
       this.focusTaskKey_abyssPrivate(key);
       return;
     }
     if (event.shiftKey) {
       this.rowSelection_abyssPrivate.extendTo(key, this.listOrder_abyssPrivate());
-      this.updateSelectionVisuals_abyssPrivate();
+      this.updateSelectionVisuals_abyssPrivate(true);
       this.focusTaskKey_abyssPrivate(key);
       return;
     }
@@ -5104,7 +5111,17 @@ export class CenterPanel {
     this.updateTaskStackSelection_abyssPrivate();
   }
 
-  private updateSelectionVisuals_abyssPrivate(): void {
+  private publishRowSelection_abyssPrivate(count: number, row: SurfaceTask | undefined): void {
+    if (count > 1) this.state_abyssPrivate.selectTaskRows('ambiguous');
+    else if (row === undefined) this.state_abyssPrivate.selectTaskRows(undefined);
+    else if ('root' in row) this.state_abyssPrivate.selectTaskRows(row.target);
+    else
+      this.state_abyssPrivate.selectTaskRows(
+        this.mountedProjection_abyssPrivate(row.key)?.target ?? row.address,
+      );
+  }
+
+  private updateSelectionVisuals_abyssPrivate(explicit = false): void {
     this.menuIntent_abyssPrivate.abort();
     this.patchMountedSelection_abyssPrivate();
     const live =
@@ -5114,7 +5131,10 @@ export class CenterPanel {
         attr: { 'aria-live': 'polite', 'aria-atomic': 'true' },
       });
     const order = this.listOrder_abyssPrivate();
-    const count = this.rowSelection_abyssPrivate.selectedNodes(order).length;
+    const selected = this.rowSelection_abyssPrivate.selectedNodes(order);
+    const count = selected.length;
+    if (explicit) this.publishRowSelection_abyssPrivate(count, selected[0]?.task);
+    else if (count === 0) this.state_abyssPrivate.clearTaskRows();
     if (count !== this.lastAnnouncedSelectionCount_abyssPrivate) {
       this.lastAnnouncedSelectionCount_abyssPrivate = count;
       live.textContent = uiText('valueValueSelected', {

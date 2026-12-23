@@ -10,6 +10,7 @@ import type {
   TaskTreeV1,
 } from '../../api';
 import { canonicalTree, observationKey } from '../apiClient/reads';
+import type { ReadActiveTask } from '../app/ActiveTaskContext';
 import { normalizeTaskTagInput } from '../tasks';
 import { checked, fail, McpFailure, type McpContext } from './context';
 import type { FindInput } from './taskSchemas';
@@ -355,6 +356,61 @@ async function inboxRules(ctx: McpContext, input: FindInput): Promise<Pick<Found
   const policy = checked(await ctx.api.tasks.creationPolicy({ signal: ctx.signal }));
   return { inboxPolicy: policy.inbox };
 }
+function localDay(): { today: string; timeZone: string } {
+  const now = new Date();
+  const today = new Date(now.valueOf() - now.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+  return { today, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+}
+
+type NoSelection = { status: 'none' | 'ambiguous' | 'stale'; message: string };
+type ActiveContext =
+  NoSelection | { status: 'active'; task: Compact; today: string; timeZone: string };
+
+function unavailableSelection(status: NoSelection['status']): NoSelection {
+  return {
+    status,
+    message:
+      'Ask the user to select one saved task in Abyss Tasks or clarify which task they mean.',
+  };
+}
+
+export async function getActiveContext(
+  ctx: McpContext,
+  read?: ReadActiveTask,
+): Promise<ActiveContext> {
+  if (read === undefined) return unavailableSelection('none');
+  const choice = await read(ctx.signal);
+  if (choice.status !== 'active') return unavailableSelection(choice.status);
+  try {
+    const dto = checked(await ctx.api.tasks.get(choice.target, { signal: ctx.signal }));
+    const [task] = await rowsFor(ctx, [dto]);
+    // Fetching the parent can span a vault edit. Recheck the selected revision.
+    if (dto.parentTarget !== undefined) await currentTask(ctx.api, dto);
+    ctx.signal.throwIfAborted();
+    if (!choice.isCurrent() || dto.target !== choice.target) return unavailableSelection('stale');
+    return { status: 'active', task: available(task), ...localDay() };
+  } catch (error) {
+    if (isLostSelection(error)) return unavailableSelection('stale');
+    throw error;
+  }
+}
+
+function isLostSelection(error: unknown): boolean {
+  return (
+    error instanceof McpFailure &&
+    [
+      'NOT_FOUND',
+      'EXPIRED_TARGET',
+      'STALE_TARGET',
+      'STALE_REF',
+      'TARGET_UNAVAILABLE',
+      'AMBIGUOUS_TARGET',
+    ].includes(error.code)
+  );
+}
+
 export async function findTasks(ctx: McpContext, request: FindInput): Promise<Found> {
   const resume =
     request.cursor !== undefined ? ctx.load<ScanCursor>(request.cursor, 'tf') : undefined;
@@ -366,18 +422,13 @@ export async function findTasks(ctx: McpContext, request: FindInput): Promise<Fo
   const complete = native === undefined && matches.length <= limit;
   const collected = collect(input);
   const tasks = await rowsFor(ctx, matches.slice(0, limit));
-  const now = new Date();
-  const today = new Date(now.valueOf() - now.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 10);
   return {
     tasks,
     ...(await inboxRules(ctx, input)),
     count: matches.length,
     complete,
     selectionComplete: collected,
-    today,
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ...localDay(),
     ...(!complete
       ? {
           cursor: ctx.save<ScanCursor>('tf', {

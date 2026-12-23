@@ -44,6 +44,7 @@ import {
   ProviderTranscription,
   type CommandTranscriptionPort,
 } from './ai/voice/ProviderTranscription';
+import { ActiveTaskContext } from './app/ActiveTaskContext';
 import { TaskApiProvider } from './integrations/TaskApiProvider';
 import { readError } from './integrations/taskApiReads';
 import { LanguageController } from './languages/LanguageController';
@@ -188,6 +189,12 @@ export default class TaskCalendarPlugin extends Plugin {
   rulesRuntime: RulesRuntime | undefined;
   ruleComputer!: RuleCompute;
   private rulePanels: RulesPanelServices | undefined;
+  private readonly activeTaskContext = new ActiveTaskContext(
+    (ref) => this.taskApiProvider?.commandTaskTarget(ref)?.target,
+    async (address, signal) =>
+      (await this.tasks.queries.resolveSearchHits([{ address, score: 0 }], signal))[0]?.task.target,
+    () => this.mcp?.settings.enabled === true,
+  );
   private taskApiProvider: TaskApiProvider | undefined = undefined;
   getApi(version: number, options: { readonly consumerId: string }): ApiResultV1<TasksApiV1> {
     return (
@@ -298,12 +305,11 @@ export default class TaskCalendarPlugin extends Plugin {
     this.phase = 'active';
     this.registerPanel(commentTimeContext);
     this.registerCommands();
-    const mcp = desktopMcp(
-      this.app,
-      () => checked(this.getApi(1, { consumerId: 'abyss-mcp' })),
-      this.manifest.version,
-      this.settingsPersistence,
-    );
+    const mcp = desktopMcp(this.app, () => checked(this.getApi(1, { consumerId: 'abyss-mcp' })), {
+      version: this.manifest.version,
+      preferences: this.settingsPersistence,
+      activeTask: this.activeTaskContext.read,
+    });
     this.mcp = mcp;
     if (mcp !== undefined)
       void mcp.start().catch((error: unknown) => {
@@ -965,6 +971,7 @@ export default class TaskCalendarPlugin extends Plugin {
           this.taskInputServices,
           this.captureCommands(),
           this.rulePanels,
+          this.activeTaskContext,
         ),
     );
   }

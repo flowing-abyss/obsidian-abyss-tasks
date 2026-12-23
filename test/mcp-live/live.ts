@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import * as http from 'node:http';
 import { expect, it, vi } from 'vitest';
 import * as z from 'zod/v4';
+import { AppState } from '../../src/app/AppState';
 import { checked } from '../../src/mcp/context';
 import { listenMcp } from '../../src/mcp/http';
 import { createAbyssMcp } from '../../src/mcp/server';
@@ -16,7 +17,7 @@ import {
 } from '../../tooling/command-subscription.mjs';
 import { parseOptions } from '../../tooling/mcp-eval.mjs';
 import { RequestBudget } from '../command-live/safety';
-import { useRealMoment } from '../helpers';
+import { expectDefined, useRealMoment } from '../helpers';
 import { mcpHarness } from '../support/mcpHarness';
 import {
   assess,
@@ -61,6 +62,11 @@ async function fixture(scenario: Scenario) {
     });
     host.plugin.settings.taskLifecycle.addCompletionDate = false;
     await host.plugin.saveSettings();
+    if (scenario.id === 'active-context') {
+      const root = expectDefined(host.plugin.queries.list()[0]);
+      const state = new AppState(host.plugin['activeTaskContext']);
+      state.set('taskStack', [root, expectDefined(root.subtasks[1])]);
+    }
     return host;
   } finally {
     factory.mockRestore();
@@ -70,6 +76,10 @@ async function fixture(scenario: Scenario) {
 function recordEvidence(event: ToolEvent, id: string, output: unknown) {
   if (id === 'search' && ['find_tasks', 'get_tasks'].includes(event.name))
     event.deadlineFound = foundDeadline(output);
+  if (id === 'active-context' && event.name === 'get_active_context') {
+    const read = z.object({ status: z.literal('active'), task: z.unknown() }).safeParse(output);
+    event.deadlineFound = read.success && foundDeadline({ tasks: [read.data.task] });
+  }
   if (!id.startsWith('dependency-')) return;
   if (event.name === 'get_tasks') event.dependencyFound = foundDependency(output);
   if (event.write)
@@ -98,7 +108,7 @@ function caller(client: Client, scenario: Scenario, calls: ToolEvent[]): Call {
 
 async function runAgent(client: Client, scenario: Scenario, call: Call) {
   const { tools } = await client.listTools();
-  expect(tools).toHaveLength(7);
+  expect(tools).toHaveLength(8);
   let system = client.getInstructions() ?? '';
   if (options.skill) {
     const skill = await client.readResource({ uri: 'skill://abyss-tasks/SKILL.md' });
@@ -139,6 +149,7 @@ async function evaluate(scenario: Scenario) {
       },
     },
     '1.0.0',
+    plugin['activeTaskContext'].read,
   );
   const server = await listenMcp(http, 0, {
     secret: () => undefined,

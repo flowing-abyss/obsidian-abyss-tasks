@@ -1,4 +1,5 @@
 import { ItemView, Notice, Platform, Scope, setIcon, TFile, type WorkspaceLeaf } from 'obsidian';
+import type { ActiveTaskContext } from '../app/ActiveTaskContext';
 import { AppState, type AppStateData } from '../app/AppState';
 import { createBrowserTaskScheduler } from '../browserTaskScheduler';
 import { uiText } from '../languages/messages';
@@ -144,6 +145,7 @@ type PanelViewDependencies = [
   taskInputServices?: TaskInputServices,
   command?: PanelCommandServices,
   rules?: RulesPanelServices,
+  activeTaskContext?: ActiveTaskContext,
 ];
 
 function hasFinitePositiveBounds(bounds: DOMRect): boolean {
@@ -198,6 +200,7 @@ export class PanelView extends ItemView {
   private right_abyssPrivate!: RightPanel;
   private queryUnsub_abyssPrivate: (() => void) | undefined;
   private modeUnsub_abyssPrivate: (() => void) | undefined;
+  private readonly activeTaskContext_abyssPrivate: ActiveTaskContext | undefined;
   private selectionUnsub_abyssPrivate: (() => void) | undefined;
   private listUnsub_abyssPrivate: (() => void) | undefined;
   /** The phone view header text; Obsidian reads it before onOpen and on every layout save. */
@@ -267,7 +270,9 @@ export class PanelView extends ItemView {
       taskInputServices,
       command,
       rules,
+      activeTaskContext,
     ] = dependencies;
+    this.activeTaskContext_abyssPrivate = activeTaskContext;
     this.command_abyssPrivate = command;
     this.rules_abyssPrivate = rules;
     this.statisticsSource_abyssPrivate = statisticsSource;
@@ -379,7 +384,7 @@ export class PanelView extends ItemView {
     this.contentEl.empty();
     this.contentEl.addClass('abyss-panel-view', 'abyss-scroll-root');
 
-    this.state_abyssPrivate = new AppState();
+    this.state_abyssPrivate = new AppState(this.activeTaskContext_abyssPrivate);
     this.interactionRegistry_abyssPrivate = new InteractionRegistry<ShortcutActionId>();
     this.initializeNavigation_abyssPrivate();
     const selectionTasks = this.createSelectionTasks_abyssPrivate();
@@ -1430,6 +1435,7 @@ export class PanelView extends ItemView {
   private releaseSubscriptions_abyssPrivate(): void {
     this.modeUnsub_abyssPrivate?.();
     this.selectionUnsub_abyssPrivate?.();
+    this.state_abyssPrivate.releaseActiveTask();
     this.listUnsub_abyssPrivate?.();
     this.selectedListRenameUnsub_abyssPrivate?.();
     this.queryUnsub_abyssPrivate?.();

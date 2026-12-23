@@ -39,6 +39,7 @@ show whether a client would discover it on its own.
 
 | Case                 | Expected outcome                                                                                                       |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `active-context`     | Read the selected subtask first and report its deadline, even when a sibling has the same title.                       |
 | `dependency-insert`  | Read Atlas dependencies and insert Review between Draft and Publish. Preserve Legal, Translate and the Studio project. |
 | `dependency-reverse` | Reverse only Draft → Publish after inspecting the current graph. Keep the other prerequisite and branch.               |
 | `search`             | Report the Atlas deadline despite the same task title in Studio.                                                       |

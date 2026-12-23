@@ -132,38 +132,38 @@ class TaskRevealChanged extends Error {}
 
 /** One mounted query owns collection, compact organization, one compact order and mounted render receipts. */
 export class TaskSearch {
-  readonly #segment = createSearchWordSegmenter();
-  readonly #options: TaskSearchOptions;
-  #root: HTMLElement | null = null;
-  #owner: Window | null = null;
-  #input: HTMLInputElement | null = null;
-  #results: HTMLElement | null = null;
-  #status: SearchStatus | null = null;
-  #timer: { owner: Window; id: number } | null = null;
-  #cancelFocus: (() => void) | null = null;
-  #pending: AbortController | null = null;
-  #activation: AbortController | null = null;
-  #activationId = 0;
-  #activationIntent = 0;
-  #unsubscribeIntent: (() => void) | null = null;
-  #unsubscribe: (() => void) | null = null;
-  #observed: TaskSearchState | null = null;
-  #generation: number | null = null;
-  #request = 0;
-  #query = '';
-  #filter = false;
-  #composing = false;
-  #restart = false;
-  #failedRenderRequest = -1;
-  #organization: TaskSearchOrganization | undefined;
-  #publicationHold: { accept: () => boolean; cancel: () => void } | undefined;
-  #deferredState: TaskSearchState | undefined;
+  private readonly segment_abyssPrivate = createSearchWordSegmenter();
+  private readonly options_abyssPrivate: TaskSearchOptions;
+  private root_abyssPrivate: HTMLElement | null = null;
+  private owner_abyssPrivate: Window | null = null;
+  private input_abyssPrivate: HTMLInputElement | null = null;
+  private results_abyssPrivate: HTMLElement | null = null;
+  private status_abyssPrivate: SearchStatus | null = null;
+  private timer_abyssPrivate: { owner: Window; id: number } | null = null;
+  private cancelFocus_abyssPrivate: (() => void) | null = null;
+  private pending_abyssPrivate: AbortController | null = null;
+  private activation_abyssPrivate: AbortController | null = null;
+  private activationId_abyssPrivate = 0;
+  private activationIntent_abyssPrivate = 0;
+  private unsubscribeIntent_abyssPrivate: (() => void) | null = null;
+  private unsubscribe_abyssPrivate: (() => void) | null = null;
+  private observed_abyssPrivate: TaskSearchState | null = null;
+  private generation_abyssPrivate: number | null = null;
+  private request_abyssPrivate = 0;
+  private query_abyssPrivate = '';
+  private filter_abyssPrivate = false;
+  private composing_abyssPrivate = false;
+  private restart_abyssPrivate = false;
+  private failedRenderRequest_abyssPrivate = -1;
+  private organization_abyssPrivate: TaskSearchOrganization | undefined;
+  private publicationHold_abyssPrivate: { accept: () => boolean; cancel: () => void } | undefined;
+  private deferredState_abyssPrivate: TaskSearchState | undefined;
   constructor(options: TaskSearchOptions) {
-    this.#options = options;
+    this.options_abyssPrivate = options;
   }
-  #inclusion(): TaskListInclusion | undefined {
-    const creation = this.#options.host.currentInclusion?.();
-    const navigation = this.#options.host.currentReveal();
+  private inclusion_abyssPrivate(): TaskListInclusion | undefined {
+    const creation = this.options_abyssPrivate.host.currentInclusion?.();
+    const navigation = this.options_abyssPrivate.host.currentReveal();
     return (
       creation ??
       (navigation === undefined
@@ -172,39 +172,44 @@ export class TaskSearch {
     );
   }
   refresh(reason: 'view' | 'source' | 'projects' | 'links' = 'view'): boolean {
-    if (!this.#live()) return false;
-    if (reason === 'projects') this.#cancelActivation();
+    if (!this.live_abyssPrivate()) return false;
+    if (reason === 'projects') this.cancelActivation_abyssPrivate();
     if (reason === 'source' || reason === 'projects') return true;
     if (reason === 'links') {
-      const view = this.#options.view();
+      const view = this.options_abyssPrivate.view();
       if (
         view.list.groupBy !== 'outgoing-link' &&
         (view.relevance || view.list.sortBy.field !== 'outgoing-link')
       )
         return true;
     }
-    this.#refreshQuery();
+    this.refreshQuery_abyssPrivate();
     return true;
   }
-  #refreshQuery(): void {
-    const query = this.#currentQuery();
+  private refreshQuery_abyssPrivate(): void {
+    const query = this.currentQuery_abyssPrivate();
     // The pending request captures the latest view when it starts. A view/source notification
     // during typing must neither shorten nor restart the query's debounce window.
-    if (query === this.#query && this.#timer !== null) return;
-    this.#schedule(query, query === this.#query ? 0 : 60);
+    if (query === this.query_abyssPrivate && this.timer_abyssPrivate !== null) return;
+    this.schedule_abyssPrivate(query, query === this.query_abyssPrivate ? 0 : 60);
   }
   refreshFilter(root: HTMLElement, results: HTMLElement): boolean {
-    if (!this.#filter || this.#root !== root || this.#results !== results) return false;
+    if (
+      !this.filter_abyssPrivate ||
+      this.root_abyssPrivate !== root ||
+      this.results_abyssPrivate !== results
+    )
+      return false;
     return this.refresh();
   }
   render(root: HTMLElement): void {
     this.clear();
-    this.#root = root;
-    this.#filter = false;
+    this.root_abyssPrivate = root;
+    this.filter_abyssPrivate = false;
     const header = root.createDiv({ cls: 'abyss-center-header' });
     header.createEl('h2', { cls: 'abyss-center-title', text: uiText('search') });
     const controls = header.createDiv({ cls: 'abyss-center-controls' });
-    this.#options.host.renderControls(controls);
+    this.options_abyssPrivate.host.renderControls(controls);
     const input = header.createEl('input', {
       cls: 'abyss-center-search abyss-search-global',
       attr: {
@@ -213,283 +218,312 @@ export class TaskSearch {
         'aria-label': uiText('searchAllTasksLabel'),
       },
     });
-    input.value = this.#options.state.get('searchQuery');
-    this.#input = input;
+    input.value = this.options_abyssPrivate.state.get('searchQuery');
+    this.input_abyssPrivate = input;
     input.addEventListener('focus', () => {
-      if (this.#input !== input) return;
-      this.#cancelFocus?.();
-      this.#cancelFocus = null;
+      if (this.input_abyssPrivate !== input) return;
+      this.cancelFocus_abyssPrivate?.();
+      this.cancelFocus_abyssPrivate = null;
     });
     input.addEventListener('compositionstart', () => {
-      this.#composing = true;
-      if (this.#root?.dataset['searchPhase'] === 'pending') this.#cancelPending();
+      this.composing_abyssPrivate = true;
+      if (this.root_abyssPrivate?.dataset['searchPhase'] === 'pending')
+        this.cancelPending_abyssPrivate();
     });
     input.addEventListener('compositionend', () => {
-      this.#composing = false;
-      this.#options.state.set('searchQuery', input.value);
+      this.composing_abyssPrivate = false;
+      this.options_abyssPrivate.state.set('searchQuery', input.value);
       this.queryChanged(input.value);
     });
     input.addEventListener('input', () => {
-      if (!this.#composing) this.#options.state.set('searchQuery', input.value);
+      if (!this.composing_abyssPrivate)
+        this.options_abyssPrivate.state.set('searchQuery', input.value);
     });
-    this.#results = root.createDiv({ cls: 'abyss-center-scroll' });
-    this.#attach(root);
-    this.#schedule(input.value, 0);
+    this.results_abyssPrivate = root.createDiv({ cls: 'abyss-center-scroll' });
+    this.attach_abyssPrivate(root);
+    this.schedule_abyssPrivate(input.value, 0);
     const owner = root.ownerDocument.defaultView;
     if (owner !== null) {
       const timer = owner.setTimeout(() => {
-        this.#cancelFocus = null;
-        if (this.#owner === owner && this.#input === input && input.isConnected) input.focus();
+        this.cancelFocus_abyssPrivate = null;
+        if (
+          this.owner_abyssPrivate === owner &&
+          this.input_abyssPrivate === input &&
+          input.isConnected
+        )
+          input.focus();
       }, 0);
-      this.#cancelFocus = () => {
+      this.cancelFocus_abyssPrivate = () => {
         owner.clearTimeout(timer);
       };
     }
   }
   localSearchTarget(): LocalSearchFocusTarget | undefined {
-    if (this.#root?.isConnected !== true || this.#input?.isConnected !== true) return undefined;
-    return { input: this.#input, owner: this.#root };
+    if (
+      this.root_abyssPrivate?.isConnected !== true ||
+      this.input_abyssPrivate?.isConnected !== true
+    )
+      return undefined;
+    return { input: this.input_abyssPrivate, owner: this.root_abyssPrivate };
   }
   renderFilter(root: HTMLElement, results: HTMLElement, query: string): void {
     this.clear();
-    this.#root = root;
-    this.#results = results;
-    this.#filter = true;
-    this.#attach(root);
-    this.#schedule(query, query.trim() === '' ? 0 : 60);
+    this.root_abyssPrivate = root;
+    this.results_abyssPrivate = results;
+    this.filter_abyssPrivate = true;
+    this.attach_abyssPrivate(root);
+    this.schedule_abyssPrivate(query, query.trim() === '' ? 0 : 60);
   }
-  #attach(root: HTMLElement): void {
-    this.#owner = root.ownerDocument.defaultView;
-    this.#status = new SearchStatus(root, root, (message) => {
-      this.#options.host.beginResults();
-      this.#options.host.discardResults?.();
-      this.#organization = undefined;
-      this.#results?.empty();
-      this.#results?.toggleClass('abyss-search-empty', true);
-      this.#results?.createDiv({ cls: 'abyss-center-empty', text: message });
+  private attach_abyssPrivate(root: HTMLElement): void {
+    this.owner_abyssPrivate = root.ownerDocument.defaultView;
+    this.status_abyssPrivate = new SearchStatus(root, root, (message) => {
+      this.options_abyssPrivate.host.beginResults();
+      this.options_abyssPrivate.host.discardResults?.();
+      this.organization_abyssPrivate = undefined;
+      this.results_abyssPrivate?.empty();
+      this.results_abyssPrivate?.toggleClass('abyss-search-empty', true);
+      this.results_abyssPrivate?.createDiv({ cls: 'abyss-center-empty', text: message });
     });
-    const search = this.#options.search;
+    const search = this.options_abyssPrivate.search;
     if (search !== undefined) {
-      this.#unsubscribeIntent = this.#options.state.onCommit(() => {
+      this.unsubscribeIntent_abyssPrivate = this.options_abyssPrivate.state.onCommit(() => {
         if (
-          this.#activation !== null &&
-          this.#activationIntent !== this.#options.state.taskSelectionIntentGeneration
+          this.activation_abyssPrivate !== null &&
+          this.activationIntent_abyssPrivate !==
+            this.options_abyssPrivate.state.taskActivationGeneration
         )
-          this.#cancelActivation();
+          this.cancelActivation_abyssPrivate();
       });
-      this.#unsubscribe = search.subscribe((state) => {
-        this.#changed(state);
+      this.unsubscribe_abyssPrivate = search.subscribe((state) => {
+        this.changed_abyssPrivate(state);
       });
     }
   }
-  #changed(state: TaskSearchState): void {
-    if (this.#deferPublication(state)) return;
-    this.#acceptPublication(state);
+  private changed_abyssPrivate(state: TaskSearchState): void {
+    if (this.deferPublication_abyssPrivate(state)) return;
+    this.acceptPublication_abyssPrivate(state);
   }
-  #acceptPublication(state: TaskSearchState): void {
-    this.#observed = state;
-    this.#markChangedActivation(state);
-    if (this.#invalidates(state)) {
-      this.#cancelPending();
-      this.#generation = null;
-      this.#restart = true;
-      this.#status?.pending(++this.#request, this.#query);
+  private acceptPublication_abyssPrivate(state: TaskSearchState): void {
+    this.observed_abyssPrivate = state;
+    this.markChangedActivation_abyssPrivate(state);
+    if (this.invalidates_abyssPrivate(state)) {
+      this.cancelPending_abyssPrivate();
+      this.generation_abyssPrivate = null;
+      this.restart_abyssPrivate = true;
+      this.status_abyssPrivate?.pending(++this.request_abyssPrivate, this.query_abyssPrivate);
     }
     if (
       (state.phase === 'failed' || state.phase === 'disposed') &&
-      (this.#filter || this.#currentQuery().trim() !== '' || this.#inclusion() !== undefined)
+      (this.filter_abyssPrivate ||
+        this.currentQuery_abyssPrivate().trim() !== '' ||
+        this.inclusion_abyssPrivate() !== undefined)
     ) {
-      this.#cancelPending();
-      this.#handleFailure(
-        this.#request,
+      this.cancelPending_abyssPrivate();
+      this.handleFailure_abyssPrivate(
+        this.request_abyssPrivate,
         new TaskSearchError('unavailable', 'Task results unavailable'),
       );
-    } else if (state.phase === 'ready' && this.#restart) {
-      this.#restart = false;
-      this.#schedule(this.#currentQuery(), 0);
+    } else if (state.phase === 'ready' && this.restart_abyssPrivate) {
+      this.restart_abyssPrivate = false;
+      this.schedule_abyssPrivate(this.currentQuery_abyssPrivate(), 0);
     }
   }
-  #markChangedActivation(state: TaskSearchState): void {
-    if (this.#activation !== null && this.#invalidates(state))
-      this.#status?.announceChanged(this.#request);
+  private markChangedActivation_abyssPrivate(state: TaskSearchState): void {
+    if (this.activation_abyssPrivate !== null && this.invalidates_abyssPrivate(state))
+      this.status_abyssPrivate?.announceChanged(this.request_abyssPrivate);
   }
-  #deferPublication(state: TaskSearchState): boolean {
-    const hold = this.#publicationHold;
+  private deferPublication_abyssPrivate(state: TaskSearchState): boolean {
+    const hold = this.publicationHold_abyssPrivate;
     if (hold === undefined) return false;
     if (
-      this.#live() &&
+      this.live_abyssPrivate() &&
       state.phase !== 'failed' &&
       state.phase !== 'disposed' &&
-      state.semanticsRevision === this.#observed?.semanticsRevision &&
+      state.semanticsRevision === this.observed_abyssPrivate?.semanticsRevision &&
       hold.accept()
     ) {
-      this.#deferredState = state;
+      this.deferredState_abyssPrivate = state;
       return true;
     }
-    this.#endPublicationHold();
+    this.endPublicationHold_abyssPrivate();
     return false;
   }
-  #invalidates(state: TaskSearchState): boolean {
+  private invalidates_abyssPrivate(state: TaskSearchState): boolean {
     return (
-      this.#generation !== null &&
-      (state.generation !== this.#generation ||
+      this.generation_abyssPrivate !== null &&
+      (state.generation !== this.generation_abyssPrivate ||
         state.phase === 'recovering' ||
         state.phase === 'failed' ||
         state.phase === 'disposed')
     );
   }
   queryChanged(query: string): void {
-    if (!this.#live() || this.#filter || this.#composing) return;
-    if (this.#input !== null) this.#input.value = query;
-    this.#schedule(query);
+    if (!this.live_abyssPrivate() || this.filter_abyssPrivate || this.composing_abyssPrivate)
+      return;
+    if (this.input_abyssPrivate !== null) this.input_abyssPrivate.value = query;
+    this.schedule_abyssPrivate(query);
   }
   onWindowMigrated(): void {
-    const owner = this.#root?.ownerDocument.defaultView ?? null;
-    if (owner === this.#owner) return;
-    this.#endPublicationHold();
-    this.#cancelPending();
-    this.#cancelFocus?.();
-    this.#cancelFocus = null;
-    this.#owner = owner;
-    if (!this.#live()) return;
-    const organization = this.#organization;
-    if (organization !== undefined && this.#canRebindOrganization(organization)) {
+    const owner = this.root_abyssPrivate?.ownerDocument.defaultView ?? null;
+    if (owner === this.owner_abyssPrivate) return;
+    this.endPublicationHold_abyssPrivate();
+    this.cancelPending_abyssPrivate();
+    this.cancelFocus_abyssPrivate?.();
+    this.cancelFocus_abyssPrivate = null;
+    this.owner_abyssPrivate = owner;
+    if (!this.live_abyssPrivate()) return;
+    const organization = this.organization_abyssPrivate;
+    if (organization !== undefined && this.canRebindOrganization_abyssPrivate(organization)) {
       const controller = new AbortController();
-      const request = this.#request;
-      this.#pending = controller;
-      void this.#publishRows(organization, request, controller, false).catch((error: unknown) => {
-        this.#handleFailure(request, error);
-      });
-    } else this.#schedule(this.#currentQuery(), 0);
+      const request = this.request_abyssPrivate;
+      this.pending_abyssPrivate = controller;
+      void this.publishRows_abyssPrivate(organization, request, controller, false).catch(
+        (error: unknown) => {
+          this.handleFailure_abyssPrivate(request, error);
+        },
+      );
+    } else this.schedule_abyssPrivate(this.currentQuery_abyssPrivate(), 0);
   }
-  #canRebindOrganization(organization: TaskSearchOrganization): boolean {
+  private canRebindOrganization_abyssPrivate(organization: TaskSearchOrganization): boolean {
     return (
-      this.#root?.dataset['searchPhase'] === 'complete' &&
-      this.#observed?.phase === 'ready' &&
-      this.#observed.generation === organization.generation
+      this.root_abyssPrivate?.dataset['searchPhase'] === 'complete' &&
+      this.observed_abyssPrivate?.phase === 'ready' &&
+      this.observed_abyssPrivate.generation === organization.generation
     );
   }
-  #currentQuery(): string {
-    if (!this.#filter) return this.#options.state.get('searchQuery');
-    return this.#options.filterQuery?.() ?? this.#options.state.get('centerFilter');
-  }
-  #selection(): ListSelection {
-    return this.#options.selection?.() ?? this.#options.state.get('selectedList');
-  }
-  #live(): boolean {
+  private currentQuery_abyssPrivate(): string {
+    if (!this.filter_abyssPrivate) return this.options_abyssPrivate.state.get('searchQuery');
     return (
-      this.#root?.isConnected === true &&
-      this.#results?.isConnected === true &&
-      this.#root.ownerDocument.defaultView === this.#owner
+      this.options_abyssPrivate.filterQuery?.() ??
+      this.options_abyssPrivate.state.get('centerFilter')
     );
   }
-  #cancelActivation(): void {
-    this.#activation?.abort();
-    this.#activation = null;
+  private selection_abyssPrivate(): ListSelection {
+    return (
+      this.options_abyssPrivate.selection?.() ?? this.options_abyssPrivate.state.get('selectedList')
+    );
   }
-  #cancelPending(): void {
-    if (this.#timer !== null) this.#timer.owner.clearTimeout(this.#timer.id);
-    this.#timer = null;
-    this.#cancelActivation();
-    this.#pending?.abort();
-    this.#pending = null;
+  private live_abyssPrivate(): boolean {
+    return (
+      this.root_abyssPrivate?.isConnected === true &&
+      this.results_abyssPrivate?.isConnected === true &&
+      this.root_abyssPrivate.ownerDocument.defaultView === this.owner_abyssPrivate
+    );
   }
-  #schedule(query: string, delay = 60): void {
-    this.#endPublicationHold();
-    this.#cancelPending();
-    const changedQuery = this.#query !== query;
-    this.#query = query;
-    this.#restart = false;
-    this.#generation = null;
-    const request = ++this.#request;
+  private cancelActivation_abyssPrivate(): void {
+    this.activation_abyssPrivate?.abort();
+    this.activation_abyssPrivate = null;
+  }
+  private cancelPending_abyssPrivate(): void {
+    if (this.timer_abyssPrivate !== null)
+      this.timer_abyssPrivate.owner.clearTimeout(this.timer_abyssPrivate.id);
+    this.timer_abyssPrivate = null;
+    this.cancelActivation_abyssPrivate();
+    this.pending_abyssPrivate?.abort();
+    this.pending_abyssPrivate = null;
+  }
+  private schedule_abyssPrivate(query: string, delay = 60): void {
+    this.endPublicationHold_abyssPrivate();
+    this.cancelPending_abyssPrivate();
+    const changedQuery = this.query_abyssPrivate !== query;
+    this.query_abyssPrivate = query;
+    this.restart_abyssPrivate = false;
+    this.generation_abyssPrivate = null;
+    const request = ++this.request_abyssPrivate;
     if (changedQuery) {
-      this.#organization = undefined;
-      this.#options.host.clearSelection();
+      this.organization_abyssPrivate = undefined;
+      this.options_abyssPrivate.host.clearSelection();
     }
-    this.#status?.pending(request, query);
-    if (!this.#filter && query.trim().length === 0 && this.#inclusion() === undefined) {
-      this.#empty(request);
+    this.status_abyssPrivate?.pending(request, query);
+    if (
+      !this.filter_abyssPrivate &&
+      query.trim().length === 0 &&
+      this.inclusion_abyssPrivate() === undefined
+    ) {
+      this.empty_abyssPrivate(request);
       return;
     }
-    const owner = this.#owner;
+    const owner = this.owner_abyssPrivate;
     if (owner === null) return;
     const id = owner.setTimeout(() => {
-      this.#timer = null;
-      if (request !== this.#request || !this.#live()) return;
-      void this.#run(request, query).catch((error: unknown) => {
-        this.#handleFailure(request, error);
+      this.timer_abyssPrivate = null;
+      if (request !== this.request_abyssPrivate || !this.live_abyssPrivate()) return;
+      void this.run_abyssPrivate(request, query).catch((error: unknown) => {
+        this.handleFailure_abyssPrivate(request, error);
       });
     }, delay);
-    this.#timer = { owner, id };
+    this.timer_abyssPrivate = { owner, id };
   }
-  #empty(request: number): void {
-    this.#organization = undefined;
-    this.#options.host.beginResults();
-    const results = this.#results;
+  private empty_abyssPrivate(request: number): void {
+    this.organization_abyssPrivate = undefined;
+    this.options_abyssPrivate.host.beginResults();
+    const results = this.results_abyssPrivate;
     if (results === null) return;
-    this.#options.host.discardResults?.();
+    this.options_abyssPrivate.host.discardResults?.();
     results.empty();
     results.toggleClass('abyss-search-empty', true);
     results.createDiv({ cls: 'abyss-center-empty', text: uiText('typeToSearchTasks') });
-    this.#root?.setAttribute('data-search-logical-results', '0');
-    this.#status?.complete(request, this.#observed?.generation ?? 0);
-    this.#options.host.completeResults();
+    this.root_abyssPrivate?.setAttribute('data-search-logical-results', '0');
+    this.status_abyssPrivate?.complete(request, this.observed_abyssPrivate?.generation ?? 0);
+    this.options_abyssPrivate.host.completeResults();
   }
-  async #run(request: number, query: string): Promise<void> {
+  private async run_abyssPrivate(request: number, query: string): Promise<void> {
     const controller = new AbortController();
-    this.#pending = controller;
+    this.pending_abyssPrivate = controller;
     try {
       const organization = await this.collectOrganization_abyssPrivate(query, controller.signal);
       if (!this.canPublish_abyssPrivate(request, organization.generation, controller.signal))
         return;
-      await this.#publishRows(organization, request, controller);
+      await this.publishRows_abyssPrivate(organization, request, controller);
     } catch (error) {
-      this.#handleFailure(request, error);
+      this.handleFailure_abyssPrivate(request, error);
     }
   }
-  #handleFailure(request: number, error: unknown): void {
-    if (request !== this.#request || !this.#live()) return;
+  private handleFailure_abyssPrivate(request: number, error: unknown): void {
+    if (request !== this.request_abyssPrivate || !this.live_abyssPrivate()) return;
     if (error instanceof TaskRevealChanged) {
-      this.#endChangedReveal();
+      this.endChangedReveal_abyssPrivate();
       return;
     }
     if (error instanceof TaskSearchError && (error.code === 'aborted' || error.code === 'stale')) {
-      this.#restart = true;
-      if (this.#observed?.phase === 'ready') {
-        this.#restart = false;
-        this.#schedule(this.#currentQuery(), 0);
+      this.restart_abyssPrivate = true;
+      if (this.observed_abyssPrivate?.phase === 'ready') {
+        this.restart_abyssPrivate = false;
+        this.schedule_abyssPrivate(this.currentQuery_abyssPrivate(), 0);
       }
       return;
     }
-    this.#failResults(request, error);
+    this.failResults_abyssPrivate(request, error);
   }
-  #failResults(request: number, error: unknown): void {
-    this.#options.host.clearSelection();
-    this.#options.host.discardResults?.();
-    this.#root?.removeAttribute('data-search-logical-results');
-    this.#status?.fail(request, error);
+  private failResults_abyssPrivate(request: number, error: unknown): void {
+    this.options_abyssPrivate.host.clearSelection();
+    this.options_abyssPrivate.host.discardResults?.();
+    this.root_abyssPrivate?.removeAttribute('data-search-logical-results');
+    this.status_abyssPrivate?.fail(request, error);
   }
-  #endChangedReveal(): void {
-    this.#options.host.expireReveal();
+  private endChangedReveal_abyssPrivate(): void {
+    this.options_abyssPrivate.host.expireReveal();
   }
-  #joinPreparation(current: SearchPreparation, generation: number): void {
+  private joinPreparation_abyssPrivate(current: SearchPreparation, generation: number): void {
     current.generation = generation;
   }
-  #cleanupFailed(current: SearchPreparation): void {
+  private cleanupFailed_abyssPrivate(current: SearchPreparation): void {
     current.secondaryCleanup = true;
   }
-  #organizationPhase(current: SearchPreparation): void {
+  private organizationPhase_abyssPrivate(current: SearchPreparation): void {
     current.phase = 'organization';
   }
-  #preparationInvalidation(current: SearchPreparation): TaskSearchError | undefined {
+  private preparationInvalidation_abyssPrivate(
+    current: SearchPreparation,
+  ): TaskSearchError | undefined {
     if (
       current.signal.aborted ||
-      current.request !== this.#request ||
-      !this.#samePreparationOwner(current)
+      current.request !== this.request_abyssPrivate ||
+      !this.samePreparationOwner_abyssPrivate(current)
     )
       return new TaskSearchError('aborted', 'Search cancelled');
     if (current.generation === undefined) return undefined;
-    const observed = this.#observed;
+    const observed = this.observed_abyssPrivate;
     if (
       observed?.generation !== current.generation ||
       observed.phase === 'recovering' ||
@@ -499,31 +533,32 @@ export class TaskSearch {
       return new TaskSearchError('stale', 'Task generation changed');
     return undefined;
   }
-  #samePreparationOwner(current: SearchPreparation): boolean {
+  private samePreparationOwner_abyssPrivate(current: SearchPreparation): boolean {
     return (
-      current.root === this.#root &&
-      current.results === this.#results &&
+      current.root === this.root_abyssPrivate &&
+      current.results === this.results_abyssPrivate &&
       current.owner != null &&
       current.root?.ownerDocument.defaultView === current.owner &&
-      this.#live()
+      this.live_abyssPrivate()
     );
   }
-  #assertPreparation(current: SearchPreparation): void {
-    const error = this.#preparationInvalidation(current);
+  private assertPreparation_abyssPrivate(current: SearchPreparation): void {
+    const error = this.preparationInvalidation_abyssPrivate(current);
     if (error !== undefined) throw error;
   }
-  #organizationScope(): 'nodes' | 'roots' {
-    const selection = this.#selection();
-    return this.#filter && !(typeof selection === 'object' && selection.type === 'project')
+  private organizationScope_abyssPrivate(): 'nodes' | 'roots' {
+    const selection = this.selection_abyssPrivate();
+    return this.filter_abyssPrivate &&
+      !(typeof selection === 'object' && selection.type === 'project')
       ? 'nodes'
       : 'roots';
   }
-  #captureOrganization(): CapturedOrganization {
-    const { settings } = this.#options;
+  private captureOrganization_abyssPrivate(): CapturedOrganization {
+    const { settings } = this.options_abyssPrivate;
     const captured = structuredClone({
-      scope: this.#organizationScope(),
-      selection: this.#filter ? this.#selection() : null,
-      view: this.#options.view(),
+      scope: this.organizationScope_abyssPrivate(),
+      selection: this.filter_abyssPrivate ? this.selection_abyssPrivate() : null,
+      view: this.options_abyssPrivate.view(),
       settings: {
         inbox: settings.inbox,
         taskStatuses: settings.taskStatuses,
@@ -543,20 +578,24 @@ export class TaskSearch {
         `${date === tomorrow ? uiText('tomorrowLabel') : ''}${moment(date, 'YYYY-MM-DD').locale(locale).format('ddd, LL')}`,
     };
   }
-  #organizationScheduler(current: SearchPreparation): Pick<BrowserTaskScheduler, 'now' | 'yield'> {
+  private organizationScheduler_abyssPrivate(
+    current: SearchPreparation,
+  ): Pick<BrowserTaskScheduler, 'now' | 'yield'> {
     if (current.owner == null) throw new TaskSearchError('aborted', 'Search cancelled');
     try {
-      return (this.#options.organizationScheduler ?? createBrowserTaskScheduler)(current.owner);
+      return (this.options_abyssPrivate.organizationScheduler ?? createBrowserTaskScheduler)(
+        current.owner,
+      );
     } catch {
       throw new TaskOrganizationFailure('scheduler', 'construction');
     }
   }
-  async #handoff(
+  private async handoff_abyssPrivate(
     current: SearchPreparation,
     scheduler: Pick<BrowserTaskScheduler, 'yield'>,
     signal: AbortSignal,
   ): Promise<void> {
-    this.#assertPreparation(current);
+    this.assertPreparation_abyssPrivate(current);
     try {
       await scheduler.yield(signal);
     } catch (error) {
@@ -564,31 +603,31 @@ export class TaskSearch {
         throw new TaskOrganizationFailure('scheduler', error.kind, error.cleanupFailed);
       throw new TaskOrganizationFailure('scheduler', 'rejection');
     }
-    this.#assertPreparation(current);
+    this.assertPreparation_abyssPrivate(current);
   }
-  async #readCursor(
+  private async readCursor_abyssPrivate(
     cursor: TaskSearchCursor,
     current: SearchPreparation,
     collection: SearchCollection,
     handoff: () => Promise<void>,
   ): Promise<void> {
-    const search = this.#options.search;
+    const search = this.options_abyssPrivate.search;
     if (search === undefined) throw new TaskSearchError('unavailable', 'Search capability missing');
-    this.#assertPreparation(current);
-    if (this.#observed?.phase !== 'ready')
+    this.assertPreparation_abyssPrivate(current);
+    if (this.observed_abyssPrivate?.phase !== 'ready')
       throw new TaskSearchError('stale', 'Task generation changed');
-    this.#generation = cursor.generation;
+    this.generation_abyssPrivate = cursor.generation;
     await handoff();
     let offset = 0;
     for (;;) {
-      this.#assertPreparation(current);
+      this.assertPreparation_abyssPrivate(current);
       let done: boolean;
       {
         const batch = await search.read(cursor, offset, 200, current.signal);
-        this.#assertPreparation(current);
+        this.assertPreparation_abyssPrivate(current);
         validateBatch(batch, cursor, offset);
         for (const hit of batch.hits) {
-          this.#assertPreparation(current);
+          this.assertPreparation_abyssPrivate(current);
           collection.hits?.push(hit);
           collection.roots.push({ ...hit.address, childLines: [] });
         }
@@ -599,24 +638,24 @@ export class TaskSearch {
       if (done) return;
     }
   }
-  async #drainCursor(
+  private async drainCursor_abyssPrivate(
     query: string,
     current: SearchPreparation,
     collection: SearchCollection,
     handoff: () => Promise<void>,
   ): Promise<number> {
-    const search = this.#options.search;
+    const search = this.options_abyssPrivate.search;
     if (search === undefined) throw new TaskSearchError('unavailable', 'Search capability missing');
-    const kind = this.#organizationScope();
+    const kind = this.organizationScope_abyssPrivate();
     const cursor = await search.open(
       kind === 'nodes' ? { kind, matchScope: 'subtree', query } : { kind, query },
       current.signal,
     );
-    this.#joinPreparation(current, cursor.generation);
+    this.joinPreparation_abyssPrivate(current, cursor.generation);
     let failed = false,
       failure: unknown;
     try {
-      await this.#readCursor(cursor, current, collection, handoff);
+      await this.readCursor_abyssPrivate(cursor, current, collection, handoff);
     } catch (error) {
       failed = true;
       failure = error;
@@ -624,7 +663,7 @@ export class TaskSearch {
       try {
         search.release(cursor);
       } catch {
-        this.#cleanupFailed(current);
+        this.cleanupFailed_abyssPrivate(current);
         if (!failed) {
           failed = true;
           failure = new TaskOrganizationFailure('cleanup', 'cleanup', true);
@@ -634,7 +673,7 @@ export class TaskSearch {
     if (failed) throw failure;
     return cursor.generation;
   }
-  async #collectCursor(
+  private async collectCursor_abyssPrivate(
     query: string,
     current: SearchPreparation,
     collection: SearchCollection,
@@ -642,35 +681,38 @@ export class TaskSearch {
   ): Promise<number> {
     current.phase = 'cursor';
     try {
-      return await this.#drainCursor(query, current, collection, handoff);
+      return await this.drainCursor_abyssPrivate(query, current, collection, handoff);
     } catch (error) {
       if (!(error instanceof TaskSearchError) || error.code !== 'cursor-expired') throw error;
-      this.#assertPreparation(current);
+      this.assertPreparation_abyssPrivate(current);
       collection.hits = [];
       collection.roots = [];
       current.generation = undefined;
-      return this.#drainCursor(query, current, collection, handoff);
+      return this.drainCursor_abyssPrivate(query, current, collection, handoff);
     }
   }
-  #projectScope(selection: ListSelection): { filePath?: string } {
-    return this.#filter && typeof selection === 'object' && selection.type === 'project'
+  private projectScope_abyssPrivate(selection: ListSelection): { filePath?: string } {
+    return this.filter_abyssPrivate && typeof selection === 'object' && selection.type === 'project'
       ? { filePath: selection.path }
       : {};
   }
-  #projectionRequest(
+  private projectionRequest_abyssPrivate(
     generation: number,
     collection: SearchCollection,
   ): Parameters<TaskReadProjectionApi['organization']>[0] {
-    const inclusion = this.#inclusion();
-    const selection = this.#selection();
+    const inclusion = this.inclusion_abyssPrivate();
+    const selection = this.selection_abyssPrivate();
     const request: Parameters<TaskReadProjectionApi['organization']>[0] = {
       expectedGeneration: generation,
-      ...((this.#options.view().list.dependencyFilter ?? 'all') !== 'all' && {
+      ...((this.options_abyssPrivate.view().list.dependencyFilter ?? 'all') !== 'all' && {
         includeBlocking: true,
       }),
       // Membership keeps its captured root scope; only the exact reveal may admit a child.
-      scope: (inclusion?.address.childLines.length ?? 0) > 0 ? 'nodes' : this.#organizationScope(),
-      ...this.#projectScope(selection),
+      scope:
+        (inclusion?.address.childLines.length ?? 0) > 0
+          ? 'nodes'
+          : this.organizationScope_abyssPrivate(),
+      ...this.projectScope_abyssPrivate(selection),
     };
     return inclusion?.kind === 'navigation' || collection.hits === null
       ? request
@@ -680,17 +722,17 @@ export class TaskSearch {
             inclusion === undefined ? collection.roots : [...collection.roots, inclusion.address],
         };
   }
-  async #collectProjection(
+  private async collectProjection_abyssPrivate(
     generation: number,
     current: SearchPreparation,
     collection: SearchCollection,
     handoff: () => Promise<void>,
   ): Promise<void> {
     current.phase = 'projection';
-    const reads = this.#options.reads;
+    const reads = this.options_abyssPrivate.reads;
     if (reads === undefined) throw new TaskSearchError('unavailable', 'Search capability missing');
     const batches = reads.organization(
-      this.#projectionRequest(generation, collection),
+      this.projectionRequest_abyssPrivate(generation, collection),
       current.signal,
     );
     const iterator = batches[Symbol.asyncIterator]();
@@ -698,7 +740,7 @@ export class TaskSearch {
       failed = false,
       failure: unknown;
     try {
-      await this.#readProjection(iterator, current, collection, handoff);
+      await this.readProjection_abyssPrivate(iterator, current, collection, handoff);
       complete = true;
     } catch (error) {
       failed = true;
@@ -708,7 +750,7 @@ export class TaskSearch {
         try {
           await iterator.return?.();
         } catch {
-          this.#cleanupFailed(current);
+          this.cleanupFailed_abyssPrivate(current);
           if (!failed) {
             failed = true;
             failure = new TaskOrganizationFailure('cleanup', 'cleanup', true);
@@ -717,33 +759,33 @@ export class TaskSearch {
     }
     if (failed) throw failure;
   }
-  async #readProjection(
+  private async readProjection_abyssPrivate(
     iterator: OrganizationIterator,
     current: SearchPreparation,
     collection: SearchCollection,
     handoff: () => Promise<void>,
   ): Promise<void> {
     for (;;) {
-      this.#assertPreparation(current);
+      this.assertPreparation_abyssPrivate(current);
       const next = await iterator.next();
-      this.#assertPreparation(current);
+      this.assertPreparation_abyssPrivate(current);
       if (next.done === true) return;
       const batch = next.value;
       if (batch.generation !== current.generation)
         throw new TaskSearchError('stale', 'Task generation changed');
       if (batch.items.length > 200) throw new TaskOrganizationFailure('projection', 'step');
       for (const record of batch.items) {
-        this.#assertPreparation(current);
+        this.assertPreparation_abyssPrivate(current);
         collection.records.push(record);
       }
       await handoff();
     }
   }
-  #normalizePreparationFailure(
+  private normalizePreparationFailure_abyssPrivate(
     current: SearchPreparation,
     error: unknown,
   ): TaskSearchError | TaskRevealChanged {
-    const invalid = this.#preparationInvalidation(current);
+    const invalid = this.preparationInvalidation_abyssPrivate(current);
     if (invalid !== undefined) return invalid;
     if (error instanceof TaskRevealChanged) return error;
     if (
@@ -760,15 +802,15 @@ export class TaskSearch {
       category: failure.kind,
       request: current.request,
       generation: current.generation,
-      backend: observedBackend(this.#observed),
+      backend: observedBackend(this.observed_abyssPrivate),
       cleanupFailed: current.secondaryCleanup || failure.cleanupFailed,
     });
     return new TaskSearchError('unavailable', 'Task organization failed');
   }
-  #revealInput(
+  private revealInput_abyssPrivate(
     collection: SearchCollection,
   ): Pick<TaskSearchOrganizationInput, 'hits' | 'reveal' | 'revealKind' | 'revealReceiptId'> {
-    const receipt = this.#inclusion();
+    const receipt = this.inclusion_abyssPrivate();
     return {
       hits: collection.hits,
       reveal: receipt?.address,
@@ -776,19 +818,22 @@ export class TaskSearch {
       revealReceiptId: receipt === undefined ? undefined : String(receipt.id),
     };
   }
-  #organizationRevision(current: SearchPreparation, captured: CapturedOrganization): string {
+  private organizationRevision_abyssPrivate(
+    current: SearchPreparation,
+    captured: CapturedOrganization,
+  ): string {
     return JSON.stringify([
       current.request,
       current.generation,
-      this.#observed?.semanticsRevision,
+      this.observed_abyssPrivate?.semanticsRevision,
       captured.selection,
       captured.view,
       captured.today,
       displayLocale(moment.locale()),
-      this.#query,
+      this.query_abyssPrivate,
     ]);
   }
-  async #organizeCollected(
+  private async organizeCollected_abyssPrivate(
     current: SearchPreparation,
     collection: SearchCollection,
     captured: CapturedOrganization,
@@ -800,7 +845,7 @@ export class TaskSearch {
       signal: current.signal,
       scheduler,
       assertCurrent: (): void => {
-        this.#assertPreparation(current);
+        this.assertPreparation_abyssPrivate(current);
       },
       budget: { targetMs: 4, maxSteps: 8192, clockCheckEvery: 32 },
     };
@@ -810,31 +855,31 @@ export class TaskSearch {
       (!captured.view.relevance && captured.view.list.sortBy.field === 'outgoing-link');
     const outgoingLinks = needsOutgoing
       ? await runTaskOrganization(
-          collectTaskLinkValuesSteps(collection.records, this.#options.resolveLink),
+          collectTaskLinkValuesSteps(collection.records, this.options_abyssPrivate.resolveLink),
           { ...execution, phase: 'outgoing-links' },
         )
       : new Map();
-    this.#organizationPhase(current);
-    this.#assertPreparation(current);
+    this.organizationPhase_abyssPrivate(current);
+    this.assertPreparation_abyssPrivate(current);
     const selection = captured.selection;
     const observedTags =
       selection !== null && typeof selection === 'object' && selection.type === 'group'
-        ? this.#options.reads?.observedTags()
+        ? this.options_abyssPrivate.reads?.observedTags()
         : undefined;
-    this.#assertPreparation(current);
+    this.assertPreparation_abyssPrivate(current);
     const organization = await runTaskOrganization(
       organizeTaskSearch({
         ...captured,
-        revision: this.#organizationRevision(current, captured),
+        revision: this.organizationRevision_abyssPrivate(current, captured),
         ...(observedTags === undefined ? {} : { observedTags }),
         generation,
         records: collection.records,
-        ...this.#revealInput(collection),
+        ...this.revealInput_abyssPrivate(collection),
         outgoingLinks,
       }),
       { ...execution, phase: 'organization' },
     );
-    this.#assertPreparation(current);
+    this.assertPreparation_abyssPrivate(current);
     return organization;
   }
   private async collectOrganization_abyssPrivate(
@@ -842,10 +887,10 @@ export class TaskSearch {
     signal: AbortSignal,
   ): Promise<TaskSearchOrganization> {
     const current: SearchPreparation = {
-      root: this.#root,
-      results: this.#results,
-      owner: this.#root?.ownerDocument.defaultView,
-      request: this.#request,
+      root: this.root_abyssPrivate,
+      results: this.results_abyssPrivate,
+      owner: this.root_abyssPrivate?.ownerDocument.defaultView,
+      request: this.request_abyssPrivate,
       signal,
       generation: undefined,
       phase: 'context',
@@ -859,15 +904,21 @@ export class TaskSearch {
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
     try {
-      this.#assertPreparation(current);
-      const captured = this.#captureOrganization();
-      const scheduler = this.#organizationScheduler(current);
-      const handoff = (): Promise<void> => this.#handoff(current, scheduler, continuation.signal);
-      const generation = await this.#collectGeneration(query, current, collection, handoff);
-      await this.#collectProjection(generation, current, collection, handoff);
-      return await this.#organizeCollected(current, collection, captured, scheduler);
+      this.assertPreparation_abyssPrivate(current);
+      const captured = this.captureOrganization_abyssPrivate();
+      const scheduler = this.organizationScheduler_abyssPrivate(current);
+      const handoff = (): Promise<void> =>
+        this.handoff_abyssPrivate(current, scheduler, continuation.signal);
+      const generation = await this.collectGeneration_abyssPrivate(
+        query,
+        current,
+        collection,
+        handoff,
+      );
+      await this.collectProjection_abyssPrivate(generation, current, collection, handoff);
+      return await this.organizeCollected_abyssPrivate(current, collection, captured, scheduler);
     } catch (error) {
-      throw this.#normalizePreparationFailure(current, error);
+      throw this.normalizePreparationFailure_abyssPrivate(current, error);
     } finally {
       continuation.abort();
       signal.removeEventListener('abort', abort);
@@ -876,11 +927,11 @@ export class TaskSearch {
       collection.records = [];
     }
   }
-  #needsCursor(query: string): boolean {
+  private needsCursor_abyssPrivate(query: string): boolean {
     if (query.trim() !== '') return true;
-    return this.#inclusion()?.kind !== 'navigation' && !this.#filter;
+    return this.inclusion_abyssPrivate()?.kind !== 'navigation' && !this.filter_abyssPrivate;
   }
-  async #collectGeneration(
+  private async collectGeneration_abyssPrivate(
     query: string,
     current: SearchPreparation,
     collection: SearchCollection,
@@ -888,76 +939,80 @@ export class TaskSearch {
   ): Promise<number> {
     const signal = current.signal;
     let generation: number;
-    if (this.#needsCursor(query)) {
-      generation = await this.#collectCursor(query, current, collection, handoff);
-      if (this.#inclusion() !== undefined) await this.#proveReveal(current);
+    if (this.needsCursor_abyssPrivate(query)) {
+      generation = await this.collectCursor_abyssPrivate(query, current, collection, handoff);
+      if (this.inclusion_abyssPrivate() !== undefined) await this.proveReveal_abyssPrivate(current);
     } else {
       collection.hits = null;
-      await this.#options.search?.prepare(signal);
-      if (this.#observed?.phase !== 'ready')
+      await this.options_abyssPrivate.search?.prepare(signal);
+      if (this.observed_abyssPrivate?.phase !== 'ready')
         throw new TaskSearchError('stale', 'Task generation changed');
-      generation = this.#observed.generation;
-      this.#joinPreparation(current, generation);
-      this.#generation = generation;
-      this.#assertPreparation(current);
-      if (this.#inclusion() !== undefined) await this.#proveReveal(current);
+      generation = this.observed_abyssPrivate.generation;
+      this.joinPreparation_abyssPrivate(current, generation);
+      this.generation_abyssPrivate = generation;
+      this.assertPreparation_abyssPrivate(current);
+      if (this.inclusion_abyssPrivate() !== undefined) await this.proveReveal_abyssPrivate(current);
     }
     return generation;
   }
-  async #proveReveal(current: SearchPreparation): Promise<void> {
-    const reveal = this.#inclusion();
+  private async proveReveal_abyssPrivate(current: SearchPreparation): Promise<void> {
+    const reveal = this.inclusion_abyssPrivate();
     if (reveal === undefined) throw new TaskSearchError('aborted', 'Reveal cancelled');
     try {
-      const result = await this.#options.search?.resolveHits(
+      const result = await this.options_abyssPrivate.search?.resolveHits(
         [{ address: reveal.address, score: 0 }],
         current.signal,
       );
-      this.#assertPreparation(current);
+      this.assertPreparation_abyssPrivate(current);
       if (result?.length !== 1) throw new TaskRevealChanged();
     } catch (error) {
-      this.#assertPreparation(current);
+      this.assertPreparation_abyssPrivate(current);
       if (error instanceof TaskSearchError && error.code === 'stale') throw new TaskRevealChanged();
       throw error;
     }
   }
-  async #publishRows(
+  private async publishRows_abyssPrivate(
     organization: TaskSearchOrganization,
     request: number,
     controller: AbortController,
     complete = true,
   ): Promise<void> {
-    const host = this.#results;
-    const observed = this.#publicationState(organization, request, controller.signal);
+    const host = this.results_abyssPrivate;
+    const observed = this.publicationState_abyssPrivate(organization, request, controller.signal);
     if (host === null || observed === undefined) return;
-    this.#organization = organization;
+    this.organization_abyssPrivate = organization;
     const identity: TaskSearchRowsIdentity = {
       request,
       generation: organization.generation,
       semanticsRevision: observed.semanticsRevision,
-      query: this.#query,
+      query: this.query_abyssPrivate,
       signal: controller.signal,
     };
-    const options = this.#rowOptions(identity);
-    this.#options.host.beginResults();
+    const options = this.rowOptions_abyssPrivate(identity);
+    this.options_abyssPrivate.host.beginResults();
     host.querySelector(':scope > .abyss-center-empty')?.remove();
     host.toggleClass('abyss-search-empty', false);
-    const rendered = await this.#renderRows(host, organization, options);
+    const rendered = await this.renderRows_abyssPrivate(host, organization, options);
     if (!options.isCurrent() || rendered.type !== 'ready') return;
     if (organization.rows.taskCount === 0)
       host.createDiv({ cls: 'abyss-center-empty', text: uiText('noResults') });
-    await this.#revealOccurrence(organization, identity);
+    await this.revealOccurrence_abyssPrivate(organization, identity);
     if (!options.isCurrent()) return;
-    this.#completeRows(organization, request, complete);
+    this.completeRows_abyssPrivate(organization, request, complete);
   }
-  #completeRows(organization: TaskSearchOrganization, request: number, complete: boolean): void {
-    this.#root?.setAttribute(
+  private completeRows_abyssPrivate(
+    organization: TaskSearchOrganization,
+    request: number,
+    complete: boolean,
+  ): void {
+    this.root_abyssPrivate?.setAttribute(
       'data-search-logical-results',
       String(organization.scope === 'roots' ? organization.rootTotal : organization.nodeTotal),
     );
-    this.#status?.complete(request, organization.generation);
-    if (complete) this.#options.host.completeResults();
+    this.status_abyssPrivate?.complete(request, organization.generation);
+    if (complete) this.options_abyssPrivate.host.completeResults();
   }
-  async #revealOccurrence(
+  private async revealOccurrence_abyssPrivate(
     organization: TaskSearchOrganization,
     identity: TaskSearchRowsIdentity,
   ): Promise<void> {
@@ -965,69 +1020,72 @@ export class TaskSearch {
       organization.revealIndex === undefined
         ? undefined
         : organization.rows.taskKeyAt(organization.revealIndex);
-    if (occurrence !== undefined && this.#inclusion()?.kind !== 'creation')
-      await this.#options.host.revealTask(occurrence, identity);
+    if (occurrence !== undefined && this.inclusion_abyssPrivate()?.kind !== 'creation')
+      await this.options_abyssPrivate.host.revealTask(occurrence, identity);
   }
-  #publicationState(
+  private publicationState_abyssPrivate(
     organization: TaskSearchOrganization,
     request: number,
     signal: AbortSignal,
   ): TaskSearchState | undefined {
-    const observed = this.#observed;
+    const observed = this.observed_abyssPrivate;
     return observed?.generation === organization.generation &&
       this.canPublish_abyssPrivate(request, organization.generation, signal)
       ? observed
       : undefined;
   }
-  #rowOptions(identity: TaskSearchRowsIdentity): TaskSearchRowOptions {
+  private rowOptions_abyssPrivate(identity: TaskSearchRowsIdentity): TaskSearchRowOptions {
     const isCurrent = (): boolean =>
       this.canPublish_abyssPrivate(identity.request, identity.generation, identity.signal);
     const activate = (address: TaskSearchAddress): void => {
       if (!isCurrent()) return;
       void this.activate(address).catch((error: unknown) => {
-        this.#handleFailure(identity.request, error);
+        this.handleFailure_abyssPrivate(identity.request, error);
       });
     };
     const highlight =
-      this.#query.trim() === ''
+      this.query_abyssPrivate.trim() === ''
         ? undefined
-        : { query: prepareSearchQuery(this.#query, this.#segment), segment: this.#segment };
+        : {
+            query: prepareSearchQuery(this.query_abyssPrivate, this.segment_abyssPrivate),
+            segment: this.segment_abyssPrivate,
+          };
     return {
       identity,
-      groupBy: this.#options.view().list.groupBy,
+      groupBy: this.options_abyssPrivate.view().list.groupBy,
       preserveAnchor: true,
       isCurrent,
       reportFailure: (error) => {
-        if (isCurrent()) this.#renderFailed(identity.request, error);
+        if (isCurrent()) this.renderFailed_abyssPrivate(identity.request, error);
       },
-      onActivate: this.#filter ? undefined : activate,
-      highlight: this.#filter ? highlight : undefined,
-      presentation: this.#presentation(activate, highlight),
+      onActivate: this.filter_abyssPrivate ? undefined : activate,
+      highlight: this.filter_abyssPrivate ? highlight : undefined,
+      presentation: this.presentation_abyssPrivate(activate, highlight),
     };
   }
-  async #renderRows(
+  private async renderRows_abyssPrivate(
     host: HTMLElement,
     organization: TaskSearchOrganization,
     options: TaskSearchRowOptions,
   ): Promise<TaskRenderOutcome> {
     try {
-      const outcome = await this.#options.host.renderRows(host, organization, options);
+      const outcome = await this.options_abyssPrivate.host.renderRows(host, organization, options);
       if (options.isCurrent() && outcome.type === 'failed')
-        this.#renderFailed(options.identity.request, outcome.error);
+        this.renderFailed_abyssPrivate(options.identity.request, outcome.error);
       return outcome;
     } catch (error) {
-      if (options.isCurrent()) this.#renderFailed(options.identity.request, error);
+      if (options.isCurrent()) this.renderFailed_abyssPrivate(options.identity.request, error);
       return { type: 'cancelled' };
     }
   }
-  #presentation(
+  private presentation_abyssPrivate(
     activate: (address: TaskSearchAddress) => void,
     highlight: TaskCardHighlight | undefined,
   ): TaskSearchRowOptions['presentation'] {
     if (highlight === undefined) return undefined;
     const { query } = highlight;
-    const mode = this.#filter ? 'filter' : 'search';
-    const forcedTarget = this.#organization?.revealTarget;
+    const mode = this.filter_abyssPrivate ? 'filter' : 'search';
+    const forcedTarget = this.organization_abyssPrivate?.revealTarget;
     const contexts = new WeakMap<
       TaskSnapshot,
       {
@@ -1039,7 +1097,7 @@ export class TaskSearch {
       let cached = contexts.get(task);
       if (cached === undefined) {
         const context = taskSearchContext(task, { ...address, childLines: [] }, query, {
-          segment: this.#segment,
+          segment: this.segment_abyssPrivate,
           forcedTarget,
         });
         const trees = new Map<string, TaskSearchTreeNode>();
@@ -1060,7 +1118,7 @@ export class TaskSearch {
           mode,
           context: { tree },
           query,
-          segment: this.#segment,
+          segment: this.segment_abyssPrivate,
           onActivate: activate,
         };
         cached.presentations.set(key, presentation);
@@ -1069,16 +1127,16 @@ export class TaskSearch {
     };
   }
 
-  #renderFailed(request: number, error: unknown): void {
-    if (this.#failedRenderRequest === request) return;
-    this.#failedRenderRequest = request;
-    this.#options.host.discardResults?.();
+  private renderFailed_abyssPrivate(request: number, error: unknown): void {
+    if (this.failedRenderRequest_abyssPrivate === request) return;
+    this.failedRenderRequest_abyssPrivate = request;
+    this.options_abyssPrivate.host.discardResults?.();
     console.error('[abyss-tasks] task search render failed', {
       request,
-      generation: this.#generation,
+      generation: this.generation_abyssPrivate,
       kind: error instanceof Error ? error.name : typeof error,
     });
-    this.#failResults(request, error);
+    this.failResults_abyssPrivate(request, error);
   }
   private canPublish_abyssPrivate(
     request: number,
@@ -1086,82 +1144,84 @@ export class TaskSearch {
     signal: AbortSignal,
   ): boolean {
     return (
-      this.#live() &&
-      request === this.#request &&
+      this.live_abyssPrivate() &&
+      request === this.request_abyssPrivate &&
       !signal.aborted &&
-      this.#observed?.phase === 'ready' &&
-      this.#observed.generation === generation
+      this.observed_abyssPrivate?.phase === 'ready' &&
+      this.observed_abyssPrivate.generation === generation
     );
   }
   clear(): void {
-    this.#endPublicationHold();
-    this.#cancelPending();
-    this.#cancelFocus?.();
-    this.#cancelFocus = null;
-    this.#request++;
-    this.#unsubscribe?.();
-    this.#unsubscribe = null;
-    this.#unsubscribeIntent?.();
-    this.#unsubscribeIntent = null;
-    this.#status?.dispose();
-    this.#status = null;
-    this.#root?.removeAttribute('data-search-logical-results');
-    this.#input = null;
-    this.#results = null;
-    this.#root = null;
-    this.#owner = null;
-    this.#observed = null;
-    this.#generation = null;
-    this.#restart = false;
-    this.#organization = undefined;
+    this.endPublicationHold_abyssPrivate();
+    this.cancelPending_abyssPrivate();
+    this.cancelFocus_abyssPrivate?.();
+    this.cancelFocus_abyssPrivate = null;
+    this.request_abyssPrivate++;
+    this.unsubscribe_abyssPrivate?.();
+    this.unsubscribe_abyssPrivate = null;
+    this.unsubscribeIntent_abyssPrivate?.();
+    this.unsubscribeIntent_abyssPrivate = null;
+    this.status_abyssPrivate?.dispose();
+    this.status_abyssPrivate = null;
+    this.root_abyssPrivate?.removeAttribute('data-search-logical-results');
+    this.input_abyssPrivate = null;
+    this.results_abyssPrivate = null;
+    this.root_abyssPrivate = null;
+    this.owner_abyssPrivate = null;
+    this.observed_abyssPrivate = null;
+    this.generation_abyssPrivate = null;
+    this.restart_abyssPrivate = false;
+    this.organization_abyssPrivate = undefined;
   }
   /** Retain one mounted status activation; the backend and source authority remain live. */
   holdStatusPublication(accept: () => boolean, cancel: () => void): (() => void) | undefined {
-    if (!this.#live() || this.#generation === null || !accept()) return undefined;
-    const previous = this.#publicationHold;
+    if (!this.live_abyssPrivate() || this.generation_abyssPrivate === null || !accept())
+      return undefined;
+    const previous = this.publicationHold_abyssPrivate;
     const hold = { accept, cancel };
-    this.#publicationHold = hold;
+    this.publicationHold_abyssPrivate = hold;
     previous?.cancel();
     return () => {
-      if (this.#publicationHold !== hold) return;
-      const deferred = this.#deferredState;
-      this.#publicationHold = undefined;
-      this.#deferredState = undefined;
-      if (deferred !== undefined) this.#changed(deferred);
+      if (this.publicationHold_abyssPrivate !== hold) return;
+      const deferred = this.deferredState_abyssPrivate;
+      this.publicationHold_abyssPrivate = undefined;
+      this.deferredState_abyssPrivate = undefined;
+      if (deferred !== undefined) this.changed_abyssPrivate(deferred);
     };
   }
-  #endPublicationHold(): void {
-    const hold = this.#publicationHold;
-    this.#publicationHold = undefined;
-    if (this.#deferredState !== undefined) this.#observed = this.#deferredState;
-    this.#deferredState = undefined;
+  private endPublicationHold_abyssPrivate(): void {
+    const hold = this.publicationHold_abyssPrivate;
+    this.publicationHold_abyssPrivate = undefined;
+    if (this.deferredState_abyssPrivate !== undefined)
+      this.observed_abyssPrivate = this.deferredState_abyssPrivate;
+    this.deferredState_abyssPrivate = undefined;
     hold?.cancel();
   }
   /** Shared card/context activation; exact hydration remains valid through delayed guard acceptance. */
   async activate(address: TaskSearchAddress): Promise<void> {
-    const search = this.#options.search;
-    const generation = this.#activationGeneration();
+    const search = this.options_abyssPrivate.search;
+    const generation = this.activationGeneration_abyssPrivate();
     if (search === undefined || generation === undefined) return;
-    this.#activation?.abort();
+    this.activation_abyssPrivate?.abort();
     const controller = new AbortController();
-    this.#activation = controller;
-    const id = ++this.#activationId;
-    const request = this.#request;
-    const intent = this.#options.state.taskSelectionIntentGeneration;
-    this.#activationIntent = intent;
+    this.activation_abyssPrivate = controller;
+    const id = ++this.activationId_abyssPrivate;
+    const request = this.request_abyssPrivate;
+    const intent = this.options_abyssPrivate.state.taskActivationGeneration;
+    this.activationIntent_abyssPrivate = intent;
     const current = (): boolean =>
-      this.#activation === controller &&
-      this.#options.state.taskSelectionIntentGeneration === intent &&
+      this.activation_abyssPrivate === controller &&
+      this.options_abyssPrivate.state.taskActivationGeneration === intent &&
       this.canPublish_abyssPrivate(request, generation, controller.signal);
     try {
-      if (this.#filter) {
+      if (this.filter_abyssPrivate) {
         const target = await resolveTaskListAddress(search, address, {
           signal: controller.signal,
           isCurrent: current,
         });
         if (target !== undefined && current()) {
-          this.#activation = null;
-          this.#options.state.set('taskStack', target.path);
+          this.activation_abyssPrivate = null;
+          this.options_abyssPrivate.state.set('taskStack', target.path);
         }
         return;
       }
@@ -1169,31 +1229,31 @@ export class TaskSearch {
         { type: 'address', address },
         {
           search,
-          state: this.#options.state,
-          navigation: this.#options.navigation,
+          state: this.options_abyssPrivate.state,
+          navigation: this.options_abyssPrivate.navigation,
           request: { signal: controller.signal, isCurrent: current },
-          destination: (root) => this.#options.host.destination(root),
+          destination: (root) => this.options_abyssPrivate.host.destination(root),
           installReveal: (address, selection) => {
-            this.#options.host.installReveal({ id, address, selection });
+            this.options_abyssPrivate.host.installReveal({ id, address, selection });
           },
           onCommitted: () => {
-            this.#activation = null;
+            this.activation_abyssPrivate = null;
           },
         },
       );
     } catch (error) {
-      if (current()) this.#activationFailed(request, error);
+      if (current()) this.activationFailed_abyssPrivate(request, error);
     }
   }
-  #activationGeneration(): number | undefined {
-    return this.#live() && this.#observed?.phase === 'ready'
-      ? this.#observed.generation
+  private activationGeneration_abyssPrivate(): number | undefined {
+    return this.live_abyssPrivate() && this.observed_abyssPrivate?.phase === 'ready'
+      ? this.observed_abyssPrivate.generation
       : undefined;
   }
-  #activationFailed(request: number, error: unknown): void {
+  private activationFailed_abyssPrivate(request: number, error: unknown): void {
     if (error instanceof TaskSearchError && error.code === 'stale') {
-      this.#status?.announceChanged(this.#request);
-      this.#schedule(this.#currentQuery(), 0);
-    } else this.#handleFailure(request, error);
+      this.status_abyssPrivate?.announceChanged(this.request_abyssPrivate);
+      this.schedule_abyssPrivate(this.currentQuery_abyssPrivate(), 0);
+    } else this.handleFailure_abyssPrivate(request, error);
   }
 }

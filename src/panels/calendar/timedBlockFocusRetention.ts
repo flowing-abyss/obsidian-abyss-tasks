@@ -9,7 +9,7 @@ import {
 import type { CalendarEditQueue } from '../../ui/calendarEditQueue';
 import { isRealmHTMLElement } from '../../ui/domRealm';
 import { presentTaskCommandResult } from '../../ui/taskCommandResult';
-import { renderedTaskNodeElements } from '../../ui/taskPresentationIdentity';
+import { renderedTaskNodeElements, restoreTaskFocus } from '../../ui/taskPresentationIdentity';
 import { TimedBlockKeyboardQueue } from '../../ui/timedBlockKeyboardQueue';
 import {
   calendarMutationTarget,
@@ -485,7 +485,7 @@ export class TimedBlockFocusRetention {
     if (!isRestorableTimedBlock(candidate, container)) return;
     // Restoring our own projection is not a new focus transfer that cancels the queued write.
     this.pendingFocus_abyssPrivate = { ...pending, originElement: candidate };
-    candidate.focus({ preventScroll: pending.suppressFollow === true });
+    restoreTaskFocus(candidate, pending.suppressFollow === true);
     // A forecast block is never selected; the selection sync owns the class only for task nodes.
     if (candidate.dataset['occurrenceState'] !== 'forecast') candidate.classList.add('is-selected');
     if (!this.didRestore_abyssPrivate(candidate, pending.sequence)) return;

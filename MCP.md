@@ -22,17 +22,33 @@ your client. The server runs only on desktop.
 
 ## What you can ask for
 
-| Ask your agent                                      | What happens in Obsidian                           | MCP tool          |
-| --------------------------------------------------- | -------------------------------------------------- | ----------------- |
-| Which open tasks in Atlas are due this week?        | Finds matching tasks and their deadlines.          | `find_tasks`      |
-| Show comments and subtasks for "Print map".         | Shows comments and the subtasks with their status. | `get_tasks`       |
-| Add "Buy paper" and "Call Sam" to Inbox.            | Creates two separate tasks.                        | `create_tasks`    |
-| Finish "Buy paper" and add the comment "Order 418". | Marks the task done and saves the comment.         | `update_tasks`    |
-| When do my active projects end?                     | Lists projects with their end dates.               | `find_projects`   |
-| Create Festival with "Book hall" as its first task. | Creates a project note and its first task.         | `create_projects` |
-| Change the Festival budget to 500.                  | Changes only the Budget property.                  | `update_projects` |
+| Ask your agent                                      | What happens in Obsidian                           | MCP tool             |
+| --------------------------------------------------- | -------------------------------------------------- | -------------------- |
+| What’s blocking the task I’ve selected?             | Identifies the selected task or subtask.           | `get_active_context` |
+| Which open tasks in Atlas are due this week?        | Finds matching tasks and their deadlines.          | `find_tasks`         |
+| Show comments and subtasks for "Print map".         | Shows comments and the subtasks with their status. | `get_tasks`          |
+| Add "Buy paper" and "Call Sam" to Inbox.            | Creates two separate tasks.                        | `create_tasks`       |
+| Finish "Buy paper" and add the comment "Order 418". | Marks the task done and saves the comment.         | `update_tasks`       |
+| When do my active projects end?                     | Lists projects with their end dates.               | `find_projects`      |
+| Create Festival with "Book hall" as its first task. | Creates a project note and its first task.         | `create_projects`    |
+| Change the Festival budget to 500.                  | Changes only the Budget property.                  | `update_projects`    |
 
 The agent can look up your project statuses, properties and tags before making changes.
+
+## Work on the selected task
+
+Select a task in Abyss Tasks, switch to your AI client and ask "What’s blocking this?"
+You can leave Obsidian in the background. If you open a subtask in the details panel
+and say "Move this to Friday", the agent can change just that subtask.
+
+You can start from a list, Kanban, Timeline, Canvas, a project, search results,
+Analysis or the calendar. Keep the task open if you’re using a calendar dialog.
+The agent sees the saved task. Finish editing before you ask about a draft.
+
+The agent calls `get_active_context` each time you refer to your selection. If you
+select several tasks, delete the task or change the note enough that Abyss Tasks
+can’t identify it, the agent should ask which one you mean. Select one task again
+to continue. The selection resets when the plugin reloads.
 
 ## Task dependencies
 

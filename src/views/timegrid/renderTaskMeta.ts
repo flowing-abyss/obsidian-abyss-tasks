@@ -21,6 +21,7 @@ import {
   applyTaskNodePresentationIdentity,
   applyTaskPresentationIdentity,
   clearTaskNodePresentationIdentity,
+  isRestoringTaskFocus,
 } from '../../ui/taskPresentationIdentity';
 import { taskSelectionPath } from '../../ui/taskSelection';
 import {
@@ -218,8 +219,8 @@ export function bindTaskSelection(
     else component.registerDomEvent(element, type, listener);
   };
   element.setAttribute('tabindex', '0');
-  listen('focusin', () => {
-    onTaskSelect?.(task);
+  listen('focusin', (event) => {
+    if (!isRestoringTaskFocus(event.target)) onTaskSelect?.(task);
   });
   // Touch scrolling can finish with a compatibility click. Keep that click from opening
   // an inspector; the next pointerdown begins a fresh tap and keyboard activation is separate.
