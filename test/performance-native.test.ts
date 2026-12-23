@@ -32,7 +32,12 @@ import type {
 import { parseCliResult, parseOptions } from '../tooling/performance/options';
 import { AbyssProfiler, bounded, PendingWork } from '../tooling/performance/profiler';
 import type { Sample } from '../tooling/performance/types';
-import { canonicalStatusCatalog, createAppWithFiles, seedTaskCache } from './helpers';
+import {
+  canonicalStatusCatalog,
+  createAppWithFiles,
+  expectDefined,
+  seedTaskCache,
+} from './helpers';
 
 function expectedParsedProvenance(failure: string, url: string): Record<string, unknown> {
   const present = failure !== 'missing-event';
@@ -264,7 +269,7 @@ describe('native profile boundaries', () => {
       restoreWindow.mockRestore();
     }
   });
-  it.each([undefined, false, true])(
+  it.each([undefined, false, true, 'startup'] as const)(
     'keeps provider discovery exclusive to API mode (%s)',
     async (api) => {
       const app = await createAppWithFiles({});
@@ -311,21 +316,27 @@ describe('native profile boundaries', () => {
         fixtureKind: 'standard',
         expectedRoots: 0,
         expectedNodes: 0,
-        startup: false,
-        ...(api === undefined ? {} : { api }),
+        startup: api === 'startup',
+        ...(api === undefined || api === 'startup' ? {} : { api }),
         viewport: `${window.innerWidth}x${window.innerHeight}`,
       });
       try {
         if (api === true)
           await expect(h.cycle(0, false)).rejects.toThrow('Unsupported API profile');
-        else
+        else if (api === 'startup') {
+          const samples = await h.cycle(0, false);
+          expect(samples.map((s) => s.scenario)).toEqual(['startup.enable', 'startup.index']);
+          expect(expectDefined(samples[0]).durationMs).toBeLessThanOrEqual(
+            expectDefined(samples[1]).durationMs,
+          );
+        } else
           expect((await h.cycle(0, false)).map((sample) => sample.scenario)).toEqual([
             'startup.index',
             'panel.close',
           ]);
         expect(discovery).not.toHaveBeenCalled();
         for (const scenario of ordinary)
-          expect(scenario).toHaveBeenCalledTimes(api === true ? 0 : 1);
+          expect(scenario).toHaveBeenCalledTimes(api === true || api === 'startup' ? 0 : 1);
       } finally {
         await h.cleanup();
         name.mockRestore();
@@ -962,8 +973,8 @@ describe('native profile boundaries', () => {
     expect(parseOptions([]).fixture).toBe('standard');
     expect(parseOptions(['--fixture', 'wide-tree']).fixture).toBe('wide-tree');
     expect(() => parseOptions(['--fixture', 'unknown'])).toThrow();
-    expect(scenarioIds('standard', true)).toEqual(['startup.index']);
-    expect(scenarioIds('wide-tree', true)).toEqual(['startup.index']);
+    expect(scenarioIds('standard', true)).toEqual(['startup.enable', 'startup.index']);
+    expect(scenarioIds('wide-tree', true)).toEqual(['startup.enable', 'startup.index']);
     expect(scenarioIds('standard', false)).not.toContain('index.wide-child-edit');
     expect(scenarioIds('standard', false).slice(-9, -7)).toEqual([
       'search.edit-to-query',

@@ -41,7 +41,7 @@ describe('native task board evidence', () => {
     for (const kind of ['standard', 'wide-tree'] as const) {
       expect(scenarioIds(kind, false)).toContain('ui.tasks.kanban');
       expect(scenarioIds(kind, false)).toContain('ui.tasks.kanban-scroll');
-      expect(scenarioIds(kind, true)).toEqual(['startup.index']);
+      expect(scenarioIds(kind, true)).toEqual(['startup.enable', 'startup.index']);
     }
   });
 });

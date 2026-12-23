@@ -152,7 +152,7 @@ export function scenarioIds(
       'notes.search.projects.absent',
     ];
   if (api) return ['startup.index', 'api.scan', 'api.status'];
-  if (startup) return ['startup.index'];
+  if (startup) return ['startup.enable', 'startup.index'];
   if (kind === 'canvas')
     return [
       'startup.index',
@@ -197,11 +197,13 @@ export function fixtureScenarioProblem(
   if (command === undefined) return 'Invalid fixture scenario roster';
   if (api === undefined) return 'Invalid fixture scenario roster';
   if (kind === undefined && !api) return undefined;
+  // Older startup profiles timed only the full span through index readiness.
+  const legacyStartup = startup === true && run.identity['enableSpan'] === undefined;
   if (
     !validWorkload(kind, startup, api) ||
     typeof startup !== 'boolean' ||
     JSON.stringify(run.expectedScenarios) !==
-      JSON.stringify(scenarioIds(kind, startup, api, command))
+      JSON.stringify(legacyStartup ? ['startup.index'] : scenarioIds(kind, startup, api, command))
   )
     return 'Invalid fixture scenario roster';
   return undefined;

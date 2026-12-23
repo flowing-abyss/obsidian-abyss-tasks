@@ -233,8 +233,7 @@ export default class TaskCalendarPlugin extends Plugin {
     scrollTop: 0,
   };
   private commandSessionOpening: Promise<CommandSessionOwner> | undefined = undefined;
-  private commandModeClosed = true;
-  private commandModeRetired = false;
+  private phase: 'loading' | 'active' | 'unloaded' = 'loading';
   private commandSessionOwner: CommandSessionOwner | undefined = undefined;
   private readonly commandRuntimes = new Set<CommandSession>();
 
@@ -295,8 +294,8 @@ export default class TaskCalendarPlugin extends Plugin {
     });
     this.timeTrackingReminder.setInterval(this.settings.timeTrackingReminderMinutes);
     const commentTimeContext: CommentTimeContextProvider = systemCommentTimeContext;
-    if (this.commandModeRetired) return;
-    this.commandModeClosed = false;
+    if (this.phase === 'unloaded') return;
+    this.phase = 'active';
     this.registerPanel(commentTimeContext);
     this.registerCommands();
     const mcp = desktopMcp(
@@ -494,8 +493,15 @@ export default class TaskCalendarPlugin extends Plugin {
       runtime.dispose();
       store.dispose();
     });
-    void store.load().catch((error: unknown) => {
-      report(error instanceof Error ? error.message : uiText('rulesCouldNotLoadRulesJson'));
+    // On mobile the adapter serializes rule file checks with Obsidian's plugin CSS read.
+    this.app.workspace.onLayoutReady(() => {
+      if (this.phase === 'unloaded') return;
+      void store.load().catch((error: unknown) => {
+        report(
+          error instanceof Error ? error.message : uiText('rulesCouldNotLoadRulesJson'),
+          this.phase === 'unloaded' ? 'log' : 'notice',
+        );
+      });
     });
   }
 
@@ -727,7 +733,7 @@ export default class TaskCalendarPlugin extends Plugin {
   getCommandSessionOwner(
     research?: CommandResearchPort,
   ): CommandSessionOwner | Promise<CommandSessionOwner> {
-    if (this.commandModeClosed || this.commandSessionOwner?.isDisposed() === true)
+    if (this.phase !== 'active' || this.commandSessionOwner?.isDisposed() === true)
       throw new CommandFailure('CLOSED', commandRef('sessionClosed'));
     if (this.commandSessionOwner !== undefined) return this.commandSessionOwner;
     this.commandSessionOpening ??= this.queueCommandSessionOpen(research);
@@ -761,7 +767,7 @@ export default class TaskCalendarPlugin extends Plugin {
   ): Promise<CommandSessionOwner> {
     let opening = true;
     const checkOpening = (): void => {
-      if (opening && this.commandModeClosed)
+      if (opening && this.phase !== 'active')
         throw new CommandFailure('CLOSED', commandRef('sessionClosed'));
     };
     const store = await CommandSessionStore.open(
@@ -1020,6 +1026,7 @@ export default class TaskCalendarPlugin extends Plugin {
 
   private initializeIndexWhenReady(): void {
     this.app.workspace.onLayoutReady(() => {
+      if (this.phase === 'unloaded') return;
       this.captureProjectPropertyDefinitions().catch((error: unknown) => {
         console.error('[abyss-tasks] project property capture failed unexpectedly', error);
       });
@@ -1071,12 +1078,11 @@ export default class TaskCalendarPlugin extends Plugin {
   }
 
   override onunload(): void {
+    this.phase = 'unloaded';
     this.languages.dispose();
     // Retire Q acquisition before callbacks and runtimes; host unload owns view registrations.
-    this.commandModeClosed = true;
     this.globalCapture?.destroy();
     this.globalCapture = undefined;
-    this.commandModeRetired = true;
     this.commandSurfaceMemory.active = false;
     this.commandSessionOwner?.dispose();
     this.commandSurfaceMemory.presentation?.clear();

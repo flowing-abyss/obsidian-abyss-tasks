@@ -70,6 +70,11 @@ pnpm run profile --fixture single-note --command-mode
 | `--command-mode`   | Measure public task and note operations, paging and search without starting a chat, model or microphone.          |
 
 Use `standard` or `wide-tree` for startup and API runs. The `sparse` fixture requires `--startup`.
+With `--startup`, `startup.enable` measures the call to Obsidian's `enablePlugin`, including
+module execution, plugin initialization and host CSS loading. It overlaps `startup.index`,
+which continues through index readiness. Both use a running host. Check Obsidian's Startup
+time report after a fresh launch to measure the impact on app startup.
+
 The command options require `single-note`
 and exclude each other, `--api` and `--startup`. Ordinary runs never open a public API client.
 Report absolute costs for features missing from the older version.

@@ -175,12 +175,8 @@ export class NativeObservation {
     start: number,
     end: number,
   ): Pick<Sample, 'longTasks' | 'longTaskMs' | 'maxFrameGapMs' | 'domNodes'> {
-    const metrics = activityMetrics(
-      [...this.entries, ...(this.observer?.takeRecords() ?? [])],
-      this.frames,
-      start,
-      end,
-    );
+    this.entries.push(...(this.observer?.takeRecords() ?? []));
+    const metrics = activityMetrics(this.entries, this.frames, start, end);
     return {
       ...metrics,
       longTasks: this.observer === undefined ? null : metrics.longTasks,

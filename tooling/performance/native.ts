@@ -218,6 +218,7 @@ async function resetFailure(
 }
 
 interface MeasurementContext {
+  enableSpan?: { start: number; end: number };
   host: Host;
   cdp: NativeCdp | undefined;
   bridge: NativeBridge;
@@ -323,6 +324,23 @@ async function captureTimeline(context: MeasurementContext, id: string): Promise
   await context.cdp?.screenshot(`${kind}-timeline`);
 }
 
+// Read both spans after indexing so the observer's frame waits never delay the scan.
+function recordEnableSpan(
+  context: MeasurementContext,
+  id: string,
+  observation: NativeObservation,
+): void {
+  if (id !== 'startup.index' || context.enableSpan === undefined) return;
+  const { start, end } = context.enableSpan;
+  context.samples.push({
+    scenario: 'startup.enable',
+    iteration: context.iteration,
+    durationMs: end - start,
+    facts: { enabled: true },
+    ...observation.read(start, end),
+  });
+}
+
 export function createMeasure(context: MeasurementContext): Measure {
   const { bridge, iteration, diagnostic, samples, pending } = context;
   const observation = new NativeObservation();
@@ -357,6 +375,7 @@ export function createMeasure(context: MeasurementContext): Measure {
       await captureTaskCollection(context, id);
       await captureScroll(context, id);
       await captureTimeline(context, id);
+      recordEnableSpan(context, id, observation);
       samples.push(sample);
       bridge.save(diagnostic ? 'diagnostic-samples.json' : `iteration-${iteration}.json`, samples);
       bridge.save('progress.json', {
@@ -430,7 +449,7 @@ export function install(host: Host, bridge: NativeBridge, options: NativeOptions
       await cdp.start();
     }
     const samples: Sample[] = [];
-    const measure = createMeasure({
+    const context: MeasurementContext = {
       host,
       cdp: resources.get('cdp'),
       bridge,
@@ -440,9 +459,12 @@ export function install(host: Host, bridge: NativeBridge, options: NativeOptions
       pending,
       viewport: options.viewport,
       isActive: () => active,
-    });
+    };
+    const measure = createMeasure(context);
     await measure('startup.index', async () => {
+      const start = performance.now();
       await host.plugins.enablePlugin('abyss-tasks');
+      if (options.startup) context.enableSpan = { start, end: performance.now() };
       await indexed(host);
       return { roots: options.expectedRoots, nodes: options.expectedNodes };
     });

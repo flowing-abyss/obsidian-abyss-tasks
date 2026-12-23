@@ -84,11 +84,10 @@ interface LoadedState {
   readonly decoded: DecodedViews;
 }
 
-interface StateLoadOutcome {
-  readonly kind: 'missing' | 'valid' | 'unavailable';
-  readonly loaded?: LoadedState;
-  readonly issue?: SettingsPersistenceIssue;
-}
+type StateLoadOutcome =
+  | { kind: 'missing' }
+  | { kind: 'valid'; loaded: LoadedState }
+  | { kind: 'unavailable'; issue: SettingsPersistenceIssue };
 
 const GROUP_BY_VALUES = new Set<ListViewState['groupBy']>([
   'none',
@@ -905,31 +904,21 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
     } catch (cause) {
       throw errorWithCause('Could not read static plugin settings.', cause);
     }
-    const state = await this.loadState(defaults);
-    if (state.kind === 'valid' && state.loaded !== undefined) {
+    const marked = isRecognizedViewSchema(rawStatic[STATIC_SAVED_VIEW_STATE_MARKER]);
+    const state = await this.loadState(defaults, marked);
+    if (state.kind === 'valid')
       return this.installRecognizedState(rawStatic, state.loaded, defaults);
-    }
-    if (state.kind === 'unavailable' && state.issue !== undefined) {
-      this.stateWritesSuspended = true;
-      this.guardedLegacyStatic = detached(rawStatic);
-      const composed = composeSettings(rawStatic, decodeViews({}, defaults), defaults);
-      composed.settings.projects.table = buildDefaultConfiguredProjectTableSettings(
-        composed.settings.projects,
-      );
-      this.lastStaticSerialized = serialize(this.staticDocument(composed.settings));
-      return { ...composed, issues: [state.issue] };
-    }
-    if (isRecognizedViewSchema(rawStatic[STATIC_SAVED_VIEW_STATE_MARKER])) {
-      const composed = composeSettings(rawStatic, decodeViews({}, defaults), defaults);
-      composed.settings.projects.table = buildDefaultConfiguredProjectTableSettings(
-        composed.settings.projects,
-      );
-      // Recreating missing state must verify durability before clearing stale fields or its marker.
-      this.guardedLegacyStatic = detached(rawStatic);
-      this.lastStaticSerialized = serialize(this.staticDocument(composed.settings));
-      return { ...composed, issues: [] };
-    }
-    return this.migrateLegacyState(rawStatic, defaults);
+    if (state.kind === 'missing' && !marked) return this.migrateLegacyState(rawStatic, defaults);
+
+    if (state.kind === 'unavailable') this.stateWritesSuspended = true;
+    // Keep legacy fields until replacement state has been written and verified.
+    this.guardedLegacyStatic = detached(rawStatic);
+    const composed = composeSettings(rawStatic, decodeViews({}, defaults), defaults);
+    composed.settings.projects.table = buildDefaultConfiguredProjectTableSettings(
+      composed.settings.projects,
+    );
+    this.lastStaticSerialized = serialize(this.staticDocument(composed.settings));
+    return { ...composed, issues: state.kind === 'unavailable' ? [state.issue] : [] };
   }
 
   saveSettings(settings: CalendarSettings): Promise<void> {
@@ -1078,24 +1067,26 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
     return this.saveViewState(settings);
   }
 
-  private async loadState(defaults: CalendarSettings): Promise<StateLoadOutcome> {
-    let exists: boolean;
+  private async loadState(defaults: CalendarSettings, marked: boolean): Promise<StateLoadOutcome> {
+    const { state } = this.port;
+    let text: string;
     try {
-      exists = await this.port.state.exists(this.port.state.path);
+      // Only unmarked settings can trigger migration. For an existing installation,
+      // avoid a second trip through the mobile adapter unless the read fails.
+      if (!marked && !(await state.exists(state.path))) return { kind: 'missing' };
+      try {
+        text = await state.read(state.path);
+      } catch (cause) {
+        if (marked && !(await state.exists(state.path))) return { kind: 'missing' };
+        return {
+          kind: 'unavailable',
+          issue: { message: 'Could not read saved view state.', cause },
+        };
+      }
     } catch (cause) {
       return {
         kind: 'unavailable',
         issue: { message: 'Could not check for saved view state.', cause },
-      };
-    }
-    if (!exists) return { kind: 'missing' };
-    let text: string;
-    try {
-      text = await this.port.state.read(this.port.state.path);
-    } catch (cause) {
-      return {
-        kind: 'unavailable',
-        issue: { message: 'Could not read saved view state.', cause },
       };
     }
     try {

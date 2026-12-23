@@ -375,6 +375,7 @@ async function newRun(input: {
       memory: totalmem(),
       platform: platform(),
       startupOnly: options.startup,
+      ...(options.startup ? { enableSpan: true } : {}),
       apiOnly: options.api,
       commandProfile: options.command,
       preexistingDebugger: before.debugger,

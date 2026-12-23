@@ -71,6 +71,7 @@ interface WorkspaceLike {
 interface PluginLike {
   readonly languages: TaskCalendarPlugin['languages'];
   readonly providerConnections: TaskCalendarPlugin['providerConnections'];
+  readonly rulesStore: TaskCalendarPlugin['rulesStore'];
   readonly ruleStatuses: TaskCalendarPlugin['ruleStatuses'];
   readonly search: TaskCalendarPlugin['search'];
   app: {
@@ -1057,6 +1058,75 @@ describe('TaskCalendarPlugin onload', () => {
     expect(cmd).toBeDefined();
     (cmd as unknown as { callback: () => void }).callback();
     expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it('keeps rule file operations out of startup and loads saved rules at layout readiness', async () => {
+    const plugin = makePlugin();
+    const path = '.test-config/plugins/abyss-tasks/rules.json';
+    plugin.stateFiles__.set(path, JSON.stringify({ version: 1, groups: [], rules: [] }));
+    await plugin.onload();
+    try {
+      await flushMicrotasks();
+      expect(plugin.stateAdapter__.exists).not.toHaveBeenCalledWith(
+        expect.stringMatching(/(?:automation|rules)\.json/iu),
+      );
+      expect(plugin.stateAdapter__.read).not.toHaveBeenCalledWith(path);
+      plugin.app.workspace.setLayoutReady__();
+      await vi.waitFor(() => {
+        expect(plugin.rulesStore?.state.ready).toBe(true);
+      });
+      expect(plugin.stateAdapter__.read.mock.calls.filter(([file]) => file === path)).toHaveLength(
+        1,
+      );
+    } finally {
+      plugin.onunload();
+    }
+  });
+
+  it.each([true, false])(
+    'reports a delayed rules failure only while loaded (unload %s)',
+    async (unload) => {
+      const plugin = makePlugin();
+      const path = '.test-config/plugins/abyss-tasks/rules.json';
+      plugin.stateFiles__.set(path, 'unreadable');
+      const read = expectDefined(plugin.stateAdapter__.read.getMockImplementation());
+      const started = deferred<void>();
+      const pending = deferred<void>();
+      plugin.stateAdapter__.read.mockImplementation(async (file) => {
+        if (file !== path) return read(file);
+        started.resolve();
+        await pending.promise;
+        throw new Error('Rules read failed');
+      });
+      const notices = spyOnNotices();
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await plugin.onload();
+      try {
+        plugin.app.workspace.setLayoutReady__();
+        await started.promise;
+        if (unload) plugin.onunload();
+        pending.resolve();
+        await flushMicrotasks();
+        if (unload) expect(noticeMessages(notices)).not.toContain('Rules read failed');
+        else expect(noticeMessages(notices)).toContain('Rules read failed');
+      } finally {
+        log.mockRestore();
+        notices.mockRestore();
+        if (!unload) plugin.onunload();
+      }
+    },
+  );
+
+  it('does not start the index or rule migration after unload before layout readiness', async () => {
+    const plugin = makePlugin();
+    await plugin.onload();
+    const initialize = vi.spyOn(plugin.taskIndex, 'initialize').mockResolvedValue(undefined);
+    plugin.onunload();
+    plugin.stateAdapter__.exists.mockClear();
+    plugin.app.workspace.setLayoutReady__();
+    await flushMicrotasks();
+    expect(initialize).not.toHaveBeenCalled();
+    expect(plugin.stateAdapter__.exists).not.toHaveBeenCalled();
   });
 
   it('invokes taskIndex.initialize via onLayoutReady', async () => {

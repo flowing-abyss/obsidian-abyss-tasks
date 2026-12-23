@@ -1224,6 +1224,32 @@ describe('SettingsPersistenceCoordinator migration', () => {
     expect(port.writes).toEqual(['data.json']);
   });
 
+  it('loads marked views with one adapter read and no existence probe', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        sectionCollapse: { pinned: true, projects: false, tags: true },
+      }),
+    );
+    const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+    expect(loaded.settings.sectionCollapse.tags).toBe(true);
+    expect(port.state.read).toHaveBeenCalledExactlyOnceWith(STATE_PATH);
+    expect(port.state.exists).not.toHaveBeenCalled();
+    expect(port.writes).toEqual([]);
+  });
+
+  it('suspends writes if the host cannot establish whether marked state is missing', async () => {
+    const port = memoryPort(markedStatic(), undefined);
+    vi.mocked(port.state.exists).mockRejectedValue(new Error('offline'));
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const loaded = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(loaded.issues).toHaveLength(1);
+    await expect(coordinator.saveViewState(loaded.settings)).rejects.toBeInstanceOf(
+      ViewStateWritesSuspendedError,
+    );
+    expect(port.writes).toEqual([]);
+  });
+
   it('treats an adapter read failure as unreadable state rather than absence', async () => {
     const port = memoryPort(markedStatic(), stateEnvelope());
     port.state.read = vi.fn().mockRejectedValue(new Error('permission denied'));

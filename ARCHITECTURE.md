@@ -96,8 +96,11 @@ and [model schema](src/ai/commandSchemas.ts). Saving one field must leave unrela
 
 ### Evaluate a task rule
 
-[RulesRuntime](src/rules/RulesRuntime.ts) waits for the initial scan and runs independently of
-the panel. A change queues its hierarchy and both sides of dependency links. Day changes
+[main.ts](src/main.ts) starts loading the Rules store alongside the task index when the
+workspace layout is ready. During app startup this keeps rule file checks out of the mobile
+file queue while Obsidian loads plugin styles. [RulesRuntime](src/rules/RulesRuntime.ts) starts
+the initial sweep when both the store and the index are ready. It runs independently of the panel.
+A change queues its hierarchy and both sides of dependency links. Day changes
 recheck date-sensitive rules. Status and blocker rules wait for complete coverage. Run all
 waits for pending saves and joins an active automatic sweep.
 

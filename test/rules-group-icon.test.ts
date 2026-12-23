@@ -82,6 +82,7 @@ it('applies the last icon choice to the latest rule and ignores a choice after d
   await app.vault.adapter.mkdir(`${app.vault.configDir}/plugins/${manifest.id}`);
   const plugin = new TaskCalendarPlugin(app, manifest);
   await plugin.onload();
+  (app.workspace as unknown as { setLayoutReady__(): void }).setLayoutReady__();
   const leaf = app.workspace.getLeaf('tab');
   try {
     const store = expectDefined(plugin.rulesStore);

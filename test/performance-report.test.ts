@@ -197,6 +197,18 @@ describe('native performance statistics', () => {
     };
     expect(parseRun(JSON.stringify(startup))).toEqual(startup);
     expect(compareRuns(canonical, startup).compatible).toBe(false);
+    const current = { ...startup, identity: { ...startup.identity, enableSpan: true } };
+    expect(() => parseRun(JSON.stringify(current))).toThrow('fixture scenario');
+    const withEnable = {
+      ...current,
+      expectedScenarios: ['startup.enable', 'startup.index'],
+      samples: startup.samples.flatMap((sample) => [
+        { ...sample, scenario: 'startup.enable' },
+        sample,
+      ]),
+    };
+    expect(parseRun(JSON.stringify(withEnable))).toEqual(withEnable);
+    expect(compareRuns(startup, withEnable).compatible).toBe(false);
   });
   it('rejects different edit-to-query backend and completed-work facts through existing comparison validation', () => {
     const baseline = run(Array<number>(10).fill(100), {
@@ -271,7 +283,7 @@ describe('native performance statistics', () => {
         expect(() => parseRun(JSON.stringify(omitted))).toThrow('fixture scenario');
         expect(compareRuns(complete, omitted).compatible).toBe(false);
       }
-      expect(scenarioIds(kind, true)).toEqual(['startup.index']);
+      expect(scenarioIds(kind, true)).toEqual(['startup.enable', 'startup.index']);
     },
   );
   it('validates saved results and escapes report labels', () => {

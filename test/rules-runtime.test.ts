@@ -114,6 +114,22 @@ it('defers enabled catch-up until the index is ready and never scans a vault wit
   expect(f.paths).toHaveBeenCalledTimes(1);
   expect(f.compute.mock.calls.some((c) => c[2])).toBe(true);
 });
+it('applies saved rules when the store becomes ready after the index', async () => {
+  const rule = expectDefined(ruleExamples[0]);
+  const f = await fixture(
+    { 'Books.md': '- [ ] прочитать книгу' },
+    true,
+    JSON.stringify({
+      version: 1,
+      groups: [],
+      rules: [{ definition: rule, enabled: true, revision: 1, runCount: 0 }],
+    }),
+  );
+  await f.runtime.idle();
+  expect(await f.h.read('Books.md')).toContain('#category/reading');
+  expect(f.store.state.rules[0]?.runCount).toBe(1);
+  expect(f.paths).toHaveBeenCalledTimes(1);
+});
 it('repairs all descendants on accepted changes and counts only confirmed target changes', async () => {
   const f = await fixture({ 'Tasks.md': '- [ ] Release\n\t- [ ] Check\n\t\t- [ ] Proof' });
   await f.enable(expectDefined(ruleExamples[4]));

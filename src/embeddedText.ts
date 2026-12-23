@@ -5,8 +5,9 @@ export function embeddedText<T>(packed: string, decode: (text: string) => T): ()
   let value: T | undefined;
   return () => {
     if (value === undefined) {
-      const base64 = packed.slice(packed.lastIndexOf(':') + 1);
-      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const binary = atob(packed.slice(packed.lastIndexOf(':') + 1));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
       value = decode(new TextDecoder().decode(inflateSync(bytes)));
     }
     return value;
