@@ -1,4 +1,4 @@
-// Local optimization only. CI and release preparation still establish their own evidence.
+// Local optimization only. CI always establishes its own evidence.
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -20,6 +20,7 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'no
 import process from 'node:process';
 
 /** @typedef {{cwd: string, git: string, pnpm: string}} Context */
+/** @typedef {{base: string, head: string}} VersionBump */
 /** @typedef {{inputs: string, sourceTree: string}} Fingerprint */
 /** @typedef {{directory: string, generation: string, fingerprint: Fingerprint}} Started */
 // Only fixed messages may cross this boundary. Tool failures can include environment values.
@@ -43,6 +44,7 @@ function reportFailure(error) {
 
 const lifetime = 24 * 60 * 60 * 1000;
 const schema = 1;
+export const versionFiles = new Set(['package.json', 'manifest.json', 'versions.json']);
 // Vitest 5 also persists transformed modules in its documented fsModuleCachePath.
 const dependencyOutputs = new Set(['.cache', '.vite', '.vite-temp', '.vitest-cache']);
 const bookkeeping = new Set([
@@ -158,8 +160,8 @@ function compare(left, right) {
   return left.localeCompare(right, 'en');
 }
 
-/** @param {Context} context @returns {{content: string, tree: string}} */
-function source(context) {
+/** @param {Context} context @param {VersionBump} [bump] @returns {{content: string, tree: string}} */
+function source(context, bump) {
   const root = realpathSync(context.cwd);
   const algorithm = output(context, context.git, ['rev-parse', '--show-object-format']).trim();
   if (!['sha1', 'sha256'].includes(algorithm))
@@ -182,7 +184,13 @@ function source(context) {
     const bytes = stat.isSymbolicLink()
       ? Buffer.from(readlinkSync(file))
       : readRegularFile(file, stat);
-    hash.update(JSON.stringify([name, mode, bytes.length])).update(bytes);
+    // Compare the validated bump with the preversion inputs. The Git tree below
+    // still uses every actual byte, including the three newly written files.
+    const verifiedBytes =
+      bump && versionFiles.has(name) && stat.isFile()
+        ? Buffer.from(output(context, context.git, ['show', `${bump.base}:${name}`]))
+        : bytes;
+    hash.update(JSON.stringify([name, mode, verifiedBytes.length])).update(verifiedBytes);
     if (stat.isSymbolicLink()) {
       const target = realpathSync(file);
       requireContained(root, target);
@@ -264,10 +272,17 @@ function searchPathEntry(entry, localBin) {
 
 /** @param {Context} context @param {string} defaultGitPath @returns {string} */
 function environment(context, defaultGitPath) {
+  /** @type {NodeJS.ProcessEnv} */
   const effective = {
     ...process.env,
     GIT_EXEC_PATH: process.env['GIT_EXEC_PATH'] ?? defaultGitPath,
   };
+  // The documented release command adds only SSH transport keepalives.
+  if (effective['GIT_SSH_COMMAND'] === 'ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=6')
+    delete effective['GIT_SSH_COMMAND'];
+  // Nested pnpm scripts can use the resolved executable instead of its symlink.
+  const manager = effective['npm_execpath'];
+  if (manager && isAbsolute(manager)) effective['npm_execpath'] = realpathSync(manager);
   const localBin = join(realpathSync(join(context.cwd, 'node_modules')), '.bin');
   const searchPath = (process.env['PATH'] ?? '')
     .split(delimiter)
@@ -288,9 +303,9 @@ function environment(context, defaultGitPath) {
   return digest(JSON.stringify(values));
 }
 
-/** @param {Context} context @returns {Fingerprint} */
-function fingerprint(context) {
-  const files = source(context);
+/** @param {Context} context @param {VersionBump} [bump] @returns {Fingerprint} */
+function fingerprint(context, bump) {
+  const files = source(context, bump);
   const defaultGitPath = output(context, context.git, ['--exec-path'], {
     ...process.env,
     GIT_EXEC_PATH: undefined,
@@ -416,8 +431,17 @@ export function finishVerification(context, started) {
   }
 }
 
-/** @param {Context} context @returns {boolean} */
-export function canReuseVerification(context) {
+/** @param {Context} context @param {string} revision */
+function committedTree(context, revision) {
+  const entries = output(context, context.git, ['ls-tree', '-r', '-z', revision])
+    .split('\0')
+    .filter(Boolean)
+    .sort(compare);
+  return digest(entries.join('\0'));
+}
+
+/** @param {Context} context @param {VersionBump} [bump] @returns {boolean} */
+export function canReuseVerification(context, bump) {
   if (automated()) return false;
   try {
     const directory = receiptDirectory(context);
@@ -435,17 +459,18 @@ export function canReuseVerification(context) {
     const age = Date.now() - receipt.finishedAt;
     if (!Number.isFinite(age) || age < 0 || age > lifetime)
       return unavailable('Verification expired or has an invalid timestamp.');
-    const current = fingerprint(context);
+    const committed = committedTree(context, bump?.head ?? 'HEAD');
+    // Retrying a failed push can follow a fresh verify of the tagged commit itself.
+    const tree = 'sourceTree' in receipt ? receipt.sourceTree : undefined;
+    const previous = tree === committed ? undefined : bump;
+    if (previous && tree !== committedTree(context, previous.base))
+      return unavailable('The version bump does not follow the verified tree.');
+    const current = fingerprint(context, previous);
     if (!('inputs' in receipt) || current.inputs !== receipt.inputs)
       return unavailable(
         'Verification inputs changed (files, dependencies, tools or environment).',
       );
-    const committed = output(context, context.git, ['ls-tree', '-r', '-z', 'HEAD'])
-      .split('\0')
-      .filter(Boolean)
-      .sort(compare)
-      .join('\0');
-    if (current.sourceTree !== digest(committed))
+    if (current.sourceTree !== committed)
       return unavailable('Working tree differs from the pushed commit.');
     if (!('artifacts' in receipt) || artifacts(context) !== receipt.artifacts)
       return unavailable('Build artifacts changed.');

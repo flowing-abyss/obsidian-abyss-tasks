@@ -283,6 +283,132 @@ function commands(): string[] {
   return readFileSync(path.join(directory, 'commands.log'), 'utf8').trim().split('\n');
 }
 
+function releasePush(version = '1.0.1'): string {
+  const ref = `refs/tags/${version}`;
+  git('tag', '-a', version, '-m', version);
+  return `${pushedRef(base)}${ref} ${git('rev-parse', ref)} ${ref} ${'0'.repeat(40)}\n`;
+}
+
+describe('local release verification reuse', () => {
+  it(
+    'runs the full suite once across verify, release preparation and a tagged version bump',
+    () => {
+      commit({ 'src/main.ts': 'changed\n' });
+      const manager = path.join(directory, 'bin', 'pnpm');
+      const alias = path.join(directory, 'pnpm');
+      symlinkSync(manager, alias);
+      verified({ env: { npm_execpath: manager, GIT_SSH_COMMAND: undefined } });
+      const env = {
+        npm_execpath: alias,
+        GIT_SSH_COMMAND: 'ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=6',
+      };
+      const prepared = localInvocation({ args: ['--prepare-release'], env });
+      expect(prepared.status, prepared.stderr).toBe(0);
+      commit(versionBump());
+      const result = push({ input: releasePush(), env });
+      expect(result.status, result.stderr).toBe(0);
+      expect(commands()).toEqual([
+        'run verify:checks',
+        'run verify:bundle',
+        'exec prettier --check package.json manifest.json versions.json',
+        'exec eslint package.json manifest.json --max-warnings 0',
+        'run release:check --release-ready',
+        'run audit:dependencies',
+      ]);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it(
+    'accepts a fresh verification of the tagged commit when retrying the tag alone',
+    () => {
+      commit({ 'src/main.ts': 'changed\n' });
+      commit(versionBump());
+      const input = releasePush().slice(pushedRef(base).length);
+      verified();
+      const result = push({ input });
+      expect(result.status, result.stderr).toBe(0);
+      expect(commands()).not.toContain('run verify');
+      expect(commands()).toContain('run release:check --release-ready');
+      expect(commands()).toContain('run audit:dependencies');
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it(
+    'requires a full run if a bump reorders the approved dependencies',
+    () => {
+      const metadata = { ...packageMetadata, dependencies: { a: '1', b: '2' } };
+      commit({ 'package.json': JSON.stringify(metadata) });
+      verified();
+      commit({
+        ...versionBump(),
+        'package.json': JSON.stringify({
+          ...metadata,
+          version: '1.0.1',
+          dependencies: { b: '2', a: '1' },
+        }),
+      });
+      expect(push({ input: releasePush() }).status).toBe(0);
+      expect(commands()).toEqual(['run verify:checks', 'run verify']);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it.each([
+    'source',
+    'package',
+    'history',
+    'environment',
+    'artifact',
+    'tag',
+    'extra ref',
+    'CI',
+    'working manifest',
+  ])(
+    'falls back to full verification for a changed %s',
+    (change) => {
+      commit({ 'src/main.ts': 'changed\n' });
+      verified();
+      const bump = versionBump();
+      if (change === 'source') bump['src/main.ts'] = 'another change\n';
+      if (change === 'package')
+        bump['package.json'] = JSON.stringify({
+          ...packageMetadata,
+          version: '1.0.1',
+          scripts: {},
+        });
+      if (change === 'history') bump['versions.json'] = '{"1.0.0":"0.9.9","1.0.1":"1.0.0"}';
+      commit(bump);
+      if (change === 'working manifest') writeFiles({ 'manifest.json': JSON.stringify(manifest) });
+      if (change === 'artifact') writeFiles({ 'main.js': 'different' });
+      let input = releasePush(change === 'tag' ? '1.0.2' : '1.0.1');
+      if (change === 'extra ref') input += pushedRef(base, 'refs/heads/another');
+      const env = {
+        ...(change === 'environment' && { NODE_ENV: 'another' }),
+        ...(change === 'CI' && { CI: 'true' }),
+      };
+      expect(push({ input, env }).status).toBe(0);
+      expect(commands()).toEqual(['run verify:checks', 'run verify']);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it(
+    'blocks a tagged release when the verification changes during the audit',
+    () => {
+      commit({ 'src/main.ts': 'changed\n' });
+      verified();
+      commit(versionBump());
+      writeFileSync(path.join(directory, 'audit-generation'), 'change');
+      const result = push({ input: releasePush() });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('changed during pre-push');
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+});
+
 describe('full verification reuse', () => {
   it(
     'reuses verified additions and deletions after committing the same contents',
@@ -494,7 +620,7 @@ describe('full verification reuse', () => {
   );
 
   it(
-    'never consumes local proof for release preparation',
+    'never consumes local proof for --release',
     () => {
       commit({ 'src/main.ts': 'changed\n' });
       verified();
@@ -509,7 +635,7 @@ describe('full verification reuse', () => {
   );
 
   it(
-    'never consumes local proof for tag pushes',
+    'does not reuse a lightweight tag without a version bump',
     () => {
       commit({ 'src/main.ts': 'changed\n' });
       verified();
@@ -532,7 +658,7 @@ describe('full verification reuse', () => {
   );
 
   it(
-    'does not reuse a mixed branch and tag push',
+    'does not reuse a mixed branch and tag push without a version bump',
     () => {
       commit({ 'src/main.ts': 'changed\n' });
       verified();

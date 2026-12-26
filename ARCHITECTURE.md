@@ -566,6 +566,11 @@ Unknown inputs, missing history, deletions and empty selections run the full uni
 Run `pnpm verify` before integration. Only a full pass can produce a
 [local receipt](tooling/verification-receipt.mjs). A branch push with matching sources,
 dependencies, environment and artifacts within 24 hours refreshes the dependency audit.
+Local release preparation can reuse the same receipt and still rebuilds the assets.
+When pnpm pushes the new annotated tag, the hook accepts a receipt for the tagged
+tree or its parent if only the two version fields and the new `versions.json` entry
+changed. It checks the updated files and release assets, refreshes the audit and
+validates the receipt again. CI never uses local receipts.
 Install dependencies separately in each checkout. External symlinks prevent reuse.
 Full [CI](.github/workflows/ci.yml) runs ESLint, the other static checks and the dependency
 audit in parallel. Each Node version runs two [Vitest shards](vitest.shard.config.ts).
