@@ -12,6 +12,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import path from 'node:path';
 import process from 'node:process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { verifyDevelopmentMinimum } from './published-metadata.mjs';
 
@@ -279,18 +280,66 @@ async function allPages(route) {
   throw new Error('GitHub pagination did not finish.');
 }
 
+async function ciWorkflowId() {
+  const workflow = object(await api('actions/workflows/ci.yml'));
+  if (workflow['path'] !== '.github/workflows/ci.yml' || !Number.isSafeInteger(workflow['id']))
+    throw new Error('The repository CI workflow could not be identified.');
+  return workflow['id'];
+}
+
 /** @param {JsonObject} run @param {unknown} workflowId @returns {boolean} */
-function trustedRun(run, workflowId) {
+function masterPush(run, workflowId) {
   const repository = repositoryName();
   return (
     run['workflow_id'] === workflowId &&
     run['event'] === 'push' &&
     run['head_branch'] === 'master' &&
-    run['status'] === 'completed' &&
-    run['conclusion'] === 'success' &&
     object(run['repository'])['full_name'] === repository &&
     object(run['head_repository'])['full_name'] === repository
   );
+}
+
+/** @param {JsonObject} run @param {unknown} workflowId */
+function trustedRun(run, workflowId) {
+  return (
+    masterPush(run, workflowId) && run['status'] === 'completed' && run['conclusion'] === 'success'
+  );
+}
+
+/** @param {string} sha @param {unknown} workflowId */
+async function latestMasterPush(sha, workflowId) {
+  const route = `actions/workflows/ci.yml/runs?branch=master&event=push&head_sha=${sha}&per_page=1`;
+  const runs = object(await api(route))['workflow_runs'];
+  if (!Array.isArray(runs)) throw new Error(`Invalid CI response for ${sha}.`);
+  if (runs.length === 0) return undefined;
+  const run = object(runs[0]);
+  if (run['head_sha'] !== sha || !masterPush(run, workflowId))
+    throw new Error(`CI run does not match the master push for ${sha}.`);
+  return run;
+}
+
+async function waitForCi() {
+  // A workflow_dispatch retry checks out the original tag, which can differ from GITHUB_SHA.
+  const sha = git(['rev-parse', 'HEAD']);
+  const workflowId = await ciWorkflowId();
+  process.stdout.write(`Waiting for master CI at ${sha}.\n`);
+  const start = Date.now();
+  let interval = 1000;
+  while (Date.now() - start < 30 * 60_000) {
+    const run = await latestMasterPush(sha, workflowId);
+    // git push --follow-tags can start the release before the branch run is visible.
+    if (!run && Date.now() - start >= 120_000)
+      throw new Error(`No master CI run found for ${sha}.`);
+    if (run?.['status'] === 'completed') {
+      if (run['conclusion'] !== 'success')
+        throw new Error(`Master CI run ${run['id']} for ${sha} ended with ${run['conclusion']}.`);
+      process.stdout.write(`Master CI run ${run['id']} passed for ${sha}.\n`);
+      return;
+    }
+    await delay(interval);
+    interval = Math.min(interval * 2, 15_000);
+  }
+  throw new Error(`Timed out waiting for master CI at ${sha}.`);
 }
 
 /** @param {JsonObject} pull @param {string} sha @returns {boolean} */
@@ -322,15 +371,9 @@ async function candidate() {
   const runId = suppliedRun['id'];
   if (!Number.isSafeInteger(runId) || typeof runId !== 'number' || runId <= 0)
     throw new Error('The workflow run ID is invalid.');
-  const workflow = object(await api('actions/workflows/ci.yml'));
-  if (workflow['path'] !== '.github/workflows/ci.yml' || !Number.isSafeInteger(workflow['id']))
-    throw new Error('The repository CI workflow could not be identified.');
+  const workflowId = await ciWorkflowId();
   const run = object(await api(`actions/runs/${runId}`));
-  if (
-    !trustedRun(suppliedRun, workflow['id']) ||
-    !trustedRun(run, workflow['id']) ||
-    run['id'] !== runId
-  )
+  if (!trustedRun(suppliedRun, workflowId) || !trustedRun(run, workflowId) || run['id'] !== runId)
     return undefined;
   const sha = run['head_sha'];
   if (typeof sha !== 'string' || !commitId.test(sha) || suppliedRun['head_sha'] !== sha)
@@ -403,6 +446,13 @@ async function existingTag(target) {
   throw new Error('The annotated release tag could not be resolved.');
 }
 
+async function verifyTag() {
+  const target = version(process.env['RELEASE_TAG']);
+  const sha = git(['rev-parse', 'HEAD']);
+  if ((await existingTag(target)) !== sha)
+    throw new Error(`The remote tag ${target} no longer points at the verified build ${sha}.`);
+}
+
 async function tag() {
   const release = await candidate();
   if (
@@ -434,9 +484,14 @@ async function tag() {
 try {
   if (process.argv[2] === 'prepare') prepare();
   else if (process.argv[2] === 'reuse') reuse();
+  else if (process.argv[2] === 'wait-ci') await waitForCi();
+  else if (process.argv[2] === 'verify-tag') await verifyTag();
   else if (process.argv[2] === 'candidate') output((await candidate()) ?? {});
   else if (process.argv[2] === 'tag') await tag();
-  else throw new Error('Expected prepare, reuse, candidate or tag release automation command.');
+  else
+    throw new Error(
+      'Expected prepare, reuse, wait-ci, verify-tag, candidate or tag release automation command.',
+    );
 } catch (error) {
   process.stderr.write(
     `Release automation failed: ${error instanceof Error ? error.message : 'unknown error'}\n`,

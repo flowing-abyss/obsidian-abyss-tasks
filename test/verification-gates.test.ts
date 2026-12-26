@@ -89,6 +89,34 @@ exit 0
 }
 
 describe('verification gates', () => {
+  it('uses master CI for release preparation and restricts draft creation to verified builds', () => {
+    type Job = {
+      needs?: string;
+      permissions?: Record<string, string>;
+      steps: Array<{ run?: string; uses?: string }>;
+    };
+    const workflow = (name: string) =>
+      parseYaml(readFileSync(path.join(repositoryRoot, '.github/workflows', name), 'utf8')) as {
+        jobs: Record<'prepare' | 'verify' | 'build', Job>;
+      };
+    const { prepare } = workflow('prepare-release.yml').jobs;
+    const { verify, build } = workflow('release.yml').jobs;
+    const commands = (job: Job) => job.steps.map((step) => step.run ?? '').join('\n');
+    for (const job of [prepare, verify]) {
+      expect(job.permissions?.['actions']).toBe('read');
+      expect(commands(job)).toContain('release-automation.mjs wait-ci');
+      expect(commands(job)).not.toMatch(/\bpnpm\b/u);
+    }
+    expect(verify.permissions?.['contents']).toBe('read');
+    expect(build.needs).toBe('verify');
+    expect(
+      commands(build)
+        .split('\n')
+        .filter((line) => line.startsWith('pnpm ')),
+    ).toEqual(['pnpm install --frozen-lockfile', 'pnpm run verify:bundle --release-ready']);
+    expect(build.steps.some((step) => step.uses?.startsWith('obsidianmd/') === true)).toBe(false);
+  });
+
   it(
     'stops the fast gate when CSS linting fails',
     () => {

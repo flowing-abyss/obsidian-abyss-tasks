@@ -5,7 +5,10 @@ description: Cuts a release for this Obsidian plugin — bumps the version, runs
 
 # Releasing an Obsidian Plugin
 
-## The one command
+## Local release
+
+Run this from `master`. The release workflow requires successful push CI on that branch
+for the exact tagged commit. A passing PR or feature branch run cannot authorize a draft.
 
 ```bash
 GIT_SSH_COMMAND='ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=6' \
@@ -21,13 +24,23 @@ The SSH keepalive prevents an idle connection from closing while the pre-push te
 1. **`preversion`** runs `pnpm run ci --prepare-release` through the [shared selector](../../../tooling/verify-changes.mjs). It compares the complete release with the previous reachable published stable release, discovered through the existing GitHub CLI. Only explicitly allowed documentation and semantic version-only metadata changes use formatting, official manifest/license lint and metadata checks; code, tests, CSS, dependencies, tooling or uncertain history run the unchanged full `pnpm verify` gate. Missing GitHub CLI/API access, published releases or Git history means full verification. Both routes build fresh release assets and check shipped CSS and development metadata; full verify already owns that build. Aborts here, untouched, if anything fails — no partial release state.
 2. **`version`** — bumps `manifest.json`'s `version`, syncs `versions.json` (via `version-bump.mjs`), runs the strict release-ready check on the new version, then stages both files.
 3. pnpm's own version step commits (`"<new-version>"`) and tags **without a leading `v`** (`--tag-version-prefix ''`) — the tag must equal `manifest.json`'s `version` exactly; this is what `release.yml` and Obsidian's community-plugin submission process both expect.
-4. **`postversion`** — `git push --follow-tags`, which pushes the version commit and tag. The pre-push hook runs `pnpm run ci --pre-push`, consumes every updated ref and compares the full remote-to-local range. New release tags use the previous published baseline; a version commit cannot hide earlier source changes. The branch update triggers `ci.yml`; the tag triggers `release.yml`, which runs `pnpm run ci --release` against the previous published release excluding its current tag, always builds and checks fresh assets, generates a changelog, and opens a **draft** GitHub release with `main.js`/`manifest.json`/`styles.css` attached. Both runs refer to the same release commit SHA. Supplemental official Obsidian preflight stays in PR mode; this repository's workflow owns attestation and draft release creation.
+4. **`postversion`** — `git push --follow-tags`, which pushes the version commit and tag. The pre-push hook runs `pnpm run ci --pre-push`, consumes every updated ref and compares the full remote-to-local range. New release tags use the previous published baseline; a version commit cannot hide earlier source changes. On `master`, the manifest change triggers full `ci.yml` checks, including tests and the Obsidian preflight. The tag triggers `release.yml`, which waits for that exact commit to pass push CI on `master`. If CI fails, is cancelled or times out, the release stops. After CI passes, the release workflow builds and checks fresh assets from the tagged commit, generates a changelog and opens a **draft** GitHub release with `main.js`, `manifest.json` and `styles.css` attached.
 
-## The command finishing is not the release finishing — verify on GitHub
+## Automated patch PR
+
+If the user chose GitHub's `Prepare patch release` workflow, run it from `master` and
+skip the local version command. Preparation waits for CI on the checked-out base, updates
+the three version files and validates the metadata. CI compares the bot's patch commit with
+its parent on `master` and checks the PR. After merge, full CI on `master` must pass before
+`Tag merged patch release` can tag the verified merge commit. Use that commit and tag
+when checking the draft below.
+
+## Verify the draft on GitHub
 
 `pnpm run release` returning success only means the **local** steps and the push worked. The actual release isn't real until the CI it triggered has finished and produced a correct result. Do not tell the user the release shipped until you've checked this.
 
-**First, record exactly which commit and tag this release pushed** — every check below filters on these, not on "whatever the latest run happens to be" (a concurrent push, a re-run, or stale cache could otherwise point you at the wrong run).
+For a local release, record the commit and tag before switching branches. For a patch PR,
+use the merge SHA and version from the tag workflow summary in place of the two Git lookups.
 
 Bash:
 
@@ -74,7 +87,13 @@ Then confirm the release exists at the exact tag, with a real changelog body —
 gh release view "$release_tag" --json isDraft,body,name
 ```
 
-If the workflow conclusion isn't `success`, `$run_id` comes back empty (the push may not have triggered CI yet — wait and re-check, don't assume), or the release body is empty/missing, **stop and report the specific failure**. Diagnose from the failed run's logs (`gh run view <id> --log-failed`) and fix forward.
+If the run has not appeared yet, retry the lookup. The release workflow allows two minutes
+for the matching `master` CI run to appear and waits up to 30 minutes for completion.
+If CI fails, inspect `gh run view <id> --log-failed`. Once CI passes on the same commit,
+retry the failed release run. A manual dispatch from `master` also works if only
+`.github/workflows/release.yml` differs from the tag. It still builds the original commit
+and checks the remote tag before creating the draft. Report a missing run, failed workflow
+or empty changelog before publishing anything.
 
 **Do not rerun `pnpm run release patch` after the version commit and tag were pushed.** It may create the next patch release rather than retrying the failed workflow for the existing tag. Diagnose and fix forward instead.
 

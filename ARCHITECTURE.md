@@ -571,7 +571,21 @@ Full [CI](.github/workflows/ci.yml) runs ESLint, the other static checks and the
 audit in parallel. Each Node version runs two [Vitest shards](vitest.shard.config.ts).
 The runtime job requires both reports for its Node version and applies the
 [coverage thresholds](vitest.config.ts) to their merged results. Type checks and builds
-also run on both versions. Local verification and release checks keep a single coverage run.
+also run on both versions. Local verification keeps a single coverage run.
+
+[Patch preparation](.github/workflows/prepare-release.yml) waits for successful CI on its
+`master` base and validates the new version metadata before opening a PR. On the first
+push to a new `release/patch-x.y.z` branch by the release bot, CI compares the patch commit
+with its parent. The parent must belong to `origin/master` so all jobs use the same base
+even if the branch advances. Changes beyond documentation and version numbers, or an
+uncertain comparison, require full verification.
+
+A push to `master` that changes `manifest.json` runs full CI, even for a version bump alone.
+For a merged patch PR, the [tag workflow](.github/workflows/tag-release.yml) checks the
+successful run and the merged files before creating the tag. For a local release, the tag
+and branch can arrive together. In both cases the [release workflow](.github/workflows/release.yml)
+requires successful push CI on `master` for the tagged commit. It builds and validates fresh
+assets from that commit and checks the remote tag again just before creating the draft.
 
 The
 [dependency rules](dependency-cruiser.config.cjs) and [architecture tests](test/architecture-boundaries.test.ts)

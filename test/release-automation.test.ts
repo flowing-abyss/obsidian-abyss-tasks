@@ -47,6 +47,7 @@ let head = '';
 let apiUrl = '';
 let server: ReturnType<typeof createServer> | undefined;
 let ciRun: Record<string, unknown>;
+let ciResponses: unknown[][];
 let releasePull: Record<string, unknown>;
 let createRace: 'same' | 'different' | undefined;
 
@@ -166,6 +167,14 @@ function page(values: unknown[], url: URL): unknown[] {
 }
 function readApiResponse(url: URL): ApiResponse {
   const pathname = url.pathname.replace('/repos/fixture/plugin', '');
+  if (
+    pathname === '/actions/workflows/ci.yml/runs' &&
+    url.searchParams.get('branch') === 'master' &&
+    url.searchParams.get('event') === 'push' &&
+    url.searchParams.get('head_sha') === head
+  ) {
+    return { status: 200, value: { workflow_runs: ciResponses.shift() } };
+  }
   if (pathname === '/git/ref/tags/1.0.1') return existingReference();
   if (pathname.startsWith('/git/tags/')) {
     const tag = pathname.slice('/git/tags/'.length);
@@ -223,7 +232,6 @@ function ciEnvironment(): Record<string, string> {
   return {
     GITHUB_EVENT_NAME: 'workflow_run',
     GITHUB_EVENT_PATH: eventPath,
-    GITHUB_API_URL: apiUrl,
     CANDIDATE_SHA: head,
     RELEASE_VERSION: '1.0.1',
   };
@@ -237,6 +245,7 @@ async function invoke(command: string, env: Record<string, string> = {}) {
       GITHUB_EVENT_NAME: 'workflow_dispatch',
       GITHUB_REF: 'refs/heads/master',
       GITHUB_REPOSITORY: 'fixture/plugin',
+      GITHUB_API_URL: apiUrl,
       GITHUB_OUTPUT: path.join(directory, 'outputs'),
       GITHUB_TOKEN: 'fixture-read-token',
       RELEASE_TOKEN: 'fixture-write-token',
@@ -428,6 +437,82 @@ describe('release preparation recovery', () => {
       expect(result.stderr).toContain('existing release branch does not match the prepared patch');
       expect(git('rev-parse', 'HEAD')).toBe(currentMaster);
       expect(git('rev-parse', 'refs/remotes/origin/release/patch-1.0.1')).toBe(head);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+});
+
+describe('release CI verification', () => {
+  beforeEach(async () => {
+    prepareReleaseCommit();
+    ciResponses = [[ciRun]];
+    await startApi();
+  }, CHILD_PROCESS_TIMEOUT_MS);
+
+  it.each(['lightweight', 'annotated'])(
+    'accepts a remote %s tag still pointing at the verified build',
+    async (kind) => {
+      if (kind === 'annotated') git('tag', '-a', '1.0.1', '-m', 'Fixture', head);
+      else git('tag', '1.0.1', head);
+      const result = await invoke('verify-tag', { RELEASE_TAG: '1.0.1' });
+      expect(result.status, result.stderr).toBe(0);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it.each(['moved', 'deleted'])(
+    'blocks draft creation if the remote tag was %s during the build',
+    async (change) => {
+      if (change === 'moved') git('tag', '1.0.1', base);
+      const result = await invoke('verify-tag', { RELEASE_TAG: '1.0.1' });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(head);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it(
+    'uses the checked-out tag commit even when a manual retry has a newer workflow SHA',
+    async () => {
+      writeFileSync(path.join(repository, 'README.md'), 'newer checkout');
+      const retry = commit();
+      git('checkout', '--detach', head);
+      const result = await invoke('wait-ci', { GITHUB_SHA: retry });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain(head);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it(
+    'waits for the branch run to appear and complete after a simultaneous tag push',
+    async () => {
+      ciResponses = [[], [{ ...ciRun, status: 'in_progress', conclusion: null }], [ciRun]];
+      const result = await invoke('wait-ci', {
+        GITHUB_EVENT_NAME: 'push',
+        GITHUB_REF: 'refs/tags/1.0.1',
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(ciResponses).toHaveLength(0);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it.each([
+    ['failure', { conclusion: 'failure' }],
+    ['cancellation', { conclusion: 'cancelled' }],
+    ['other SHA', { head_sha: 'a'.repeat(40) }],
+    ['pull request', { event: 'pull_request' }],
+    ['different workflow', { workflow_id: 99 }],
+    ['another branch', { head_branch: 'feature' }],
+    ['fork', { head_repository: { full_name: 'other/plugin' } }],
+  ])(
+    'blocks a release on %s even with an older successful run',
+    async (_name, override) => {
+      ciResponses = [[{ ...ciRun, id: 43, ...override }, ciRun]];
+      const result = await invoke('wait-ci');
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(head);
     },
     CHILD_PROCESS_TIMEOUT_MS,
   );

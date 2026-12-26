@@ -1311,6 +1311,49 @@ describe('release preparation and command execution', () => {
 });
 
 describe('GitHub matrix', () => {
+  it(
+    'compares a new automated release branch with master before skipping tests',
+    () => {
+      const after = commit(versionBump());
+      const event = {
+        before: '0'.repeat(40),
+        after,
+        ref: 'refs/heads/release/patch-1.0.1',
+        sender: { login: 'abyss-automation[bot]' },
+      };
+      git('update-ref', 'refs/remotes/origin/master', base);
+      expect(plan({ event }).mode).toBe('light');
+      expect(plan({ event: { ...event, sender: { login: 'other' } } }).mode).toBe('full');
+      git('switch', '-qc', 'advanced-master', base);
+      const advanced = commit({ 'src/main.ts': 'unrelated master change' });
+      git('update-ref', 'refs/remotes/origin/master', advanced);
+      git('checkout', '--detach', after);
+      expect(plan({ event }).mode).toBe('light');
+      git('checkout', '--detach', base);
+      const changed = commit({ 'src/main.ts': 'changed' });
+      expect(plan({ event: { ...event, after: changed } }).mode).toBe('full');
+      const mixed = commit(versionBump());
+      expect(plan({ event: { ...event, after: mixed } }).mode).toBe('full');
+      git('update-ref', '-d', 'refs/remotes/origin/master');
+      expect(plan({ event }).mode).toBe('full');
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
+  it(
+    'runs full tests on master for a version-only push but keeps documentation pushes light',
+    () => {
+      const env = { GITHUB_ACTIONS: 'true', GITHUB_REF: 'refs/heads/master', VITEST_SHARD: '1' };
+      const args = ['--plan', '--shard'];
+      const versionCommit = commit(versionBump());
+      expect(plan({ args, env }).commands[0]?.[1]).toBe('test:shard');
+      expect(plan({ args, env: { ...env, GITHUB_REF: 'refs/heads/feature' } }).mode).toBe('light');
+      const after = commit({ 'README.md': 'docs' });
+      expect(plan({ args, env, event: { before: versionCommit, after } }).mode).toBe('light');
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
+
   it.each([
     [
       'shared',

@@ -7,12 +7,12 @@ concurrency:
   group: prepare-patch-release
   cancel-in-progress: false
 
-permissions:
-  contents: read
-
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Require master
         env:
@@ -38,21 +38,22 @@ jobs:
           ref: master
           fetch-depth: 0
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+
+      - name: Require CI for the master commit being prepared
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node tooling/release-automation.mjs wait-ci
 
       - name: Prepare version metadata
         id: release
-        run: node tooling/release-automation.mjs prepare
-
-      - name: Verify release scope and build fresh artifacts
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm run ci --release
+        run: |
+          node tooling/release-automation.mjs prepare
+          node release-check.mjs --metadata-only
 
       - name: Create repository App token
         id: app-token
@@ -98,9 +99,9 @@ jobs:
           cat > "$RUNNER_TEMP/release-pr-body.md" <<EOF
           Prepares patch release $RELEASE_VERSION.
 
-          Only package.json, manifest.json and versions.json change. Release verification builds and checks fresh artifacts before opening this PR.
+          CI passed on the base commit. This PR changes only package.json, manifest.json and versions.json.
 
-          Merge this PR after CI passes. Successful master CI creates the version tag and the existing release workflow creates a draft with plugin assets.
+          Merge after the PR checks pass. Full CI on master must pass before automation tags the merge commit. The release workflow then builds and checks the assets and opens a draft.
           EOF
           url=$(gh pr create --base master --head "$RELEASE_BRANCH" \
             --title "chore: release $RELEASE_VERSION" --body-file "$RUNNER_TEMP/release-pr-body.md")

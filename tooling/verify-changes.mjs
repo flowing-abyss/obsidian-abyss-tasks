@@ -185,8 +185,8 @@ function full(reason) {
   return { mode: 'full', reason };
 }
 
-/** @param {Range} range @returns {Decision} */
-function inspect(range) {
+/** @param {Range} range @param {boolean} [masterPush] @returns {Decision} */
+function inspect(range, masterPush = false) {
   try {
     const head = range.head ?? commit('HEAD');
     if (!isAncestor(range.base, head))
@@ -202,6 +202,9 @@ function inspect(range) {
     const significant = names.find((name) => !documentation.has(name) && !versionFiles.has(name));
     if (significant !== undefined)
       return full(`Behavior or tooling changed in ${JSON.stringify(significant)}.`);
+    // The tag workflow relies on this run even when the version bump was pushed alone.
+    if (masterPush && names.includes('manifest.json'))
+      return full('A manifest change on master requires full release verification.');
     if (names.some((name) => versionFiles.has(name)) && !onlyVersionsChanged(range)) {
       return full('Metadata changes extend beyond version numbers and the current version record.');
     }
@@ -290,7 +293,24 @@ function eventCommit(value) {
 function githubRange() {
   const payload = event();
   if (process.env['GITHUB_EVENT_NAME'] === 'push') {
-    return { base: eventCommit(payload['before']), head: eventCommit(payload['after']) };
+    const head = eventCommit(payload['after']);
+    // The release bot creates this branch from master. A new ref has no previous tip.
+    const sender = payload['sender'];
+    const ref = payload['ref'];
+    if (
+      payload['before'] === '0'.repeat(40) &&
+      isRecord(sender) &&
+      sender['login'] === 'abyss-automation[bot]' &&
+      typeof ref === 'string' &&
+      /^refs\/heads\/release\/patch-\d+\.\d+\.\d+$/u.test(ref)
+    ) {
+      // Keep every matrix job on the same base even if master advances between jobs.
+      const base = commit(`${head}^`);
+      if (!isAncestor(base, 'refs/remotes/origin/master'))
+        throw new Error('The automated patch commit has no verified master base.');
+      return { base, head };
+    }
+    return { base: eventCommit(payload['before']), head };
   }
   const request = payload['pull_request'];
   if (!isRecord(request) || !isRecord(request['base']) || !isRecord(request['head'])) {
@@ -311,7 +331,11 @@ function contextDecision(release) {
     }
     const kind = process.env['GITHUB_EVENT_NAME'];
     if (kind === undefined) return inspect(localRange());
-    if (kind === 'push' || kind === 'pull_request') return inspect(githubRange());
+    if (kind === 'push' || kind === 'pull_request')
+      return inspect(
+        githubRange(),
+        kind === 'push' && process.env['GITHUB_REF'] === 'refs/heads/master',
+      );
     return full('This event requires the full verification gate.');
   } catch {
     return full(
