@@ -980,6 +980,7 @@ describe('TaskCalendarPlugin onload', () => {
     expect(cmd).toBeDefined();
     expect(cmd?.id).toBe('open-panel');
     expect(cmd?.name).toBe('Open view');
+    expect(cmd).toHaveProperty('icon', 'list-checks');
     expect(plugin.commands__.has('toggle-time-tracking')).toBe(false);
   });
 
@@ -989,6 +990,7 @@ describe('TaskCalendarPlugin onload', () => {
     try {
       const cmd = plugin.commands__.get('quick-capture');
       expect(cmd?.name).toBe('Quick capture');
+      expect(cmd).toHaveProperty('icon', 'check');
       expect(cmd).not.toHaveProperty('hotkeys');
       expect(plugin.app.workspace.getLeavesOfType(PANEL_VIEW_TYPE)).toHaveLength(0);
     } finally {
@@ -1016,7 +1018,7 @@ describe('TaskCalendarPlugin onload', () => {
     const registration = vi.spyOn(TaskCalendarPlugin.prototype, 'addRibbonIcon');
     await plugin.onload();
     try {
-      expect(registration.mock.calls[0]?.[1]).toBe('Open task view');
+      expect(registration.mock.calls[0]?.slice(0, 2)).toEqual(['list-checks', 'Open task view']);
       const ribbon = expectDefined(plugin.ribbonActions__[0]);
       expect(ribbon.getAttribute('aria-label')).toBe(ru.ui.openTaskView);
       await plugin.languages.select('en');

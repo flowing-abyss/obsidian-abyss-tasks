@@ -95,6 +95,16 @@ const core = Object.fromEntries(
   ),
 );
 Object.assign(core, {
+  '--safe-area-inset-top': {
+    source: 'https://docs.obsidian.md/themes/native-interface',
+    minimum: false,
+    fallback: 'env(safe-area-inset-top)',
+  },
+  '--view-header-height': {
+    source: 'Obsidian 1.16.2 on Android 15 supplies 64px on body.has-native-chrome.',
+    minimum: false,
+    fallback: 'var(--size-4-16)',
+  },
   '--keyboard-height': {
     source:
       'Obsidian 1.14.4 Android 15 runtime CSSOM, 2026-10-17; body supplies 336.38095px while Gboard is open and the viewport remains 915px. No minimum-runtime proof.',

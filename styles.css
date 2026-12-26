@@ -223,12 +223,10 @@
 }
 
 .abyss-quick-capture-host {
-  --abyss-quick-capture-edge: var(--size-4-4, 1rem);
-
   position: absolute;
   z-index: var(--layer-popover, 30);
   inset-block-start: calc(var(--abyss-shell-top-inset, 0px) + var(--size-4-3, 0.75rem));
-  inset-inline: var(--abyss-quick-capture-edge);
+  inset-inline: var(--size-4-4, 1rem);
   inline-size: auto;
   max-inline-size: 36rem;
   margin-inline: auto;
@@ -237,13 +235,16 @@
 
 .abyss-global-quick-capture {
   --abyss-shell-top-inset: max(env(safe-area-inset-top), var(--size-4-9));
-  --abyss-quick-capture-edge: max(
-    var(--size-4-4),
-    env(safe-area-inset-left),
-    env(safe-area-inset-right)
-  );
 
   position: fixed;
+  inset-inline: max(var(--size-4-4), env(safe-area-inset-left), env(safe-area-inset-right));
+}
+
+body.has-native-chrome .abyss-global-quick-capture {
+  --abyss-shell-top-inset: calc(
+    var(--safe-area-inset-top, env(safe-area-inset-top)) +
+      var(--view-header-height, var(--size-4-16))
+  );
 }
 
 .abyss-quick-capture-host:not(:empty) {
@@ -11512,16 +11513,10 @@ button.abyss-calendar-date[aria-current='date'] .abyss-calendar-date-number {
 }
 
 .abyss-command-phase,
-.abyss-command-content,
 .abyss-command-latest,
 .abyss-command-question {
   grid-column: 1 / -1;
   min-width: 0;
-}
-
-.abyss-command-phase,
-.abyss-command-latest,
-.abyss-command-question {
   color: var(--text-muted);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -11542,6 +11537,8 @@ button.abyss-calendar-date[aria-current='date'] .abyss-calendar-date-number {
 }
 
 .abyss-command-content {
+  grid-column: 1 / -1;
+  min-width: 0;
   container-type: inline-size;
   container-name: abyss-task-list;
   max-height: min(60vh, 32rem);

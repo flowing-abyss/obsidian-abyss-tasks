@@ -172,6 +172,13 @@ describe('QuickCaptureCoordinator', () => {
     expect(compactControls).not.toContain('margin-inline-start: 0');
   });
 
+  it('reserves the native header above global quick capture only when native bars are active', () => {
+    const native = declarationsFor('body.has-native-chrome .abyss-global-quick-capture');
+    expect(native).toContain('var(--safe-area-inset-top');
+    expect(native).toContain('var(--view-header-height, var(--size-4-16))');
+    expect(declarationsFor('.abyss-global-quick-capture')).not.toContain('--view-header-height');
+  });
+
   it('keeps the stable host out of flow and width-clamped with theme-token styling', () => {
     const layoutRules = declarationsFor('.abyss-layout');
     const shellRules = declarationsFor('.abyss-center-shell');
@@ -185,7 +192,10 @@ describe('QuickCaptureCoordinator', () => {
     expect(shellRules).toMatch(/display:\s*flex/u);
     expect(shellRules).toMatch(/min-inline-size:\s*0/u);
     expect(hostRules).toMatch(/position:\s*absolute/u);
-    expect(hostRules).toMatch(/inset-inline:\s*var\(--abyss-quick-capture-edge\)/u);
+    expect(hostRules).toContain('inset-inline: var(--size-4-4, 1rem)');
+    expect(declarationsFor('.abyss-global-quick-capture')).toContain(
+      'inset-inline: max(var(--size-4-4), env(safe-area-inset-left), env(safe-area-inset-right))',
+    );
     expect(hostRules).toMatch(/inline-size:\s*auto/u);
     expect(hostRules).toMatch(/max-inline-size:\s*36rem/u);
     expect(hostRules).toMatch(/margin-inline:\s*auto/u);

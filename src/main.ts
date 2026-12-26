@@ -1010,15 +1010,18 @@ export default class TaskCalendarPlugin extends Plugin {
     const capture = this.addCommand({
       id: 'quick-capture',
       name: uiText('quickCapture'),
+      icon: 'check',
       callback: () => {
         globalCapture.open();
       },
     });
+    const panelIcon = 'list-checks';
     // Obsidian persists the registration title in the ribbon item ID in workspace.json.
-    const ribbon = this.addRibbonIcon('list-checks', uiEnglish('openTaskView'), openPanel);
+    const ribbon = this.addRibbonIcon(panelIcon, uiEnglish('openTaskView'), openPanel);
     const open = this.addCommand({
       id: 'open-panel',
       name: uiText('openView'),
+      icon: panelIcon,
       callback: openPanel,
     });
     // Keep the host's plugin prefix, registered IDs and hotkeys intact.
