@@ -438,7 +438,7 @@ include direct links on request. The detail cursor pins the graph observation ac
 `update_tasks` accepts either ordinary changes or one [dependency batch](src/mcp/taskDependencies.ts)
 through the same FIFO queue. Both modes support `dryRun`. Command and MCP use v1 and read
 back each changed dependent.
-[Public API tests](test/public-api-dependencies.test.ts) · [MCP tools](MCP.md#task-dependencies)
+[Public API tests](test/public-api-dependencies.test.ts) · [MCP tests](test/mcp-tasks.test.ts)
 
 ### Local MCP clients
 

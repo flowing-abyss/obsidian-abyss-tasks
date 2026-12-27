@@ -50,56 +50,6 @@ select several tasks, delete the task or change the note enough that Abyss Tasks
 can’t identify it, the agent should ask which one you mean. Select one task again
 to continue. The selection resets when the plugin reloads.
 
-## Task dependencies
-
-> In Atlas, insert Review between Draft and Publish. Keep the legal approval step.
-
-Find the saved tasks with `find_tasks`. Pass their refs to `get_tasks` and include
-`"dependencies"`. You can request children and dependencies together.
-
-```json
-{ "refs": ["t_draft", "t_publish"], "include": ["children", "dependencies"] }
-```
-
-Each requested task has a `dependencies` object. Its `blockedBy` array lists direct
-prerequisites, `blocks` lists downstream tasks and `activeBlockedByCount` counts active
-blockers. Follow resolved refs to trace a branch. A link can be `active` or `satisfied`.
-Clarify missing or ambiguous IDs before editing. To inspect a child's links, request
-that child's ref explicitly.
-
-A page with dependencies covers up to 50 refs and 500 direct connections. Continue with
-the same refs and options plus the returned `cursor`. If the graph changes between pages,
-start again with fresh refs.
-
-Use `update_tasks` with either `changes` for task fields or `dependencies` for links.
-A dependent waits for its blocker. To insert Review, preview the following batch using
-the actual refs and a fresh key.
-
-```json
-{
-  "key": "insert-review",
-  "dryRun": true,
-  "dependencies": {
-    "remove": [{ "blocker": "t_draft", "dependent": "t_publish" }],
-    "add": [
-      { "blocker": "t_draft", "dependent": "t_review" },
-      { "blocker": "t_review", "dependent": "t_publish" }
-    ]
-  }
-}
-```
-
-Check the titles, paths and lines in the preview. To save, omit `dryRun` and pass the
-returned `expectedGeneration` alongside `key`. An intervening change invalidates the
-preview. Each batch accepts 1–100 pairs across `add` and `remove`. Reverse a link by
-removing the old pair and adding the opposite pair in one batch. Other links stay intact.
-
-After saving, `changed` counts link edits. The `tasks` array returns a fresh ref for each
-verified dependent, up to 40 distinct tasks. Use these refs with `get_tasks` to check the
-result. Use `find_tasks` for other refs or when `truncated` is true. Repeating an identical
-write with the same key returns receipt counts while the result is cached. If the outcome is
-uncertain, check the notes before making another change.
-
 ## Sort the Inbox
 
 > Sort my Inbox by active project. Reuse my tags and leave anything unclear for me.
