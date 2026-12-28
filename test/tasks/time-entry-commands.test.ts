@@ -89,6 +89,31 @@ for (const authority of [false, true]) {
       }
     });
 
+    it('preserves local timestamps and the short end when editing a handwritten note', async () => {
+      const source = '- [ ] Track me\r\n    - 2026-09-17 9:12 → 10:40 Original\r\n';
+      const app = await createAppWithFiles({ [PATH]: source });
+      const stack = configuredTaskApplication(app, DEFAULT_SETTINGS, { authority });
+      await stack.index.initialize();
+      try {
+        const root = expectDefined(stack.index.list()[0]);
+        const before = expectDefined(root.timeEntries[0]);
+        const result = await stack.tasks.execute({
+          type: 'update-time-entry-note',
+          entry: timeEntryRef(taskNode(root), before),
+          text: 'Reading',
+        });
+        expect(committedTask(result).task.timeEntries[0]).toMatchObject({
+          state: 'closed',
+          startMs: before.startMs,
+          endMs: before.endMs,
+          tail: 'Reading',
+        });
+        expect(await read(app)).toBe(source.replace('Original', 'Reading'));
+      } finally {
+        stack.index.destroy();
+      }
+    });
+
     it('edits only the note of a confirmed child session and rejects stale or multiline input', async () => {
       const stack = await stackFor(authority);
       try {
