@@ -339,7 +339,6 @@
     "couldNotUpdateProjectTimelineDates": "无法更新项目时间线日期",
     "configureDistinctAvailableDatePropertiesForStart": "编辑时间线前，请为开始和结束日期分别配置不同且可用的日期属性。",
     "valueHasAmbiguousSourceSpellingRepairThe": "源文件中 {label} 的写法不一致。请先修复重复的属性，再编辑时间线。",
-    "addDependencySections": "添加依赖关系分区",
     "addDependencyValue": "添加依赖关系 · {value}",
     "addDependency": "添加依赖关系",
     "couldNotUpdateDependency": "无法更新依赖关系",

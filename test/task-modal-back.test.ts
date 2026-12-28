@@ -52,12 +52,16 @@ async function fixture(child = '') {
 }
 
 const surfaces = [
-  ['dependencies', '.abyss-dep-badge-body', '.abyss-dep-search'],
+  ['dependencies', '.abyss-inspector-tools .abyss-dep-add', '.abyss-dep-search'],
   ['comment links', '.abyss-comment-input', '.abyss-link-suggest'],
   ['title links', '.abyss-right-title-view', '.abyss-link-suggest'],
 ] as const;
 
 async function openSurface(host: Modal, entry: readonly [string, string, string]) {
+  if (entry[0] === 'dependencies')
+    expectDefined(
+      host.modalEl.querySelector<HTMLElement>('[data-inspector-tab=blocked-by]'),
+    ).click();
   let opener = expectDefined(host.modalEl.querySelector<HTMLElement>(entry[1]));
   opener.click();
   if (entry[0] === 'title links')

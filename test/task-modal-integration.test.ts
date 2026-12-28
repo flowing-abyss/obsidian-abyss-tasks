@@ -2315,10 +2315,15 @@ it('routes the real modal picker before its parent and releases child scopes fir
     modal.open(current);
     const parent = expectDefined(push.mock.calls[0])[0];
     const parentEscape = expectDefined(register.mock.calls.find((call) => call[1] === 'Escape'))[2];
-    const badge = expectDefined(
-      document.querySelector<HTMLButtonElement>('.abyss-modal .abyss-dep-badge-body'),
+    expectDefined(
+      document.querySelector<HTMLButtonElement>('.abyss-modal [data-inspector-tab=blocked-by]'),
+    ).click();
+    const addDependency = expectDefined(
+      document.querySelector<HTMLButtonElement>(
+        '.abyss-modal .abyss-inspector-tools .abyss-dep-add',
+      ),
     );
-    badge.click();
+    addDependency.click();
     const picker = expectDefined(
       document.querySelector<HTMLElement>('.abyss-modal .abyss-dep-search'),
     );
@@ -2342,10 +2347,10 @@ it('routes the real modal picker before its parent and releases child scopes fir
     const second = event();
     expect(childEscape(second, context)).toBe(false);
     expect(parentEscape(second, context)).toBeUndefined();
-    expect(document.activeElement).toBe(badge);
+    expect(document.activeElement).toBe(addDependency);
     expect(document.querySelector('.abyss-modal')).not.toBeNull();
     expect(pop.mock.calls.map(([scope]) => scope)).toEqual([child]);
-    badge.click();
+    addDependency.click();
     const secondChild = expectDefined(push.mock.calls[2])[0];
     modal.close();
     modal.close();

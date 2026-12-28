@@ -219,18 +219,7 @@ const TABLET_PADDING_ROWS: ReadonlyArray<readonly [declared: string, raised: str
     'body.is-tablet .abyss-recurrence-actions button.abyss-recurrence-clear',
   ],
   ['.abyss-status-popover-flag', 'body.is-tablet button.abyss-status-popover-flag'],
-  [
-    ':is(.abyss-dep-badge, .abyss-time-badge) > button',
-    'body.is-tablet :is(.abyss-dep-badge, .abyss-time-badge) > button',
-  ],
-  [
-    '.abyss-dep-badge > .abyss-dep-badge-body',
-    'body.is-tablet .abyss-dep-badge > button.abyss-dep-badge-body',
-  ],
-  [
-    '.abyss-dep-badge > .abyss-dep-badge-add',
-    'body.is-tablet .abyss-dep-badge > button.abyss-dep-badge-add',
-  ],
+  ['.abyss-time-badge > button', 'body.is-tablet .abyss-time-badge > button'],
   ['.abyss-dep-row button.abyss-dep-title', 'body.is-tablet .abyss-dep-row button.abyss-dep-title'],
   ['.abyss-subtask-remove', 'body.is-tablet button.abyss-subtask-remove'],
   ['.abyss-dep-remove', 'body.is-tablet button.abyss-dep-remove'],
@@ -446,9 +435,13 @@ describe('plugin button padding on a tablet', () => {
         else if (pads && rule.parent?.type === 'root') declaredAt.set(selector, index);
       }
     });
-    expect(raised).toEqual(
-      TABLET_PADDING_ROWS.map(([, selector]) => normalizeCssSelector(selector)),
-    );
+    expect(raised).toEqual([
+      normalizeCssSelector('body.is-android.is-tablet .abyss-panel-view'),
+      normalizeCssSelector(
+        'body.is-android.is-tablet .abyss-layout > :is(.abyss-rail, .abyss-left, .abyss-center-shell, .abyss-right)',
+      ),
+      ...TABLET_PADDING_ROWS.map(([, selector]) => normalizeCssSelector(selector)),
+    ]);
     // Two raised rules that tie on one button then resolve as the rules they repeat do.
     const positions = TABLET_PADDING_ROWS.map(
       ([declared]) => declaredAt.get(normalizeCssSelector(declared)) ?? 0,

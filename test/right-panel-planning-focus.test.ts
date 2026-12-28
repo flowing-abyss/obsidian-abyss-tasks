@@ -1423,7 +1423,8 @@ describe('inspector write outcomes', () => {
     activate(control(h, '.abyss-priority-chip'));
     activate(control(h, '.abyss-priority-option[data-priority="A"]'));
 
-    activate(control(h, '.abyss-dep-badge-body'));
+    activate(control(h, '[data-inspector-tab=blocked-by]'));
+    activate(control(h, '.abyss-inspector-tools .abyss-dep-add'));
     const input = control<HTMLInputElement>(h, '.abyss-dep-search input');
     input.value = 'Blocker';
     input.dispatchEvent(new Event('input', { bubbles: true }));

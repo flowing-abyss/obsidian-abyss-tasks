@@ -339,7 +339,6 @@
     "couldNotUpdateProjectTimelineDates": "Could not update project timeline dates",
     "configureDistinctAvailableDatePropertiesForStart": "Configure distinct available date properties for start and end before timeline editing.",
     "valueHasAmbiguousSourceSpellingRepairThe": "{label} has ambiguous source spelling. Repair the duplicate properties before Timeline editing.",
-    "addDependencySections": "Add dependency sections",
     "addDependencyValue": "Add dependency: {value}",
     "addDependency": "Add dependency",
     "couldNotUpdateDependency": "Could not update dependency",

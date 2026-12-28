@@ -271,6 +271,12 @@ export function renderStatusMarker(parent: HTMLElement, opts: Opts): HTMLElement
       opts.completionHint ?? '',
     );
   } else if (interactive === 'menu') {
+    completionBlockUpdates.set(el, (blocked) => {
+      el.classList.toggle('abyss-status-marker--blocked', blocked);
+      if (blocked) el.setAttribute('aria-description', blockedHint());
+      else el.removeAttribute('aria-description');
+    });
+    setStatusMarkerCompletionBlocked(el, opts.completionBlocked === true);
     el.setAttrs({
       role: 'img',
       'aria-label': presentation.label,

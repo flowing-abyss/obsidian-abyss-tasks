@@ -339,7 +339,6 @@
     "couldNotUpdateProjectTimelineDates": "Не удалось обновить даты проекта на шкале времени",
     "configureDistinctAvailableDatePropertiesForStart": "Прежде чем редактировать шкалу времени, выберите для начала и окончания два разных доступных свойства типа «Дата».",
     "valueHasAmbiguousSourceSpellingRepairThe": "В исходной заметке есть несколько вариантов написания «{label}». Устраните дубликаты свойств, прежде чем редактировать шкалу времени.",
-    "addDependencySections": "Добавить разделы зависимостей",
     "addDependencyValue": "Добавить зависимость: {value}",
     "addDependency": "Добавить зависимость",
     "couldNotUpdateDependency": "Не удалось обновить зависимость",

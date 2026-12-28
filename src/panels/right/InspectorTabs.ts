@@ -220,6 +220,8 @@ export class InspectorTabs {
     host.root.classList.add('abyss-inspector');
     this.#task = task;
     const bar = host.root.createDiv({ cls: 'abyss-inspector-tabs', attr: { role: 'tablist' } });
+    // The parent navigation belongs below the fixed toolbar, even in a nested task.
+    host.root.prepend(bar);
     for (const key of tabs) {
       const tab = bar.createEl('button', {
         attr: {

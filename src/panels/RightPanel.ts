@@ -512,9 +512,6 @@ export class RightPanel {
         detachUndo: () => {
           this.undo_abyssPrivate.detach();
         },
-        openBlockers: () => {
-          this.tabs_abyssPrivate.show('blocked-by');
-        },
         refreshTabs: () => {
           this.tabs_abyssPrivate.refresh();
         },
@@ -1894,9 +1891,11 @@ export class RightPanel {
       back.addEventListener('click', (event) => {
         event.stopPropagation();
         this.restoreDependencyFrame_abyssPrivate();
-        this.el_abyssPrivate
-          .querySelector<HTMLElement>('.abyss-inspector-back, .abyss-dep-badge-body')
-          ?.focus();
+        const root = this.el_abyssPrivate;
+        const back = root.querySelector<HTMLElement>('.abyss-inspector-back');
+        (
+          back ?? root.querySelector<HTMLElement>('[data-inspector-tab][aria-selected="true"]')
+        )?.focus({ preventScroll: true });
       });
     }
     const parent = stack[stack.length - 2];
@@ -2259,7 +2258,6 @@ export class RightPanel {
     this.renderTaskMetadata_abyssPrivate(task);
     const next = this.el_abyssPrivate.querySelector('.abyss-chips-row:last-child');
     if (next !== null && old !== null) old.replaceWith(next);
-    this.dependencies_abyssPrivate.updateBadge();
   }
 
   private renderTaskMetadata_abyssPrivate(task: TaskLike): void {
@@ -2272,7 +2270,6 @@ export class RightPanel {
       metadata === null
         ? this.renderCreationChips_abyssPrivate(chips, task)
         : this.renderMetadataGroups_abyssPrivate(chips, task);
-    this.dependencies_abyssPrivate.updateBadge();
     for (const tag of task.tags) controls.renderTagChip(tags, task, tag);
     const addTagBtn = tags.createEl('button', {
       cls: 'abyss-chip abyss-chip-add',
@@ -2334,11 +2331,6 @@ export class RightPanel {
     }
     field('repeat', uiText('repeatLabel'));
     controls.renderRecurrenceChip(fields, task);
-    const head = group.querySelector<HTMLElement>('.abyss-inspector-fold');
-    if (head !== null) {
-      if (this.tasks_abyssPrivate !== undefined)
-        head.createSpan({ cls: 'abyss-chip abyss-dep-badge' });
-    }
   }
 
   private renderMetadataGroups_abyssPrivate(chips: HTMLElement, task: TaskLike): HTMLElement {
@@ -2379,8 +2371,6 @@ export class RightPanel {
 
     controls.renderDateChip(chips, task, true);
     controls.renderTimeChip(chips, task);
-    if (this.tasks_abyssPrivate !== undefined)
-      chips.createSpan({ cls: 'abyss-chip abyss-dep-badge' });
     controls.renderPriorityChip(chips, task);
     controls.renderRecurrenceChip(chips, task);
     controls.renderScheduledChip(chips, task);

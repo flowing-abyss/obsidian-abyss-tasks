@@ -2651,7 +2651,6 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
 }
 
 .abyss-task-card.is-selected,
-.abyss-dep-badge-add:hover,
 .abyss-time-badge-toggle:hover {
   background: var(--background-modifier-active-hover);
 }
@@ -4794,20 +4793,13 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
 /* Sub-tasks */
 .abyss-panel-view,
 .abyss-dep-indicator,
-.abyss-dep-badge,
 .abyss-dep-section {
   --abyss-dependency-blocked-by: var(--text-error, var(--color-red));
   --abyss-dependency-blocks: var(--color-blue, var(--text-accent));
 }
 
-/*
- * The dependency and tracking badges are siblings in the chips row, so they wear the pill those
- * chips wear. Every one of them is a button, which the host fills with `--interactive-normal` at
- * rest over anything a lone class asks for, and these two are spans holding buttons, so the fill is
- * named here. Hover is the chips' own and is answered below. Nothing declares a border: the one
- * `.abyss-chip` draws is the one they need, and a border here would take its hover accent with it.
- */
-:is(.abyss-dep-badge, .abyss-time-badge).abyss-chip {
+/* Keep the tracking controls aligned with the neighbouring chips. */
+.abyss-time-badge.abyss-chip {
   height: 24px;
   padding: 0;
   gap: 0;
@@ -4835,7 +4827,7 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   cursor: no-drop;
 }
 
-:is(.abyss-dep-badge, .abyss-time-badge) > button {
+.abyss-time-badge > button {
   display: inline-flex;
   align-items: center;
   gap: var(--size-2-1);
@@ -4851,18 +4843,10 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   box-shadow: none;
 }
 
-.abyss-dep-badge > .abyss-dep-badge-body {
-  padding-inline: 10px var(--size-2-1);
-}
-
-.abyss-dep-badge > .abyss-dep-badge-add {
-  padding-inline: var(--size-2-1) 10px;
-}
-
 /* The fill `.abyss-chip:hover` gives every chip in the row, said again because the rest-state fill
    above is declared later and ties it. The accent outline comes from that same chip rule, which
    nothing here touches. */
-:is(.abyss-dep-badge, .abyss-time-badge):hover {
+.abyss-time-badge:hover {
   background: var(--background-modifier-hover);
 }
 
@@ -4887,12 +4871,6 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
 
 .abyss-dep-count-blocks {
   color: var(--abyss-dependency-blocks);
-}
-
-.abyss-dep-divider {
-  width: 1px;
-  height: 0.8em;
-  background: var(--text-muted);
 }
 
 .abyss-subtask-row .abyss-subtask-remove,
@@ -5021,7 +4999,6 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
 .abyss-recurrence-editor :is(button, input, select):focus-visible,
 :is(.abyss-undo-row, .abyss-dep-search, .abyss-time-tracking-popover, .abyss-rail-tracking)
   button:focus-visible,
-.abyss-dep-badge > button:focus-visible,
 .abyss-time-badge > button:focus-visible,
 :is(
   .abyss-subtask-remove,
@@ -5036,7 +5013,7 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
 /* A badge holds its two segments 4px apart in one pill, so a ring outside a segment would cross
    its neighbour's glyph. Inside, it follows the pill. This ties the rule above, so it stays after
    it. */
-:is(.abyss-dep-badge, .abyss-time-badge) > button:focus-visible {
+.abyss-time-badge > button:focus-visible {
   outline-offset: -2px;
 }
 
@@ -5397,12 +5374,13 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
   padding: var(--size-4-2);
-  background: var(--background-primary);
+  background: var(--background-modifier-form-field);
   box-shadow: none;
   color: var(--text-normal);
   font-size: inherit;
   font-family: inherit;
-  resize: vertical;
+  resize: none;
+  overflow-y: hidden;
   min-height: 0;
   outline: none;
   box-sizing: border-box;
@@ -5411,11 +5389,16 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
 }
 
 .abyss-comment-row.is-editing {
-  box-shadow: inset 0 0 0 1px var(--interactive-accent);
+  gap: var(--size-4-1);
+}
+
+.abyss-comment-row textarea.abyss-comment-edit-input:focus {
+  border-color: var(--interactive-accent);
+  box-shadow: none;
 }
 
 .abyss-comment-row.is-editing .abyss-comment-disclosure {
-  visibility: hidden;
+  display: none;
 }
 
 .abyss-tag-input {
@@ -5778,7 +5761,7 @@ body.abyss-modal-open .popover.hover-popover {
 
 .abyss-right .abyss-inspector-tabs {
   display: flex;
-  border-bottom: 1px solid var(--background-modifier-border-hover);
+  box-shadow: inset 0 -1px var(--background-modifier-border-hover);
   padding-inline: var(--size-2-2);
 }
 
@@ -6058,7 +6041,9 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   line-height: var(--line-height-normal);
 }
 
+.abyss-inspector-meta .abyss-right-title-edit,
 .abyss-inspector-meta .abyss-right-desc-edit {
+  display: block;
   resize: none;
   overflow-y: hidden;
 }
@@ -6122,10 +6107,16 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 }
 
 .abyss-right.abyss-inspector .abyss-inspector-meta .abyss-right-desc-view {
-  padding: var(--size-4-1) 0 var(--size-4-2);
   background: transparent;
-  border: 0;
   overflow: visible;
+}
+
+.abyss-right.abyss-inspector .abyss-inspector-meta .abyss-right-desc {
+  padding: var(--size-4-1) var(--size-4-2) var(--size-4-2);
+  margin-inline: calc(-1 * var(--size-4-2));
+  width: calc(100% + var(--size-4-4));
+  border: 0;
+  overflow-wrap: anywhere;
   font-family: var(--font-interface, var(--font-interface-theme));
   min-height: var(--input-height);
   color: var(--text-normal);
@@ -6250,12 +6241,16 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 }
 
 .abyss-right .abyss-breadcrumb {
+  position: relative;
+  padding: var(--size-4-1) var(--size-4-3);
+  border-bottom: 1px solid var(--background-modifier-border);
   flex-wrap: nowrap;
   gap: var(--size-4-1);
 }
 
 .abyss-right .abyss-breadcrumb button.abyss-breadcrumb-item {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--size-4-1);
@@ -6289,8 +6284,8 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 
 .abyss-inspector-path {
   position: absolute;
-  inset: calc(2 * var(--size-4-5)) var(--size-4-2) auto;
-  max-height: 75%;
+  inset: 100% var(--size-4-2) auto;
+  max-height: min(50cqh, 20rem);
   overflow: auto;
   z-index: var(--layer-popover);
   border-radius: var(--radius-m);
@@ -6298,6 +6293,18 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   background: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   box-shadow: var(--shadow-s, none);
+}
+
+/* A short modal can be smaller than the full path. Keep its header fixed and let the path take a row. */
+.abyss-modal .abyss-right .abyss-breadcrumb {
+  flex-wrap: wrap;
+}
+
+.abyss-modal .abyss-inspector-path {
+  position: static;
+  flex: 0 0 100%;
+  max-height: min(30dvh, 12rem);
+  box-shadow: none;
 }
 
 .abyss-right .abyss-inspector-path :is(button, [aria-current]) {
@@ -9867,10 +9874,6 @@ button.abyss-project-dashboard-property-label {
   padding-top: calc(var(--size-4-3) + var(--abyss-shell-top-inset));
 }
 
-.abyss-layout > .abyss-right > .abyss-breadcrumb:first-child {
-  padding-top: calc(18px + var(--abyss-shell-top-inset));
-}
-
 /* Persistent, panel-owned recovery surface for drafts whose task identity became stale. */
 .abyss-detached-drafts {
   display: grid;
@@ -10107,6 +10110,17 @@ body.is-phone .abyss-panel-view .abyss-center-search {
   background: var(--background-modifier-border);
 }
 
+/* Android tablets expose the gesture area separately from the phone navigation inset. */
+body.is-android.is-tablet .abyss-panel-view {
+  --abyss-shell-bottom-inset: var(--safe-area-inset-bottom, env(safe-area-inset-bottom));
+}
+
+body.is-android.is-tablet
+  .abyss-layout
+  > :is(.abyss-rail, .abyss-left, .abyss-center-shell, .abyss-right) {
+  padding-block-end: var(--abyss-shell-bottom-inset);
+}
+
 /* Obsidian's floating navigation covers the bottom of the view on phones. Each pane reserves the
    same inset Obsidian gives its own views, so "Add task" and the settings button stay reachable. */
 body.is-phone .abyss-panel-view {
@@ -10332,16 +10346,8 @@ body.is-tablet button.abyss-status-popover-flag {
   padding: 0;
 }
 
-body.is-tablet :is(.abyss-dep-badge, .abyss-time-badge) > button {
+body.is-tablet .abyss-time-badge > button {
   padding: 3px var(--size-2-3);
-}
-
-body.is-tablet .abyss-dep-badge > button.abyss-dep-badge-body {
-  padding-inline: 10px var(--size-2-1);
-}
-
-body.is-tablet .abyss-dep-badge > button.abyss-dep-badge-add {
-  padding-inline: var(--size-2-1) 10px;
 }
 
 body.is-tablet .abyss-dep-row button.abyss-dep-title {
@@ -10520,12 +10526,6 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
 
 /* ---- Time tracking ---- */
 
-/*
- * The tracking badge reads as one more chip in the row: the total is plain chip text, and the only
- * control beside it is a glyph of the weight the dependency badge gives its own `+`. Its pill, its
- * bare buttons and both of its hover states come from the shared rules beside that badge, so the
- * two speak the same language without a copy of it here.
- */
 .abyss-time-badge > .abyss-time-badge-body {
   padding-inline: 10px var(--size-2-1);
   font-variant-numeric: tabular-nums;
@@ -10537,7 +10537,6 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
   color: var(--text-muted);
 }
 
-/* A hair under the icons in the lists, because its neighbour in the row is a `+` of plain text. */
 .abyss-time-badge > .abyss-time-badge-toggle svg {
   width: 12px;
   height: 12px;

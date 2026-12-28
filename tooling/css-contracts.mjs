@@ -95,6 +95,11 @@ const core = Object.fromEntries(
   ),
 );
 Object.assign(core, {
+  '--safe-area-inset-bottom': {
+    source: 'Obsidian 1.16.2 on an Android 15 tablet supplies 32px on body.is-android.is-tablet.',
+    minimum: false,
+    fallback: 'env(safe-area-inset-bottom)',
+  },
   '--safe-area-inset-top': {
     source: 'https://docs.obsidian.md/themes/native-interface',
     minimum: false,

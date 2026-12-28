@@ -587,7 +587,8 @@ export class InspectorSections {
     });
     this.#enablePaste(textarea, task, () => () => !lifecycle.isClosed(), editorOwner);
     this.#enableWikiLinks(textarea, task, editorOwner);
-    textarea.setCssStyles({ height: `${Math.max(start, 60)}px` });
+    textarea.rows = 1;
+    if (start > 0) textarea.setCssStyles({ height: `${start}px` });
     fitCommentEditor(textarea, editorOwner);
     textarea.ownerDocument.defaultView?.setTimeout(() => {
       textarea.focus();

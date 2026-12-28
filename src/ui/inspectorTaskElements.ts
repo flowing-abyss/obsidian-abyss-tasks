@@ -11,8 +11,11 @@ export function inspectorTitleEditor(header: HTMLElement, startHeight = 0): HTML
   field.rows = 1;
   if (startHeight > 0) field.setCssStyles({ height: `${startHeight}px` });
   field.addEventListener('input', () => {
-    field.style.removeProperty('height');
-    field.setCssStyles({ height: `${Math.max(field.scrollHeight, startHeight)}px` });
+    // Keep fractional line heights intact when scrollHeight rounds up.
+    if (startHeight > 0) field.setCssStyles({ height: `${startHeight}px` });
+    else field.style.removeProperty('height');
+    if (field.scrollHeight > field.clientHeight)
+      field.setCssStyles({ height: `${field.scrollHeight}px` });
   });
   return field;
 }

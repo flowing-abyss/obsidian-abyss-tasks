@@ -27,9 +27,9 @@ import {
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import type { LocalSearchScopeHost } from '../../ui/localSearchKeys';
 import { runAsyncAction } from '../../ui/runAsyncAction';
-import { renderStatusMarker } from '../../ui/StatusMarker';
+import { renderStatusMarker, setStatusMarkerCompletionBlocked } from '../../ui/StatusMarker';
 import {
-  dependencyCountPresentation,
+  dependencyCompletionBlocked,
   dependencyDirectionLabel,
   dependencyRelationPresentation,
 } from '../../ui/taskDependencyPresentation';
@@ -65,7 +65,6 @@ interface InspectorDependenciesOptions {
     readonly isBlocked: (task: TaskLike) => boolean;
     readonly detachUndo: () => void;
     readonly renderUndo: () => void;
-    readonly openBlockers: () => void;
     readonly refreshTabs: () => void;
     readonly refreshTimeBadge: () => void;
     readonly finishTaskDrag: () => void;
@@ -100,29 +99,7 @@ interface RenderedDependencySections {
   readonly root: HTMLElement;
   readonly key: string;
   readonly sections: readonly HTMLElement[];
-}
-
-function updateDependencyBadgeCounts(
-  body: HTMLButtonElement,
-  counts: ReturnType<typeof dependencyCountPresentation>,
-): void {
-  const lock = body.querySelector<HTMLElement>('.abyss-dep-lock') as HTMLElement;
-  const blockedBy = body.querySelector<HTMLElement>(
-    '[data-dependency-count="blocked-by"]',
-  ) as HTMLElement;
-  const divider = body.querySelector<HTMLElement>('.abyss-dep-divider') as HTMLElement;
-  const blocks = body.querySelector<HTMLElement>('[data-dependency-count="blocks"]') as HTMLElement;
-  const isEmpty = counts.blockedBy === 0 && counts.blocks === 0;
-  let lockClass = 'abyss-dep-lock';
-  if (counts.blockedBy > 0) lockClass += ' abyss-dep-count-blocked-by';
-  else if (counts.blocks > 0) lockClass += ' abyss-dep-count-blocks';
-  lock.className = lockClass;
-  blockedBy.setText(String(counts.blockedBy));
-  blockedBy.className = isEmpty ? 'abyss-dep-count' : 'abyss-dep-count-blocked-by';
-  divider.toggleAttribute('hidden', isEmpty);
-  blocks.setText(String(counts.blocks));
-  blocks.className = isEmpty ? 'abyss-dep-count' : 'abyss-dep-count-blocks';
-  blocks.toggleAttribute('hidden', isEmpty);
+  readonly markers: ReadonlyMap<HTMLElement, TaskNodeRef>;
 }
 
 export class InspectorDependencies {
@@ -137,7 +114,7 @@ export class InspectorDependencies {
   readonly #host: InspectorDependenciesOptions['host'];
   readonly #commands: InspectorDependenciesOptions['commands'];
   #search: DependencySearchHandle | undefined;
-  #searchAnchor = '.abyss-dep-badge-body';
+  #searchAnchor = '.abyss-inspector-tools .abyss-dep-add';
   #disclosure: DependencyDisclosureState | undefined;
   #renderedSections: RenderedDependencySections | undefined;
   #dependencyPreviewGeneration = 0;
@@ -214,78 +191,6 @@ export class InspectorDependencies {
     const disclosure = this.#disclosure;
     if (disclosure === undefined || disclosure.latched) return;
     this.#disclosure = { ...disclosure, latched: true };
-  }
-
-  #dependencyProjection(): TaskDependencyProjection | undefined {
-    const preview = this.#host.preview();
-    if (preview !== undefined) return preview.dependencies;
-    const task = this.#host.dependencyTask();
-    return task === undefined ? undefined : this.#queries?.dependencies(taskNodeRef(task));
-  }
-
-  updateBadge(): void {
-    const badge = this.#host.root().querySelector<HTMLElement>('.abyss-dep-badge');
-    const projection = this.#dependencyProjection();
-    if (badge === null || projection === undefined) return;
-    const body =
-      badge.querySelector<HTMLButtonElement>('.abyss-dep-badge-body') ??
-      this.#createDependencyBadgeBody(badge);
-    const counts = dependencyCountPresentation(projection);
-    body.setAttribute('aria-label', counts.ariaLabel);
-    body.setAttribute('aria-expanded', String(this.#search !== undefined));
-    updateDependencyBadgeCounts(body, counts);
-    this.#updateDependencyBadgeAdd(badge, projection);
-  }
-
-  #createDependencyBadgeBody(badge: HTMLElement): HTMLButtonElement {
-    const body = badge.createEl('button', {
-      cls: 'abyss-dep-badge-body',
-      attr: { type: 'button', 'aria-haspopup': 'dialog' },
-    });
-    body.createSpan({ cls: 'abyss-dep-lock', text: '🔒', attr: { 'aria-hidden': 'true' } });
-    for (const [name, direction] of [
-      ['count-blocked-by', 'blocked-by'],
-      ['divider', undefined],
-      ['count-blocks', 'blocks'],
-    ] as const)
-      body.createSpan({
-        cls: `abyss-dep-${name}`,
-        attr: {
-          'aria-hidden': 'true',
-          ...(direction !== undefined && { 'data-dependency-count': direction }),
-        },
-      });
-    body.addEventListener('click', () => {
-      this.showSearch();
-    });
-    return body;
-  }
-
-  #updateDependencyBadgeAdd(badge: HTMLElement, projection: TaskDependencyProjection): void {
-    const plus = badge.querySelector('.abyss-dep-badge-add');
-    const sectionsExist =
-      this.#dependencySectionsDisclosed() ||
-      projection.blockedBy.length > 0 ||
-      projection.blocks.length > 0;
-    if (sectionsExist) plus?.remove();
-    else if (plus === null) {
-      const add = badge.createEl('button', {
-        cls: 'abyss-dep-badge-add',
-        attr: { type: 'button', 'aria-label': uiText('blockedBy') },
-      });
-      if (this.#host.root().hasClass('abyss-inspector')) setIcon(add, 'chevron-right');
-      else {
-        add.setText('+');
-        add.setAttribute('aria-label', uiText('addDependencySections'));
-      }
-      add.addEventListener('click', () => {
-        this.#search?.close(false);
-        this.#latchDependencyDisclosure();
-        this.refresh();
-        this.#host.openBlockers();
-        this.#host.root().querySelector<HTMLButtonElement>('.abyss-dep-add')?.focus();
-      });
-    }
   }
 
   revealTabs(): void {
@@ -394,14 +299,28 @@ export class InspectorDependencies {
   }
 
   #renderSections(inputs: DependencySectionInputs): void {
+    const markers = new Map<HTMLElement, TaskNodeRef>();
     const sections = inputs.directions.map((direction) =>
       this.#renderDependencySection(
         direction,
         direction === 'blocked-by' ? inputs.projection.blockedBy : inputs.projection.blocks,
         inputs.current,
+        markers,
       ),
     );
-    this.#renderedSections = { root: this.#host.root(), key: inputs.key, sections };
+    this.#renderedSections = { root: this.#host.root(), key: inputs.key, sections, markers };
+    this.#refreshRelationMarkers();
+  }
+
+  #refreshRelationMarkers(): void {
+    // A linked task may gain or lose an active prerequisite without changing its own revision.
+    if (this.#renderedSections === undefined) return;
+    for (const [marker, target] of this.#renderedSections.markers) {
+      setStatusMarkerCompletionBlocked(
+        marker,
+        dependencyCompletionBlocked(this.#queries?.dependencySummary(target)),
+      );
+    }
   }
 
   #dependencySectionsDisclosed(): boolean {
@@ -415,10 +334,12 @@ export class InspectorDependencies {
     direction: DependencyDirection,
     relations: readonly TaskDependencyRelation[],
     current: TaskNodeRef,
+    markers: Map<HTMLElement, TaskNodeRef>,
   ): HTMLElement {
     const { section, list } = inspectorDependencySection(this.#host.root(), direction);
     this.#bindDependencyDrop(section, direction);
-    for (const relation of relations) this.#renderDependencyRow(list, relation, direction, current);
+    const context = { direction, current, markers };
+    for (const relation of relations) this.#renderDependencyRow(list, relation, context);
     const toolbar = this.#host.root().hasClass('abyss-inspector');
     const add = section.createEl('button', {
       cls: toolbar
@@ -436,7 +357,7 @@ export class InspectorDependencies {
       add.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('addDependency') });
     }
     add.addEventListener('click', () => {
-      this.showSearch(direction);
+      this.#showSearch(direction);
     });
     const subtasks = this.#host.root().querySelector('.abyss-subtask-section');
     if (subtasks !== null) this.#host.root().insertBefore(section, subtasks);
@@ -553,14 +474,18 @@ export class InspectorDependencies {
   #renderDependencyRow(
     container: HTMLElement,
     relation: TaskDependencyRelation,
-    direction: DependencyDirection,
-    current: TaskNodeRef,
+    context: {
+      direction: DependencyDirection;
+      current: TaskNodeRef;
+      markers: Map<HTMLElement, TaskNodeRef>;
+    },
   ): void {
+    const { direction, current, markers } = context;
     const presentation = dependencyRelationPresentation(relation);
     const row = inspectorDependencyRow(container, presentation.state, presentation.unavailable);
     if (relation.type === 'resolved') {
       this.#bindRelationDrag(row, relation, direction, current);
-      renderStatusMarker(row, {
+      const marker = renderStatusMarker(row, {
         task: relation.task.node,
         registry: this.#statusRegistry,
         interactive: 'menu',
@@ -569,6 +494,7 @@ export class InspectorDependencies {
           this.#surfaces.openDependencyStatusMenu(event, relation.task.node);
         },
       });
+      markers.set(marker, relation.task.target);
       row.addEventListener('click', (event) => {
         event.stopPropagation();
         const previous = this.#state.get('taskStack');
@@ -645,7 +571,6 @@ export class InspectorDependencies {
     this.#dependencyPreviewGeneration += 1;
     this.#host.detachUndo();
     this.#surfaces.refreshStatusMarkers((task) => this.#host.isBlocked(task));
-    this.updateBadge();
     this.#host.refreshTimeBadge();
     const inputs = this.#sectionInputs();
     if (inputs === undefined || !this.#canReuseSections(inputs)) {
@@ -658,7 +583,7 @@ export class InspectorDependencies {
           section.remove();
         });
       if (inputs !== undefined) this.#renderSections(inputs);
-    }
+    } else this.#refreshRelationMarkers();
     this.clearDropClasses();
     this.#search?.refresh();
     this.#host.renderUndo();
@@ -666,20 +591,17 @@ export class InspectorDependencies {
     this.#positionDependencySearch();
   }
 
-  showSearch(direction?: DependencyDirection): void {
+  #showSearch(direction: DependencyDirection): void {
     this.#surfaces.clearPopovers();
     const provider = this.#provider,
       search = this.#searchApi;
     if (provider === undefined || search === undefined) return;
-    this.#searchAnchor =
-      direction === undefined
-        ? '.abyss-dep-badge-body'
-        : `.abyss-inspector-tools[data-tab="${direction}"] .abyss-dep-add, [data-dependency-direction="${direction}"] .abyss-dep-add`;
+    this.#searchAnchor = `.abyss-inspector-tools[data-tab="${direction}"] .abyss-dep-add, [data-dependency-direction="${direction}"] .abyss-dep-add`;
     const root = this.#host.root();
     root.addClass('is-picking-dependency');
     this.#search = mountDependencySearch(root, {
-      direction: direction ?? 'blocked-by',
-      canChangeDirection: direction === undefined,
+      direction,
+      canChangeDirection: false,
       provider,
       search,
       current: () => {
@@ -709,7 +631,6 @@ export class InspectorDependencies {
         const surface = this.#search?.element;
         if (surface !== undefined) this.#surfaces.releasePlacement(surface);
         this.#search = undefined;
-        this.updateBadge();
         if (restoreFocus) focusWithoutScroll(this.#dependencyAnchor());
       },
       ownership: this.#interactionOwnership,
@@ -718,14 +639,10 @@ export class InspectorDependencies {
         this.#positionDependencySearch(element);
       },
     });
-    this.updateBadge();
   }
 
   #dependencyAnchor(): HTMLElement | null {
-    return (
-      this.#host.root().querySelector<HTMLElement>(this.#searchAnchor) ??
-      this.#host.root().querySelector<HTMLElement>('.abyss-dep-badge-body')
-    );
+    return this.#host.root().querySelector<HTMLElement>(this.#searchAnchor);
   }
 
   #positionDependencySearch(element = this.#search?.element, focused?: HTMLElement | null): void {

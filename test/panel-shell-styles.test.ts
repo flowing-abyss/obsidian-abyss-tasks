@@ -113,7 +113,6 @@ describe('Panel shell top rhythm', () => {
       true,
     ],
     ['.abyss-layout > .abyss-right > .abyss-right-header:first-child', 'var(--size-4-3)', false],
-    ['.abyss-layout > .abyss-right > .abyss-breadcrumb:first-child', '18px', false],
   ])(
     'adds the inset to the approved top-level surface %s',
     (selector, existingTopPadding, capped) => {
@@ -125,6 +124,32 @@ describe('Panel shell top rhythm', () => {
       );
     },
   );
+
+  it('uses the measured toolbar height and draws the tab divider inside that height', () => {
+    expect(
+      cssDeclarationText(css, '.abyss-layout > .abyss-right > .abyss-inspector-tabs:first-child'),
+    ).toContain('min-height: var(--abyss-compact-overlay-top, var(--abyss-center-toolbar-height))');
+    expect(declarationsFor('.abyss-right .abyss-inspector-tabs')).toContain(
+      'box-shadow: inset 0 -1px var(--background-modifier-border-hover)',
+    );
+    expect(declarationsFor('.abyss-right .abyss-inspector-tabs')).not.toContain('border-bottom:');
+  });
+
+  it('keeps the editor in flow and confines the comment focus indicator to its input', () => {
+    expect(declarationsFor('.abyss-inspector-meta .abyss-right-title-edit')).toContain(
+      'display: block',
+    );
+    const editor = declarationsFor('.abyss-comment-row .abyss-comment-edit-input');
+    expect(editor).toContain('overflow-y: hidden');
+    expect(editor).toContain('resize: none');
+    expect(declarationsFor('.abyss-comment-row.is-editing')).not.toContain('box-shadow:');
+    expect(declarationsFor('.abyss-comment-row.is-editing .abyss-comment-disclosure')).toContain(
+      'display: none',
+    );
+    expect(declarationsFor('.abyss-comment-row textarea.abyss-comment-edit-input:focus')).toContain(
+      'border-color: var(--interactive-accent)',
+    );
+  });
 
   it('calibrates the first task-mode controls to the same 26px plus inset centerline', () => {
     // Existing geometry after each supplemental top padding:
@@ -153,7 +178,6 @@ describe('Panel shell top rhythm', () => {
         centerHeaders,
         '.abyss-layout--calendar > .abyss-center-shell > .abyss-center > .abyss-cal-nav',
         '.abyss-layout > .abyss-right > .abyss-right-header:first-child',
-        '.abyss-layout > .abyss-right > .abyss-breadcrumb:first-child',
       ].map(normalizeCssSelector),
     );
 

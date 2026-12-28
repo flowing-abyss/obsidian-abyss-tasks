@@ -941,7 +941,7 @@ describe('RightPanel.renderTask', () => {
     },
   );
 
-  it('renders the root header first and the nested breadcrumb immediately before its header', async () => {
+  it('keeps the tab bar first and puts the parent directly below it for nested tasks', async () => {
     const { state, el } = await makePanel();
     const child = subtask({ title: 'Child' });
     const parent = task({ title: 'Parent', markdownTitle: '**Parent**', subtasks: [child] });
@@ -952,9 +952,9 @@ describe('RightPanel.renderTask', () => {
     expect(el.querySelector('.abyss-breadcrumb')).toBeNull();
 
     state.set('taskStack', [parent, child]);
-    const breadcrumb = el.firstElementChild;
+    expect(el.firstElementChild?.classList.contains('abyss-inspector-tabs')).toBe(true);
+    const breadcrumb = el.firstElementChild?.nextElementSibling;
     expect(breadcrumb?.classList.contains('abyss-breadcrumb')).toBe(true);
-    expect(breadcrumb?.nextElementSibling?.classList.contains('abyss-inspector-tabs')).toBe(true);
     // Crumb text renders via MarkdownRenderer (mocked as a noop in tests), so we
     // assert on the crumb item element's presence rather than its textContent.
     const crumb = expectDefined(breadcrumb?.querySelector<HTMLElement>('.abyss-breadcrumb-item'));
@@ -1055,6 +1055,7 @@ describe('RightPanel.renderTask', () => {
 
   it.each([
     ['.abyss-right-title-view', '.abyss-right-title-edit', 31.8],
+    ['.abyss-right-desc-view', '.abyss-right-desc-edit', 31.5],
     ['.abyss-right-desc-view', '.abyss-right-desc-edit', 71.25],
     ['.abyss-subtask-add-row', '.abyss-subtask-new-input', 26.9],
     ['.abyss-comment-text', '.abyss-comment-edit-input', 18.2],
@@ -1076,6 +1077,12 @@ describe('RightPanel.renderTask', () => {
       click(view);
       await vi.runOnlyPendingTimersAsync();
       const editor = expectDefined(el.querySelector<HTMLElement>(editorSelector));
+      if (editorSelector === '.abyss-right-title-edit') {
+        Object.defineProperty(editor, 'scrollHeight', { value: Math.round(height) });
+        Object.defineProperty(editor, 'clientHeight', { value: Math.round(height) });
+        editor.dispatchEvent(new Event('input'));
+        expect(editor.style.height).toBe(`${height}px`);
+      }
       expect(editor.style.height).toBe(`${height}px`);
       expect(activeDocument.activeElement).toBe(editor);
       el.remove();
@@ -1368,7 +1375,7 @@ describe('RightPanel.renderTask', () => {
     expect(chip?.getAttribute('data-priority')).toBe('A');
   });
 
-  it('keeps the dependency picker in the planning header and dates in separate fields', async () => {
+  it('keeps dates in separate planning fields without a duplicate dependency picker', async () => {
     const selected = task({
       title: 'Ordered metadata',
       planning: { due: '2026-06-25', time: '09:30' },
@@ -1392,17 +1399,7 @@ describe('RightPanel.renderTask', () => {
       'Duration',
       'Repeat',
     ]);
-    const dependency = expectDefined(group.querySelector('.abyss-inspector-fold .abyss-dep-badge'));
-    expect(dependency.querySelector('.abyss-dep-lock')?.textContent).toBe('🔒');
-    expect(dependency.querySelector('[data-dependency-count="blocked-by"]')?.textContent).toBe('0');
-    expect(dependency.querySelector('[data-dependency-count="blocks"]')).toHaveProperty(
-      'hidden',
-      true,
-    );
-    expect(dependency.querySelector('.abyss-dep-badge-add')?.getAttribute('aria-label')).toBe(
-      'Blocked by',
-    );
-    expect(dependency.querySelector('.abyss-dep-badge-add')?.textContent).not.toContain('+');
+    expect(group.querySelector('.abyss-dep-badge')).toBeNull();
   });
 
   it.each(['A', 'B', 'C', 'E', 'F'] as const)(
@@ -1448,7 +1445,7 @@ describe('RightPanel.renderTask', () => {
     expect(tagChips[1]?.textContent).toContain('#home/kitchen');
   });
 
-  it('renders the dependency control before the first tag and add-tag control', async () => {
+  it('keeps the two dependency actions on tabs above metadata and tags', async () => {
     const selected = task({ title: 'Tagged', tags: ['#work'] });
     const tasks: TaskApplicationApi = {
       queries: queryApiForTasks(() => [selected]),
@@ -1458,10 +1455,15 @@ describe('RightPanel.renderTask', () => {
     state.set('taskStack', [selected]);
     const tag = expectDefined(el.querySelector<HTMLElement>('.abyss-chip-tag'));
     const row = expectDefined(el.querySelector<HTMLElement>('.abyss-chips-row'));
-    const dependency = expectDefined(row.querySelector<HTMLElement>('.abyss-dep-badge'));
+    expect(row.querySelector('.abyss-dep-badge')).toBeNull();
     const addTag = expectDefined(row.querySelector<HTMLElement>('[aria-label="Add tag"]'));
-    expect(dependency.compareDocumentPosition(tag)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(dependency.compareDocumentPosition(addTag)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    for (const direction of ['blocked-by', 'blocks']) {
+      const dependency = expectDefined(
+        el.querySelector<HTMLElement>(`[data-inspector-tab="${direction}"]`),
+      );
+      expect(dependency.compareDocumentPosition(tag)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(dependency.compareDocumentPosition(addTag)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
   });
 
   it('does not render a removable chip for a tag lookalike inside inline code', async () => {

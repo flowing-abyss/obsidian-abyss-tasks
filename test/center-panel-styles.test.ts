@@ -413,6 +413,17 @@ describe('CenterPanel task metadata styles', () => {
     expect(declarationsFor('.abyss-month-picker-btn')).toBe('');
   });
 
+  it('keeps the Android tablet panes above the system gesture bar', () => {
+    expect(declarationsFor('body.is-android.is-tablet .abyss-panel-view')).toContain(
+      '--abyss-shell-bottom-inset: var(--safe-area-inset-bottom, env(safe-area-inset-bottom))',
+    );
+    for (const pane of ['.abyss-rail', '.abyss-left', '.abyss-center-shell', '.abyss-right']) {
+      expect(declarationsFor(`body.is-android.is-tablet .abyss-layout > ${pane}`), pane).toContain(
+        'padding-block-end: var(--abyss-shell-bottom-inset)',
+      );
+    }
+  });
+
   it('reserves the phone navigation inset from the host variable', () => {
     expect(declarationsFor('.abyss-panel-view')).toContain('--abyss-shell-bottom-inset: 0px');
     expect(declarationsFor('body.is-phone .abyss-panel-view')).toContain(
