@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { TaskKanbanSurface } from '../src/panels/task-collection/TaskKanbanSurface';
 import { TaskListSurface } from '../src/panels/task-list/TaskListSurface';
 import {
   TaskSearchRows,
@@ -6,6 +7,8 @@ import {
   type TaskSearchRowsOptions,
 } from '../src/panels/task-list/TaskSearchRows';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
+import { buildTaskKanbanModel } from '../src/task-lists/taskKanbanModel';
+import { defaultTaskKanbanSettings } from '../src/task-lists/taskKanbanSettings';
 import type {
   TaskSearchOccurrence,
   TaskSearchOrganization,
@@ -439,6 +442,55 @@ it('reads a shared ancestor once when selecting a batch and rechecks it after hy
   } finally {
     release.resolve();
     for (const mount of mounts) mount.destroy();
+    h.dispose();
+  }
+});
+it('fills Kanban cards mounted in the background when the document becomes visible', async () => {
+  const h = await rowsHarness(2);
+  prepareTaskPanelViewport(h.host);
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  const settings = defaultTaskKanbanSettings();
+  const model = buildTaskKanbanModel(
+    h.rows,
+    DEFAULT_SETTINGS.taskStatuses,
+    settings,
+    (row) => row.menu,
+  );
+  const surface = new TaskKanbanSurface<TaskSearchOccurrence>(
+    {
+      host: h.host,
+      scroll: h.host,
+      mount: (parent, row) => h.owner.mount(parent, row),
+      mountedChanged: () => {
+        h.owner.mountedChanged(surface.mountedKeys());
+      },
+      reportFailure: h.failure,
+    },
+    { toggleColumn: () => {} },
+  );
+  try {
+    surface.setModel(model, settings);
+    surface.update(model.rows, {
+      revision: 'background',
+      preserveAnchor: false,
+      estimate: () => 64,
+      measurementRevision: (row) => row.key,
+    });
+    await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    const first = expectDefined(surface.element('many.md:0'));
+    expect(first.getAttribute('aria-busy')).toBe('true');
+    expect(h.mounted).toHaveLength(0);
+
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    await flushMicrotasks(60);
+    expect(first.inert).toBe(false);
+    expect(first.hasAttribute('aria-busy')).toBe(false);
+    expect(h.mounted.map((task) => task.title)).toEqual(['Root 0', 'Root 1']);
+    expect(h.failure).not.toHaveBeenCalled();
+  } finally {
+    surface.destroy();
     h.dispose();
   }
 });

@@ -324,6 +324,7 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     if (owner === null) return;
     this.options.host.addEventListener('scroll', this.#scroll, { passive: true });
     owner.addEventListener('resize', this.#schedule);
+    owner.document.addEventListener('visibilitychange', this.#schedule);
     this.#resize = new owner.ResizeObserver(this.#schedule);
     this.#resize.observe(this.options.host);
   }
@@ -334,6 +335,7 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     this.#resize = undefined;
     this.options.host.removeEventListener('scroll', this.#scroll);
     this.#owner?.removeEventListener('resize', this.#schedule);
+    this.#owner?.document.removeEventListener('visibilitychange', this.#schedule);
     this.#owner = null;
   }
   element(key: string): HTMLElement | undefined {
