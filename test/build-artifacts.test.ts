@@ -121,6 +121,8 @@ const privateOwners = new Set([
   'ScopePicker',
   'GroupPicker',
   'StatisticsRowChart',
+  // Only CenterPanel owns the capture sessions. It calls methods and never copies their state.
+  'CaptureSessions',
   'TaskCaptureController',
   'CaptureSurface',
   'CaptureTargetResolver',

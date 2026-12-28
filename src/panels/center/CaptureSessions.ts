@@ -94,34 +94,34 @@ interface CaptureSessionsOptions {
 }
 
 export class CaptureSessions {
-  readonly #app: App | undefined;
-  readonly #captureTargets: CaptureTargetResolver | null;
-  readonly #barRecognition: CaptureSessionsOptions['barRecognition'];
-  #captureRequestId = 0;
-  #resolvingCapture: {
+  private readonly app_abyssPrivate: App | undefined;
+  private readonly captureTargets_abyssPrivate: CaptureTargetResolver | null;
+  private readonly barRecognition_abyssPrivate: CaptureSessionsOptions['barRecognition'];
+  private captureRequestId_abyssPrivate = 0;
+  private resolvingCapture_abyssPrivate: {
     readonly requestId: number;
     readonly placement: PanelCapturePlacement;
   } | null = null;
-  #activeCapture: PanelCaptureSession | null = null;
-  #calendarPointerTarget: HTMLElement | null = null;
-  #releaseCapturePointerIntent: (() => void) | undefined;
-  readonly #state: AppState;
-  readonly #collection: CaptureSessionsOptions['collection'];
-  readonly #root: () => HTMLElement;
-  readonly #captureReveal: CaptureSessionsOptions['captureReveal'];
-  readonly #onCreationResult: CaptureSessionsOptions['onCreationResult'];
-  readonly #onFooterVisibilityChange: CaptureSessionsOptions['onFooterVisibilityChange'];
+  private activeCapture_abyssPrivate: PanelCaptureSession | null = null;
+  private calendarPointerTarget_abyssPrivate: HTMLElement | null = null;
+  private releaseCapturePointerIntent_abyssPrivate: (() => void) | undefined;
+  private readonly state_abyssPrivate: AppState;
+  private readonly collection_abyssPrivate: CaptureSessionsOptions['collection'];
+  private readonly root_abyssPrivate: () => HTMLElement;
+  private readonly captureReveal_abyssPrivate: CaptureSessionsOptions['captureReveal'];
+  private readonly onCreationResult_abyssPrivate: CaptureSessionsOptions['onCreationResult'];
+  private readonly onFooterVisibilityChange_abyssPrivate: CaptureSessionsOptions['onFooterVisibilityChange'];
 
   constructor(options: CaptureSessionsOptions) {
-    this.#app = options.app;
-    this.#barRecognition = options.barRecognition;
-    this.#state = options.state;
-    this.#collection = options.collection;
-    this.#root = options.root;
-    this.#onCreationResult = options.onCreationResult;
-    this.#onFooterVisibilityChange = options.onFooterVisibilityChange;
-    this.#captureReveal = options.captureReveal;
-    this.#captureTargets =
+    this.app_abyssPrivate = options.app;
+    this.barRecognition_abyssPrivate = options.barRecognition;
+    this.state_abyssPrivate = options.state;
+    this.collection_abyssPrivate = options.collection;
+    this.root_abyssPrivate = options.root;
+    this.onCreationResult_abyssPrivate = options.onCreationResult;
+    this.onFooterVisibilityChange_abyssPrivate = options.onFooterVisibilityChange;
+    this.captureReveal_abyssPrivate = options.captureReveal;
+    this.captureTargets_abyssPrivate =
       options.application != null
         ? new CaptureTargetResolver(
             options.application,
@@ -140,28 +140,31 @@ export class CaptureSessions {
     }
     const existing = host.querySelector<HTMLButtonElement>('.abyss-add-task-trigger');
     if (existing !== null) {
-      this.#onFooterVisibilityChange?.(existing.hidden === false);
+      this.onFooterVisibilityChange_abyssPrivate?.(existing.hidden === false);
       return;
     }
     const trigger = renderAddTaskTrigger(host, (trigger) => {
       const context: CaptureContext =
         placement.type === 'project'
           ? { type: 'project-dashboard', path: placement.path }
-          : { type: 'list', selection: this.#state.get('selectedList') };
+          : { type: 'list', selection: this.state_abyssPrivate.get('selectedList') };
       this.openCapture(placement, context, trigger);
     });
-    const active = this.#activeCapture;
-    if (active != null && this.#sameCapturePlacement(active.placement, placement)) {
+    const active = this.activeCapture_abyssPrivate;
+    if (active != null && this.sameCapturePlacement_abyssPrivate(active.placement, placement)) {
       trigger.hidden = true;
       active.returnFocus = trigger;
-      this.#mountCaptureSurface(active, host);
+      this.mountCaptureSurface_abyssPrivate(active, host);
     }
-    this.#onFooterVisibilityChange?.(trigger.hidden === false);
+    this.onFooterVisibilityChange_abyssPrivate?.(trigger.hidden === false);
   }
 
   async canvasTarget(): Promise<CaptureTarget> {
-    if (this.#captureTargets === null) throw new Error('Task capture unavailable');
-    return await this.#captureTargets.resolve({ type: 'list', selection: this.#selection() });
+    if (this.captureTargets_abyssPrivate === null) throw new Error('Task capture unavailable');
+    return await this.captureTargets_abyssPrivate.resolve({
+      type: 'list',
+      selection: this.selection_abyssPrivate(),
+    });
   }
 
   async createCanvasTask(
@@ -181,7 +184,7 @@ export class CaptureSessions {
         target.session.type === 'ready'
           ? target.session.destination.filePath
           : uiFragment('theDestinationNote');
-      this.#onCreationResult(
+      this.onCreationResult_abyssPrivate(
         result,
         {
           ...description,
@@ -191,13 +194,14 @@ export class CaptureSessions {
       );
       return;
     }
-    if (description.kind !== 'success') this.#onCreationResult(result, description, undefined);
+    if (description.kind !== 'success')
+      this.onCreationResult_abyssPrivate(result, description, undefined);
     if (result.type === 'invalid' || result.type === 'io-error') return null;
     return description.task;
   }
 
   openKanbanCapture(status: TaskStatusDef, trigger: HTMLElement): void {
-    const selection = this.#selection();
+    const selection = this.selection_abyssPrivate();
     this.openCapture(
       {
         type: 'kanban',
@@ -210,18 +214,19 @@ export class CaptureSessions {
   }
 
   openDateCapture(date: LocalDate): void {
-    if (!this.#collectionActive()) return;
-    const active = this.#activeCapture;
+    if (!this.collectionActive_abyssPrivate()) return;
+    const active = this.activeCapture_abyssPrivate;
     if (
       active !== null &&
       (active.controller.snapshot().phase !== 'idle' || !active.controller.isEmpty())
     ) {
       active.focusOnMount = true;
       this.remountActiveCapture();
-      if (active.surface !== undefined) this.#focusNewCaptureSurface(active, active.surface);
+      if (active.surface !== undefined)
+        this.focusNewCaptureSurface_abyssPrivate(active, active.surface);
       return;
     }
-    const selection = this.#selection();
+    const selection = this.selection_abyssPrivate();
     this.openCapture(
       { type: 'list', selectionKey: listSelectionToKey(selection) },
       { type: 'list', selection, date },
@@ -231,36 +236,36 @@ export class CaptureSessions {
   openCapture(
     placement: PanelCapturePlacement,
     context: CaptureContext,
-    returnFocus = this.#currentCaptureFocusOrigin(),
+    returnFocus = this.currentCaptureFocusOrigin_abyssPrivate(),
   ): void {
-    if (this.#captureTargets == null) return;
+    if (this.captureTargets_abyssPrivate == null) return;
     this.cancelActiveCapture();
-    const requestId = ++this.#captureRequestId;
-    this.#resolvingCapture = { requestId, placement };
+    const requestId = ++this.captureRequestId_abyssPrivate;
+    this.resolvingCapture_abyssPrivate = { requestId, placement };
     runAsyncAction(
-      this.#captureTargets.resolve(context).then((resolvedTarget) => {
-        if (requestId !== this.#captureRequestId) return;
-        this.#resolvingCapture = null;
-        const target = this.#targetForCapturePlacement(resolvedTarget, placement);
-        const smart = usesAddTaskBar(placement) ? this.#barRecognition?.() : undefined;
+      this.captureTargets_abyssPrivate.resolve(context).then((resolvedTarget) => {
+        if (requestId !== this.captureRequestId_abyssPrivate) return;
+        this.resolvingCapture_abyssPrivate = null;
+        const target = this.targetForCapturePlacement_abyssPrivate(resolvedTarget, placement);
+        const smart = usesAddTaskBar(placement) ? this.barRecognition_abyssPrivate?.() : undefined;
         const controller = new TaskCaptureController({
           target,
           ...(smart !== undefined && { smart }),
           describe: describeTaskCreationResult,
-          onSubmit: () => this.#activeCapture?.revealIntent?.beginSubmission(),
+          onSubmit: () => this.activeCapture_abyssPrivate?.revealIntent?.beginSubmission(),
           onResult: (result, description) => {
-            const current = this.#activeCapture;
+            const current = this.activeCapture_abyssPrivate;
             if (current?.requestId === requestId && description.kind !== 'success') {
               current.restoreFocusOnClose = false;
             }
-            this.#onCreationResult(
+            this.onCreationResult_abyssPrivate(
               result,
               description,
               current?.revealIntent?.forResult(description.kind === 'success'),
             );
           },
           onRequestClose: () => {
-            this.#closeCaptureByRequestId(requestId);
+            this.closeCaptureByRequestId_abyssPrivate(requestId);
           },
         });
         const session: PanelCaptureSession = {
@@ -271,13 +276,13 @@ export class CaptureSessions {
           restoreFocusOnClose: false,
           focusOnMount: true,
         };
-        this.#activeCapture = session;
+        this.activeCapture_abyssPrivate = session;
         this.remountActiveCapture();
         if (!isCalendarCapturePlacement(placement)) {
           session.revealIntent = new CaptureRevealIntent(
-            this.#captureReveal?.(
+            this.captureReveal_abyssPrivate?.(
               () =>
-                this.#activeCapture === session &&
+                this.activeCapture_abyssPrivate === session &&
                 session.controller.snapshot().phase !== 'closed' &&
                 session.surface?.input.isConnected === true &&
                 session.surface.input.ownerDocument.activeElement === session.surface.input,
@@ -290,34 +295,35 @@ export class CaptureSessions {
   }
 
   remountActiveCapture(): void {
-    const active = this.#activeCapture;
+    const active = this.activeCapture_abyssPrivate;
     if (active == null) return;
     const placement = active.placement;
     if (isCalendarCapturePlacement(placement)) {
-      const host = calendarCaptureHost(this.#root(), placement);
-      if (host != null) this.#mountCaptureSurface(active, host);
+      const host = calendarCaptureHost(this.root_abyssPrivate(), placement);
+      if (host != null) this.mountCaptureSurface_abyssPrivate(active, host);
       return;
     }
     if (placement.type === 'kanban') {
       const column = [
-        ...this.#root().querySelectorAll<HTMLElement>('.abyss-task-kanban-column'),
+        ...this.root_abyssPrivate().querySelectorAll<HTMLElement>('.abyss-task-kanban-column'),
       ].find((el) => el.dataset['columnKey'] === `status:${placement.status.id}`);
       const host = column?.querySelector<HTMLElement>('.abyss-task-kanban-capture');
-      if (host != null) this.#mountCaptureSurface(active, host);
+      if (host != null) this.mountCaptureSurface_abyssPrivate(active, host);
       return;
     }
-    const host = [...this.#root().querySelectorAll<HTMLElement>('[data-abyss-capture-host]')].find(
-      (candidate) =>
-        placement.type === 'project'
-          ? candidate.dataset['abyssCaptureHost'] === 'project' &&
-            candidate.dataset['abyssCapturePath'] === placement.path
-          : candidate.dataset['abyssCaptureHost'] === 'list' &&
-            candidate.dataset['abyssCaptureSelection'] === placement.selectionKey,
+    const host = [
+      ...this.root_abyssPrivate().querySelectorAll<HTMLElement>('[data-abyss-capture-host]'),
+    ].find((candidate) =>
+      placement.type === 'project'
+        ? candidate.dataset['abyssCaptureHost'] === 'project' &&
+          candidate.dataset['abyssCapturePath'] === placement.path
+        : candidate.dataset['abyssCaptureHost'] === 'list' &&
+          candidate.dataset['abyssCaptureSelection'] === placement.selectionKey,
     );
-    if (host != null) this.#mountCaptureSurface(active, host);
+    if (host != null) this.mountCaptureSurface_abyssPrivate(active, host);
   }
 
-  #targetForCapturePlacement(
+  private targetForCapturePlacement_abyssPrivate(
     target: CaptureTarget,
     placement: PanelCapturePlacement,
   ): CaptureTarget {
@@ -327,18 +333,18 @@ export class CaptureSessions {
     return captureTargetForCalendarPlacement(target, placement);
   }
 
-  #mountCaptureSurface(active: PanelCaptureSession, host: HTMLElement): void {
-    if (this.#activeCapture !== active) return;
-    if (this.#isCaptureSurfaceMounted(active, host)) return;
+  private mountCaptureSurface_abyssPrivate(active: PanelCaptureSession, host: HTMLElement): void {
+    if (this.activeCapture_abyssPrivate !== active) return;
+    if (this.isCaptureSurfaceMounted_abyssPrivate(active, host)) return;
     this.unmountActiveCapture();
-    const feedbackHost = this.#prepareCaptureHost(active, host);
+    const feedbackHost = this.prepareCaptureHost_abyssPrivate(active, host);
     const onEscape = (): void => {
       active.restoreFocusOnClose = true;
     };
     const options = {
-      ...(this.#app === undefined ? {} : { app: this.#app }),
+      ...(this.app_abyssPrivate === undefined ? {} : { app: this.app_abyssPrivate }),
       preserveDraftOnBlur: (next: EventTarget | null) =>
-        this.#preserveCaptureDraftOnBlur(active, next),
+        this.preserveCaptureDraftOnBlur_abyssPrivate(active, next),
       ...(active.placement.type === 'calendar-timed' && {
         placeholder: uiText('taskAtValue', { time: active.placement.time }),
       }),
@@ -347,22 +353,25 @@ export class CaptureSessions {
     };
     const presentation = !isCalendarCapturePlacement(active.placement) ? 'inline' : 'default';
     const surface = new CaptureSurface(host, active.controller, { ...options, presentation });
-    this.#applyCaptureInputClass(surface, active.placement);
+    this.applyCaptureInputClass_abyssPrivate(surface, active.placement);
     active.revealIntent?.mount(surface.input);
     active.surface = surface;
     active.host = host;
     if (isCalendarCapturePlacement(active.placement))
-      this.#trackCalendarPointerIntent(active, surface);
-    this.#focusNewCaptureSurface(active, surface);
+      this.trackCalendarPointerIntent_abyssPrivate(active, surface);
+    this.focusNewCaptureSurface_abyssPrivate(active, surface);
   }
 
-  #trackCalendarPointerIntent(active: PanelCaptureSession, surface: CaptureSurface): void {
-    const root = this.#root();
+  private trackCalendarPointerIntent_abyssPrivate(
+    active: PanelCaptureSession,
+    surface: CaptureSurface,
+  ): void {
+    const root = this.root_abyssPrivate();
     const doc = root.ownerDocument;
     const win = root.win;
     let timer: number | undefined;
     const clear = (): void => {
-      this.#calendarPointerTarget = null;
+      this.calendarPointerTarget_abyssPrivate = null;
       if (timer !== undefined) win.clearTimeout(timer);
       timer = undefined;
     };
@@ -377,9 +386,12 @@ export class CaptureSessions {
       )
         return;
       const target = event.composedPath().find(isRealmHTMLElement) ?? null;
-      if (!this.#isCaptureNavigationTarget(active, target) || surface.element.contains(target))
+      if (
+        !this.isCaptureNavigationTarget_abyssPrivate(active, target) ||
+        surface.element.contains(target)
+      )
         return;
-      this.#calendarPointerTarget = target;
+      this.calendarPointerTarget_abyssPrivate = target;
       // Pointerdown or compatibility mousedown may move focus during its default action.
       timer = win.setTimeout(clear, 0);
     };
@@ -387,7 +399,7 @@ export class CaptureSessions {
     doc.addEventListener('pointerdown', onPress, true);
     doc.addEventListener('mousedown', onPress, true);
     for (const type of endings) doc.addEventListener(type, clear, true);
-    this.#releaseCapturePointerIntent = () => {
+    this.releaseCapturePointerIntent_abyssPrivate = () => {
       clear();
       doc.removeEventListener('pointerdown', onPress, true);
       doc.removeEventListener('mousedown', onPress, true);
@@ -395,18 +407,24 @@ export class CaptureSessions {
     };
   }
 
-  #preserveCaptureDraftOnBlur(active: PanelCaptureSession, next: EventTarget | null): boolean {
-    const pointerTarget = this.#calendarPointerTarget;
-    this.#calendarPointerTarget = null;
-    return this.#isCaptureNavigationTarget(active, next ?? pointerTarget);
+  private preserveCaptureDraftOnBlur_abyssPrivate(
+    active: PanelCaptureSession,
+    next: EventTarget | null,
+  ): boolean {
+    const pointerTarget = this.calendarPointerTarget_abyssPrivate;
+    this.calendarPointerTarget_abyssPrivate = null;
+    return this.isCaptureNavigationTarget_abyssPrivate(active, next ?? pointerTarget);
   }
 
-  #isCaptureNavigationTarget(active: PanelCaptureSession, next: EventTarget | null): boolean {
+  private isCaptureNavigationTarget_abyssPrivate(
+    active: PanelCaptureSession,
+    next: EventTarget | null,
+  ): boolean {
     if (
-      this.#activeCapture !== active ||
+      this.activeCapture_abyssPrivate !== active ||
       !isRealmHTMLElement(next) ||
       !next.isConnected ||
-      !this.#root().contains(next)
+      !this.root_abyssPrivate().contains(next)
     )
       return false;
     if (active.placement.type === 'list') return next.matches('button.abyss-group-add');
@@ -416,22 +434,34 @@ export class CaptureSessions {
     );
   }
 
-  #isCaptureSurfaceMounted(active: PanelCaptureSession, host: HTMLElement): boolean {
+  private isCaptureSurfaceMounted_abyssPrivate(
+    active: PanelCaptureSession,
+    host: HTMLElement,
+  ): boolean {
     return active.surface?.element.isConnected === true && active.host === host;
   }
 
-  #applyCaptureInputClass(surface: CaptureSurface, placement: PanelCapturePlacement): void {
+  private applyCaptureInputClass_abyssPrivate(
+    surface: CaptureSurface,
+    placement: PanelCapturePlacement,
+  ): void {
     const className = calendarCaptureInputClass(placement);
     if (className !== undefined && className !== '') surface.input.addClass(className);
   }
 
-  #focusNewCaptureSurface(active: PanelCaptureSession, surface: CaptureSurface): void {
+  private focusNewCaptureSurface_abyssPrivate(
+    active: PanelCaptureSession,
+    surface: CaptureSurface,
+  ): void {
     if (!active.focusOnMount) return;
     active.focusOnMount = false;
     surface.focus();
   }
 
-  #prepareCaptureHost(active: PanelCaptureSession, host: HTMLElement): HTMLElement | undefined {
+  private prepareCaptureHost_abyssPrivate(
+    active: PanelCaptureSession,
+    host: HTMLElement,
+  ): HTMLElement | undefined {
     if (isCalendarCapturePlacement(active.placement)) {
       host.empty();
       // Retained drafts can cross layouts; only clipped full-grid hosts need the portal.
@@ -444,7 +474,9 @@ export class CaptureSessions {
         }
         return undefined;
       }
-      const feedbackHost = this.#root().createDiv({ cls: 'abyss-calendar-capture-feedback' });
+      const feedbackHost = this.root_abyssPrivate().createDiv({
+        cls: 'abyss-calendar-capture-feedback',
+      });
       active.feedbackHost = feedbackHost;
       return feedbackHost;
     }
@@ -452,15 +484,15 @@ export class CaptureSessions {
     if (trigger != null) {
       trigger.hidden = true;
       active.returnFocus = trigger;
-      this.#onFooterVisibilityChange?.(false);
+      this.onFooterVisibilityChange_abyssPrivate?.(false);
     }
     return undefined;
   }
 
   unmountActiveCapture(): void {
-    this.#releaseCapturePointerIntent?.();
-    this.#releaseCapturePointerIntent = undefined;
-    const active = this.#activeCapture;
+    this.releaseCapturePointerIntent_abyssPrivate?.();
+    this.releaseCapturePointerIntent_abyssPrivate = undefined;
+    const active = this.activeCapture_abyssPrivate;
     const surface = active?.surface;
     active?.revealIntent?.unmount();
     if (active == null || surface == null) return;
@@ -473,8 +505,8 @@ export class CaptureSessions {
     active.feedbackHost = undefined;
   }
 
-  #closeCapture(active: PanelCaptureSession): void {
-    if (this.#activeCapture !== active) return;
+  private closeCapture_abyssPrivate(active: PanelCaptureSession): void {
+    if (this.activeCapture_abyssPrivate !== active) return;
     const host = active.host;
     const placement = active.placement;
     const returnFocus = active.returnFocus;
@@ -484,37 +516,40 @@ export class CaptureSessions {
       active.surface.input.ownerDocument.activeElement === active.surface.input;
     this.unmountActiveCapture();
     active.controller.destroy();
-    this.#activeCapture = null;
-    this.#restoreCaptureHost(host, placement);
+    this.activeCapture_abyssPrivate = null;
+    this.restoreCaptureHost_abyssPrivate(host, placement);
     if (
       restoreFocus &&
       captureOwnedFocus &&
       returnFocus != null &&
-      this.#canRestoreCaptureFocus(returnFocus)
+      this.canRestoreCaptureFocus_abyssPrivate(returnFocus)
     ) {
       returnFocus.focus({ preventScroll: true });
     }
   }
 
-  #closeCaptureByRequestId(requestId: number): void {
-    const active = this.#activeCapture;
-    if (active?.requestId === requestId) this.#closeCapture(active);
+  private closeCaptureByRequestId_abyssPrivate(requestId: number): void {
+    const active = this.activeCapture_abyssPrivate;
+    if (active?.requestId === requestId) this.closeCapture_abyssPrivate(active);
   }
 
   cancelActiveCapture(): void {
-    this.#captureRequestId++;
-    this.#resolvingCapture = null;
-    const active = this.#activeCapture;
+    this.captureRequestId_abyssPrivate++;
+    this.resolvingCapture_abyssPrivate = null;
+    const active = this.activeCapture_abyssPrivate;
     if (active == null) return;
     const host = active.host;
     const placement = active.placement;
     this.unmountActiveCapture();
     active.controller.destroy();
-    this.#activeCapture = null;
-    this.#restoreCaptureHost(host, placement);
+    this.activeCapture_abyssPrivate = null;
+    this.restoreCaptureHost_abyssPrivate(host, placement);
   }
 
-  #restoreCaptureHost(host: HTMLElement | undefined, placement: PanelCapturePlacement): void {
+  private restoreCaptureHost_abyssPrivate(
+    host: HTMLElement | undefined,
+    placement: PanelCapturePlacement,
+  ): void {
     if (host?.isConnected !== true) return;
     if (isCalendarCapturePlacement(placement)) {
       host.parentElement
@@ -526,15 +561,20 @@ export class CaptureSessions {
     const trigger = host.querySelector<HTMLButtonElement>('.abyss-add-task-trigger');
     if (trigger !== null) {
       trigger.removeAttribute('hidden');
-      this.#onFooterVisibilityChange?.(true);
+      this.onFooterVisibilityChange_abyssPrivate?.(true);
     }
   }
 
-  #sameCapturePlacement(left: PanelCapturePlacement, right: PanelCapturePlacement): boolean {
-    return this.#capturePlacementKey(left) === this.#capturePlacementKey(right);
+  private sameCapturePlacement_abyssPrivate(
+    left: PanelCapturePlacement,
+    right: PanelCapturePlacement,
+  ): boolean {
+    return (
+      this.capturePlacementKey_abyssPrivate(left) === this.capturePlacementKey_abyssPrivate(right)
+    );
   }
 
-  #capturePlacementKey(placement: PanelCapturePlacement): string {
+  private capturePlacementKey_abyssPrivate(placement: PanelCapturePlacement): string {
     switch (placement.type) {
       case 'kanban':
         return `kanban:${placement.selectionKey}:${placement.status.id}:${placement.status.symbol}`;
@@ -553,39 +593,43 @@ export class CaptureSessions {
     }
   }
 
-  #captureLayoutCurrent(placement: PanelCapturePlacement): boolean {
+  private captureLayoutCurrent_abyssPrivate(placement: PanelCapturePlacement): boolean {
     return (
       placement.type !== 'kanban' ||
-      (this.#collection?.kanban() ?? this.#state.get('centerListViewState').view === 'kanban')
+      (this.collection_abyssPrivate?.kanban() ??
+        this.state_abyssPrivate.get('centerListViewState').view === 'kanban')
     );
   }
-  #selection(): ListSelection {
-    return this.#collection?.selection() ?? this.#state.get('selectedList');
+  private selection_abyssPrivate(): ListSelection {
+    return this.collection_abyssPrivate?.selection() ?? this.state_abyssPrivate.get('selectedList');
   }
-  #collectionActive(): boolean {
-    return this.#collection?.active() ?? this.#state.get('mode') === 'tasks';
+  private collectionActive_abyssPrivate(): boolean {
+    return (
+      this.collection_abyssPrivate?.active() ?? this.state_abyssPrivate.get('mode') === 'tasks'
+    );
   }
 
   cancelStaleListCapture(): void {
-    const placement = this.#activeCapture?.placement ?? this.#resolvingCapture?.placement;
+    const placement =
+      this.activeCapture_abyssPrivate?.placement ?? this.resolvingCapture_abyssPrivate?.placement;
     if (placement === undefined) return;
     if (placement.type !== 'list' && placement.type !== 'kanban') return;
-    const currentSelectionKey = listSelectionToKey(this.#selection());
+    const currentSelectionKey = listSelectionToKey(this.selection_abyssPrivate());
     if (
-      !this.#collectionActive() ||
+      !this.collectionActive_abyssPrivate() ||
       placement.selectionKey !== currentSelectionKey ||
-      !this.#captureLayoutCurrent(placement)
+      !this.captureLayoutCurrent_abyssPrivate(placement)
     ) {
       this.cancelActiveCapture();
     }
   }
 
-  #currentCaptureFocusOrigin(): HTMLElement | null {
-    const active = this.#root().ownerDocument.activeElement;
+  private currentCaptureFocusOrigin_abyssPrivate(): HTMLElement | null {
+    const active = this.root_abyssPrivate().ownerDocument.activeElement;
     return isRealmHTMLElement(active) ? active : null;
   }
 
-  #canRestoreCaptureFocus(element: HTMLElement): boolean {
+  private canRestoreCaptureFocus_abyssPrivate(element: HTMLElement): boolean {
     if (!element.isConnected) return false;
     const ownerWindow = element.ownerDocument.defaultView;
     if (ownerWindow == null) return false;
