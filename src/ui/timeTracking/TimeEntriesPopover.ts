@@ -720,10 +720,12 @@ function inlineSessions(
   options: TimeEntriesPopoverOptions,
   onClose: (focus: boolean) => void,
 ): AnchoredPopover {
-  const element = options.owner.ownerDocument.createElement('div');
-  element.className = 'abyss-inspector-sessions abyss-time-tracking-popover--sessions';
-  element.setAttribute('role', 'region');
-  element.setAttribute('aria-label', uiText('trackedSessions'));
+  const element = options.owner.ownerDocument.adoptNode(
+    createFragment().createDiv({
+      cls: 'abyss-inspector-sessions abyss-time-tracking-popover--sessions',
+      attr: { role: 'region', 'aria-label': uiText('trackedSessions') },
+    }),
+  );
   return {
     element,
     reposition: () => {},
