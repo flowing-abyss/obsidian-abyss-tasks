@@ -301,6 +301,38 @@ describe('inspector tracked time badge', () => {
     check();
   });
 
+  it('retains the inline session note and caret through local midnight', async () => {
+    const clock = fakeTickWindow();
+    const h = await inspector(RUNNING_SESSION, 'Current', clock.win);
+    expectDefined(h.el.querySelector<HTMLElement>('.abyss-inspector-tracked-label')).click();
+    expectDefined(h.el.querySelector<HTMLElement>('.abyss-inspector-note')).click();
+    const draft = expectDefined(
+      h.el.querySelector<HTMLInputElement>('.abyss-inspector-note-input'),
+    );
+    draft.value = 'draft note';
+    draft.setSelectionRange(2, 4);
+    h.advance(24 * 60 * MINUTE);
+    clock.tick();
+    const restored = expectDefined(
+      h.el.querySelector<HTMLInputElement>('.abyss-inspector-note-input'),
+    );
+    expect(restored.value).toBe('draft note');
+    expect(document.activeElement).toBe(restored);
+    expect([restored.selectionStart, restored.selectionEnd]).toEqual([2, 4]);
+    expect(await h.read()).toBe(RUNNING_SESSION);
+  });
+
+  it('keeps the session list open when switching tabs', async () => {
+    const { el } = await inspector(CLOSED_SESSIONS);
+    for (const selector of [
+      '.abyss-inspector-tracked-label',
+      '[data-inspector-tab=comments]',
+      '[data-inspector-tab=metadata]',
+    ])
+      expectDefined(el.querySelector<HTMLElement>(selector)).click();
+    expect(el.querySelector('.abyss-inspector-sessions')).not.toBeNull();
+  });
+
   it('expands sessions under Tracked and keeps the disclosure with the selected task', async () => {
     const { el } = await inspector(CLOSED_SESSIONS);
     const trigger = expectDefined(

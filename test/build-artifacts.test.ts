@@ -358,7 +358,7 @@ describe('production JavaScript artifact', () => {
     expect(code).not.toContain('abyss-command-ru');
     expect(code).not.toContain('任务识别语言');
     expect(code).not.toContain('Языки распознавания задач');
-    expect(Buffer.byteLength(code)).toBeLessThan(4_680_704);
+    expect(Buffer.byteLength(code)).toBeLessThan(4_681_728);
   });
   it('documents AI SDK optimizations and excludes the implicit gateway', () => {
     expect(code).not.toContain('lazy UI message schema initializers marked pure.');

@@ -1,10 +1,11 @@
-import { Modal } from 'obsidian';
+import { Modal, Scope } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import { InteractionRegistry } from '../src/ui/interactionOwnership';
 import { VaultFileSuggestionSource } from '../src/ui/NoteSuggest';
 import { TaskModal } from '../src/ui/TaskModal';
 import { deferred, expectDefined, flushMicrotasks, useRealMoment } from './helpers';
+import { scopeKeyboardEvent } from './support/scopeKeyboardEvent';
 import { createCanonicalSearchHarness } from './support/taskSearchHarness';
 
 useRealMoment();
@@ -17,10 +18,10 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-async function fixture() {
+async function fixture(child = '') {
   const h = await createCanonicalSearchHarness(
     {
-      'tasks.md': '- [ ] Current 🆔 current\n- [ ] Candidate 🆔 candidate',
+      'tasks.md': `- [ ] Current 🆔 current${child}\n- [ ] Candidate 🆔 candidate`,
       'Alpha.md': '',
     },
     DEFAULT_SETTINGS,
@@ -76,6 +77,44 @@ async function openSurface(host: Modal, entry: readonly [string, string, string]
 }
 
 describe('native Back across inspector owners', () => {
+  it.each(['Back', 'Escape'])('dismisses the path before closing the modal on %s', async (key) => {
+    const register = vi.spyOn(Scope.prototype, 'register');
+    const h = await fixture('\n  - [ ] Child');
+    const click = (selector: string) => {
+      expectDefined(h.host.modalEl.querySelector<HTMLElement>(selector)).click();
+    };
+    click('[data-inspector-tab=subtasks]');
+    click('.abyss-subtask-label');
+    click('[data-inspector-path]');
+    const path = expectDefined(h.host.modalEl.querySelector<HTMLElement>('.abyss-inspector-path'));
+    expect(path.hidden).toBe(false);
+    if (key === 'Back') h.host.onHistoryBack();
+    else {
+      const active = expectDefined(path.querySelector('button'));
+      const escape = scopeKeyboardEvent(active, { key: 'Escape' }, [window]);
+      const callback = expectDefined(register.mock.calls.find((args) => args[1] === 'Escape'))[2];
+      expect(callback(escape, { key: 'Escape', vkey: 'Escape', modifiers: '' })).toBeUndefined();
+      active.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    }
+    expect(h.host.modalEl.isConnected).toBe(true);
+    expect(path.hidden).toBe(true);
+    expect(document.activeElement).toBe(h.host.modalEl.querySelector('[data-inspector-path]'));
+    h.host.onHistoryBack();
+    expect(h.host.modalEl.isConnected).toBe(false);
+  });
+
+  it('keeps repeat editing visible from the comments tab', async () => {
+    const h = await fixture();
+    for (const selector of [
+      '[data-inspector-tab=comments]',
+      '[aria-label="More actions"]',
+      '.abyss-task-context-menu .abyss-context-item',
+    ])
+      expectDefined(h.host.modalEl.querySelector<HTMLElement>(selector)).click();
+    const editor = expectDefined(h.host.modalEl.querySelector('.abyss-recurrence-popover'));
+    expect(editor.closest('.is-inactive-pane,[hidden]')).toBeNull();
+  });
+
   it.each(surfaces)('keeps the existing Escape cancellation and focus for %s', async (...entry) => {
     const h = await fixture();
     const { opener, surface } = await openSurface(h.host, entry);

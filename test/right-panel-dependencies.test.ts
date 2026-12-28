@@ -2648,6 +2648,9 @@ describe('RightPanel dependency inspector', () => {
       '- [ ] Current 🆔 current ⛔ active, done, missing, duplicate\n  - > Own description\n- [ ] Active 🆔 active\n  - > Hidden prerequisite description\n- [x] Done 🆔 done\n- [ ] First 🆔 duplicate\n- [x] Second 🆔 duplicate\n- [ ] Waiting ⛔ current\n',
     );
     expect(h.node('Active').node.description).toBe('Hidden prerequisite description');
+    expect(
+      h.el.querySelector('[data-inspector-tab=blocked-by] .abyss-inspector-total')?.textContent,
+    ).toBe('2');
     expect(h.el.textContent).toContain('Own description');
     expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
     expect(button(h.el, '.abyss-dep-badge-body').getAttribute('aria-label')).toBe(
@@ -2686,6 +2689,12 @@ describe('RightPanel dependency inspector', () => {
     expect(activeDocument.activeElement).toBe(badge);
     plus.click();
     expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(
+      h.el.querySelector('[data-inspector-tab=blocked-by]')?.getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(activeDocument.activeElement).toBe(
+      button(h.el, '[aria-label="Add dependency: Blocked by"]'),
+    );
     expect(h.el.querySelector('.abyss-dep-search')).toBeNull();
     expect(h.el.querySelector('.abyss-dep-badge-add')).toBeNull();
     button(h.el, '[aria-label="Add dependency: Blocked by"]').click();

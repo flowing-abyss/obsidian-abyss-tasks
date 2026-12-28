@@ -105,7 +105,7 @@ function choices(view: View, key: ListTab, task: TaskLike, pane: HTMLElement | n
 function total(task: TaskLike, key: ListTab, pane: HTMLElement | null): number {
   if (key === 'subtasks') return task.subtasks.length;
   if (key === 'comments') return task.comments.length;
-  return pane?.querySelectorAll('.abyss-dep-row').length ?? 0;
+  return pane?.querySelectorAll('.abyss-dep-row[data-state="active"]').length ?? 0;
 }
 function updateTab(button: HTMLButtonElement, key: Tab, task: TaskLike, active: boolean): void {
   const pane = button.closest('.abyss-inspector')?.querySelector<HTMLElement>(sections[key]);
@@ -124,6 +124,7 @@ function updateTab(button: HTMLButtonElement, key: Tab, task: TaskLike, active: 
 }
 interface Host {
   readonly root: HTMLElement;
+  readonly commentText: (row: HTMLElement) => string | undefined;
   readonly orderComments: (latest: boolean) => void;
   readonly bindDrop: (target: HTMLElement, tab: DependencyDirection | 'subtasks') => void;
   readonly reveal: () => void;
@@ -370,14 +371,15 @@ export class InspectorTabs {
   }
 
   #filter(key: ListTab, task: TaskLike): void {
-    if (this.#host === undefined) return;
-    const list = scrollport(this.#host.root, key);
+    const host = this.#host;
+    if (host === undefined) return;
+    const list = scrollport(host.root, key);
     if (list == null) return;
     const view = this.#view,
       query = view.searches.get(key)?.trim().toLocaleLowerCase() ?? '';
     const rows = Array.from(
       list.querySelectorAll<HTMLElement>(
-        key === 'comments' ? '.abyss-comment-row' : '.abyss-subtask-row',
+        key === 'comments' ? '.abyss-comment-row' : '.abyss-subtask-row:not(.abyss-undo-row)',
       ),
     );
     const filter = key === 'comments' ? 'all' : view.filters[key];
@@ -385,7 +387,8 @@ export class InspectorTabs {
     rows.forEach((row, index) => {
       const child = key === 'subtasks' ? task.subtasks[index] : undefined;
       const closed = child !== undefined ? isClosed(child) : row.dataset['state'] === 'satisfied';
-      const text = child?.title ?? row.textContent;
+      const text =
+        key === 'comments' ? (host.commentText(row) ?? '') : (child?.title ?? row.textContent);
       const hidden =
         (filter !== 'all' && (filter === 'closed') !== closed) ||
         !text.toLocaleLowerCase().includes(query);

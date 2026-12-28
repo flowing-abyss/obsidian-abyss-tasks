@@ -880,6 +880,33 @@ describe('Canvas native surface', () => {
     expect(sorted[3]).not.toBe(sorted[5]);
     expect(host.querySelector('.abyss-canvas-bridge')).not.toBeNull();
   });
+  it.each([
+    ['comments', '.abyss-comment-input', '.abyss-comment-input'],
+    ['subtasks', '.abyss-subtask-add-row', '.abyss-subtask-new-input'],
+  ])(
+    'reveals %s when resuming the requested action after creation',
+    async (tab, selector, editor) => {
+      const h = await inspectorHarness('- [ ] Current');
+      const preview = h.panel.beginCreation({
+        filePath: 'tasks.md',
+        metadata: { tags: [], priority: 'D', planning: {} },
+        dependencies: { blockedBy: [], blocks: [], activeBlockedByCount: 0, activeBlocksCount: 0 },
+      });
+      preview.input.value = 'Current';
+      preview.onSubmit(() => {
+        preview.remove();
+        preview.onCreated();
+      });
+      expectDefined(h.el.querySelector<HTMLElement>(selector)).click();
+      expect(h.el.querySelector(`[data-inspector-tab=${tab}]`)?.getAttribute('aria-selected')).toBe(
+        'true',
+      );
+      const input = expectDefined(h.el.querySelector(editor));
+      expect(input.closest('.is-inactive-pane')).toBeNull();
+      expect(document.activeElement).toBe(input);
+    },
+  );
+
   it('uses the normal card, status marker and inspector title above dependency sections for drafts', async () => {
     const panel = await inspectorHarness('- [ ] Current');
     const before = await panel.read();

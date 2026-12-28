@@ -47,20 +47,29 @@ const editTargets = [
   '.abyss-dep-section[data-dependency-direction="blocked-by"] .abyss-dep-add',
   '.abyss-dep-section[data-dependency-direction="blocks"] .abyss-dep-add',
 ];
-function sectionAction(root: HTMLElement, target: Element): (() => void) | undefined {
+function sectionAction(
+  root: HTMLElement,
+  target: Element,
+  reveal: (editor: HTMLElement) => void,
+): (() => void) | undefined {
   const selector = editTargets.find((item) => target.closest(item) !== null);
   if (selector === undefined) return;
   return () => {
     const element = root.querySelector<HTMLElement>(selector);
-    element?.focus({ preventScroll: true });
-    element?.click();
+    if (element === null) return;
+    reveal(element);
+    element.focus({ preventScroll: true });
+    element.click();
   };
 }
 
 export function ownCreationTitle(
   root: HTMLElement,
   field: HTMLTextAreaElement,
-  planningAction: (target: Element) => (() => void) | undefined,
+  actions: {
+    planning: (target: Element) => (() => void) | undefined;
+    reveal: (editor: HTMLElement) => void;
+  },
   signal: AbortSignal,
 ): Pick<CreationEditor, 'onCreated' | 'onSubmit'> {
   root.scrollTop = 0;
@@ -79,7 +88,7 @@ export function ownCreationTitle(
       field.focus({ preventScroll: true });
       return;
     }
-    action = planningAction(target) ?? sectionAction(root, target);
+    action = actions.planning(target) ?? sectionAction(root, target, actions.reveal);
     submit?.();
   };
   for (const name of [

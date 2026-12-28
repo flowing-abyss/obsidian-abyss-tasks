@@ -199,6 +199,7 @@ export class InspectorSections {
     component: Component;
   }> = [];
   #commentRows: InspectorCommentRow[] = [];
+  readonly #rowsByElement = new WeakMap<HTMLElement, InspectorCommentRow>();
 
   readonly #editors = new Map<
     HTMLElement,
@@ -284,13 +285,21 @@ export class InspectorSections {
     for (const editor of this.#editors.values()) editor.onReorder?.(proof);
   }
 
-  consumeCommentEditor(ref: CommentRef): void {
-    const entry = this.#commentRows.find(
+  commentFor(row: HTMLElement): TaskCommentSnapshot | undefined {
+    return this.#rowsByElement.get(row)?.comment;
+  }
+
+  commentRow(ref: CommentRef): InspectorCommentRow | undefined {
+    return this.#commentRows.find(
       (candidate) =>
         candidate.comment.ref.relativeLine === ref.relativeLine &&
         candidate.comment.ref.originalMarkdown === ref.originalMarkdown &&
         JSON.stringify(candidate.comment.ref.parent) === JSON.stringify(ref.parent),
     );
+  }
+
+  consumeCommentEditor(ref: CommentRef): void {
+    const entry = this.commentRow(ref);
     const editor = entry?.row.querySelector<HTMLElement>('.abyss-comment-edit-input');
     if (entry === undefined || editor === null || editor === undefined) return;
     this.#releaseEditor(editor);
@@ -1164,6 +1173,7 @@ export class InspectorSections {
       disclosure: undefined,
     };
     this.#commentRows.push(entry);
+    this.#rowsByElement.set(row, entry);
     component.register(
       enableAttachmentDrop(row, {
         app: this.#app,

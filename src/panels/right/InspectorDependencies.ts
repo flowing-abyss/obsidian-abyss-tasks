@@ -64,6 +64,7 @@ interface InspectorDependenciesOptions {
     readonly isBlocked: (task: TaskLike) => boolean;
     readonly detachUndo: () => void;
     readonly renderUndo: () => void;
+    readonly openBlockers: () => void;
     readonly refreshTabs: () => void;
     readonly refreshTimeBadge: () => void;
     readonly finishTaskDrag: () => void;
@@ -273,6 +274,7 @@ export class InspectorDependencies {
         this.#search?.close(false);
         this.#latchDependencyDisclosure();
         this.refresh();
+        this.#host.openBlockers();
         this.#host.root().querySelector<HTMLButtonElement>('.abyss-dep-add')?.focus();
       });
     }

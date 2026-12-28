@@ -1015,7 +1015,9 @@ export class InspectorPlanningSurfaces {
   #createRecurrencePopover(): { popover: HTMLElement; inline: boolean } {
     const surfaceRoot = this.#host.root();
     const chips = surfaceRoot.querySelector<HTMLElement>('.abyss-chips-row');
-    const inline = surfaceRoot.closest('.abyss-modal') !== null && chips !== null;
+    const inline =
+      surfaceRoot.closest('.abyss-modal') !== null &&
+      chips?.closest('.is-inactive-pane, [hidden]') === null;
     const popover = surfaceRoot.createDiv({
       cls: `abyss-scroll-root abyss-popover abyss-recurrence-popover ${inline ? 'abyss-recurrence-popover-inline' : 'abyss-popover-anchored'}`,
       attr: { role: 'dialog', 'aria-modal': 'false' },
@@ -1085,7 +1087,7 @@ export class InspectorPlanningSurfaces {
   clearPopovers(): void {
     // The sessions popover is owned by the badge, not by the anchored-surface map, so it is told
     // to close rather than merely detached; otherwise it would keep its document listeners.
-    this.#host.timeBadge()?.closePopover();
+    this.#host.timeBadge()?.closePopover({ keepInline: true });
     this.#host
       .root()
       .querySelectorAll<HTMLElement>('.abyss-popover')

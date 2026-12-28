@@ -511,6 +511,9 @@ export class RightPanel {
         detachUndo: () => {
           this.undo_abyssPrivate.detach();
         },
+        openBlockers: () => {
+          this.tabs_abyssPrivate.show('blocked-by');
+        },
         refreshTabs: () => {
           this.tabs_abyssPrivate.refresh();
         },
@@ -887,10 +890,10 @@ export class RightPanel {
       });
     }
     const rows = [...this.el_abyssPrivate.querySelectorAll<HTMLElement>('.abyss-comment-row')];
-    for (const [index, row] of rows.entries()) {
+    for (const row of rows) {
       const commentEdit = row.querySelector<HTMLTextAreaElement>('.abyss-comment-edit-input');
       if (commentEdit == null) continue;
-      const comment = task.comments[index];
+      const comment = this.sections_abyssPrivate.commentFor(row);
       if (comment != null) {
         candidates.push({
           kind: 'existing-comment',
@@ -1416,7 +1419,7 @@ export class RightPanel {
     if (rebased.kind === 'recurrence-editor') {
       return this.restoreRecurrenceDraft_abyssPrivate(rebased, task, stack, origin);
     }
-    const edit = this.restoreTextDraftElement_abyssPrivate(rebased, task);
+    const edit = this.restoreTextDraftElement_abyssPrivate(rebased);
     if (edit == null) {
       if (rebased.dirty) this.appendDetachedDraft_abyssPrivate(rebased, origin);
       return undefined;
@@ -1448,7 +1451,6 @@ export class RightPanel {
 
   private restoreTextDraftElement_abyssPrivate(
     rebased: Exclude<RightPanelDraftState, { readonly kind: 'recurrence-editor' }>,
-    task: TaskLike,
   ): HTMLInputElement | HTMLTextAreaElement | null {
     if (rebased.kind === 'title') {
       if (this.el_abyssPrivate.querySelector('.abyss-right-title-edit') === null)
@@ -1461,7 +1463,7 @@ export class RightPanel {
       return this.el_abyssPrivate.querySelector<HTMLTextAreaElement>('.abyss-right-desc-edit');
     }
     if (rebased.kind === 'existing-comment') {
-      return this.restoreCommentDraftElement_abyssPrivate(rebased, task);
+      return this.restoreCommentDraftElement_abyssPrivate(rebased);
     }
     if (rebased.kind === 'new-subtask') {
       if (this.el_abyssPrivate.querySelector('.abyss-subtask-new-input') === null)
@@ -1473,14 +1475,8 @@ export class RightPanel {
 
   private restoreCommentDraftElement_abyssPrivate(
     draft: Extract<RightPanelDraftState, { readonly kind: 'existing-comment' }>,
-    task: TaskLike,
   ): HTMLTextAreaElement | null {
-    const index = task.comments.findIndex(
-      (comment) =>
-        comment.ref.relativeLine === draft.target.ref.relativeLine &&
-        comment.ref.originalMarkdown === draft.target.ref.originalMarkdown,
-    );
-    const row = this.el_abyssPrivate.querySelectorAll<HTMLElement>('.abyss-comment-row')[index];
+    const row = this.sections_abyssPrivate.commentRow(draft.target.ref)?.row;
     const text = row?.querySelector<HTMLElement>('.abyss-comment-text');
     if (row?.querySelector('.abyss-comment-edit-input') === null) text?.click();
     return row?.querySelector<HTMLTextAreaElement>('.abyss-comment-edit-input') ?? null;
@@ -1684,7 +1680,12 @@ export class RightPanel {
       const handlers = ownCreationTitle(
         this.el_abyssPrivate,
         input,
-        (target) => this.planningSurfaces_abyssPrivate.creationAction(target),
+        {
+          planning: (target) => this.planningSurfaces_abyssPrivate.creationAction(target),
+          reveal: (editor) => {
+            this.tabs_abyssPrivate.revealEditor(editor);
+          },
+        },
         events.signal,
       );
       return { input, remove, ...handlers };
@@ -1841,6 +1842,7 @@ export class RightPanel {
       tabs.mount(
         {
           root,
+          commentText: (row) => this.sections_abyssPrivate.commentFor(row)?.text,
           orderComments: (latest) => {
             this.sections_abyssPrivate.orderComments(latest);
           },
@@ -1938,10 +1940,18 @@ export class RightPanel {
     setIcon(toggle.createSpan(), 'chevron-down');
     const path = breadcrumb.createDiv({ cls: 'abyss-inspector-path' });
     path.hidden = true;
+    let ownership: { release(): void } | undefined;
     const close = (): void => {
+      ownership?.release();
+      ownership = undefined;
       path.hidden = true;
       toggle.setAttribute('aria-expanded', 'false');
     };
+    const dismiss = (): void => {
+      close();
+      toggle.focus({ preventScroll: true });
+    };
+    this.md_abyssPrivate.register(close);
     toggle.addEventListener('click', () => {
       if (path.hidden === false) {
         close();
@@ -1959,6 +1969,10 @@ export class RightPanel {
         path.createDiv({ attr: { 'aria-current': 'location' } });
       here.setText(selected?.title ?? '');
       path.hidden = false;
+      ownership = this.interactionOwnership_abyssPrivate.acquire({
+        blocksShortcuts: true,
+        dismiss: { element: path, close: dismiss },
+      });
       toggle.setAttribute('aria-expanded', 'true');
       path.querySelectorAll('button')[this.retainedStack_abyssPrivate.length - 2]?.focus();
     });
@@ -1974,8 +1988,7 @@ export class RightPanel {
       if (path.hidden === false && event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        close();
-        toggle.focus();
+        dismiss();
       }
     });
     breadcrumb.addEventListener('focusout', (event) => {

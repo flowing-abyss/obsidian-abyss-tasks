@@ -57,7 +57,7 @@ export interface TimeBadgeHandle {
   /** Re-reads the selection, which only an index change or a new render can have moved. */
   update(): void;
   /** Dismisses the sessions popover, for an owner tearing its surfaces down. Idempotent. */
-  closePopover(): void;
+  closePopover(options?: { keepInline: boolean }): void;
   toggleInline(): void;
   /** The badge's buttons, so an owner can return keyboard focus to them; undefined before the first render. */
   controls(): Pick<BadgeElements, 'body' | 'toggle'> | undefined;
@@ -319,7 +319,8 @@ export function mountTimeBadge(options: TimeBadgeOptions): TimeBadgeHandle {
     toggleInline(): void {
       if (session.elements !== undefined) openSessions(session, session.elements, true);
     },
-    closePopover(): void {
+    closePopover(options): void {
+      if (options?.keepInline === true && session.inline) return;
       session.popover?.close(false);
     },
     controls(): Pick<BadgeElements, 'body' | 'toggle'> | undefined {

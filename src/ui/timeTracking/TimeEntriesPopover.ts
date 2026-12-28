@@ -97,6 +97,11 @@ interface RenderedList {
 
 /** One open popover: its surface, the rows a tick repaints, and what a rebuild has to carry over. */
 interface PopoverSession {
+  readonly notes: Map<
+    string,
+    { row: SessionRow; input: HTMLInputElement; trigger: HTMLButtonElement }
+  >;
+  redrawing: boolean;
   readonly options: TimeEntriesPopoverOptions;
   readonly shell: AnchoredPopover;
   readonly undo: ReturnType<typeof createInlineTaskUndo>;
@@ -424,6 +429,14 @@ function undoName(
 }
 
 function renderNoteButton(session: PopoverSession, host: HTMLElement, row: SessionRow): void {
+  // The key includes the owner, relative line and exact source. Never replay a draft
+  // on a replacement entry at the same line. A new revision needs its current owner ref.
+  const existing = session.notes.get(row.key);
+  if (existing !== undefined) {
+    existing.row = row;
+    host.append(existing.trigger, existing.input);
+    return;
+  }
   const text = row.entry.tail ?? '';
   const trigger = host.createEl('button', {
     cls: 'abyss-inspector-note',
@@ -438,12 +451,23 @@ function renderNoteButton(session: PopoverSession, host: HTMLElement, row: Sessi
     });
     input.value = text;
     trigger.hidden = true;
+    const editor = { row, input, trigger };
+    session.notes.set(row.key, editor);
     const finish = (): void => {
+      if (session.notes.get(row.key) !== editor) return;
+      session.notes.delete(row.key);
       input.remove();
       trigger.hidden = false;
     };
     const save = async (): Promise<void> => {
-      if (!input.isConnected || input.readOnly) return;
+      if (
+        session.closed ||
+        session.redrawing ||
+        !input.isConnected ||
+        input.readOnly ||
+        session.notes.get(row.key) !== editor
+      )
+        return;
       const next = input.value.trim();
       if (next === text) {
         finish();
@@ -451,7 +475,7 @@ function renderNoteButton(session: PopoverSession, host: HTMLElement, row: Sessi
       }
       input.readOnly = true;
       const ok = await session.options.actions.updateNote(
-        timeEntryRef(row.parent, row.entry),
+        timeEntryRef(editor.row.parent, editor.row.entry),
         next,
       );
       if (!ok) {
@@ -459,7 +483,7 @@ function renderNoteButton(session: PopoverSession, host: HTMLElement, row: Sessi
         return;
       }
       finish();
-      if (!session.closed) update(session);
+      update(session);
     };
     input.addEventListener('keydown', (event) => {
       if (event.isComposing) return;
@@ -651,11 +675,25 @@ function update(session: PopoverSession): void {
     scheduleDayRollover(session, context);
     return;
   }
-  const { scrollTop } = element;
-  session.undo.detach();
-  element.empty();
-  session.live = [];
   session.rendered = rendered;
+  redrawSessions(session, node, context);
+  scheduleDayRollover(session, context);
+}
+
+function redrawSessions(
+  session: PopoverSession,
+  node: TrackedNode,
+  context: TrackedTimeContext,
+): void {
+  const { element } = session.shell;
+  const { scrollTop } = element;
+  const active = element.ownerDocument.activeElement;
+  const focused = Array.from(session.notes.values()).find(({ input }) => input === active)?.input;
+  session.undo.detach();
+  session.redrawing = true;
+  element.empty();
+  session.redrawing = false;
+  session.live = [];
   const rows = collectRows(node);
   const held = heldDays(session);
   if (rows.length === 0 && held.length === 0) {
@@ -663,10 +701,13 @@ function update(session: PopoverSession): void {
   }
   renderDays(session, withHeldDays(dayGroups(rows, context), held, context), context);
   session.undo.render(session.options.owner);
+  for (const [key, editor] of session.notes) {
+    if (!element.contains(editor.input)) session.notes.delete(key);
+  }
+  if (focused?.isConnected === true) focused.focus({ preventScroll: true });
   element.scrollTop = scrollTop;
   session.shell.reposition();
   recoverKeyboard(element);
-  scheduleDayRollover(session, context);
 }
 
 function tick(session: PopoverSession): void {
@@ -732,6 +773,8 @@ export function showTimeEntriesPopover(
           }),
     undo,
     live: [],
+    notes: new Map(),
+    redrawing: false,
     rendered: undefined,
     undoDayKey: undefined,
     undoOffer: 0,

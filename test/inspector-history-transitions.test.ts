@@ -182,6 +182,78 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
     );
   });
 
+  it('restores a sorted comment draft on its original row after switching the order', async () => {
+    const h = await harness(
+      surface,
+      '- [ ] Root\n  - 2026-09-05: Early\n  - 2026-09-06: Late\n',
+      'Root',
+    );
+    h.click('[data-inspector-tab=comments]');
+    h.click('.abyss-comment-text');
+    const editor = expectDefined(
+      h.el.querySelector<HTMLTextAreaElement>('.abyss-comment-edit-input'),
+    );
+    expect(editor.value).toBe('Late');
+    editor.value = 'Draft for Late';
+    const draft = expectDefined(h.panel.captureDraftState());
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    h.click('[data-inspector-filter=oldest]');
+    h.panel.restoreDraftState(draft, h.node('Root').root);
+    const rows = h.el.querySelectorAll('.abyss-comment-row');
+    expect(rows[1]?.querySelector<HTMLTextAreaElement>('.abyss-comment-edit-input')?.value).toBe(
+      'Draft for Late',
+    );
+    expect(rows[0]?.textContent).toContain('Early');
+    expect(draft.entries).toContainEqual(
+      expect.objectContaining({
+        target: { type: 'comment', ref: h.node('Root').root.comments[1]?.ref },
+      }),
+    );
+  });
+
+  it('searches collapsed comment continuations in sorted rows', async () => {
+    const h = await harness(
+      surface,
+      '- [ ] Root\n  - 2026-09-05: Early\n  - 2026-09-06: Late\n    Second paragraph\n',
+      'Root',
+    );
+    h.click('[data-inspector-tab=comments]');
+    expect(h.node('Root').root.comments[1]?.text).toContain('Second paragraph');
+    h.click('.abyss-inspector-find');
+    const input = expectDefined(h.el.querySelector<HTMLInputElement>('[data-search-tab=comments]'));
+    input.value = 'paragraph';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const matches = h.el.querySelectorAll('.abyss-comment-row:not(.is-filtered-out)');
+    expect(matches).toHaveLength(1);
+    expect(matches[0]?.textContent).toContain('Late');
+  });
+
+  it('filters siblings independently of the temporary undo row', async () => {
+    const h = await harness(
+      surface,
+      '- [ ] Root\n  - [ ] Remove\n  - [x] Done\n  - [ ] Open\n',
+      'Root',
+    );
+    h.click('[data-inspector-tab=subtasks]');
+    h.click('.abyss-subtask-section .abyss-subtask-remove');
+    await flushMicrotasks(70);
+    const undo = expectDefined(h.el.querySelector('.abyss-undo-row'));
+    for (const [filter, title] of [
+      ['closed', 'Done'],
+      ['active', 'Open'],
+    ] as const) {
+      h.click(`[data-inspector-filter=${filter}]`);
+      const matches = h.el.querySelectorAll(
+        '.abyss-subtask-section .abyss-subtask-row:not(.abyss-undo-row):not(.is-filtered-out)',
+      );
+      expect(matches).toHaveLength(1);
+      expect(matches[0]?.textContent).toContain(title);
+      expect(undo.classList.contains('is-filtered-out')).toBe(false);
+    }
+    h.click('.abyss-undo-row button');
+    await flushMicrotasks(70);
+  });
+
   it('sorts comments by date and filters the selected list without reordering the source', async () => {
     const h = await harness(
       surface,
