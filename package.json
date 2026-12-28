@@ -1,6 +1,6 @@
 {
   "name": "obsidian-abyss-tasks",
-  "version": "2.5.6",
+  "version": "2.5.7",
   "private": true,
   "description": "A task management interface for Markdown tasks.",
   "main": "main.js",
