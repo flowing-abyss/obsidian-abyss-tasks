@@ -2303,7 +2303,7 @@ export class RightPanel {
     });
     label.addEventListener('click', (event) => {
       if (owner.current !== undefined)
-        this.planningSurfaces_abyssPrivate.openStatusMenu(event, owner.current);
+        this.planningSurfaces_abyssPrivate.openStatusMenu(event, owner.current, 'status');
     });
   }
 
@@ -2344,6 +2344,11 @@ export class RightPanel {
   private renderMetadataGroups_abyssPrivate(chips: HTMLElement, task: TaskLike): HTMLElement {
     const controls = this.planningSurfaces_abyssPrivate;
     this.renderPlanningFields_abyssPrivate(chips, task);
+    const tagGroup = chips.createDiv({ cls: 'abyss-inspector-tags' });
+    const tags = this.tabs_abyssPrivate.fold(tagGroup, 'tags', uiText('tags'));
+    tagGroup
+      .querySelector('.abyss-inspector-fold button')
+      ?.createSpan({ cls: 'abyss-inspector-total', text: String(task.tags.length) });
     if (this.timeBadge_abyssPrivate !== undefined) {
       const tracked = chips.createDiv({ cls: 'abyss-inspector-tracked' });
       const toggle = tracked.createEl('button', {
@@ -2366,11 +2371,6 @@ export class RightPanel {
         this.timeBadge_abyssPrivate.toggleInline();
       controls.registerTrackingControls();
     }
-    const tagGroup = chips.createDiv({ cls: 'abyss-inspector-tags' });
-    const tags = this.tabs_abyssPrivate.fold(tagGroup, 'tags', uiText('tags'));
-    tagGroup
-      .querySelector('.abyss-inspector-fold button')
-      ?.createSpan({ cls: 'abyss-inspector-total', text: String(task.tags.length) });
     return tags;
   }
 

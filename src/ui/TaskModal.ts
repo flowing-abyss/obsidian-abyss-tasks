@@ -25,6 +25,7 @@ import {
   type TaskDependencySearchProvider,
 } from './TaskDependencySearchProvider';
 import { isRealmHTMLElement } from './domRealm';
+import { createControlName } from './guardedDomWrites';
 import { noInteractionOwnership, type InteractionOwnershipPort } from './interactionOwnership';
 import {
   isPlainSearchEscape,
@@ -95,7 +96,7 @@ class TaskModalHost extends Modal {
     this.scope = new Scope(app.scope);
     this.containerEl.addClass('abyss-modal-backdrop');
     this.modalEl.addClass('abyss-modal', 'abyss-scroll-root');
-    this.modalEl.setAttribute('aria-label', uiText('taskDetails'));
+    createControlName(this.modalEl, this.modalEl).setText(uiText('taskDetails'));
     this.modalEl.setAttribute('role', 'dialog');
     this.modalEl.setAttribute('aria-modal', 'true');
   }

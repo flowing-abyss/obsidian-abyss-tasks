@@ -110,7 +110,7 @@ function choices(view: View, key: ListTab, task: TaskLike, pane: HTMLElement | n
 function total(task: TaskLike, key: ListTab, pane: HTMLElement | null): number {
   if (key === 'subtasks') return task.subtasks.length;
   if (key === 'comments') return task.comments.length;
-  return pane?.querySelectorAll('.abyss-dep-row[data-state="active"]').length ?? 0;
+  return pane?.querySelectorAll('.abyss-dep-row').length ?? 0;
 }
 function updateTab(button: HTMLButtonElement, key: Tab, task: TaskLike, active: boolean): void {
   const pane = button.closest('.abyss-inspector')?.querySelector<HTMLElement>(sections[key]);
@@ -247,7 +247,25 @@ export class InspectorTabs {
         this.#button(next)?.focus({ preventScroll: true });
       });
     }
-    host.root.createDiv({ cls: 'abyss-inspector-tools' });
+    const tools = host.root.createDiv({ cls: 'abyss-inspector-tools' });
+    tools.addEventListener(
+      'click',
+      (event) => {
+        const key = this.#view.tab;
+        if (
+          (key !== 'comments' && key !== 'subtasks') ||
+          tools.querySelector('.abyss-inspector-add')?.contains(event.target as Node) !== true
+        )
+          return;
+        // A new child is open and the draft may not match the previous query.
+        if (key === 'subtasks' && this.#view.filters.subtasks === 'closed')
+          this.#view.filters.subtasks = 'active';
+        if (this.#view.searches.has(key))
+          tools.querySelector<HTMLButtonElement>('.abyss-inspector-find')?.click();
+        else this.refresh();
+      },
+      true,
+    );
   }
   revealEditor(editor: HTMLElement): void {
     if (this.#host === undefined) return;
@@ -259,7 +277,8 @@ export class InspectorTabs {
     if (key === 'metadata' || editor.closest('.is-filtered-out') === null) return;
     this.#view.searches.delete(key);
     if (key !== 'comments') this.#view.filters[key] = 'all';
-    root.querySelector<HTMLElement>('.abyss-inspector-tools')?.removeAttribute('data-tab');
+    const tools = root.querySelector<HTMLElement>('.abyss-inspector-tools');
+    if (tools !== null) this.#returnAdd(root, tools);
     this.refresh();
   }
   #unfoldEditor(editor: HTMLElement): void {
@@ -303,35 +322,30 @@ export class InspectorTabs {
     if (active !== 'metadata') this.#filter(active, task);
   }
 
+  #returnAdd(root: HTMLElement, tools: HTMLElement): void {
+    const previous = tabs.find((key) => key === tools.dataset['tab']);
+    const add = tools.querySelector('.abyss-inspector-add');
+    if (previous !== undefined && add !== null) section(root, previous)?.append(add);
+    tools.removeAttribute('data-tab');
+  }
+
   #refreshTools(root: HTMLElement, tools: HTMLElement, active: Tab, task: TaskLike): void {
     if (active === 'metadata' && tools.hidden === true) return;
     const rebuild = tools.dataset['tab'] !== active || tools.childElementCount === 0;
-    const actions = root.querySelector<HTMLElement>('.abyss-right-header-actions');
-    if (rebuild) this.#returnActions(root, tools, actions);
+    if (rebuild) this.#returnAdd(root, tools);
     tools.hidden = active === 'metadata';
     if (active === 'metadata') {
       tools.empty();
       return;
     }
-    this.#tools(tools, active, choices(this.#view, active, task, section(root, active)), rebuild);
-    if (rebuild) this.#attachActions(root, tools, active, actions);
-  }
-  #attachActions(
-    root: HTMLElement,
-    tools: HTMLElement,
-    active: ListTab,
-    actions: HTMLElement | null,
-  ): void {
-    const add = section(root, active)?.querySelector('.abyss-inspector-add');
-    if (add != null) tools.querySelector('.abyss-inspector-find')?.after(add);
-    if (actions !== null) tools.append(actions);
-  }
-  #returnActions(root: HTMLElement, tools: HTMLElement, actions: HTMLElement | null): void {
-    const add = tools.querySelector('.abyss-inspector-add');
-    if (add !== null)
-      section(root, tools.dataset['tab'] === 'comments' ? 'comments' : 'subtasks')?.append(add);
-    if (actions !== null && tools.contains(actions))
-      root.querySelector('.abyss-right-header .abyss-inspector-fold')?.append(actions);
+    const pane = section(root, active);
+    this.#tools(tools, active, choices(this.#view, active, task, pane), rebuild);
+    // Dependency sections can be replaced while their tab stays active.
+    const add = pane?.querySelector('.abyss-inspector-add');
+    if (add != null) {
+      tools.querySelector('.abyss-inspector-add')?.remove();
+      tools.querySelector('.abyss-inspector-find')?.after(add);
+    }
   }
 
   #tools(tools: HTMLElement, key: ListTab, options: Choice[], rebuild: boolean): void {
@@ -372,6 +386,11 @@ export class InspectorTabs {
       option.choose();
       this.refresh();
       this.restore();
+      if (this.#view.tab === 'comments') {
+        const input = this.#host?.root.querySelector('.abyss-comment-input:not(.is-collapsed)');
+        if (input?.parentElement != null)
+          input.parentElement.scrollTop = this.#view.latest ? 0 : input.parentElement.scrollHeight;
+      }
     });
   }
 
@@ -440,7 +459,8 @@ export class InspectorTabs {
     const row = list.createDiv({ cls: 'abyss-comment-row', attr: { 'aria-busy': 'true' } });
     row.createDiv({ cls: 'abyss-comment-text', text });
     const latest = this.#view.latest;
-    if (latest) list.prepend(row);
+    if (latest) input.after(row);
+    else input.before(row);
     const query = this.#view.searches.get('comments')?.trim().toLocaleLowerCase() ?? '';
     const visible = text.toLocaleLowerCase().includes(query);
     row.classList.toggle('is-filtered-out', !visible);

@@ -104,7 +104,9 @@ describe('TaskModal', () => {
       expect(nativeOpen).toHaveBeenCalledOnce();
       const host = expectDefined(nativeOpen.mock.instances[0]) as Modal;
       expect(host.shouldRestoreSelection).toBe(false);
-      expect(host.modalEl.getAttribute('aria-label')).toBe('Task details');
+      expect(host.modalEl.hasAttribute('aria-label')).toBe(false);
+      const name = expectDefined(host.modalEl.getAttribute('aria-labelledby'));
+      expect(host.modalEl.ownerDocument.getElementById(name)?.textContent).toBe('Task details');
       expect(host.modalEl.getAttribute('role')).toBe('dialog');
       expect(host.modalEl.getAttribute('aria-modal')).toBe('true');
       expectDefined(

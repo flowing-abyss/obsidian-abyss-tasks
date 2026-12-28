@@ -186,11 +186,9 @@ describe('dependency picker visible containment', () => {
         clientWidth: { configurable: true, value: expectDefined(panel[2]) - h.el.clientLeft },
         clientHeight: { configurable: true, value: expectDefined(panel[3]) - h.el.clientTop },
       });
-      if (source !== 'badge') button(h.el, '.abyss-dep-badge-add').click();
+      if (source !== 'badge') button(h.el, `[data-inspector-tab="${source}"]`).click();
       const selector =
-        source === 'badge'
-          ? '.abyss-dep-badge-body'
-          : `[data-dependency-direction="${source}"] .abyss-dep-add`;
+        source === 'badge' ? '.abyss-dep-badge-body' : '.abyss-inspector-tools .abyss-dep-add';
       const trigger = button(h.el, selector);
       vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(
         new DOMRect(anchor[0], anchor[1], 24, 24),
@@ -2183,7 +2181,7 @@ describe('RightPanel dependency inspector', () => {
     expect(body.hasAttribute('title')).toBe(false);
     expect(plus.parentElement).toBe(badge);
     expect(body.contains(plus)).toBe(false);
-    expect(plus.getAttribute('aria-label')).toBe('Add dependency sections');
+    expect(plus.getAttribute('aria-label')).toBe('Blocked by');
     expect(plus.hasAttribute('title')).toBe(false);
 
     const decoy = body.createSpan({ cls: 'abyss-dep-test-decoy' });
@@ -2650,7 +2648,7 @@ describe('RightPanel dependency inspector', () => {
     expect(h.node('Active').node.description).toBe('Hidden prerequisite description');
     expect(
       h.el.querySelector('[data-inspector-tab=blocked-by] .abyss-inspector-total')?.textContent,
-    ).toBe('2');
+    ).toBe('4');
     expect(h.el.textContent).toContain('Own description');
     expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
     expect(button(h.el, '.abyss-dep-badge-body').getAttribute('aria-label')).toBe(
@@ -2673,10 +2671,10 @@ describe('RightPanel dependency inspector', () => {
     expect(rows[3]?.querySelector('[aria-label="Remove ambiguous dependency"]')).not.toBeNull();
     expect(h.el.textContent).not.toContain('Hidden prerequisite description');
     for (const section of h.el.querySelectorAll('.abyss-dep-section'))
-      expect(section.lastElementChild?.textContent).toBe('+Add dependency');
+      expect(section.querySelector('.abyss-inspector-add[aria-haspopup="dialog"]')).not.toBeNull();
   });
 
-  it('latches top-plus disclosure through search, focus and drag changes until selection changes', async () => {
+  it('latches dependency disclosure through search, focus and drag changes until selection changes', async () => {
     const h = await harness('- [ ] Current\n- [ ] Candidate\n');
     expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
     const badge = button(h.el, '.abyss-dep-badge-body');
@@ -2771,13 +2769,16 @@ describe('RightPanel dependency inspector', () => {
     async (direction) => {
       const captured = notices();
       const h = await harness('- [ ] Current\n- [ ] Candidate\n');
-      button(h.el, '.abyss-dep-badge-add').click();
-      button(h.el, `[data-dependency-direction="${direction}"] .abyss-dep-add`).click();
+      button(h.el, `[data-inspector-tab="${direction}"]`).click();
+      expect(h.el.hasClass('is-picking-dependency')).toBe(false);
+      button(h.el, '.abyss-inspector-tools .abyss-inspector-find + .abyss-dep-add').click();
+      expect(h.el.hasClass('is-picking-dependency')).toBe(true);
       expect(h.el.querySelector('[aria-label="Dependency direction"]')).toBeNull();
       const input = await search(h.el, 'Candidate');
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       await flushMicrotasks(50);
+      expect(h.el.querySelectorAll('.abyss-inspector-tools .abyss-dep-add')).toHaveLength(1);
       expect(await h.read()).toContain(
         direction === 'blocked-by' ? 'Current ⛔ generate' : 'Candidate ⛔ generate',
       );
@@ -2785,6 +2786,8 @@ describe('RightPanel dependency inspector', () => {
       expect(input.value).toBe('');
       expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
       expect(h.el.querySelector('.abyss-dep-row')?.textContent).toBe('Candidate');
+      closePickerWithEscape(input);
+      expect(h.el.hasClass('is-picking-dependency')).toBe(false);
       expect(captured).toHaveLength(0);
       expect(h.el.querySelector('.abyss-undo-row')).toBeNull();
     },
@@ -2970,8 +2973,8 @@ describe('continuous dependency entry', () => {
       if (!modalSurface) cleanups.push(subscribeInspectorReconciliation(h));
 
       if (scoped) {
-        button(el, '.abyss-dep-badge-add').click();
-        button(el, `[data-dependency-direction="${direction}"] .abyss-dep-add`).click();
+        button(el, `[data-inspector-tab="${direction}"]`).click();
+        button(el, '.abyss-inspector-tools .abyss-dep-add').click();
       } else {
         button(el, '.abyss-dep-badge-body').click();
         if (direction === 'blocks') button(el, '[data-direction="blocks"]').click();

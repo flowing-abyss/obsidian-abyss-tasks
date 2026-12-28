@@ -1059,7 +1059,11 @@ export class InspectorPlanningSurfaces {
     menu?.close();
   }
 
-  openStatusMenu(event: MouseEvent, task: TaskLike): StatusMenuHandle {
+  openStatusMenu(
+    event: MouseEvent,
+    task: TaskLike,
+    mode: 'status' | 'combined' = 'combined',
+  ): StatusMenuHandle {
     this.clearAnchoredSurfaces();
     return showStatusMenuAt(event, {
       task,
@@ -1068,9 +1072,12 @@ export class InspectorPlanningSurfaces {
       onPickStatus: (symbol) => {
         runAsyncAction(this.#commands.setStatus(task, symbol));
       },
-      onPickPriority: (priority) => {
-        runAsyncAction(this.#commands.updatePriority(task, priority));
-      },
+      onPickPriority:
+        mode === 'status'
+          ? undefined
+          : (priority) => {
+              runAsyncAction(this.#commands.updatePriority(task, priority));
+            },
       interactionOwnership: this.#interactionOwnership,
     });
   }

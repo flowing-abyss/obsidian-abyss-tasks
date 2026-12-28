@@ -882,6 +882,15 @@ describe('RightPanel.renderTask', () => {
       const currentMarker = expectDefined(
         el.querySelector<HTMLElement>('.abyss-inspector-status .abyss-status-marker'),
       );
+      click(expectDefined(el.querySelector<HTMLButtonElement>('.abyss-inspector-status button')));
+      const picker = expectDefined(
+        activeDocument.body.querySelector<HTMLElement>('.abyss-status-popover'),
+      );
+      expect(picker.querySelectorAll('.abyss-status-popover-row')).toHaveLength(
+        registry.all().length,
+      );
+      expect(picker.querySelector('.abyss-status-popover-priority-row')).toBeNull();
+      expect(picker.contains(activeDocument.activeElement)).toBe(true);
       currentMarker.dispatchEvent(
         new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
       );
@@ -967,7 +976,7 @@ describe('RightPanel.renderTask', () => {
     expect(state.get('taskStack')).toEqual([parent]);
   });
 
-  it('shows the full plain title as a tooltip without shortening its Markdown edit source', async () => {
+  it('avoids a duplicate title tooltip without shortening the Markdown edit source', async () => {
     const title =
       'A long title that should remain complete even when its read mode spans many lines '.repeat(
         5,
@@ -976,7 +985,7 @@ describe('RightPanel.renderTask', () => {
     const { state, el } = await makePanel();
     state.set('taskStack', [task({ title, markdownTitle })]);
     const view = expectDefined(el.querySelector<HTMLElement>('.abyss-right-title-view'));
-    expect(view.getAttribute('aria-label')).toBe(title);
+    expect(view.hasAttribute('aria-label')).toBe(false);
     expect(view.hasAttribute('title')).toBe(false);
     click(view);
     expect(el.querySelector<HTMLTextAreaElement>('.abyss-right-title-edit')?.value).toBe(
@@ -984,12 +993,18 @@ describe('RightPanel.renderTask', () => {
     );
   });
 
-  it('owns its full-title host tooltip label and updates it when selection changes', async () => {
+  it('updates the visible title without attaching a tooltip on selection changes', async () => {
     const { state, el } = await makePanel();
+    const render = vi.spyOn(taskText, 'renderTaskText');
+    const shown = () =>
+      [...render.mock.calls]
+        .reverse()
+        .find(([el]) => el.classList.contains('abyss-right-title-view'))?.[1];
     const first = 'First full title beyond a truncated inspector preview '.repeat(6);
     const second = 'Second full title with a different selected task '.repeat(5);
     state.set('taskStack', [task({ title: first, markdownTitle: `**${first}**` })]);
-    expect(el.querySelector('.abyss-right-title-view')?.getAttribute('aria-label')).toBe(first);
+    expect(shown()).toBe(`**${first}**`);
+    expect(el.querySelector('.abyss-right-title-view[aria-label]')).toBeNull();
     state.set('taskStack', [
       task({
         title: second,
@@ -997,7 +1012,8 @@ describe('RightPanel.renderTask', () => {
         ref: { filePath: 'f.md', line: 1, revision: 'second' },
       }),
     ]);
-    expect(el.querySelector('.abyss-right-title-view')?.getAttribute('aria-label')).toBe(second);
+    expect(shown()).toBe(`**${second}**`);
+    expect(el.querySelector('.abyss-right-title-view[aria-label]')).toBeNull();
   });
 
   it('keeps title links navigating through the shared Markdown renderer without entering edit mode', async () => {
@@ -1383,7 +1399,10 @@ describe('RightPanel.renderTask', () => {
       'hidden',
       true,
     );
-    expect(dependency.querySelector('.abyss-dep-badge-add')?.textContent).toBe('+');
+    expect(dependency.querySelector('.abyss-dep-badge-add')?.getAttribute('aria-label')).toBe(
+      'Blocked by',
+    );
+    expect(dependency.querySelector('.abyss-dep-badge-add')?.textContent).not.toContain('+');
   });
 
   it.each(['A', 'B', 'C', 'E', 'F'] as const)(

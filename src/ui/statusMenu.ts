@@ -3,16 +3,17 @@ import { priorityLabel, uiText } from '../languages/messages';
 import { PRIORITY_LEVELS } from '../priority';
 import type { StatusRegistry } from '../status/StatusRegistry';
 import type { SubtaskSnapshot, TaskPriority, TaskSnapshot } from '../tasks';
-import { renderStatusMarker } from './StatusMarker';
+import { anchoredPlacement } from './anchoredPlacement';
 import { isRealmHTMLElement } from './domRealm';
 import { createControlName } from './guardedDomWrites';
 import { noInteractionOwnership, type InteractionOwnershipPort } from './interactionOwnership';
+import { renderStatusMarker } from './StatusMarker';
 
 export interface StatusMenuOpts {
   task: TaskSnapshot | SubtaskSnapshot;
   registry: StatusRegistry;
   onPickStatus: (char: string) => void;
-  onPickPriority: (p: TaskPriority) => void;
+  onPickPriority?: ((p: TaskPriority) => void) | undefined;
   /** Consumer lifetime that owns this body-mounted surface. */
   owner?: Component;
   /** Notifies a retaining consumer after this handle has fully closed, exactly once. */
@@ -314,13 +315,26 @@ function renderStatusList(popover: HTMLElement, options: StatusMenuOpts, close: 
   });
 }
 
-/**
- * Opens the combined priority+status popover at the mouse event's position:
- * a horizontal row of colored priority flags, a divider, then the status list
- * (grouped by open/in-progress/done/cancelled, groups separated by thin
- * dividers — no text group headers). Appended to `document.body` so it can
- * float above any panel; dismissed on outside click, Escape, or after a pick.
- */
+function positionStatusList(popover: HTMLElement, trigger: HTMLElement): void {
+  const win = trigger.ownerDocument.defaultView;
+  if (win === null) return;
+  const anchor = trigger.getBoundingClientRect();
+  const panel = trigger.closest('.abyss-right');
+  // The host can reserve the bottom of the inspector for floating mobile navigation.
+  const inset = panel === null ? 0 : parseFloat(win.getComputedStyle(panel).paddingBottom);
+  const height = win.innerHeight - (Number.isFinite(inset) ? inset : 0);
+  const { left, top } = anchoredPlacement({
+    anchor,
+    floating: popover.getBoundingClientRect(),
+    boundary: new win.DOMRect(0, 0, win.innerWidth, height),
+    gap: 4,
+    edgeGap: 8,
+    preferred: 'below-start',
+  });
+  popover.setCssStyles({ left: `${left}px`, top: `${top}px` });
+}
+
+/** The planning field anchors a status-only list. Context menus also offer priorities. */
 export function showStatusMenuAt(ev: MouseEvent, opts: StatusMenuOpts): StatusMenuHandle {
   const { document, trigger } = eventDocumentAndTrigger(ev);
   closeStatusPopovers(document);
@@ -336,12 +350,21 @@ export function showStatusMenuAt(ev: MouseEvent, opts: StatusMenuOpts): StatusMe
   });
   lifecycle.initialize();
   popover.setAttribute('role', 'menu');
-  createControlName(popover, popover).setText(uiText('taskStatusAndPriority'));
-  const priorityRow = renderPriorityRow(popover, opts.task, opts.onPickPriority, lifecycle.close);
-  popover.createDiv({ cls: 'abyss-status-popover-divider' });
+  const name = createControlName(popover, popover);
+  if (opts.onPickPriority !== undefined) {
+    name.setText(uiText('taskStatusAndPriority'));
+    renderPriorityRow(popover, opts.task, opts.onPickPriority, lifecycle.close);
+    popover.createDiv({ cls: 'abyss-status-popover-divider' });
+  } else {
+    name.setText(uiText('status'));
+    popover.addClass('is-status-only');
+  }
   renderStatusList(popover, opts, lifecycle.close);
-  positionPopoverAt(popover, ev);
-  priorityRow.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+  if (opts.onPickPriority === undefined && trigger !== null) positionStatusList(popover, trigger);
+  else positionPopoverAt(popover, ev);
+  popover
+    .querySelector<HTMLElement>('button, [role="menuitemradio"]')
+    ?.focus({ preventScroll: true });
   lifecycle.armDismissal();
   return {
     element: popover,

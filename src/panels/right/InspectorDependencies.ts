@@ -1,3 +1,4 @@
+import { setIcon } from 'obsidian';
 import type { AppState, TaskNodeDragPayload } from '../../app/AppState';
 import { uiText } from '../../languages/messages';
 import type { StatusRegistry } from '../../status/StatusRegistry';
@@ -159,7 +160,10 @@ export class InspectorDependencies {
     this.#disclosure = undefined;
   }
   cancelSearch(): void {
-    if (this.#search !== undefined) this.#surfaces.releasePlacement(this.#search.element);
+    if (this.#search !== undefined) {
+      this.#host.root().removeClass('is-picking-dependency');
+      this.#surfaces.releasePlacement(this.#search.element);
+    }
     this.#search?.destroy();
     this.#search = undefined;
     this.#retainedSearch = undefined;
@@ -267,9 +271,13 @@ export class InspectorDependencies {
     else if (plus === null) {
       const add = badge.createEl('button', {
         cls: 'abyss-dep-badge-add',
-        text: '+',
-        attr: { type: 'button', 'aria-label': uiText('addDependencySections') },
+        attr: { type: 'button', 'aria-label': uiText('blockedBy') },
       });
+      if (this.#host.root().hasClass('abyss-inspector')) setIcon(add, 'chevron-right');
+      else {
+        add.setText('+');
+        add.setAttribute('aria-label', uiText('addDependencySections'));
+      }
       add.addEventListener('click', () => {
         this.#search?.close(false);
         this.#latchDependencyDisclosure();
@@ -411,16 +419,22 @@ export class InspectorDependencies {
     const { section, list } = inspectorDependencySection(this.#host.root(), direction);
     this.#bindDependencyDrop(section, direction);
     for (const relation of relations) this.#renderDependencyRow(list, relation, direction, current);
+    const toolbar = this.#host.root().hasClass('abyss-inspector');
     const add = section.createEl('button', {
-      cls: 'abyss-subtask-add-row abyss-dep-add',
+      cls: toolbar
+        ? 'clickable-icon abyss-inspector-add abyss-dep-add'
+        : 'abyss-subtask-add-row abyss-dep-add',
       attr: {
         type: 'button',
         'aria-label': uiText('addDependencyValue', { value: dependencyDirectionLabel(direction) }),
         'aria-haspopup': 'dialog',
       },
     });
-    add.createSpan({ cls: 'abyss-subtask-add-icon', text: '+' });
-    add.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('addDependency') });
+    if (toolbar) setIcon(add, 'plus');
+    else {
+      add.createSpan({ cls: 'abyss-subtask-add-icon', text: '+' });
+      add.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('addDependency') });
+    }
     add.addEventListener('click', () => {
       this.showSearch(direction);
     });
@@ -660,8 +674,10 @@ export class InspectorDependencies {
     this.#searchAnchor =
       direction === undefined
         ? '.abyss-dep-badge-body'
-        : `[data-dependency-direction="${direction}"] .abyss-dep-add`;
-    this.#search = mountDependencySearch(this.#host.root(), {
+        : `.abyss-inspector-tools[data-tab="${direction}"] .abyss-dep-add, [data-dependency-direction="${direction}"] .abyss-dep-add`;
+    const root = this.#host.root();
+    root.addClass('is-picking-dependency');
+    this.#search = mountDependencySearch(root, {
       direction: direction ?? 'blocked-by',
       canChangeDirection: direction === undefined,
       provider,
@@ -689,6 +705,7 @@ export class InspectorDependencies {
       },
       createNew: (text, chosen) => this.#commands.createDependencySubtask(text, chosen),
       onClose: (restoreFocus) => {
+        root.removeClass('is-picking-dependency');
         const surface = this.#search?.element;
         if (surface !== undefined) this.#surfaces.releasePlacement(surface);
         this.#search = undefined;

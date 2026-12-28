@@ -909,7 +909,7 @@ describe('RightPanel block editing', () => {
       try {
         const view = expectDefined(container.querySelector<HTMLElement>('.abyss-right-title-view'));
         expect(view.hasAttribute('title')).toBe(false);
-        expect(view.getAttribute('aria-label')).toBe(plain);
+        expect(view.hasAttribute('aria-label')).toBe(false);
         view.click();
         await flushMicrotasks();
         const editor = expectDefined(
@@ -933,7 +933,7 @@ describe('RightPanel block editing', () => {
           container.querySelector<HTMLElement>('.abyss-right-title-view'),
         );
         expect(returned.hasAttribute('title')).toBe(false);
-        expect(returned.getAttribute('aria-label')).toBe(finish === 'Enter' ? updatedPlain : plain);
+        expect(returned.hasAttribute('aria-label')).toBe(false);
         returned.click();
         expect(container.querySelector<HTMLTextAreaElement>('.abyss-right-title-edit')?.value).toBe(
           finish === 'Enter' ? updatedMarkdown : markdownTitle,

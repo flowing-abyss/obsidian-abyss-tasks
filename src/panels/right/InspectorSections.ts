@@ -105,6 +105,12 @@ interface InspectorCommentRow {
   disclosure: HTMLButtonElement | undefined;
 }
 
+function revealEntry(input: HTMLElement): void {
+  if (input.ownerDocument.activeElement !== input) return;
+  const list = input.closest<HTMLElement>('.abyss-subtask-list, .abyss-comment-list');
+  if (list !== null) list.scrollTop = list.firstElementChild === input ? 0 : list.scrollHeight;
+}
+
 function renderedHeight(element: HTMLElement | null): number {
   if (element === null) return 0;
   const height = element.getBoundingClientRect().height;
@@ -329,11 +335,19 @@ export class InspectorSections {
       entries[index] = dated[at++] ?? item;
     }
     if (latest) entries.reverse();
-    let before = list.firstElementChild;
+    let before = this.#firstCommentSlot(list, latest);
     for (const { entry } of entries) {
       if (entry.row !== before) list.insertBefore(entry.row, before);
       before = entry.row.nextElementSibling;
     }
+  }
+
+  #firstCommentSlot(list: HTMLElement, latest: boolean): Element | null {
+    if (!latest) return list.firstElementChild;
+    const input = list.querySelector('.abyss-comment-input');
+    if (input === null) return list.firstElementChild;
+    if (list.firstElementChild !== input) list.prepend(input);
+    return input.nextElementSibling;
   }
 
   #updateComments(
@@ -694,8 +708,10 @@ export class InspectorSections {
     addSubRow.addEventListener('click', () => {
       const current = owner.current;
       const existing = subSection.querySelector<HTMLInputElement>('.abyss-subtask-new-input');
-      if (existing !== null) existing.focus();
-      else if (current !== undefined) this.#openSubtaskInput(subSection, addSubRow, current);
+      if (existing !== null) {
+        existing.focus();
+        revealEntry(existing);
+      } else if (current !== undefined) this.#openSubtaskInput(subSection, addSubRow, current);
     });
   }
 
@@ -703,7 +719,8 @@ export class InspectorSections {
     const owner = this.#host.taskOwner(task);
     const height = renderedHeight(trigger);
     if (!trigger.hasClass('abyss-inspector-add')) trigger.addClass('abyss-subtask-add-row--hidden');
-    const input = section.createEl('input', {
+    const parent = trigger.hasClass('abyss-inspector-add') ? (this.#subList ?? section) : section;
+    const input = parent.createEl('input', {
       cls: 'abyss-subtask-new-input',
       // Android's default Next action changes focus without sending the Enter that adds the draft.
       attr: { type: 'text', placeholder: uiText('newSubTask'), enterkeyhint: 'enter' },
@@ -725,10 +742,10 @@ export class InspectorSections {
       if (retired || text === '' || !lifecycle.begin()) return;
       const current = owner.current;
       if (current === undefined) return;
-      const succeeded = await this.#commands.addSubTask(current, text);
+      await this.#commands.addSubTask(current, text);
       if (lifecycle.isClosed() || !input.isConnected) return;
       lifecycle.retry();
-      if (!succeeded && input.ownerDocument.activeElement === input) input.focus();
+      revealEntry(input);
     };
     const removeDismissal = this.#registerEntryDismissal(input, task, 'new-subtask', {
       close,
@@ -747,6 +764,7 @@ export class InspectorSections {
       }
     });
     input.focus();
+    revealEntry(input);
   }
 
   #toolbarEvent(input: HTMLElement, event: Event): boolean {
@@ -856,6 +874,7 @@ export class InspectorSections {
     add.addEventListener('click', () => {
       input.removeClass('is-collapsed');
       input.focus();
+      revealEntry(input);
     });
   }
 
@@ -866,20 +885,16 @@ export class InspectorSections {
       .createDiv({ cls: 'abyss-right-section abyss-inspector-comments' });
     const commentHeader = commentSection.createDiv({ cls: 'abyss-right-section-header' });
     commentHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('comments') });
-    const commentCount = task.comments.length;
-    if (commentCount > 0) {
-      commentHeader.createSpan({
-        cls: 'abyss-right-section-count',
-        text: String(commentCount),
-      });
-    }
+    if (task.comments.length > 0) this.#updateCount(commentSection, String(task.comments.length));
     this.#commentSection = commentSection;
     const commentList = commentSection.createDiv({ cls: 'abyss-comment-list' });
     this.#commentList = commentList;
     for (const comment of task.comments) {
       this.#renderComment(commentList, comment, task, commentTimeContext);
     }
-    const commentInput = commentSection.createEl('textarea', {
+    const parent =
+      commentSection.closest('.abyss-inspector') === null ? commentSection : commentList;
+    const commentInput = parent.createEl('textarea', {
       cls: 'abyss-comment-input',
       attr: { placeholder: uiText('writeAComment'), rows: '2' },
     });
@@ -927,8 +942,10 @@ export class InspectorSections {
               )
                 return;
               const text = commentInput.value;
-              if (normalizeCommentText(text).type !== 'empty')
+              if (normalizeCommentText(text).type !== 'empty') {
                 await this.#commands.addComment(owner.current, text, commentList, commentInput);
+                revealEntry(commentInput);
+              }
             } finally {
               if (submittingSession === capturedSession) submittingSession = undefined;
             }
@@ -950,7 +967,6 @@ export class InspectorSections {
       if (this.#titleComponent !== undefined)
         this.#host.component().removeChild(this.#titleComponent);
       this.#titleComponent = this.#host.component().addChild(new Component());
-      view.setAttribute('aria-label', current.title);
       renderTaskText(view, current.markdownTitle, {
         presentation: 'title',
         app: this.#app,

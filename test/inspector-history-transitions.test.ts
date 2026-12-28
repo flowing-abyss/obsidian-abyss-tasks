@@ -178,6 +178,42 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
       expect(h.node('Root').node[tab === 'comments' ? 'comments' : 'subtasks']).toHaveLength(1);
     },
   );
+  it('keeps task actions by Title, tags before tracking and a single add action after search', async () => {
+    const h = await harness(surface, '- [ ] Root\n  - [ ] Child\n', 'Root');
+    expect(h.el.querySelector('.abyss-inspector-tags + .abyss-inspector-tracked')).not.toBeNull();
+    for (const tab of ['subtasks', 'comments', 'blocked-by', 'blocks', 'subtasks']) {
+      h.click(`[data-inspector-tab=${tab}]`);
+      expect(h.el.querySelector('.abyss-right-header .abyss-right-header-actions')).not.toBeNull();
+      expect(h.el.querySelectorAll('.abyss-inspector-tools .abyss-inspector-add')).toHaveLength(1);
+      expect(h.el.querySelector('.abyss-inspector-find + .abyss-inspector-add')).not.toBeNull();
+    }
+  });
+  it('composes at the insertion edge for children and each comment order', async () => {
+    const h = await harness(
+      surface,
+      '- [ ] Root\n  - [ ] Child\n  - 2026-09-10: Earlier\n',
+      'Root',
+    );
+    h.click('[data-inspector-tab=subtasks]');
+    h.click('[data-inspector-filter=closed]');
+    h.click('.abyss-inspector-tools .abyss-inspector-add');
+    expect(
+      h.el.querySelector(
+        '.abyss-subtask-list > .abyss-subtask-row + .abyss-subtask-new-input:last-child',
+      ),
+    ).not.toBeNull();
+    expect(h.el.querySelector('[data-inspector-filter=active]')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    h.click('[data-inspector-tab=comments]');
+    h.click('.abyss-inspector-tools .abyss-inspector-add');
+    const field = expectDefined(h.el.querySelector<HTMLTextAreaElement>('.abyss-comment-input'));
+    expect(h.el.querySelector('.abyss-comment-list')?.firstElementChild).toBe(field);
+    field.value = 'Draft';
+    h.click('[data-inspector-filter=oldest]');
+    expect(h.el.querySelector('.abyss-comment-list')?.lastElementChild).toBe(field);
+    expect(field.value).toBe('Draft');
+  });
   it('opens child details from Sub-tasks and returns to the parent list', async () => {
     const h = await harness(surface, '- [ ] Root\n  - [ ] Child\n', 'Root');
     h.click('[data-inspector-tab=subtasks]');
@@ -420,7 +456,7 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
     await enter('.abyss-subtask-new-input', 'Third');
     await verify('subtasks');
     expect(h.node('Owner').node.subtasks).toHaveLength(3);
-    h.click('.abyss-subtask-section .abyss-subtask-row:last-child [role=checkbox]');
+    h.click('.abyss-subtask-section .abyss-subtask-row:last-of-type [role=checkbox]');
     await verify('subtasks');
     expect(h.node('Third').node.status).toBe('done');
     tab('comments');

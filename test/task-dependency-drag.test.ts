@@ -505,7 +505,7 @@ describe('dependency drop disclosure and eligibility', () => {
     expect(section.classList.contains('is-drop-disabled')).toBe(false);
   });
 
-  it('uses the whole existing section grammar and restores the integrated plus when the drag ends', async () => {
+  it('keeps both dependency drop targets and restores the navigation shortcut when the drag ends', async () => {
     const h = await harness('- [ ] A 🆔 a\n- [ ] B 🆔 b\n');
     expect(h.el.querySelector('.abyss-dep-section')).toBeNull();
     expect(h.el.querySelector('.abyss-dep-badge-add')).not.toBeNull();
@@ -513,7 +513,8 @@ describe('dependency drop disclosure and eligibility', () => {
     drag(card, 'dragstart');
     expect(
       [...h.el.querySelectorAll('.abyss-dep-section')].map((section) => section.textContent),
-    ).toEqual(['Blocked by+Add dependency', 'Blocks+Add dependency']);
+    ).toEqual(['Blocked by', 'Blocks']);
+    expect(h.el.querySelectorAll('.abyss-dep-section .abyss-inspector-add')).toHaveLength(2);
     expect(h.el.querySelector('.abyss-dep-badge-add')).toBeNull();
     const section = h.section('blocks');
     const markup = section.innerHTML;

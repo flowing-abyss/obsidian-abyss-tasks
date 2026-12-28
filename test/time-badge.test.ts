@@ -281,15 +281,15 @@ describe('inspector tracked time badge', () => {
     expect(body(el).hasAttribute('title')).toBe(false);
   });
 
-  it('places tracking between planning and tags and retains the badge on refresh', async () => {
+  it('places tracking after planning and tags and retains the badge on refresh', async () => {
     const harness = await inspector(UNTRACKED);
     const original = badge(harness.el);
     const check = (): void => {
       const row = expectDefined(harness.el.querySelector<HTMLElement>('.abyss-chips-row'));
       expect([...row.children].map((c) => c.className)).toEqual([
         'abyss-inspector-planning',
-        'abyss-inspector-tracked',
         'abyss-inspector-tags',
+        'abyss-inspector-tracked',
       ]);
       expect(row.querySelector('.abyss-inspector-tracked')?.contains(original)).toBe(true);
     };
