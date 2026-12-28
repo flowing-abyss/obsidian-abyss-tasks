@@ -84,10 +84,6 @@ interface InspectorDependenciesOptions {
     ) => Promise<DependencyPickerCommitResult>;
   };
 }
-interface DependencyDisclosureState {
-  readonly selectionKey: string;
-  readonly latched: boolean;
-}
 
 interface DependencySectionInputs {
   readonly current: TaskNodeRef;
@@ -115,7 +111,7 @@ export class InspectorDependencies {
   readonly #commands: InspectorDependenciesOptions['commands'];
   #search: DependencySearchHandle | undefined;
   #searchAnchor = '.abyss-inspector-tools .abyss-dep-add';
-  #disclosure: DependencyDisclosureState | undefined;
+  #disclosed: boolean | undefined;
   #renderedSections: RenderedDependencySections | undefined;
   #dependencyPreviewGeneration = 0;
   #retainedSearch: DependencySearchHandle | undefined;
@@ -134,7 +130,7 @@ export class InspectorDependencies {
   }
   clearDisclosure(): void {
     this.#renderedSections = undefined;
-    this.#disclosure = undefined;
+    this.#disclosed = undefined;
   }
   cancelSearch(): void {
     if (this.#search !== undefined) {
@@ -178,24 +174,14 @@ export class InspectorDependencies {
   updateDisclosureSelection(stack: readonly TaskLike[], preserveLatch: boolean): void {
     const selected = stack[stack.length - 1];
     if (selected === undefined) {
-      this.#disclosure = undefined;
+      this.#disclosed = undefined;
       return;
     }
-    this.#disclosure = {
-      selectionKey: JSON.stringify(taskNodeRef(selected)),
-      latched: preserveLatch && this.#disclosure?.latched === true,
-    };
+    this.#disclosed = preserveLatch && this.#disclosed === true;
   }
-
-  #latchDependencyDisclosure(): void {
-    const disclosure = this.#disclosure;
-    if (disclosure === undefined || disclosure.latched) return;
-    this.#disclosure = { ...disclosure, latched: true };
-  }
-
   revealTabs(): void {
-    if (this.#disclosure === undefined || this.#disclosure.latched) return;
-    this.#latchDependencyDisclosure();
+    if (this.#disclosed !== false) return;
+    this.#disclosed = true;
     this.refresh();
   }
   bindTabDrop(tab: HTMLElement, direction: DependencyDirection): void {
@@ -244,8 +230,8 @@ export class InspectorDependencies {
   #showSections(projection: TaskDependencyProjection, preview: boolean): boolean {
     const linked = projection.blockedBy.length > 0 || projection.blocks.length > 0;
     if (preview) return linked;
-    if (linked) this.#latchDependencyDisclosure();
-    return this.#dependencySectionsDisclosed();
+    if (linked && this.#disclosed !== undefined) this.#disclosed = true;
+    return linked || this.#dependencySectionsDisclosed();
   }
 
   #sectionInputs(): DependencySectionInputs | undefined {
@@ -256,11 +242,7 @@ export class InspectorDependencies {
     const projection = preview?.dependencies ?? this.#queries?.dependencies(current);
     if (projection === undefined) return undefined;
     const disclosed = this.#showSections(projection, preview !== undefined);
-    const directions = (['blocked-by', 'blocks'] as const).filter(
-      (direction) =>
-        disclosed ||
-        (direction === 'blocked-by' ? projection.blockedBy : projection.blocks).length > 0,
-    );
+    const directions: readonly DependencyDirection[] = disclosed ? ['blocked-by', 'blocks'] : [];
     const key = JSON.stringify([
       this.#referenceKey(current),
       directions,
@@ -325,8 +307,7 @@ export class InspectorDependencies {
 
   #dependencySectionsDisclosed(): boolean {
     return (
-      this.#disclosure?.latched === true ||
-      this.#state.get('draggingTaskNode')?.source === 'center-card'
+      this.#disclosed === true || this.#state.get('draggingTaskNode')?.source === 'center-card'
     );
   }
 

@@ -351,8 +351,87 @@ describe('inline tracked sessions', () => {
       'abyss-time-row-node Child',
     ]);
     expect(cssRuleSelectorsFor(css, '.abyss-time-row-note > span + span')).toEqual([]);
-    const spacing = cssDeclarationsFor(css, 'span + span.abyss-time-row-node');
+    const spacing = cssDeclarationsFor(css, '.abyss-inspector-note + span.abyss-time-row-node');
     expect(cssDeclarationValue(spacing, 'margin-inline-start')).toBe('var(--size-4-2)');
+  });
+
+  it('does not retarget a note across a revision and resolves afresh on reopening', async () => {
+    const h = await inspector('- [ ] Current\n  - 2026-09-18T12:30:00+03:00 →\n');
+    open(h.el);
+    const edit = () => {
+      expectDefined(h.el.querySelector<HTMLElement>('.abyss-inspector-note')).click();
+      return expectDefined(h.el.querySelector<HTMLInputElement>('.abyss-inspector-note-input'));
+    };
+    const draft = edit();
+    draft.value = 'Do not transfer';
+    const original = h.located('Current').root.ref;
+    await h.tasks.execute({
+      type: 'patch',
+      target: { type: 'task', ref: original },
+      patch: { priority: { type: 'set', value: 'A' } },
+    });
+    await flushMicrotasks(30);
+    const execute = vi.spyOn(h.tasks, 'execute').mockResolvedValueOnce({
+      type: 'io-error',
+      cause: 'repository-error',
+      contentState: 'unchanged',
+    });
+    expect(draft.isConnected).toBe(true);
+    expect(h.located('Current').root.ref).not.toEqual(original);
+    draft.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushMicrotasks(20);
+    expect(execute.mock.calls[0]?.[0]).toMatchObject({
+      type: 'update-time-entry-note',
+      entry: { parent: { type: 'task', ref: original } },
+    });
+    draft.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const second = edit();
+    second.value = 'Current draft';
+    second.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushMicrotasks(100);
+    expect(await h.read()).toContain('Current draft');
+  });
+
+  it('preserves rejected session text without attaching it to the new selection', async () => {
+    const h = await inspector();
+    open(h.el);
+    expectDefined(h.el.querySelector<HTMLElement>('.abyss-inspector-note')).click();
+    const input = expectDefined(
+      h.el.querySelector<HTMLInputElement>('.abyss-inspector-note-input'),
+    );
+    vi.spyOn(h.tasks, 'execute').mockResolvedValueOnce({
+      type: 'io-error',
+      cause: 'repository-error',
+      contentState: 'unchanged',
+    });
+    input.value = 'Draft left behind';
+    input.blur();
+    h.select('Other');
+    await flushMicrotasks(40);
+    expect(h.el.querySelector('.abyss-detached-draft')?.textContent).toContain('Draft left behind');
+    expect(h.el.querySelector('.abyss-detached-draft')?.textContent).toContain('Current');
+    expect(h.el.querySelector('.abyss-inspector-note-input')).toBeNull();
+    expect(await h.read()).toBe(SESSIONS);
+  });
+  it('keeps a rejected note editable when the disclosure was clicked during submission', async () => {
+    const h = await inspector();
+    open(h.el);
+    expectDefined(h.el.querySelector<HTMLElement>('.abyss-inspector-note')).click();
+    const input = expectDefined(
+      h.el.querySelector<HTMLInputElement>('.abyss-inspector-note-input'),
+    );
+    vi.spyOn(h.tasks, 'execute').mockResolvedValueOnce({
+      type: 'io-error',
+      cause: 'repository-error',
+      contentState: 'unchanged',
+    });
+    input.value = 'Pending note';
+    input.blur();
+    expectDefined(h.el.querySelector<HTMLElement>('.abyss-inspector-tracked-label')).click();
+    await flushMicrotasks(20);
+    expect(input.isConnected).toBe(true);
+    expect(input.readOnly).toBe(false);
+    expect(input.value).toBe('Pending note');
   });
 
   it('carries the note as the row tooltip, at every width', async () => {
@@ -402,7 +481,7 @@ describe('inline tracked sessions', () => {
     });
     expect(
       cssDeclarationValue(cssDeclarationsFor(css, '.abyss-time-row'), 'grid-template-columns'),
-    ).toBe('minmax(5.2em, auto) minmax(0, 1fr) 7.2em 14px');
+    ).toBe('minmax(0, 1fr) auto var(--input-height)');
     expect(cssDeclarationValue(duration, 'justify-self')).toBe('start');
   });
 

@@ -510,6 +510,7 @@ function movedViewSource(raw: Record<string, unknown>): Record<string, unknown> 
     ...(raw['listViewStates'] === undefined
       ? {}
       : { listViewStates: detached(raw['listViewStates']) }),
+    ...(raw['inspector'] === undefined ? {} : { inspector: detached(raw['inspector']) }),
     ...(raw['sectionCollapse'] === undefined
       ? {}
       : { sectionCollapse: detached(raw['sectionCollapse']) }),
@@ -853,7 +854,7 @@ function restoreLegacyViewFields(
   data: Record<string, unknown>,
   legacy: Record<string, unknown>,
 ): Record<string, unknown> {
-  for (const key of ['listViewStates', 'sectionCollapse'] as const) {
+  for (const key of ['listViewStates', 'sectionCollapse', 'inspector'] as const) {
     if (key in legacy) data[key] = detached(legacy[key]);
   }
   restoreLegacyProjectViews(data, legacy);

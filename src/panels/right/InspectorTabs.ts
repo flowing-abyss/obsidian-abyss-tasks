@@ -2,8 +2,11 @@ import { setIcon } from 'obsidian';
 import { uiText } from '../../languages/messages';
 import { DEFAULT_SETTINGS } from '../../settings/defaults';
 import type { CalendarSettings, InspectorPreferences } from '../../settings/types';
+import type { StatusRegistry } from '../../status/StatusRegistry';
 import { sameTaskNodeRef, type DependencyDirection } from '../../tasks';
+import { commentPreview } from '../../ui/commentPreview';
 import { runAsyncAction } from '../../ui/runAsyncAction';
+import { renderDraftStatusMarker } from '../../ui/StatusMarker';
 import { taskNodeRef } from '../../ui/taskSelection';
 import type { TaskLike } from './inspectorTypes';
 
@@ -156,6 +159,41 @@ function isClosed(node: TaskLike): boolean {
   return node.status === 'done' || node.status === 'cancelled';
 }
 
+interface EntryPreview {
+  finish(changed: boolean): void;
+}
+
+function renderPreview(
+  list: HTMLElement,
+  key: 'comments' | 'subtasks',
+  text: string,
+  registry: StatusRegistry,
+): HTMLElement {
+  if (key === 'comments') {
+    const row = list.createDiv({ cls: 'abyss-comment-row', attr: { 'aria-busy': 'true' } });
+    row.createDiv({ cls: 'abyss-comment-date', text: uiText('inspectorJustNow') });
+    const multiline = /[\r\n]/u.test(text);
+    row.createDiv({
+      cls: 'abyss-comment-text',
+      text: multiline ? commentPreview(text).markdown : text,
+    });
+    if (multiline)
+      row.createSpan({
+        cls: 'abyss-comment-disclosure',
+        text: uiText('showMore'),
+        attr: { 'aria-hidden': 'true' },
+      });
+    return row;
+  }
+  const row = list.createDiv({ cls: 'abyss-subtask-row', attr: { 'aria-busy': 'true' } });
+  renderDraftStatusMarker(row, registry);
+  const title = row
+    .createDiv({ cls: 'abyss-subtask-content' })
+    .createDiv({ cls: 'abyss-subtask-title-row' });
+  title.createDiv({ cls: 'abyss-subtask-label', text });
+  title.createSpan({ cls: 'abyss-subtask-remove', attr: { 'aria-hidden': 'true' } });
+  return row;
+}
 export class InspectorTabs {
   readonly #prefix = `abyss-inspector-${++inspectorSequence}`;
   #view = freshView();
@@ -444,41 +482,58 @@ export class InspectorTabs {
     });
   }
 
-  previewComment(
-    list: HTMLElement,
-    input: HTMLTextAreaElement,
-    text: string,
-  ): (changed: boolean) => void {
+  #canPreview(input: HTMLElement, list: HTMLElement | null): list is HTMLElement {
+    return (
+      list !== null &&
+      input.parentElement === list &&
+      input.ownerDocument.activeElement === input &&
+      this.#host?.root.contains(input) === true
+    );
+  }
+
+  #revealPreview(key: 'comments' | 'subtasks', list: HTMLElement, latest: boolean): void {
     if (
-      input.ownerDocument.activeElement !== input ||
-      input.value !== text ||
-      this.#host?.root.contains(input) !== true
+      this.#task !== undefined &&
+      (this.#view.searches.has(key) ||
+        (key === 'subtasks' && this.#view.filters.subtasks === 'closed'))
     )
-      return () => {};
+      this.#filter(key, this.#task);
+    else this.#empty(list, false);
+    list.scrollTop = latest ? 0 : list.scrollHeight;
+  }
+
+  previewEntry(
+    command: { type: 'add-comment' | 'add-subtask'; text: string },
+    input: HTMLInputElement | HTMLTextAreaElement,
+    registry: StatusRegistry,
+    list = input.parentElement,
+  ): EntryPreview | undefined {
+    if (!this.#canPreview(input, list)) return undefined;
+    const key = command.type === 'add-comment' ? 'comments' : 'subtasks';
+    const value = input.value;
+    if ((key === 'comments' ? value : value.trim()) !== command.text) return undefined;
     const start = input.selectionStart,
       end = input.selectionEnd;
+    const row = renderPreview(list, key, command.text, registry);
+    const latest = key === 'comments' && this.#view.latest;
     input.value = '';
-    const row = list.createDiv({ cls: 'abyss-comment-row', attr: { 'aria-busy': 'true' } });
-    row.createDiv({ cls: 'abyss-comment-text', text });
-    const latest = this.#view.latest;
     if (latest) input.after(row);
     else input.before(row);
-    const query = this.#view.searches.get('comments')?.trim().toLocaleLowerCase() ?? '';
-    const visible = text.toLocaleLowerCase().includes(query);
-    row.classList.toggle('is-filtered-out', !visible);
-    if (visible) {
-      this.#empty(list, false);
-      list.scrollTop = latest ? 0 : list.scrollHeight;
-    }
-    return (changed) => {
-      row.remove();
-      if (!input.isConnected) return;
-      if (!changed && input.value === '') {
-        input.value = text;
-        input.setSelectionRange(start, end);
-      }
-      if (this.#view.tab === 'comments' && this.#task !== undefined)
-        this.#filter('comments', this.#task);
+    this.#revealPreview(key, list, latest);
+    let done = false;
+    return {
+      finish: (changed) => {
+        if (done) return;
+        done = true;
+        row.remove();
+        if (!input.isConnected) return;
+        if (!changed && input.value === '') {
+          input.value = value;
+          input.setSelectionRange(start, end);
+        }
+        if (!changed && this.#view.tab === key && this.#task !== undefined)
+          this.#filter(key, this.#task);
+      },
     };
   }
   #filter(key: ListTab, task: TaskLike): void {

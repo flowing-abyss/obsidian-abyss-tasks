@@ -917,8 +917,16 @@ describe('inspector subtask row removal', () => {
     expect(value('.abyss-dep-section .abyss-undo-row button', 'height')).toBe('22px');
     // The time entries popover keeps its own Undo row.
     expect(value('.abyss-undo-row button', 'height')).toBe('24px');
-    expect(value('.abyss-time-tracking-popover--sessions .abyss-undo-row', 'min-height')).toBe(
-      '30px',
+    expect(value('.abyss-inspector-sessions .abyss-time-row-remove', 'height')).toBe(
+      'var(--input-height)',
+    );
+    for (const selector of [
+      '.abyss-time-row',
+      '.abyss-time-tracking-popover--sessions .abyss-undo-row',
+    ])
+      expect(value(selector, 'min-height')).toBe('calc(var(--input-height) + var(--size-4-2))');
+    expect(css).toMatch(
+      /@media\s*\(pointer: coarse\)\s*\{[^}]*\}[^}]*\.abyss-time-row-remove[^{]*\{\s*opacity: 1;/u,
     );
     expect(value('.abyss-time-tracking-popover--sessions .abyss-undo-row', 'gap')).toBe(
       'var(--size-2-3)',

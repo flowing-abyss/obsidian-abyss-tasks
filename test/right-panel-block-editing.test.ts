@@ -435,6 +435,53 @@ describe('RightPanel block editing', () => {
     },
   );
 
+  it.each([
+    ['subtask', true],
+    ['subtask', false],
+    ['comment', true],
+    ['comment', false],
+  ] as const)(
+    'preserves a rejected %s in the tray after an outside click, switch selection %s',
+    async (kind, change) => {
+      const pending = deferred<TaskCommandResult>();
+      const { panel, state } = await panelWith(
+        sourceSnapshot('- [ ] Root', 'before'),
+        () => pending.promise,
+      );
+      const container = freshContainer();
+      const outside = activeDocument.body.createEl('button');
+      activeDocument.body.append(container);
+      panel.mount(container);
+      try {
+        expectDefined(
+          container.querySelector<HTMLElement>(`[data-inspector-tab=${kind}s]`),
+        ).click();
+        expectDefined(
+          container.querySelector<HTMLElement>('.abyss-inspector-tools .abyss-inspector-add'),
+        ).click();
+        const input = expectDefined(
+          container.querySelector<HTMLInputElement | HTMLTextAreaElement>(entrySelector(kind)),
+        );
+        input.focus();
+        input.value = 'preserve these words';
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await flushMicrotasks();
+        outside.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+        outside.focus();
+        if (change) state.set('taskStack', [sourceSnapshot('- [ ] Other', 'other')]);
+        pending.resolve({ type: 'io-error', cause: 'repository-error', contentState: 'unchanged' });
+        await flushMicrotasks(20);
+        expect(container.querySelector('.abyss-detached-draft')?.textContent).toContain(
+          'preserve these words',
+        );
+        expect(activeDocument.activeElement).toBe(outside);
+      } finally {
+        panel.destroy();
+        outside.remove();
+      }
+    },
+  );
+
   it.each(['subtask', 'comment'] as const)(
     'keeps failed %s text retryable and respects navigation during a pending retry',
     async (kind) => {
@@ -463,15 +510,22 @@ describe('RightPanel block editing', () => {
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         await flushMicrotasks();
-        if (kind === 'comment') {
-          expect(
-            container.querySelector('.abyss-comment-row[aria-busy=true]')?.textContent,
-          ).toContain('exact text');
-          expect(input.value).toBe('');
+        const pending = expectDefined(
+          container.querySelector(`.abyss-${kind}-row[aria-busy=true]`),
+        );
+        expect(panel.hasEntryPreview([initial.ref.filePath])).toBe(true);
+        expect(panel.hasEntryPreview(['other.md'])).toBe(false);
+        expect(pending.textContent).toContain('exact text');
+        expect(input.value).toBe('');
+        if (kind === 'subtask') {
+          expect(pending.nextElementSibling).toBe(input);
+          expect(pending.getAttribute('draggable')).not.toBe('true');
+          expect(pending.querySelector('.abyss-subtask-label')?.textContent).toBe('exact text');
         }
         first.resolve({ type: 'io-error', cause: 'repository-error', contentState: 'unchanged' });
         await flushMicrotasks(20);
         expect(container.querySelector('[aria-busy=true]')).toBeNull();
+        expect(panel.hasEntryPreview([initial.ref.filePath])).toBe(false);
         expect(input.value).toBe('  exact text  ');
         expect([input.selectionStart, input.selectionEnd]).toEqual([2, 7]);
         expect(activeDocument.activeElement).toBe(input);
@@ -506,6 +560,76 @@ describe('RightPanel block editing', () => {
     },
   );
 
+  it.each(['subtask', 'comment'] as const)(
+    'keeps both drafts when a previewed %s fails while typing the next one',
+    async (kind) => {
+      const pending = deferred<TaskCommandResult>();
+      const { panel } = await panelWith(
+        sourceSnapshot('- [ ] Root', 'before'),
+        () => pending.promise,
+      );
+      const container = freshContainer();
+      activeDocument.body.append(container);
+      panel.mount(container);
+      try {
+        if (kind === 'subtask')
+          expectDefined(container.querySelector<HTMLElement>('.abyss-subtask-add-row')).click();
+        const input = expectDefined(
+          container.querySelector<HTMLInputElement | HTMLTextAreaElement>(entrySelector(kind)),
+        );
+        input.focus();
+        input.value = 'Failed draft';
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await flushMicrotasks();
+        expect(input.value).toBe('');
+        input.value = 'Next draft';
+        input.setSelectionRange(1, 4);
+        pending.resolve({ type: 'io-error', cause: 'repository-error', contentState: 'unchanged' });
+        await flushMicrotasks(20);
+        expect(container.querySelector('[aria-busy=true]')).toBeNull();
+        expect(input.value).toBe('Next draft');
+        expect([input.selectionStart, input.selectionEnd]).toEqual([1, 4]);
+        expect(container.querySelector('.abyss-detached-draft')?.textContent).toContain(
+          'Failed draft',
+        );
+      } finally {
+        panel.destroy();
+      }
+    },
+  );
+
+  it('detaches follow-up text when duplicate parents make the successor ambiguous', async () => {
+    const initial = sourceSnapshot('- [ ] Root\n  - [ ] Owner\n  - [ ] Owner', 'before');
+    const current = sourceSnapshot(
+      '- [ ] Root\n  - [ ] Edited\n    - [ ] Added\n  - [ ] Owner',
+      'after',
+    );
+    const pending = deferred<TaskCommandResult>();
+    const { panel, state } = await panelWith(initial, () => pending.promise);
+    state.set('taskStack', [initial, expectDefined(initial.subtasks[0])]);
+    const container = freshContainer();
+    activeDocument.body.append(container);
+    panel.mount(container);
+    try {
+      expectDefined(container.querySelector<HTMLElement>('.abyss-subtask-add-row')).click();
+      const input = expectDefined(
+        container.querySelector<HTMLInputElement>('.abyss-subtask-new-input'),
+      );
+      input.value = 'Added';
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await flushMicrotasks();
+      input.value = 'Second draft';
+      pending.resolve({ type: 'ok', changed: true, outcome: { type: 'task', task: current } });
+      await flushMicrotasks(20);
+      expect(state.get('taskStack').map((node) => node.title)).toEqual(['Root']);
+      expect(container.querySelector('.abyss-subtask-new-input')).toBeNull();
+      expect(container.querySelector('.abyss-detached-draft')?.textContent).toContain(
+        'Second draft',
+      );
+    } finally {
+      panel.destroy();
+    }
+  });
   it('never follows a same-root sibling after an unproven ordinary insertion receipt', async () => {
     const initial = sourceSnapshot('- [ ] Root\n  - [ ] Owner\n  - [ ] Owner', 'before');
     const current = sourceSnapshot(
@@ -539,9 +663,14 @@ describe('RightPanel block editing', () => {
     }
   });
 
-  it.each(['subtask', 'comment'] as const)(
-    'preserves newer %s text and caret across a changed result',
-    async (kind) => {
+  it.each([
+    ['subtask', 'Newer unfinished'],
+    ['comment', 'Newer unfinished'],
+    ['subtask', 'Submitted'],
+    ['comment', 'Submitted'],
+  ] as const)(
+    'preserves newer %s draft "%s" and caret across a changed result',
+    async (kind, next) => {
       const initial = sourceSnapshot(
         '- [ ] Root\n\t- [ ] Nested owner\n\t\t- [ ] Grandchild',
         'before',
@@ -565,7 +694,9 @@ describe('RightPanel block editing', () => {
         input.value = 'Submitted';
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         await flushMicrotasks();
-        input.value = 'Newer unfinished';
+        expect(input.value).toBe('');
+        expect(container.querySelectorAll('[aria-busy=true]')).toHaveLength(1);
+        input.value = next;
         input.setSelectionRange(3, 7);
         pending.resolve({
           type: 'ok',
@@ -582,7 +713,12 @@ describe('RightPanel block editing', () => {
         const restored = expectDefined(
           container.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector),
         );
-        expect(restored.value).toBe('Newer unfinished');
+        expect(container.querySelector('[aria-busy=true]')).toBeNull();
+        const results = [...container.querySelectorAll(`.abyss-${kind}-row`)].filter((row) =>
+          row.textContent.includes('Submitted'),
+        );
+        expect(results).toHaveLength(1);
+        expect(restored.value).toBe(next);
         expect([restored.selectionStart, restored.selectionEnd]).toEqual([3, 7]);
         expect(activeDocument.activeElement).toBe(restored);
         expect(container.querySelector('.abyss-detached-draft')).toBeNull();

@@ -3,7 +3,7 @@ import type { StatusRegistry } from '../../status/StatusRegistry';
 import type { CanvasEdge } from '../../task-lists/taskCanvasModel';
 import type { TaskDependencyProjection, TaskNodeSnapshot } from '../../tasks';
 
-import { renderStatusMarker } from '../../ui/StatusMarker';
+import { renderDraftStatusMarker } from '../../ui/StatusMarker';
 import { renderDependencyIndicator } from '../../ui/taskDependencyPresentation';
 import { createTaskRow } from '../../ui/taskTreeDisplay';
 import type { CanvasGraph } from './canvasProjection';
@@ -33,15 +33,6 @@ export function draftRelations(
 function active(task: TaskNodeSnapshot): boolean {
   return task.node.status !== 'done' && task.node.status !== 'cancelled';
 }
-function previewMarker(parent: HTMLElement, registry: StatusRegistry): HTMLElement {
-  return renderStatusMarker(parent, {
-    task: { statusSymbol: registry.defaultForType('todo')?.symbol ?? ' ' },
-    registry,
-    interactive: false,
-    onLeftClick: () => {},
-    onContextMenu: () => {},
-  });
-}
 export function draftCard(
   parent: HTMLElement,
   registry: StatusRegistry,
@@ -49,7 +40,7 @@ export function draftCard(
 ): HTMLElement {
   const card = parent.createDiv({ cls: 'abyss-task-card is-selected' });
   const { row, titleRow, title } = createTaskRow(card, true);
-  const marker = previewMarker(row, registry);
+  const marker = renderDraftStatusMarker(row, registry);
   row.prepend(marker);
   const activeBlockedByCount = links.before.filter(active).length;
   marker.toggleClass('abyss-status-marker--blocked', activeBlockedByCount > 0);

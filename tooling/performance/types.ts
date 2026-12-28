@@ -1,4 +1,5 @@
-export type FixtureKind = 'standard' | 'wide-tree' | 'single-note' | 'canvas' | 'sparse';
+export type FixtureKind =
+  'standard' | 'wide-tree' | 'single-note' | 'canvas' | 'sparse' | 'inspector';
 export type CommandProfile = 'none' | 'stress' | 'feature';
 
 export interface Sample {
@@ -153,6 +154,15 @@ export function scenarioIds(
     ];
   if (api) return ['startup.index', 'api.scan', 'api.status'];
   if (startup) return ['startup.enable', 'startup.index'];
+  if (kind === 'inspector')
+    return [
+      'startup.index',
+      ...['short', 'long'].flatMap((size) =>
+        ['subtask', 'comment'].flatMap((entry) =>
+          ['row', 'paint', 'confirmed'].map((phase) => `ui.inspector.${size}.${entry}.${phase}`),
+        ),
+      ),
+    ];
   if (kind === 'canvas')
     return [
       'startup.index',
@@ -182,7 +192,7 @@ function apiSelection(identity: ProfileRun['identity']): boolean | undefined {
 
 function validWorkload(kind: unknown, startup: unknown, api: boolean): kind is FixtureKind {
   if (kind === 'sparse') return startup === true && !api;
-  if (kind === 'canvas') return startup === false && !api;
+  if (kind === 'canvas' || kind === 'inspector') return startup === false && !api;
   return kind === 'standard' || kind === 'wide-tree' || kind === 'single-note';
 }
 
@@ -224,7 +234,7 @@ function commandSelection(identity: ProfileRun['identity']): CommandProfile | un
 
 /** Reject two equally incomplete new workloads instead of accepting matching empty facts. */
 export function completedWorkProblem(sample: Sample): string | undefined {
-  const fixed = commandFacts(sample.scenario);
+  const fixed = inspectorFacts(sample.scenario) ?? commandFacts(sample.scenario);
   if (fixed === undefined) return undefined;
   if (Object.entries(fixed).some(([key, value]) => sample.facts[key] !== value))
     return `Invalid completed work: ${sample.scenario}`;
@@ -239,6 +249,12 @@ export function completedWorkProblem(sample: Sample): string | undefined {
       return `Invalid completed work: ${sample.scenario}`;
   }
   return undefined;
+}
+function inspectorFacts(id: string): Sample['facts'] | undefined {
+  if (!id.startsWith('ui.inspector.short.') && !id.startsWith('ui.inspector.long.'))
+    return undefined;
+  const before = id.startsWith('ui.inspector.short.') ? 1 : 100;
+  return { before, after: before + 1, rows: 1, addedLines: 1 };
 }
 function commandFacts(id: string): Sample['facts'] | undefined {
   const population = { roots: 4000, nodes: 6000, exactBytes: true };

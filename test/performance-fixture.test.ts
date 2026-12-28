@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TaskIndex } from '../src/tasks/infrastructure/TaskIndex';
 import { createFixture, FIXTURE_FOLDER } from '../tooling/performance/fixture.mts';
 import { assertProseSources } from '../tooling/performance/native-helpers';
+import { verifyInspectorWrite } from '../tooling/performance/native-inspector';
 import { indexScenarios, queryScenarios } from '../tooling/performance/native-scenarios';
 import type { Host } from '../tooling/performance/native-types';
 import { parseOptions } from '../tooling/performance/options';
@@ -15,6 +16,38 @@ import {
 import { CONCENTRATED_NOTE_AUDIT_TIMEOUT_MS } from './support/timeouts';
 
 describe('performance corpus', () => {
+  it('requires exactly one added line and preserves all other text', () => {
+    const note = '- [ ] Root\n  - [ ] Existing\n';
+    const line = '  - [ ] New entry\n';
+    verifyInspectorWrite(note, note + line, 'New entry');
+    for (const result of [note, note + line + line, `${note + line}other`, line]) {
+      expect(() => {
+        verifyInspectorWrite(note, result, 'New entry');
+      }).toThrow();
+    }
+  });
+  it('profiles all stages of inspector entry and rejects incomplete workloads', () => {
+    const { fixture } = parseOptions(['--fixture', 'inspector']);
+    const sample = createFixture('2026-12-29', fixture);
+    expect(sample).toMatchObject({ nodes: 6099, roots: 4000, maxChildrenPerRoot: 100 });
+    const note = expectDefined(sample.files[`${FIXTURE_FOLDER}/projects/Project-000.md`]);
+    expect(note.match(/Inspector comment \d+/gu)).toHaveLength(99);
+    const expectedScenarios = scenarioIds(fixture, false);
+    expect(expectedScenarios).toHaveLength(13);
+    for (const size of ['short', 'long'])
+      for (const kind of ['subtask', 'comment']) {
+        const prefix = `ui.inspector.${size}.${kind}`;
+        for (const phase of ['row', 'paint', 'confirmed'])
+          expect(expectedScenarios).toContain(`${prefix}.${phase}`);
+      }
+    const identity = { fixtureKind: fixture, startupOnly: false };
+    expect(fixtureScenarioProblem({ identity, expectedScenarios })).toBeUndefined();
+    expect(
+      fixtureScenarioProblem({ identity, expectedScenarios: expectedScenarios.slice(0, -1) }),
+    ).toBeDefined();
+    for (const mode of ['--startup', '--api', '--command-mode'])
+      expect(() => parseOptions(['--fixture', 'inspector', mode])).toThrow();
+  });
   it('rejects missing or task-bearing prose sources even with matching root totals', async () => {
     const plain = `${FIXTURE_FOLDER}/notes/plain.md`,
       task = `${FIXTURE_FOLDER}/notes/task.md`;

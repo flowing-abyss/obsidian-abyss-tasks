@@ -1653,6 +1653,12 @@ describe('RightPanel.renderComment', () => {
     state.set('taskStack', [task({ title: 'T', comments: [comment] })]);
 
     expect(el.querySelector('.abyss-comment-date')?.textContent).toBe('1 hour 20 minutes ago');
+    const day = taskComment({ text: 'day only', date: '2026-06-21' });
+    state.set('taskStack', [task({ title: 'Mixed', comments: [day, comment] })]);
+    expectDefined(el.querySelector<HTMLElement>('[data-inspector-tab=comments]')).click();
+    expect(el.querySelector('.abyss-comment-date')?.textContent).toBe('1 hour 20 minutes ago');
+    expectDefined(el.querySelector<HTMLElement>('[data-inspector-filter=oldest]')).click();
+    expect(el.querySelector('.abyss-comment-date')?.textContent).toBe('Today');
   });
 
   it('click on comment text → edit-mode textarea appears', async () => {

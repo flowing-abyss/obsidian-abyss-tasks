@@ -293,6 +293,32 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
     expect(h.el.querySelector('.abyss-inspector-note')?.textContent).toBe('Check orientation');
   });
 
+  it('keeps focus on a sibling when an earlier tag reorder resolves', async () => {
+    const h = await harness(
+      surface,
+      '- [ ] Root\n  - [ ] Child #one #two\n  - [ ] Other #three #four\n',
+      'Child',
+    );
+    const tag = expectDefined(
+      h.el.querySelector<HTMLElement>('.abyss-inspector-tags .abyss-chip-tag'),
+    );
+    tag.focus();
+    tag.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }),
+    );
+    h.state.set('taskStack', h.liveStack('Other'));
+    h.click('[data-inspector-tab=comments]');
+    h.click('.abyss-inspector-tools .abyss-inspector-add');
+    const editor = () =>
+      expectDefined(h.el.querySelector<HTMLTextAreaElement>('.abyss-comment-input'));
+    editor().value = 'Sibling draft';
+    await flushMicrotasks(100);
+    expect(h.node('Child').node.tags).toEqual(['#two', '#one']);
+    expect(h.state.get('taskStack')[1]?.title).toBe('Other');
+    expect(activeDocument.activeElement).toBe(editor());
+    expect(editor().value).toBe('Sibling draft');
+  });
+
   it('moves a tag in a nested inspector while preserving the original Markdown slots', async () => {
     const h = await harness(
       surface,

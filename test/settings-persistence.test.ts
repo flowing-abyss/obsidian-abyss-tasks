@@ -1899,6 +1899,16 @@ describe('complete known settings ownership', () => {
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,
   );
 
+  it('moves an unmarked inspector with its unknown fields to the view state', async () => {
+    const inspector = { tab: 'comments', planningOpen: false, future: 'keep' };
+    const port = memoryPort(legacySettings({ inspector }), undefined);
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(settings.inspector).toEqual({ tab: 'comments', planningOpen: false });
+    expect(JSON.parse(port.stateText ?? '')).toMatchObject({ views: { inspector } });
+    expect(port.staticData).not.toHaveProperty('inspector');
+  });
+
   it('recovers invalid inspector preferences while keeping extensions', async () => {
     const inspector = { tab: 'ghost', tagsOpen: 'no', descriptionOpen: true, extension: 123 };
     const port = memoryPort(markedStatic({}), stateEnvelope({ inspector }));
@@ -2720,6 +2730,7 @@ it.each([1, 2, 3])(
         ...markedStatic(),
         savedViewStateSchemaVersion: marker,
         listViewStates: { legacy: { opaque: true } },
+        inspector: { tab: 'comments', opaque: true },
       };
       const port = memoryPort(raw, undefined);
       port.stateText = text;
@@ -2734,6 +2745,7 @@ it.each([1, 2, 3])(
       expect(port.staticData).toMatchObject({
         savedViewStateSchemaVersion: marker,
         listViewStates: raw.listViewStates,
+        inspector: raw.inspector,
       });
     }
   },

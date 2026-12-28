@@ -278,7 +278,13 @@ in the optional `views.inspector` field of `state.json` through the view-state c
 Without it, Metadata opens with Tracked collapsed. Filters, search and scroll positions stay
 in memory for each level of the selection. Filtering and comment sorting affect
 the view only. Tag moves and session notes use task commands that verify the original tag
-slots or time entry before editing Markdown.
+slots or time entry before editing Markdown. A rejected session note whose editor has closed
+stays in the inspector's recovery tray for copying. It never follows a different time entry.
+
+New comments and subtasks appear as temporary rows while the existing task command runs.
+The index and the inspector reconcile immediately. In Tasks mode, [PanelQueryRefresh](src/views/PanelQueryRefresh.ts)
+lets the inspector paint before refreshing navigation and the collection from current queries.
+Ordinary source changes flush that work immediately. The panel cancels it on close.
 
 Reuse the [task menu](src/ui/taskContextMenu.ts), [card renderer](src/panels/center/TaskCardRenderer.ts)
 and panel commands. Capture the clicked node when constructing an action so a later selection

@@ -54,6 +54,8 @@ pnpm run profile --runs 30
 pnpm run profile --width 360 --out docs/performance/narrow
 pnpm run profile --fixture wide-tree --anchor 2026-10-16 --out docs/performance/wide-before
 pnpm run profile --api
+pnpm run profile --fixture inspector --runs 30 --out docs/performance/entries-before
+pnpm run profile --fixture inspector --runs 30 --out docs/performance/entries-after --baseline docs/performance/entries-before
 pnpm run profile --fixture canvas --runs 20 --out docs/performance/canvas-before
 pnpm run profile --fixture single-note --command-stress
 pnpm run profile --fixture single-note --command-mode
@@ -78,6 +80,17 @@ time report after a fresh launch to measure the impact on app startup.
 The command options require `single-note`
 and exclude each other, `--api` and `--startup`. Ordinary runs never open a public API client.
 Report absolute costs for features missing from the older version.
+
+The `inspector` fixture submits a subtask and a comment through the real editors on two
+tasks. Each starts with one or 100 entries of each kind. The three overlapping measurements
+start at Enter. `row` ends when the submitted text appears in a list row. `paint` waits for
+two animation frame callbacks after insertion, giving the host a chance to paint. It does
+not measure physical display time. `confirmed` also waits for a single non-pending row, the
+updated index and a read of the note with exactly one new line. The runner verifies that the
+selected task stayed open. Use the same harness on both versions, including when comparing
+the old panel with the tabbed inspector. Each checkpoint reports the final operation's DOM
+count and verification facts. Only the durations end at the individual checkpoints. The
+diagnostic trace spans the complete submission.
 
 With `--width` the runner keeps its debugger attached, checks each scenario and clears the
 override afterward. This still measures desktop rendering and CPU. Test mobile and touch separately.
@@ -122,6 +135,7 @@ The Canvas fixture replaces the usual 1,000 dependencies with 4,399.
 | Fixture       | Live nodes | Distribution                                                                                                     |
 | ------------- | ---------- | ---------------------------------------------------------------------------------------------------------------- |
 | `standard`    | 6,000      | 4,000 roots and 2,000 children across the projects.                                                              |
+| `inspector`   | 6,099      | Adds 99 subtasks and 99 comments to one root for the long-list editor scenarios.                                 |
 | `sparse`      | 6,000      | Standard tasks plus 2,048 eligible notes with frontmatter and ordinary lists. Every eighth note has a wiki link. |
 | `wide-tree`   | 6,999      | Adds 999 long-titled siblings after Child 0 of `profile-0` in Project-000. The widest root has 1,000 children.   |
 | `canvas`      | 6,000      | A chain of 2,000 tasks and 200 independent graphs with four parallel branches each.                              |

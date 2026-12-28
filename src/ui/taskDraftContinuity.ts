@@ -6,6 +6,7 @@ import type {
   TaskNodeRef,
   TaskSnapshot,
   TaskTextTarget,
+  TimeEntryRef,
 } from '../tasks';
 import type { OwnedTaskSelectionProof } from './ownedTaskSelection';
 import {
@@ -48,6 +49,8 @@ export interface RecurrenceEditorDraft {
 }
 
 export type RightPanelDraftState =
+  // Session text can be copied from the recovery tray, never replayed on another line.
+  | (TextDraftBase & { readonly kind: 'session-note'; readonly entry: TimeEntryRef })
   | (TextDraftBase & {
       readonly kind: 'title';
       readonly target: Extract<TaskTextTarget, { readonly type: 'title' }>;
@@ -70,6 +73,8 @@ export type RightPanelDraftState =
       readonly editor: RecurrenceEditorDraft;
       readonly hadFocus: boolean;
     };
+
+type RestorableDraft = Exclude<RightPanelDraftState, { readonly kind: 'session-note' }>;
 
 export interface RightPanelDraftBundle {
   readonly entries: readonly RightPanelDraftState[];
@@ -227,7 +232,7 @@ function rebaseTitleDraft(
   draft: Extract<RightPanelDraftState, { readonly kind: 'title' }>,
   currentRoot: TaskSnapshot,
   context: RightPanelDraftRebaseContext,
-): RightPanelDraftState | undefined {
+): RestorableDraft | undefined {
   const target = rebaseNode(currentRoot, draft.target.target, context)?.ref;
   return target == null ? undefined : { ...draft, target: { type: 'title', target } };
 }
@@ -236,18 +241,21 @@ function rebaseDescriptionDraft(
   draft: Extract<RightPanelDraftState, { readonly kind: 'description' }>,
   currentRoot: TaskSnapshot,
   context: RightPanelDraftRebaseContext,
-): RightPanelDraftState | undefined {
+): RestorableDraft | undefined {
   const target = rebaseNode(currentRoot, draft.target.target, context)?.ref;
   return target == null ? undefined : { ...draft, target: { type: 'description', target } };
 }
 
-type NodeDraftState = Exclude<RightPanelDraftState, { readonly kind: 'existing-comment' }>;
+type NodeDraftState = Exclude<
+  RightPanelDraftState,
+  { readonly kind: 'existing-comment' | 'session-note' }
+>;
 
 function rebaseNodeDraft(
   draft: NodeDraftState,
   currentRoot: TaskSnapshot,
   context: RightPanelDraftRebaseContext,
-): RightPanelDraftState | undefined {
+): RestorableDraft | undefined {
   switch (draft.kind) {
     case 'title':
       return rebaseTitleDraft(draft, currentRoot, context);
@@ -269,7 +277,8 @@ export function rebaseRightPanelDraft(
   draft: RightPanelDraftState,
   currentRoot: TaskSnapshot,
   context: RightPanelDraftRebaseContext = createRightPanelDraftRebaseContext(),
-): RightPanelDraftState | undefined {
+): RestorableDraft | undefined {
+  if (draft.kind === 'session-note') return undefined;
   if (draft.kind === 'existing-comment') {
     const target = rebaseComment(currentRoot, draft, context);
     return target == null ? undefined : { ...draft, target };
@@ -332,6 +341,7 @@ function nodeRefKey(target: TaskNodeRef): unknown {
 }
 
 export function draftIdentity(draft: RightPanelDraftState): string {
+  if (draft.kind === 'session-note') return JSON.stringify([draft.kind, draft.entry]);
   if (draft.kind === 'title' || draft.kind === 'description') {
     return JSON.stringify([draft.kind, nodeRefKey(draft.target.target)]);
   }

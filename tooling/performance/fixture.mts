@@ -44,7 +44,22 @@ function wideChildren(kind: FixtureKind, id: number, date: string): string[] {
 function taskBlock(anchor: string, id: number, kind: FixtureKind): string {
   if (kind === 'single-note' && (id === 3996 || id === 3998))
     return '- [ ] Duplicate profile root\n  - [ ] Duplicate profile child';
-  return ordinaryTaskBlock(anchor, id, kind);
+  const block = ordinaryTaskBlock(anchor, id, kind);
+  return kind === 'inspector' ? inspectorBlock(anchor, id, block) : block;
+}
+
+function inspectorBlock(anchor: string, id: number, block: string): string {
+  if (id !== 0 && id !== 4) return block;
+  const token = id === 0 ? 'inspectorbenchlong' : 'inspectorbenchshort';
+  const lines = [block.replace(`#profile/group${id % 8}`, `#profile/group${id % 8} ${token}`)];
+  if (id === 0) {
+    const date = dateAt(anchor, -300);
+    for (let i = 1; i < 100; i++)
+      lines.push(`  - ${date}: Inspector comment ${i} with **status** and [[Profile reference]].`);
+    for (let i = 1; i < 100; i++)
+      lines.push(`  - [ ] Inspector child ${i} with **status** #profile/child 📅 ${date}`);
+  }
+  return lines.join('\n');
 }
 function blockers(id: number, kind: FixtureKind): number[] {
   if (kind !== 'canvas') return id % 4 === 1 ? [id - 1] : [];
@@ -154,7 +169,10 @@ export function createFixture(anchor: string, kind: FixtureKind = 'standard'): F
     files,
     digest: createHash('sha256').update(JSON.stringify(files)).digest('hex'),
     roots: 4000,
-    nodes: kind === 'wide-tree' ? 6999 : 6000,
+    nodes: blocks.reduce(
+      (total, block) => total + block.split('\n').filter((line) => line.startsWith('  - [')).length,
+      blocks.length,
+    ),
     maxChildrenPerRoot: Math.max(
       ...blocks.map((block) => block.split('\n').filter((line) => line.startsWith('  - [')).length),
     ),

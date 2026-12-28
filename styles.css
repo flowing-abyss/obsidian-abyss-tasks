@@ -2983,19 +2983,17 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   color: var(--abyss-date-overdue);
 }
 
-.abyss-right .abyss-inspector-planning .abyss-inspector-fields button.abyss-chip.is-today,
-.abyss-task-date.is-today {
-  color: var(--interactive-accent);
-}
-
 .abyss-right .abyss-inspector-planning .abyss-inspector-fields button.abyss-chip.is-tomorrow,
 .abyss-task-date.is-tomorrow {
   color: var(--abyss-date-tomorrow);
 }
 
-.abyss-right .abyss-inspector-planning .abyss-inspector-fields button.abyss-chip.is-soon,
-.abyss-task-date.is-soon {
-  color: var(--interactive-accent);
+.abyss-right
+  .abyss-inspector-planning
+  .abyss-inspector-fields
+  button.abyss-chip:is(.is-today, .is-soon),
+.abyss-task-date:is(.is-today, .is-soon) {
+  color: color-mix(in srgb, var(--text-accent) 82%, var(--text-normal));
 }
 
 .abyss-task-tag {
@@ -4968,6 +4966,7 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
     opacity: 1;
   }
 
+  .abyss-time-row-remove,
   .abyss-subtask-remove {
     opacity: 1;
   }
@@ -6175,7 +6174,7 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   pointer-events: none;
 }
 
-.abyss-inspector-tags .abyss-chip-tag {
+.abyss-inspector-tags :is(.abyss-chip-tag, .abyss-chip-add) {
   border-radius: var(--radius-s);
   height: auto;
   min-height: var(--input-height);
@@ -6233,6 +6232,10 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   width: var(--input-height);
   padding: 0;
   justify-content: center;
+}
+
+.abyss-right .abyss-inspector-tracked .abyss-time-badge:is(.is-tracking, .is-stale) > button {
+  color: inherit;
 }
 
 .abyss-inspector-tracked .abyss-time-badge-toggle svg {
@@ -10158,12 +10161,6 @@ body.is-phone .abyss-layout > .abyss-right.abyss-inspector {
   padding-block-end: calc(var(--abyss-shell-bottom-inset) + var(--size-4-4));
 }
 
-.abyss-right .abyss-inspector-sessions .abyss-time-row:not(.is-broken) {
-  grid-template-columns: minmax(0, 1fr) auto var(--input-height);
-  gap: var(--size-2-2) var(--size-4-2);
-  padding: var(--size-4-1) 0;
-}
-
 .abyss-inspector-sessions .abyss-time-row:not(.is-broken) .abyss-time-row-note {
   grid-row: 2;
   grid-column: 1 / -1;
@@ -10601,38 +10598,30 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
   padding: var(--size-2-1) var(--size-2-3);
 }
 
-/*
- * One grid per row with two fixed tracks, so every note starts on one axis and the arrow of every
- * span sits on another. The first track is the width of `+23h 59m`, and its `auto` lets the one
- * running row past an hour grow rather than clip. The remove slot is reserved at all times and laps
- * back over its column gap, so the only dead space past the spans is the 22px the button needs.
- */
+/* Reserve the last column for the touch target. The note spans the second row. */
 .abyss-time-row {
   display: grid;
-  grid-template-columns: minmax(5.2em, auto) minmax(0, 1fr) 7.2em 14px;
+  grid-template-columns: minmax(0, 1fr) auto var(--input-height);
   align-items: center;
-  gap: var(--size-4-2);
-  padding: var(--size-4-1) var(--size-2-3);
+  gap: var(--size-2-2) var(--size-4-2);
+  padding: var(--size-4-1) 0;
   border-radius: var(--radius-s);
   color: var(--text-normal);
 }
 
-/*
- * The undo row stands in for the session row it replaces, so both are one height: the shared 22px
- * remove control with the sheet's 4px above and below it.
- */
 .abyss-time-row,
 .abyss-time-tracking-popover--sessions .abyss-undo-row {
-  min-height: 30px;
+  min-height: calc(var(--input-height) + var(--size-4-2));
 }
 
 /* A line that cannot be read has no total and no span, so the warning opens it instead. */
 .abyss-time-row.is-broken {
-  grid-template-columns: auto minmax(0, 1fr) 14px;
+  grid-template-columns: auto minmax(0, 1fr) var(--input-height);
 }
 
-.abyss-time-row-remove {
-  margin-inline-start: -8px;
+.abyss-inspector-sessions .abyss-time-row-remove {
+  width: var(--input-height);
+  height: var(--input-height);
 }
 
 /* The span is the reference detail under the two things the row is opened for. */
@@ -10658,12 +10647,6 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
   text-overflow: ellipsis;
 }
 
-/*
- * The note and the sub-task a session sits under share one cell and truncate together, so a row
- * that carries both ends in a single ellipsis rather than two competing ones. It is read after the
- * total and the span after it, but both of them are read, so the order is carried by the colour and
- * the weight of the total rather than by fading everything under it.
- */
 .abyss-time-row-note,
 .abyss-time-row-range {
   color: var(--text-muted);
@@ -10671,7 +10654,7 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
 
 /* The class limits sibling invalidation when unrelated virtual lists remove rows. */
 .abyss-inspector-note + span.abyss-time-row-node,
-span + span.abyss-time-row-node {
+.abyss-inspector-note-input + span.abyss-time-row-node {
   margin-inline-start: var(--size-4-2);
 }
 

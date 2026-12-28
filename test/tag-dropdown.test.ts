@@ -113,7 +113,11 @@ describe('inline tag dropdown', () => {
     input.value = '##work #home work';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     key(input, 'Enter');
+    expect(input.readOnly).toBe(true);
+    key(input, 'Enter');
+    expect(commit).toHaveBeenCalledOnce();
     await vi.waitFor(() => {
+      expect(input.readOnly).toBe(false);
       expect(commit).toHaveBeenCalledWith(['#work', '#home']);
     });
     expect(container.querySelector('.abyss-tag-dropdown-wrap')).not.toBeNull();

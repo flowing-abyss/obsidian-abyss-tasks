@@ -880,6 +880,30 @@ describe('Canvas native surface', () => {
     expect(sorted[3]).not.toBe(sorted[5]);
     expect(host.querySelector('.abyss-canvas-bridge')).not.toBeNull();
   });
+  it.each(['blocked-by', 'blocks'])(
+    'resumes the %s picker for a linked Canvas draft',
+    async (tab) => {
+      const h = await inspectorHarness('- [ ] Current ⛔ blocker\n- [ ] Other 🆔 blocker');
+      const preview = h.panel.beginCreation({
+        filePath: 'tasks.md',
+        metadata: { tags: [], priority: 'D', planning: {} },
+        dependencies: h.index.dependencies(h.node('Current').target),
+      });
+      preview.input.value = 'Current';
+      preview.onSubmit(() => {
+        preview.remove();
+        preview.onCreated();
+      });
+      expectDefined(
+        h.el.querySelector<HTMLElement>(`[data-dependency-direction="${tab}"] .abyss-dep-add`),
+      ).click();
+      expect(h.el.querySelector(`[data-inspector-tab=${tab}]`)?.getAttribute('aria-selected')).toBe(
+        'true',
+      );
+      expect(h.el.querySelector('.abyss-dep-search input')).not.toBeNull();
+      expect(h.el.querySelector('.abyss-subtask-new-input')).toBeNull();
+    },
+  );
   it.each([
     ['comments', '.abyss-comment-input', '.abyss-comment-input'],
     ['subtasks', '.abyss-subtask-add-row', '.abyss-subtask-new-input'],
@@ -887,6 +911,7 @@ describe('Canvas native surface', () => {
     'reveals %s when resuming the requested action after creation',
     async (tab, selector, editor) => {
       const h = await inspectorHarness('- [ ] Current');
+      expectDefined(h.el.querySelector<HTMLElement>(`[data-inspector-tab=${tab}]`)).click();
       const preview = h.panel.beginCreation({
         filePath: 'tasks.md',
         metadata: { tags: [], priority: 'D', planning: {} },
@@ -902,7 +927,7 @@ describe('Canvas native surface', () => {
         'true',
       );
       const input = expectDefined(h.el.querySelector(editor));
-      expect(input.closest('.is-inactive-pane')).toBeNull();
+      expect(input.closest('.is-inactive-pane, .is-collapsed, [hidden]')).toBeNull();
       expect(document.activeElement).toBe(input);
     },
   );

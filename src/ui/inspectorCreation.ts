@@ -40,25 +40,32 @@ export function creationPresentation(
 
 // Keep writes out of the preview. Only resume a field edit after the real
 // inspector has selected the task created by this exact submission.
-const editTargets = [
-  '.abyss-right-desc-view',
-  '.abyss-comment-input',
-  '.abyss-subtask-section .abyss-subtask-add-row',
-  '.abyss-dep-section[data-dependency-direction="blocked-by"] .abyss-dep-add',
-  '.abyss-dep-section[data-dependency-direction="blocks"] .abyss-dep-add',
-];
+const addTargets = [
+  ['comments', '.abyss-comment-input'],
+  ['subtasks', '.abyss-subtask-section .abyss-subtask-add-row'],
+  ['blocked-by', '.abyss-dep-section[data-dependency-direction="blocked-by"] .abyss-dep-add'],
+  ['blocks', '.abyss-dep-section[data-dependency-direction="blocks"] .abyss-dep-add'],
+] as const;
+interface CreationActions {
+  planning: (target: Element) => (() => void) | undefined;
+  reveal: (editor: HTMLElement) => void;
+  add: (tab: (typeof addTargets)[number][0]) => void;
+}
 function sectionAction(
   root: HTMLElement,
   target: Element,
-  reveal: (editor: HTMLElement) => void,
+  actions: CreationActions,
 ): (() => void) | undefined {
-  const selector = editTargets.find((item) => target.closest(item) !== null);
-  if (selector === undefined) return;
+  const match = addTargets.find(([, selector]) => target.closest(selector) !== null);
+  if (match !== undefined)
+    return () => {
+      actions.add(match[0]);
+    };
+  if (target.closest('.abyss-right-desc-view') === null) return;
   return () => {
-    const element = root.querySelector<HTMLElement>(selector);
+    const element = root.querySelector<HTMLElement>('.abyss-right-desc-view');
     if (element === null) return;
-    reveal(element);
-    element.focus({ preventScroll: true });
+    actions.reveal(element);
     element.click();
   };
 }
@@ -66,10 +73,7 @@ function sectionAction(
 export function ownCreationTitle(
   root: HTMLElement,
   field: HTMLTextAreaElement,
-  actions: {
-    planning: (target: Element) => (() => void) | undefined;
-    reveal: (editor: HTMLElement) => void;
-  },
+  actions: CreationActions,
   signal: AbortSignal,
 ): Pick<CreationEditor, 'onCreated' | 'onSubmit'> {
   root.scrollTop = 0;
@@ -88,7 +92,7 @@ export function ownCreationTitle(
       field.focus({ preventScroll: true });
       return;
     }
-    action = actions.planning(target) ?? sectionAction(root, target, actions.reveal);
+    action = actions.planning(target) ?? sectionAction(root, target, actions);
     submit?.();
   };
   for (const name of [

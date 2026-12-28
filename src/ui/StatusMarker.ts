@@ -254,6 +254,19 @@ export function updateStatusMarker(
   );
 }
 
+export function renderDraftStatusMarker(
+  parent: HTMLElement,
+  registry: StatusRegistry,
+): HTMLElement {
+  return renderStatusMarker(parent, {
+    task: { statusSymbol: registry.defaultForType('todo')?.symbol ?? ' ' },
+    registry,
+    interactive: false,
+    onLeftClick: () => {},
+    onContextMenu: () => {},
+  });
+}
+
 export function renderStatusMarker(parent: HTMLElement, opts: Opts): HTMLElement {
   const { task, registry, interactive = true, onLeftClick, onContextMenu } = opts;
   const presentation = markerPresentation(task, registry);

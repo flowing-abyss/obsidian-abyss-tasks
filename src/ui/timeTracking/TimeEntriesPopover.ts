@@ -10,6 +10,7 @@ import {
   type SubtaskSnapshot,
   type TaskNodeRef,
   type TaskSnapshot,
+  type TimeEntryRef,
   type TimeEntryRemovalRecovery,
   type TimeEntrySnapshot,
 } from '../../tasks';
@@ -49,6 +50,7 @@ export interface TimeEntriesOptions {
   readonly actions: TrackingActions;
   readonly context: () => TrackedTimeContext;
   readonly onClose: () => void;
+  readonly preserveNote: (entry: TimeEntryRef, value: string, taskTitle: string) => void;
 }
 
 export interface TimeEntriesHandle {
@@ -56,6 +58,7 @@ export interface TimeEntriesHandle {
   update(): void;
   /** Repaints the running rows, which is all a second can change. */
   tick(): void;
+  canCollapse(): boolean;
   close(): void;
 }
 
@@ -92,7 +95,7 @@ interface RenderedList {
 interface SessionList {
   readonly notes: Map<
     string,
-    { row: SessionRow; input: HTMLInputElement; trigger: HTMLButtonElement }
+    { input: HTMLInputElement; trigger: HTMLButtonElement; preserve: () => void }
   >;
   redrawing: boolean;
   readonly options: TimeEntriesOptions;
@@ -111,7 +114,7 @@ interface SessionList {
    */
   removingDays: string[];
   /** The one wait for the next local midnight, for the list no tick is driving. */
-  rollover: number | undefined;
+  rollover: (() => void) | undefined;
   closed: boolean;
 }
 
@@ -257,6 +260,8 @@ function heldDays(session: SessionList): readonly string[] {
 function close(session: SessionList): void {
   if (session.closed) return;
   session.closed = true;
+  for (const editor of session.notes.values()) if (!editor.input.readOnly) editor.preserve();
+  session.notes.clear();
   clearDayRollover(session);
   session.undo.clear();
   session.element.remove();
@@ -285,15 +290,17 @@ function dropEmptiedDay(session: SessionList, dayKey: string): void {
   redraw(session);
 }
 
+function currentSessionRow(session: SessionList, key: string): SessionRow | undefined {
+  const node = session.options.node();
+  return node === undefined ? undefined : collectRows(node).find((entry) => entry.key === key);
+}
 async function removeSession(
   session: SessionList,
   row: SessionRow,
   rowEl: HTMLElement,
 ): Promise<void> {
   const { actions, context } = session.options;
-  const node = session.options.node();
-  const current =
-    node === undefined ? undefined : collectRows(node).find((entry) => entry.key === row.key);
+  const current = currentSessionRow(session, row.key);
   if (current === undefined) {
     // The note moved on without this row, so it says so in diagnostics and redraws the list rather
     // than leaving a control that does nothing.
@@ -424,11 +431,9 @@ function undoName(
 }
 
 function renderNoteButton(session: SessionList, host: HTMLElement, row: SessionRow): void {
-  // The key includes the owner, relative line and exact source. Never replay a draft
-  // on a replacement entry at the same line. A new revision needs its current owner ref.
+  // Only the DOM follows a redraw. An in-flight edit keeps the revision it started on.
   const existing = session.notes.get(row.key);
   if (existing !== undefined) {
-    existing.row = row;
     host.append(existing.trigger, existing.input);
     return;
   }
@@ -445,64 +450,81 @@ function renderNoteButton(session: SessionList, host: HTMLElement, row: SessionR
   trigger.addEventListener('click', () => {
     const parent = trigger.parentElement;
     if (parent === null || session.notes.has(row.key)) return;
-    const input = parent.createEl('input', {
-      type: 'text',
-      cls: 'abyss-inspector-note-input',
-      attr: { 'aria-label': uiText('inspectorSessionNote') },
-    });
-    input.value = text;
-    trigger.hidden = true;
-    const editor = { row, input, trigger };
-    session.notes.set(row.key, editor);
-    const finish = (): void => {
-      if (session.notes.get(row.key) !== editor) return;
-      session.notes.delete(row.key);
-      input.remove();
-      trigger.hidden = false;
-    };
-    const save = async (): Promise<void> => {
-      if (
-        session.closed ||
-        session.redrawing ||
-        !input.isConnected ||
-        input.readOnly ||
-        session.notes.get(row.key) !== editor
-      )
-        return;
-      const next = input.value.trim();
-      if (next === text) {
-        finish();
-        return;
-      }
-      input.readOnly = true;
-      const ok = await session.options.actions.updateNote(
-        timeEntryRef(editor.row.parent, editor.row.entry),
-        next,
-      );
-      if (!ok) {
-        input.removeAttribute('readonly');
-        return;
-      }
-      finish();
-      update(session);
-    };
-    input.addEventListener('keydown', (event) => {
-      if (event.isComposing) return;
-      event.stopPropagation();
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        finish();
-        trigger.focus();
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        runAsyncAction(save());
-      }
-    });
-    input.addEventListener('blur', () => {
-      runAsyncAction(save());
-    });
-    input.focus();
+    const current = currentSessionRow(session, row.key);
+    if (current !== undefined) editNote(session, current, trigger, parent);
   });
+}
+
+function editNote(
+  session: SessionList,
+  row: SessionRow,
+  trigger: HTMLButtonElement,
+  parent: HTMLElement,
+): void {
+  const reference = timeEntryRef(row.parent, row.entry);
+  const text = row.entry.tail ?? '';
+  const title = row.node ?? session.options.node()?.snapshot.title ?? '';
+  const input = parent.createEl('input', {
+    type: 'text',
+    cls: 'abyss-inspector-note-input',
+    attr: { 'aria-label': uiText('inspectorSessionNote') },
+  });
+  input.value = text;
+  trigger.hidden = true;
+  const editor = {
+    input,
+    trigger,
+    preserve: () => {
+      if (input.value.trim() !== text) session.options.preserveNote(reference, input.value, title);
+    },
+  };
+  session.notes.set(row.key, editor);
+  const finish = (): void => {
+    if (session.notes.get(row.key) !== editor) return;
+    session.notes.delete(row.key);
+    input.remove();
+    trigger.hidden = false;
+  };
+  const save = async (): Promise<void> => {
+    if (
+      session.closed ||
+      session.redrawing ||
+      !input.isConnected ||
+      input.readOnly ||
+      session.notes.get(row.key) !== editor
+    )
+      return;
+    const next = input.value.trim();
+    if (next === text) {
+      finish();
+      return;
+    }
+    input.readOnly = true;
+    const ok = await session.options.actions.updateNote(reference, next);
+    if (!ok) {
+      input.removeAttribute('readonly');
+      if (session.notes.get(row.key) !== editor) editor.preserve();
+      return;
+    }
+    finish();
+    update(session);
+  };
+  input.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      finish();
+      trigger.focus();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      runAsyncAction(save());
+    }
+  });
+  input.addEventListener('blur', () => {
+    runAsyncAction(save());
+  });
+  input.focus();
 }
 
 /**
@@ -599,7 +621,7 @@ function ownerWindow(session: SessionList): Window | null {
 
 function clearDayRollover(session: SessionList): void {
   if (session.rollover === undefined) return;
-  ownerWindow(session)?.clearTimeout(session.rollover);
+  session.rollover();
   session.rollover = undefined;
 }
 
@@ -618,13 +640,16 @@ function scheduleDayRollover(session: SessionList, context: TrackedTimeContext):
     1,
     context.offsetAt,
   );
-  session.rollover = win.setTimeout(
+  const timer = win.setTimeout(
     () => {
       session.rollover = undefined;
       update(session);
     },
     Math.max(nextDayMs - context.nowMs, 0),
   );
+  session.rollover = () => {
+    win.clearTimeout(timer);
+  };
 }
 
 /**
@@ -694,7 +719,10 @@ function redrawSessions(
   renderDays(session, withHeldDays(dayGroups(rows, context), held, context), context);
   session.undo.render(session.element);
   for (const [key, editor] of session.notes) {
-    if (!element.contains(editor.input)) session.notes.delete(key);
+    if (!element.contains(editor.input)) {
+      if (!editor.input.readOnly) editor.preserve();
+      session.notes.delete(key);
+    }
   }
   if (focused?.isConnected === true) focused.focus({ preventScroll: true });
   element.scrollTop = scrollTop;
@@ -751,6 +779,7 @@ export function mountTimeEntries(options: TimeEntriesOptions): TimeEntriesHandle
     tick: () => {
       tick(session);
     },
+    canCollapse: () => session.notes.size === 0,
     close: () => {
       close(session);
     },

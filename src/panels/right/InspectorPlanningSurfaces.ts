@@ -463,7 +463,15 @@ export class InspectorPlanningSurfaces {
     return { kind: 'recurrence-editor', target: recurrence.target, editor, hadFocus };
   }
 
-  readonly #dependencyStatusMarkers = new Map<HTMLElement, InspectorTaskOwner>();
+  readonly #dependencyStatusMarkers = new Map<
+    HTMLElement,
+    {
+      owner: InspectorTaskOwner;
+      symbol: string;
+      priority: TaskLike['priority'];
+      definition: ReturnType<StatusRegistry['bySymbol']>;
+    }
+  >();
 
   #dependencyStatusMenu: StatusMenuHandle | undefined;
 
@@ -526,13 +534,18 @@ export class InspectorPlanningSurfaces {
   }
 
   // Get the current control again after capture replaces the draft's presentation.
-  creationAction(target: Element): (() => void) | undefined {
+  creationAction(
+    target: Element,
+    reveal: (control: HTMLElement) => void,
+  ): (() => void) | undefined {
     for (const [key, control] of this.#planningControls) {
       if (control.contains(target) && key !== 'tracking-toggle')
         return () => {
           const current = this.#planningControls.get(key);
-          current?.focus({ preventScroll: true });
-          current?.click();
+          if (current === undefined) return;
+          reveal(current);
+          current.focus({ preventScroll: true });
+          current.click();
         };
     }
     return undefined;
@@ -632,7 +645,7 @@ export class InspectorPlanningSurfaces {
   ): TaskNodeRef | undefined {
     const focused = this.#host.root().ownerDocument.activeElement;
     if (focused === null) return undefined;
-    for (const [marker, owner] of this.#dependencyStatusMarkers) {
+    for (const [marker, { owner }] of this.#dependencyStatusMarkers) {
       const task = owner.current;
       if (task === undefined) continue;
       if (!(marker === focused || marker.closest('.abyss-status-control') === focused)) continue;
@@ -643,7 +656,7 @@ export class InspectorPlanningSurfaces {
   }
 
   #restoreStatusFocus(target: TaskNodeRef): void {
-    for (const [marker, owner] of this.#dependencyStatusMarkers) {
+    for (const [marker, { owner }] of this.#dependencyStatusMarkers) {
       const task = owner.current;
       if (task === undefined) continue;
       if (!sameTaskNodeRef(taskNodeRef(task), target)) continue;
@@ -710,12 +723,9 @@ export class InspectorPlanningSurfaces {
     return field ? date : `${icon} ${date}`;
   }
 
-  renderDateChip(container: HTMLElement, task: TaskLike, explicitDue = false): void {
+  renderDateChip(container: HTMLElement, task: TaskLike): void {
     const owner = this.#host.taskOwner(task);
-    const d = task.planning.due ?? (explicitDue ? undefined : task.planning.scheduled);
-    let field: 'due' | 'scheduled' = 'due';
-    if (!explicitDue && task.planning.due == null && task.planning.scheduled != null)
-      field = 'scheduled';
+    const d = task.planning.due;
     const chip = container.createEl('button', {
       cls: `abyss-chip abyss-chip-due${d != null ? '' : ' abyss-chip-empty'}`,
       text: this.#dateText(container, d, '📅', uiText('dateLabel')),
@@ -726,7 +736,7 @@ export class InspectorPlanningSurfaces {
       e.stopPropagation();
       const current = owner.current;
       if (current === undefined) return;
-      this.#showDatePopover(chip, current, field);
+      this.#showDatePopover(chip, current, 'due');
     });
   }
 
@@ -976,6 +986,7 @@ export class InspectorPlanningSurfaces {
       .map((tag) => {
         const chip = this.#tagLabel(group, tag);
         chip.setAttribute('aria-busy', 'true');
+        chip.createSpan({ cls: 'abyss-chip-remove', attr: { 'aria-hidden': 'true' } });
         add.before(chip);
         return chip;
       });
@@ -998,7 +1009,14 @@ export class InspectorPlanningSurfaces {
         const reordered = [...current.tags];
         reordered.splice(index, 1);
         reordered.splice(destination, 0, tag);
-        if (await this.#commands.orderTags(current, reordered)) {
+        const doc = chip.ownerDocument;
+        const restore = doc.activeElement === chip;
+        if (
+          (await this.#commands.orderTags(current, reordered)) &&
+          restore &&
+          owner.current !== undefined &&
+          (doc.activeElement === chip || doc.activeElement === doc.body)
+        ) {
           const chips = this.#host
             .root()
             .querySelectorAll<HTMLElement>('.abyss-inspector-tags .abyss-chip-tag');
@@ -1023,8 +1041,6 @@ export class InspectorPlanningSurfaces {
   }
 
   clearPopovers(): void {
-    // The sessions popover is owned by the badge, not by the anchored-surface map, so it is told
-    // to close rather than merely detached; otherwise it would keep its document listeners.
     this.#host
       .root()
       .querySelectorAll<HTMLElement>('.abyss-popover')
@@ -2045,7 +2061,12 @@ export class InspectorPlanningSurfaces {
   }
 
   registerStatusMarker(marker: HTMLElement, task: TaskLike): void {
-    this.#dependencyStatusMarkers.set(marker, this.#host.taskOwner(task));
+    this.#dependencyStatusMarkers.set(marker, {
+      owner: this.#host.taskOwner(task),
+      symbol: task.statusSymbol,
+      priority: task.priority,
+      definition: this.#statusRegistry.bySymbol(task.statusSymbol),
+    });
   }
   #refreshPickerTarget(): void {
     // Metadata rendering checks the previous revision first. Adopt the new revision once that render finishes.
@@ -2058,15 +2079,31 @@ export class InspectorPlanningSurfaces {
     this.#refreshPickerTarget();
     if (proof?.reordersSubtasks === true)
       for (const { onReorder } of this.#surfaceOpeners.values()) onReorder?.(proof);
-    for (const [marker, owner] of this.#dependencyStatusMarkers) {
-      if (owner.current === undefined || !marker.isConnected)
+    this.#refreshMarkerIcons();
+  }
+  #refreshMarkerIcons(): void {
+    for (const [marker, state] of this.#dependencyStatusMarkers) {
+      const task = state.owner.current;
+      if (task === undefined || !marker.isConnected) {
         this.#dependencyStatusMarkers.delete(marker);
-      else updateStatusMarker(marker, { task: owner.current, registry: this.#statusRegistry });
+        continue;
+      }
+      const definition = this.#statusRegistry.bySymbol(task.statusSymbol);
+      if (
+        state.definition === definition &&
+        state.symbol === task.statusSymbol &&
+        state.priority === task.priority
+      )
+        continue;
+      state.definition = definition;
+      state.symbol = task.statusSymbol;
+      state.priority = task.priority;
+      updateStatusMarker(marker, { task, registry: this.#statusRegistry });
     }
   }
 
   refreshStatusMarkers(isBlocked: (task: TaskLike) => boolean): void {
-    for (const [marker, owner] of this.#dependencyStatusMarkers) {
+    for (const [marker, { owner }] of this.#dependencyStatusMarkers) {
       const current = owner.current;
       if (current !== undefined) setStatusMarkerCompletionBlocked(marker, isBlocked(current));
     }

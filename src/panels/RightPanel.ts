@@ -152,7 +152,8 @@ interface SubmittedDraft {
   readonly creationPolicy?: Parameters<typeof rebuildOwnedTaskSelection>[3];
   successorSelection?: readonly TaskLike[];
   proof?: OwnedTaskSelectionProof;
-  dismissed?: boolean;
+  dismissed?: 'cancelled' | 'outside';
+  preview?: NonNullable<ReturnType<InspectorTabs['previewEntry']>>;
   epoch: number;
   consumed: boolean;
 }
@@ -539,7 +540,6 @@ export class RightPanel {
     return new InspectorSections({
       app: this.app_abyssPrivate,
       state: this.state_abyssPrivate,
-      statusRegistry: this.statusRegistry_abyssPrivate,
       interactionOwnership: this.interactionOwnership_abyssPrivate,
       host: {
         root: () => this.el_abyssPrivate,
@@ -560,8 +560,8 @@ export class RightPanel {
         setTaskDragCleanup: (cleanup) => {
           this.setTaskDragCleanup_abyssPrivate(cleanup);
         },
-        dismissEntrySubmission: (kind, target) => {
-          this.dismissEntrySubmission_abyssPrivate(kind, target);
+        dismissEntrySubmission: (kind, target, reason) => {
+          this.dismissEntrySubmission_abyssPrivate(kind, target, reason);
         },
         cancelRestoredDraftFocus: (document) => {
           clearOptionalTimer(document.defaultView, this.restoredFocusTimer_abyssPrivate);
@@ -571,7 +571,7 @@ export class RightPanel {
         saveTaskTitle: (task, text) => this.saveTaskTitle_abyssPrivate(task, text),
         appendToTitle: (task, text) => this.appendToTitle_abyssPrivate(task, text),
         updateDescription: (task, text) => this.updateDescription_abyssPrivate(task, text),
-        addSubTask: (task, text) => this.addSubTask_abyssPrivate(task, text),
+        addSubTask: (task, text, input) => this.addSubTask_abyssPrivate(task, text, input),
         addComment: (task, text, list, input) =>
           this.addComment_abyssPrivate(task, text, list, input),
         updateComment: (task, comment, text) =>
@@ -709,6 +709,22 @@ export class RightPanel {
     if (tracking === undefined) return;
     this.timeBadge_abyssPrivate = mountTimeBadge({
       ...tracking,
+      preserveNote: (entry, value, taskTitle) => {
+        if (!this.mounted_abyssPrivate) return;
+        const { filePath, line } = rootRefForPlanningTarget(entry.parent);
+        this.appendDetachedDraft_abyssPrivate(
+          {
+            kind: 'session-note',
+            entry,
+            value,
+            hadFocus: false,
+            dirty: true,
+            selectionStart: 0,
+            selectionEnd: 0,
+          },
+          { taskTitle, filePath, line },
+        );
+      },
       node: () => this.trackingNode_abyssPrivate(),
     });
   }
@@ -731,6 +747,13 @@ export class RightPanel {
     this.render_abyssPrivate();
     const root = this.state_abyssPrivate.get('taskStack')[0];
     if (root !== undefined && 'source' in root) this.restoreDraftState(draft, root);
+  }
+
+  hasEntryPreview(files: readonly string[]): boolean {
+    for (const entry of this.submittedDrafts_abyssPrivate.values())
+      if (entry.preview !== undefined && !entry.consumed && files.includes(entry.ref.filePath))
+        return true;
+    return false;
   }
 
   dismissNestedSurface(): boolean {
@@ -994,6 +1017,7 @@ export class RightPanel {
     }
     if (submitted.consumed) return this.mapOwnedDraftBundle_abyssPrivate(bundle, submitted.proof);
     submitted.consumed = true;
+    submitted.preview?.finish(true);
     this.captureUndoConvergence_abyssPrivate(submitted);
     this.captureOwnedConvergence_abyssPrivate(submitted);
     const submittedDraft = submitted.draft;
@@ -1044,10 +1068,29 @@ export class RightPanel {
       return matches ? [] : [candidate];
     }
     const parent = this.successorDraftParent_abyssPrivate(candidate.parent, submitted);
-    if (!matches) return [{ ...candidate, parent: parent ?? candidate.parent }];
+    // A preview already cleared the submitted input. Even identical text now belongs to a later draft.
+    if (submitted.preview !== undefined || !matches) {
+      // Only a proven successor may inherit an empty, focused input.
+      return this.continuedEntry_abyssPrivate(candidate, parent, submittedDraft);
+    }
     this.clearSubmittedEntryInput_abyssPrivate(candidate.kind);
-    if (!candidate.hadFocus || submitted.dismissed === true || parent === undefined) return [];
+    if (!candidate.hadFocus || submitted.dismissed !== undefined || parent === undefined) return [];
     return [{ ...candidate, parent, value: '', selectionStart: 0, selectionEnd: 0, dirty: false }];
+  }
+
+  private continuedEntry_abyssPrivate(
+    candidate: Extract<RightPanelDraftState, { kind: 'new-comment' | 'new-subtask' }>,
+    parent: TaskNodeRef | undefined,
+    submitted: RightPanelDraftState,
+  ): RightPanelDraftState[] {
+    if (
+      parent === undefined &&
+      candidate.value === '' &&
+      isEntryDraft(submitted) &&
+      sameTaskNodeRef(submitted.parent, candidate.parent)
+    )
+      return [];
+    return [{ ...candidate, parent: parent ?? candidate.parent }];
   }
 
   private consumeSubmittedEditor_abyssPrivate(draft: RightPanelDraftState): void {
@@ -1219,7 +1262,7 @@ export class RightPanel {
     const submitted = this.submittedDrafts_abyssPrivate.get(token);
     if (submitted == null) return;
     this.submittedDrafts_abyssPrivate.delete(token);
-    if (result.type !== 'ok' && submitted.consumed && submitted.draft != null) {
+    if (result.type !== 'ok' && (submitted.consumed || submitted.preview !== undefined)) {
       this.recoverSubmittedDraft_abyssPrivate(submitted);
     }
     this.onMutationLifecycle_abyssPrivate?.({
@@ -1231,11 +1274,13 @@ export class RightPanel {
   }
 
   /**
-   * Reopens or preserves a consumed submission's draft after its write failed. The draft keeps the
+   * Reopens or preserves a submitted draft after its write failed. The draft keeps the
    * focus it had at submit time only while no control holds focus now.
    */
   private recoveryDraftOwner_abyssPrivate(draft: RightPanelDraftState): TaskNodeRef {
     switch (draft.kind) {
+      case 'session-note':
+        return draft.entry.parent;
       case 'title':
       case 'description':
         return draft.target.target;
@@ -1253,6 +1298,7 @@ export class RightPanel {
     submitted: SubmittedDraft,
     stack: readonly TaskLike[],
   ): RightPanelDraftState | undefined {
+    if (submitted.dismissed === 'outside') return undefined;
     const draft = submitted.draft;
     const original = submitted.selection[submitted.selection.length - 1];
     const current = stack[stack.length - 1];
@@ -1280,6 +1326,8 @@ export class RightPanel {
   ): RightPanelDraftState | undefined {
     const target = taskNodeRef(current);
     switch (draft.kind) {
+      case 'session-note':
+        return undefined;
       case 'title':
         return { ...draft, target: { type: 'title', target } };
       case 'description':
@@ -1305,7 +1353,7 @@ export class RightPanel {
 
   private recoverSubmittedDraft_abyssPrivate(submitted: SubmittedDraft): void {
     const submittedDraft = submitted.draft;
-    if (submittedDraft == null || submitted.dismissed === true) return;
+    if (submittedDraft == null || submitted.dismissed === 'cancelled') return;
     const preserveOriginal = (): void => {
       this.appendDetachedDraft_abyssPrivate(unfocusedDraft(submittedDraft), submitted.origin);
     };
@@ -1408,7 +1456,10 @@ export class RightPanel {
     }
     const stack = this.state_abyssPrivate.get('taskStack');
     const task = stack[stack.length - 1];
-    if (task == null) {
+    if (
+      task == null ||
+      !sameTaskNodeRef(this.recoveryDraftOwner_abyssPrivate(rebased), taskNodeRef(task))
+    ) {
       this.preserveDirtyDraft_abyssPrivate(rebased, origin);
       return undefined;
     }
@@ -1446,7 +1497,7 @@ export class RightPanel {
   }
 
   private restoreTextDraftElement_abyssPrivate(
-    rebased: Exclude<RightPanelDraftState, { readonly kind: 'recurrence-editor' }>,
+    rebased: Exclude<RightPanelDraftState, { readonly kind: 'recurrence-editor' | 'session-note' }>,
   ): HTMLInputElement | HTMLTextAreaElement | null {
     if (rebased.kind === 'title') {
       if (this.el_abyssPrivate.querySelector('.abyss-right-title-edit') === null)
@@ -1535,7 +1586,10 @@ export class RightPanel {
     draft: RightPanelDraftState,
     origin?: RightPanelDraftBundle['origin'],
   ): string {
-    const field = draft.kind.replace(/-/gu, ' ');
+    const field =
+      draft.kind === 'session-note'
+        ? uiText('inspectorSessionNote')
+        : draft.kind.replace(/-/gu, ' ');
     return origin != null ? `${origin.taskTitle}, ${field}` : field;
   }
 
@@ -1680,7 +1734,16 @@ export class RightPanel {
         this.el_abyssPrivate,
         input,
         {
-          planning: (target) => this.planningSurfaces_abyssPrivate.creationAction(target),
+          planning: (target) =>
+            this.planningSurfaces_abyssPrivate.creationAction(target, (control) => {
+              this.tabs_abyssPrivate.revealEditor(control);
+            }),
+          add: (tab) => {
+            this.tabs_abyssPrivate.show(tab);
+            this.el_abyssPrivate
+              .querySelector<HTMLElement>('.abyss-inspector-tools .abyss-inspector-add')
+              ?.click();
+          },
           reveal: (editor) => {
             this.tabs_abyssPrivate.revealEditor(editor);
           },
@@ -2231,7 +2294,7 @@ export class RightPanel {
   private isDependencyBlocked_abyssPrivate(task: TaskLike): boolean {
     return dependencyCompletionBlocked(
       this.creation_abyssPrivate?.dependencies ??
-        this.tasks_abyssPrivate?.queries.dependencies(taskNodeRef(task)),
+        this.tasks_abyssPrivate?.queries.dependencySummary(taskNodeRef(task)),
     );
   }
 
@@ -2322,7 +2385,7 @@ export class RightPanel {
     field('hourglass', uiText('plannedRole'));
     controls.renderScheduledChip(fields, task);
     field('calendar-days', uiText('due'));
-    controls.renderDateChip(fields, task, true);
+    controls.renderDateChip(fields, task);
     field('clock', uiText('time'));
     controls.renderTimeChip(fields, task, true);
     if ('source' in task && (task.planning.time != null || task.planning.duration != null)) {
@@ -2369,7 +2432,7 @@ export class RightPanel {
   private renderCreationChips_abyssPrivate(chips: HTMLElement, task: TaskLike): HTMLElement {
     const controls = this.planningSurfaces_abyssPrivate;
 
-    controls.renderDateChip(chips, task, true);
+    controls.renderDateChip(chips, task);
     controls.renderTimeChip(chips, task);
     controls.renderPriorityChip(chips, task);
     controls.renderRecurrenceChip(chips, task);
@@ -2478,6 +2541,7 @@ export class RightPanel {
   private dismissEntrySubmission_abyssPrivate(
     kind: 'new-subtask' | 'new-comment',
     target: TaskNodeRef,
+    reason: 'outside' | 'cancelled',
   ): void {
     for (const submitted of this.submittedDrafts_abyssPrivate.values()) {
       const draft = submitted.draft;
@@ -2487,7 +2551,7 @@ export class RightPanel {
         sameTaskNodeRef(draft.parent, target) ||
         (successor !== undefined && sameTaskNodeRef(successor, target))
       )
-        submitted.dismissed = true;
+        submitted.dismissed ??= reason;
     }
   }
 
@@ -2543,9 +2607,15 @@ export class RightPanel {
     );
   }
 
-  private addSubTask_abyssPrivate(task: TaskLike, text: string): Promise<boolean> {
-    const parent = taskNodeRef(task);
-    return this.executeBlockCommand_abyssPrivate({ type: 'add-subtask', parent, text }, parent);
+  private addSubTask_abyssPrivate(
+    task: TaskLike,
+    text: string,
+    input?: HTMLInputElement,
+  ): Promise<boolean> {
+    return this.addEntry_abyssPrivate(
+      { type: 'add-subtask', parent: taskNodeRef(task), text },
+      input,
+    );
   }
 
   private toggleSubTask_abyssPrivate(sub: SubtaskSnapshot): Promise<void> {
@@ -2568,32 +2638,43 @@ export class RightPanel {
     return this.executeOwnedStatus_abyssPrivate({ type: 'toggle-completion', target });
   }
 
-  private async addComment_abyssPrivate(
+  private addComment_abyssPrivate(
     task: TaskLike,
     text: string,
     commentList: HTMLElement,
     input: HTMLTextAreaElement,
   ): Promise<boolean> {
-    const parent = taskNodeRef(task);
-    if (this.tasks_abyssPrivate === undefined) return false;
-    const command = { type: 'add-comment', parent, text } as const;
-    const submission = this.beginDraftSubmission_abyssPrivate(
-      parent,
-      (draft) => this.matchesBlockCommandDraft_abyssPrivate(draft, command),
-      command,
+    return this.addEntry_abyssPrivate(
+      { type: 'add-comment', parent: taskNodeRef(task), text },
+      input,
+      commentList,
     );
-    if (submission === undefined) {
-      presentTaskCommandResult(PENDING_TASK_EDIT_RESULT);
-      return false;
-    }
-    const owner = this.submittedDrafts_abyssPrivate.get(submission);
-    const stack = this.state_abyssPrivate.get('taskStack');
-    const finish = this.tabs_abyssPrivate.previewComment(commentList, input, text);
-    const result = await executeTaskCommand(this.tasks_abyssPrivate, command);
-    const changed = result.type === 'ok' && result.changed;
-    finish(changed || owner?.consumed === true);
-    this.applyPlanningResult_abyssPrivate(result, parent, stack, submission);
-    return changed;
+  }
+
+  private async addEntry_abyssPrivate(
+    command: Extract<TaskCommand, { type: 'add-comment' | 'add-subtask' }>,
+    input: HTMLInputElement | HTMLTextAreaElement | undefined,
+    list?: HTMLElement,
+  ): Promise<boolean> {
+    const result = await this.executeOwnedCommand_abyssPrivate(
+      command,
+      command.parent,
+      (draft) => this.matchesBlockCommandDraft_abyssPrivate(draft, command),
+      {
+        stack: this.state_abyssPrivate.get('taskStack'),
+        preview:
+          input === undefined
+            ? undefined
+            : () =>
+                this.tabs_abyssPrivate.previewEntry(
+                  command,
+                  input,
+                  this.statusRegistry_abyssPrivate,
+                  list,
+                ),
+      },
+    );
+    return result?.type === 'ok' && result.changed;
   }
 
   private updateComment_abyssPrivate(
@@ -2625,10 +2706,8 @@ export class RightPanel {
       {
         readonly type:
           | 'set-description'
-          | 'add-subtask'
           | 'delete-subtask'
           | 'reorder-subtask'
-          | 'add-comment'
           | 'update-comment'
           | 'delete-comment';
       }
@@ -2639,7 +2718,7 @@ export class RightPanel {
       command,
       target,
       (draft) => this.matchesBlockCommandDraft_abyssPrivate(draft, command),
-      this.state_abyssPrivate.get('taskStack'),
+      { stack: this.state_abyssPrivate.get('taskStack') },
     );
     return result?.type === 'ok';
   }
@@ -2648,7 +2727,10 @@ export class RightPanel {
     command: TaskCommand,
     target: PlanningTarget,
     matchesDraft?: (draft: RightPanelDraftState) => boolean,
-    initiatingStack?: readonly TaskLike[],
+    context?: {
+      stack: readonly TaskLike[];
+      preview?: (() => ReturnType<InspectorTabs['previewEntry']>) | undefined;
+    },
   ): Promise<TaskCommandResult | undefined> {
     if (this.tasks_abyssPrivate === undefined) return undefined;
     const submission = this.beginDraftSubmission_abyssPrivate(target, matchesDraft, command);
@@ -2657,7 +2739,10 @@ export class RightPanel {
       return undefined;
     }
     const owner = this.submittedDrafts_abyssPrivate.get(submission);
+    const initiatingStack = context?.stack;
+    const finish = this.beginEntryPreview_abyssPrivate(owner, context?.preview);
     const result = await executeTaskCommand(this.tasks_abyssPrivate, command);
+    finish?.(result);
     this.applyPlanningResult_abyssPrivate(result, target, initiatingStack, submission);
     if (
       command.type === 'delete-subtask' &&
@@ -2669,6 +2754,19 @@ export class RightPanel {
         subtaskUndoPosition(initiatingStack, command.subtask),
       );
     return result;
+  }
+
+  private beginEntryPreview_abyssPrivate(
+    owner: SubmittedDraft | undefined,
+    render: (() => ReturnType<InspectorTabs['previewEntry']>) | undefined,
+  ): ((result: TaskCommandResult) => void) | undefined {
+    if (owner === undefined) return undefined;
+    const preview = render?.();
+    if (preview === undefined) return undefined;
+    owner.preview = preview;
+    return (result) => {
+      preview.finish((result.type === 'ok' && result.changed) || owner.consumed);
+    };
   }
 
   private presentRemovalUndo_abyssPrivate(
@@ -2952,6 +3050,8 @@ export class RightPanel {
     const result = await this.executeOwnedCommand_abyssPrivate(
       { type: 'reorder-tags', target, tags },
       target,
+      undefined,
+      { stack: this.state_abyssPrivate.get('taskStack') },
     );
     return result?.type === 'ok';
   }

@@ -27,6 +27,7 @@ import {
   mountTimeEntries,
   trackedNodeKey,
   type TimeEntriesHandle,
+  type TimeEntriesOptions,
   type TrackedNode,
 } from './TimeEntriesPopover';
 import type { TrackingActions } from './trackingActions';
@@ -42,6 +43,7 @@ export interface TrackingSurface {
 }
 
 export interface TimeBadgeOptions extends TrackingSurface {
+  readonly preserveNote: TimeEntriesOptions['preserveNote'];
   readonly node: () => TrackedNode | undefined;
 }
 
@@ -212,7 +214,7 @@ async function toggleTracking(session: BadgeSession): Promise<void> {
 
 function openSessions(session: BadgeSession, view: BadgeElements): void {
   if (session.sessions !== undefined) {
-    session.sessions.close();
+    if (session.sessions.canCollapse()) session.sessions.close();
     return;
   }
   const node = session.options.node();
@@ -220,6 +222,7 @@ function openSessions(session: BadgeSession, view: BadgeElements): void {
   session.openedAt = taskNodeAddress(node.ref);
   session.sessions = mountTimeEntries({
     anchor: view.body,
+    preserveNote: session.options.preserveNote,
     node: session.options.node,
     actions: session.options.actions,
     context: session.options.context,

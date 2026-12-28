@@ -28,6 +28,7 @@ export type Measure = (
   id: string,
   action: () => Promise<Sample['facts']>,
   prepare?: () => Promise<void>,
+  checkpoints?: ReadonlyMap<string, number>,
 ) => Promise<void>;
 
 export async function taskTextTyping(input: HTMLInputElement | HTMLTextAreaElement): Promise<void> {
@@ -761,8 +762,12 @@ async function dependencyScroll(host: Host, measure: Measure, record: RecordScro
   const original = await host.vault.read(file);
   try {
     await measure('ui.inspector.dependencies', async () => {
-      await click('[data-inspector-tab="blocked-by"]');
-      await click('.abyss-inspector-tools .abyss-dep-add');
+      if (activeDocument.querySelector('.abyss-inspector-tabs') === null)
+        await click('.abyss-dep-badge-body');
+      else {
+        element<HTMLElement>('[data-inspector-tab="blocked-by"]').click();
+        await click('.abyss-inspector-tools .abyss-dep-add');
+      }
       const input = element<HTMLInputElement>('.abyss-dep-search input');
       for (const query of ['Profile', 'database']) {
         input.value = query;

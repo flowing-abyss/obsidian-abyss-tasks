@@ -141,6 +141,7 @@ function mountBareBadge(stack: TrackingStack, clock: { readonly win: Window }) {
     win: clock.win,
   });
   const handle = mountTimeBadge({
+    preserveNote: vi.fn(),
     node: () => {
       const root = stack.index.list()[0];
       return root === undefined

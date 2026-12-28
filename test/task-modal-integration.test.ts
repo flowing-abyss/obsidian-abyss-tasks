@@ -531,6 +531,7 @@ describe('TaskModal with real RightPanel', () => {
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
     );
     await flushMicrotasks();
+    expect(activeDocument.querySelectorAll('.abyss-modal .abyss-comment-row')).toHaveLength(1);
     release();
     await flushMicrotasks();
 
@@ -2635,7 +2636,13 @@ it.each([
   try {
     modal.open(root);
     click(
-      expectDefined(document.querySelector<HTMLElement>('.abyss-modal .abyss-subtask-content')),
+      expectDefined(
+        document.querySelector<HTMLElement>('.abyss-modal [data-inspector-tab=subtasks]'),
+      ),
+    );
+    click(expectDefined(document.querySelector<HTMLElement>('.abyss-modal .abyss-subtask-label')));
+    expect(document.querySelector('.abyss-modal .abyss-right-title-view')?.textContent).toBe(
+      'Child',
     );
     prepareHandoffDrafts(mode, modal, root);
     click(

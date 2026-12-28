@@ -4,7 +4,7 @@ import { queryApiForTasks, subtask, task, taskQueryApi } from './helpers';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import type { CalendarSettings } from '../src/settings/types';
-import { collectTaskTags } from '../src/tags/taskTagCatalog';
+import { collectTaskNodeTags, collectTaskTags } from '../src/tags/taskTagCatalog';
 import { normalizeTaskTagInput } from '../src/tasks';
 
 function settings(overrides: Partial<CalendarSettings> = {}): CalendarSettings {
@@ -28,6 +28,19 @@ describe('task tag policy', () => {
 });
 
 describe('task tag catalog', () => {
+  it('keeps the first slot and canonical spelling for repeated tags on roots and children', () => {
+    const nodes = enumerateTaskNodes([
+      task({
+        tags: ['#work', '#second', '#work'],
+        subtasks: [subtask({ tags: ['#Work', '#child'] })],
+      }),
+      task({ tags: ['#work', '##second', '#work', '#bad!'] }),
+    ]);
+    expect(collectTaskNodeTags(nodes)).toEqual(['#Work', '#second', '#child']);
+    expect(collectTaskTags(['#work', '#second', '#Work', '#bad!'], settings(), ['#third'])).toEqual(
+      ['#third', '#Work', '#second'],
+    );
+  });
   it('combines indexed task nodes, configured candidates, and selected tags in stable order', () => {
     const configured = settings({
       taskPrefix: '#prefix prose `#code` #prefix/two',

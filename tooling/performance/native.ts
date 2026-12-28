@@ -15,6 +15,7 @@ import {
   plugin,
   waitFor,
 } from './native-helpers.ts';
+import { inspectorScenarios } from './native-inspector.ts';
 import { noteScenarios, type SearchCallSample } from './native-note-search.ts';
 import { HiddenWindowObservation, NativeObservation } from './native-observation.ts';
 import {
@@ -341,6 +342,24 @@ function recordEnableSpan(
   });
 }
 
+function checkpointSamples(
+  sample: Sample,
+  observation: NativeObservation,
+  start: number,
+  checkpoints?: ReadonlyMap<string, number>,
+): Sample[] {
+  const samples: Sample[] = [];
+  for (const [scenario, end] of checkpoints ?? [])
+    samples.push({
+      scenario,
+      iteration: sample.iteration,
+      durationMs: end - start,
+      facts: sample.facts,
+      ...observation.read(start, end),
+    });
+  return samples;
+}
+
 export function createMeasure(context: MeasurementContext): Measure {
   const { bridge, iteration, diagnostic, samples, pending } = context;
   const observation = new NativeObservation();
@@ -348,7 +367,7 @@ export function createMeasure(context: MeasurementContext): Measure {
     await frames();
     return observation.read(start, end);
   });
-  return async (id, action, prepare) => {
+  return async (id, action, prepare, checkpoints) => {
     if (!context.isActive()) throw new Error('Profile harness stopped');
     assertViewport(context.viewport);
     if (activeDocument.visibilityState !== 'visible')
@@ -367,6 +386,7 @@ export function createMeasure(context: MeasurementContext): Measure {
         await bounded(pending.track(prepare()), 30000, `${id} preparation`);
       if (!context.isActive()) throw new Error('Profile harness stopped');
       observation.start();
+      const start = performance.now();
       const sample = await profiler.measure(id, iteration, () =>
         bounded(pending.track(action()), 30000, id),
       );
@@ -376,6 +396,7 @@ export function createMeasure(context: MeasurementContext): Measure {
       await captureScroll(context, id);
       await captureTimeline(context, id);
       recordEnableSpan(context, id, observation);
+      samples.push(...checkpointSamples(sample, observation, start, checkpoints));
       samples.push(sample);
       bridge.save(diagnostic ? 'diagnostic-samples.json' : `iteration-${iteration}.json`, samples);
       bridge.save('progress.json', {
@@ -469,7 +490,8 @@ export function install(host: Host, bridge: NativeBridge, options: NativeOptions
       return { roots: options.expectedRoots, nodes: options.expectedNodes };
     });
     assertPopulation(host, options);
-    if (options.fixtureKind === 'canvas')
+    if (options.fixtureKind === 'inspector') await inspectorScenarios(host, measure);
+    else if (options.fixtureKind === 'canvas')
       await canvasScenarios(host, measure, resources.get('cdp'));
     else if (options.command === 'stress') await commandStressScenarios(host, options, measure);
     else if (options.command === 'feature') {

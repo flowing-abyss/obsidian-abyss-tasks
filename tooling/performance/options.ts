@@ -25,9 +25,12 @@ function fixtureKind(value: string): FixtureKind {
     value !== 'sparse' &&
     value !== 'wide-tree' &&
     value !== 'single-note' &&
+    value !== 'inspector' &&
     value !== 'canvas'
   )
-    throw new Error('--fixture must be standard, sparse, wide-tree, canvas or single-note');
+    throw new Error(
+      '--fixture must be standard, sparse, wide-tree, inspector, canvas or single-note',
+    );
   return value;
 }
 
@@ -156,6 +159,8 @@ function setCommand(options: Options, command: CommandProfile): void {
   options.command = command;
 }
 function validateSelection(options: Options): void {
+  if (options.fixture === 'inspector' && (options.startup || options.api))
+    throw new Error('Inspector requires UI without --startup or --api');
   if (options.fixture === 'sparse' && !options.startup)
     throw new Error('The sparse fixture requires --startup');
   if (options.fixture === 'canvas' && (options.startup || options.api))

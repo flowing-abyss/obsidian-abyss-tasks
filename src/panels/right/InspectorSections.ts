@@ -2,7 +2,6 @@ import { Component, Platform, setIcon, type App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
 import { uiText } from '../../languages/messages';
 import type { LinkToken } from '../../markdown/links';
-import type { StatusRegistry } from '../../status/StatusRegistry';
 import {
   formatCommentTimeLabel,
   normalizeCommentText,
@@ -42,7 +41,6 @@ import type { InspectorTaskOwner, TaskLike } from './inspectorTypes';
 interface InspectorSectionsOptions {
   readonly app: App;
   readonly state: AppState;
-  readonly statusRegistry: StatusRegistry;
   readonly interactionOwnership: InteractionOwnershipPort;
   readonly host: {
     readonly root: () => HTMLElement;
@@ -60,6 +58,7 @@ interface InspectorSectionsOptions {
     readonly dismissEntrySubmission: (
       kind: 'new-subtask' | 'new-comment',
       target: TaskNodeRef,
+      reason: 'outside' | 'cancelled',
     ) => void;
     readonly cancelRestoredDraftFocus: (document: Document) => void;
   };
@@ -67,7 +66,11 @@ interface InspectorSectionsOptions {
     readonly saveTaskTitle: (task: TaskLike, newText: string) => Promise<boolean>;
     readonly appendToTitle: (task: TaskLike, text: string) => Promise<void>;
     readonly updateDescription: (task: TaskLike, newDesc: string) => Promise<boolean>;
-    readonly addSubTask: (task: TaskLike, text: string) => Promise<boolean>;
+    readonly addSubTask: (
+      task: TaskLike,
+      text: string,
+      input: HTMLInputElement,
+    ) => Promise<boolean>;
     readonly addComment: (
       task: TaskLike,
       text: string,
@@ -208,6 +211,8 @@ export class InspectorSections {
     component: Component;
   }> = [];
   #commentRows: InspectorCommentRow[] = [];
+  #commentOrder: boolean | undefined;
+  #commentZone: string | undefined;
   readonly #rowsByElement = new WeakMap<HTMLElement, InspectorCommentRow>();
 
   readonly #editors = new Map<
@@ -253,6 +258,7 @@ export class InspectorSections {
     this.#renderedTask = undefined;
     this.#subRows = [];
     this.#commentRows = [];
+    this.#commentOrder = undefined;
     this.#subSection = undefined;
     this.#subList = undefined;
     this.#commentSection = undefined;
@@ -318,17 +324,26 @@ export class InspectorSections {
   // Keep the model in note order so edits and undo always address the original comment.
   orderComments(latest: boolean): void {
     const list = this.#commentList;
-    if (list === undefined) return;
+    if (list === undefined || this.#commentOrder === latest) return;
+    this.#commentOrder = latest;
+    // A legacy day represents the start of that local day. Compare instants by epoch
+    // within the day, even when clocks move back. Most notes only contain instants.
+    const mixed = this.#commentRows.some(({ comment }) => comment.timestamp?.precision === 'day');
+    let calendar: Intl.DateTimeFormat | undefined;
     const entries = this.#commentRows.map((entry) => {
       const stamp = entry.comment.timestamp;
-      if (stamp === undefined) return { entry, time: undefined };
-      return {
-        entry,
-        time: stamp.precision === 'instant' ? stamp.epochMs : Date.parse(stamp.value),
-      };
+      if (stamp === undefined) return { entry, day: '', time: undefined };
+      if (stamp.precision === 'day') return { entry, day: stamp.value, time: -Infinity };
+      if (mixed) calendar ??= new Intl.DateTimeFormat('sv-SE', { timeZone: this.#commentZone });
+      return { entry, day: calendar?.format(stamp.epochMs) ?? '', time: stamp.epochMs };
     });
     // Undated entries stay in their note slots. Only date-bearing rows can be ranked by time.
-    const dated = entries.filter((e) => e.time !== undefined).sort((a, b) => a.time - b.time);
+    const dated = entries
+      .filter((e) => e.time !== undefined)
+      .sort((a, b) => {
+        if (a.day !== b.day) return a.day.localeCompare(b.day);
+        return a.time === b.time ? 0 : a.time - b.time;
+      });
     let at = 0;
     for (const [index, item] of entries.entries()) {
       if (item.time === undefined) continue;
@@ -356,6 +371,8 @@ export class InspectorSections {
     context?: CommentTimeContext,
     proof?: OwnedTaskSelectionProof,
   ): void {
+    this.#commentOrder = undefined;
+    this.#commentZone = context?.timeZone;
     if (proof !== undefined)
       this.#commentRows = this.#commentRows.filter((entry) => {
         const successor = proof.commentSuccessor(entry.comment);
@@ -384,20 +401,25 @@ export class InspectorSections {
   }
 
   #updateSubtasks(list: HTMLElement, task: TaskLike): void {
-    for (const entry of [...this.#subRows]) {
+    const children = new Set<TaskLike>(task.subtasks);
+    const entries = this.#subRows;
+    const retained = new Map<TaskLike, (typeof entries)[number]>();
+    this.#subRows = entries.filter((entry) => {
       const current = entry.owner.current;
       if (
-        current === undefined ||
-        !task.subtasks.includes(current as SubtaskSnapshot) ||
-        !this.#sameSubtaskContent(entry.snapshot, current)
+        current !== undefined &&
+        children.has(current) &&
+        this.#sameSubtaskContent(entry.snapshot, current)
       ) {
-        entry.row.remove();
-        this.#host.component().removeChild(entry.component);
-        this.#subRows.splice(this.#subRows.indexOf(entry), 1);
+        retained.set(current, entry);
+        return true;
       }
-    }
+      entry.row.remove();
+      this.#host.component().removeChild(entry.component);
+      return false;
+    });
     task.subtasks.forEach((sub, index) => {
-      let entry = this.#subRows.find((candidate) => candidate.owner.current === sub);
+      let entry = retained.get(sub);
       if (entry === undefined) {
         this.#renderSubTask(list, sub, task);
         entry = this.#subRows[this.#subRows.length - 1];
@@ -743,7 +765,7 @@ export class InspectorSections {
       if (retired || text === '' || !lifecycle.begin()) return;
       const current = owner.current;
       if (current === undefined) return;
-      await this.#commands.addSubTask(current, text);
+      await this.#commands.addSubTask(current, text, input);
       if (lifecycle.isClosed() || !input.isConnected) return;
       lifecycle.retry();
       revealEntry(input);
@@ -806,14 +828,19 @@ export class InspectorSections {
     const document = input.ownerDocument;
     let deferredClose = false;
     let timer: number | undefined;
-    const retireSubmission = (): void => {
+    const retireSubmission = (cancel: boolean): void => {
       retire?.();
       const current = owner.current;
-      if (current !== undefined) this.#host.dismissEntrySubmission(kind, taskNodeRef(current));
+      if (current !== undefined)
+        this.#host.dismissEntrySubmission(
+          kind,
+          taskNodeRef(current),
+          cancel ? 'cancelled' : 'outside',
+        );
       this.#host.cancelRestoredDraftFocus(document);
     };
     const dismiss = (): void => {
-      retireSubmission();
+      retireSubmission(true);
       close();
     };
     const finishGesture = (): void => {
@@ -822,7 +849,7 @@ export class InspectorSections {
     const outside = (event: Event): void => {
       if (deferredClose) return;
       if (this.#isEntryExit(input, kind, event)) {
-        retireSubmission();
+        retireSubmission(false);
         if (
           kind === 'new-subtask' &&
           event.type === 'pointerdown' &&
@@ -890,6 +917,7 @@ export class InspectorSections {
     this.#commentSection = commentSection;
     const commentList = commentSection.createDiv({ cls: 'abyss-comment-list' });
     this.#commentList = commentList;
+    this.#commentZone = commentTimeContext?.timeZone;
     for (const comment of task.comments) {
       this.#renderComment(commentList, comment, task, commentTimeContext);
     }

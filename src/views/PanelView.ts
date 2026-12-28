@@ -88,6 +88,7 @@ import { deviceTrackedTimeContext, type TrackingSurface } from '../ui/timeTracki
 import { TrackingTicker } from '../ui/timeTracking/TrackingTicker';
 import { createTrackingActions } from '../ui/timeTracking/trackingActions';
 import { CompactPaneAccess } from './CompactPaneAccess';
+import { PanelQueryRefresh } from './PanelQueryRefresh';
 import { PanelNavigator } from './panelNavigation';
 import { mountPanelStatusBarInset } from './panelStatusBarInset';
 import { PANEL_DISPLAY_TEXT, panelTitle } from './panelTitle';
@@ -199,6 +200,9 @@ export class PanelView extends ItemView {
   private left_abyssPrivate!: LeftPanel;
   private center_abyssPrivate!: CenterPanel;
   private right_abyssPrivate!: RightPanel;
+  private readonly queryRefresh_abyssPrivate = new PanelQueryRefresh(() => {
+    this.refreshQuerySurfaces_abyssPrivate();
+  });
   private queryUnsub_abyssPrivate: (() => void) | undefined;
   private modeUnsub_abyssPrivate: (() => void) | undefined;
   private readonly activeTaskContext_abyssPrivate: ActiveTaskContext | undefined;
@@ -1181,6 +1185,7 @@ export class PanelView extends ItemView {
       this.quickCapture_abyssPrivate?.onWindowMigrated();
       this.center_abyssPrivate.onWindowMigrated();
       this.right_abyssPrivate.onWindowMigrated();
+      this.queryRefresh_abyssPrivate.flush();
       this.refreshHostHeader_abyssPrivate();
       this.cancelSearchPresentation_abyssPrivate?.();
       this.checkSearchOpportunity_abyssPrivate();
@@ -1373,9 +1378,19 @@ export class PanelView extends ItemView {
     if (this.state_abyssPrivate.get('mode') !== 'calendar')
       this.center_abyssPrivate.refresh('source');
   }
+  private deferEntryRefresh_abyssPrivate(event: TaskIndexEvent): boolean {
+    return (
+      event.type === 'changed' &&
+      this.state_abyssPrivate.get('mode') === 'tasks' &&
+      this.right_abyssPrivate.hasEntryPreview(event.files)
+    );
+  }
   private subscribeToQueries_abyssPrivate(): void {
     this.queryUnsub_abyssPrivate = this.queries_abyssPrivate.subscribe((event) => {
-      this.refreshQuerySurfaces_abyssPrivate();
+      this.queryRefresh_abyssPrivate.request(
+        this.contentEl.ownerDocument,
+        this.deferEntryRefresh_abyssPrivate(event),
+      );
       const stack = this.state_abyssPrivate.get('taskStack');
       if (stack.length === 0) return;
       const root = stack[0];
@@ -1446,6 +1461,7 @@ export class PanelView extends ItemView {
     this.listUnsub_abyssPrivate?.();
     this.selectedListRenameUnsub_abyssPrivate?.();
     this.queryUnsub_abyssPrivate?.();
+    this.queryRefresh_abyssPrivate.cancel();
     this.projectStoreUnsub_abyssPrivate?.();
   }
 

@@ -153,6 +153,7 @@ function tagCommitHandler(options: {
 }): (value: string) => void {
   const { input, feedback, onCommit, close } = options;
   const rejectDraft = (message: string): void => {
+    input.readOnly = false;
     input.setAttribute('aria-invalid', 'true');
     feedback.setText(message);
     input.focus();
@@ -162,6 +163,7 @@ function tagCommitHandler(options: {
     else rejectDraft(uiText('couldNotAddTagsTryAgain'));
   };
   return (value): void => {
+    if (input.readOnly) return;
     const tags = normalizeTaskTagInput(value);
     if (tags === undefined || tags.length === 0) {
       rejectDraft(uiText('enterOneOrMoreValidTaskTags'));
@@ -174,6 +176,7 @@ function tagCommitHandler(options: {
       settle(result);
       return;
     }
+    input.readOnly = true;
     runAsyncAction(
       result.then(settle).catch((error: unknown) => {
         rejectDraft(uiText('couldNotAddTagsTryAgain'));
