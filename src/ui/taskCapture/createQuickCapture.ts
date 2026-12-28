@@ -12,6 +12,7 @@ import {
   QuickCaptureCoordinator,
   type QuickCaptureCoordinatorOptions,
 } from './QuickCaptureCoordinator';
+import type { CaptureSmartOptions } from './TaskCaptureController';
 
 export type QuickCaptureCommandServices = Pick<
   CommandModeOptions,
@@ -47,6 +48,26 @@ interface QuickCaptureOptions
   };
 }
 
+/** Take a fresh parser snapshot for each capture, including after a language change. */
+export function captureSmartOptions(
+  services: TaskInputServices | undefined,
+  settings: CalendarSettings,
+  mode: 'live' | 'submit',
+): CaptureSmartOptions | undefined {
+  if (services === undefined) return undefined;
+  return {
+    ...services,
+    mode,
+    enabled: () => settings.parseDatesInQuickCapture,
+    onRecognitionFailure: () => {
+      console.error('[abyss-tasks] Task capture date recognition failed');
+    },
+    onPreviewFailure: (phase) => {
+      console.error(`[abyss-tasks] Task capture ${phase} preview failed`);
+    },
+  };
+}
+
 /** Both Q and the palette use the same creation policies, metadata, voice and Command mode. */
 export function createQuickCapture(options: QuickCaptureOptions): QuickCaptureCoordinator {
   const { app, settings, registry, tasks, taskInputServices, command, ...surface } = options;
@@ -68,17 +89,7 @@ export function createQuickCapture(options: QuickCaptureOptions): QuickCaptureCo
     getDateClass: getDateClassForCapture,
     shouldShowSourceNote: showSource,
     get smart() {
-      if (taskInputServices === undefined) return undefined;
-      return {
-        ...taskInputServices,
-        enabled: () => settings.parseDatesInQuickCapture,
-        onRecognitionFailure: () => {
-          console.error('[abyss-tasks] Quick-capture date recognition failed');
-        },
-        onPreviewFailure: (phase: 'context' | 'draft') => {
-          console.error(`[abyss-tasks] Quick-capture ${phase} preview failed`);
-        },
-      };
+      return captureSmartOptions(taskInputServices, settings, 'live');
     },
     ...(command !== undefined && {
       command: {

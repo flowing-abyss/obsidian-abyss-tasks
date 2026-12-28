@@ -369,6 +369,14 @@ export class CaptureSurface {
     const event = raw as KeyboardEvent;
     if (event.defaultPrevented || isImeOwnedEvent(event) || this.composing_abyssPrivate) return;
     if (event.key === 'Enter') {
+      if (
+        event.repeat &&
+        this.controller_abyssPrivate.snapshot().error?.requiresRecovery === true
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       this.enter_abyssPrivate(event, options);
     } else if (event.key === 'Escape') {
       event.preventDefault();

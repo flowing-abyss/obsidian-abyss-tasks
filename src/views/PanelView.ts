@@ -65,6 +65,7 @@ import { prefersReducedMotion } from '../ui/reducedMotion';
 import { type CaptureContext } from '../ui/taskCapture/CaptureTargetResolver';
 import { type QuickCaptureCoordinator } from '../ui/taskCapture/QuickCaptureCoordinator';
 import {
+  captureSmartOptions,
   createQuickCapture,
   type QuickCaptureCommandServices,
 } from '../ui/taskCapture/createQuickCapture';
@@ -883,6 +884,12 @@ export class PanelView extends ItemView {
       projectManager,
       tasks: selectionTasks,
       captureApplication: selectionTasks,
+      barRecognition: () =>
+        captureSmartOptions(
+          this.taskInputServices_abyssPrivate,
+          this.settings_abyssPrivate,
+          'submit',
+        ),
       canvasInspector: (draft) => this.openCanvasInspector_abyssPrivate(draft),
       onCreationResult: (result, description, revealAuthority) => {
         this.presentCreationResult_abyssPrivate(result, description, revealAuthority);

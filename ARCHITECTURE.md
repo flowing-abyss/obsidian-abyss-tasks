@@ -234,6 +234,10 @@ insertion policy and preview settings. Submission freezes the request independen
 typing. Ordinary voice capture uses the same creation session. Command mode queues speech
 in its own session. Reveal a verified creation and inspect an uncertain destination before retrying.
 
+The [Add task bar](src/panels/center/CaptureSessions.ts) in lists and project dashboards uses
+the same recognition settings and parsers as Quick capture. It keeps the field plain while
+typing and resolves metadata on Enter or blur, before the creation session writes the task.
+
 [NoteTemplateService](src/notes/NoteTemplateService.ts) prepares missing notes. For a missing
 default task file, Command mode retains the selected template and destination through review.
 The repository waits for Templater hooks, verifies rendered content and inserts the approved

@@ -23,6 +23,7 @@ import { describeTaskCreationResult, type CreationResultDescription } from '../t
 import { commandBodyForCapture, type CaptureTarget } from './CaptureTargetResolver';
 
 export interface CaptureSmartOptions extends TaskInputServices {
+  readonly mode?: 'live' | 'submit';
   readonly enabled: () => boolean;
   readonly onRecognitionFailure: () => void;
   readonly onPreviewFailure?: (phase: 'context' | 'draft') => void;
@@ -143,6 +144,7 @@ export class TaskCaptureController {
   private destroyed_abyssPrivate = false;
 
   private readonly smart_abyssPrivate: CaptureSmartOptions | undefined;
+  private readonly liveMetadata_abyssPrivate: boolean;
   private state_abyssPrivate = createTaskInputState();
   private compositionBaseline_abyssPrivate: TaskInputState | undefined;
   private reference_abyssPrivate: TaskInputReference | undefined;
@@ -159,6 +161,7 @@ export class TaskCaptureController {
   constructor(options: TaskCaptureControllerOptions) {
     this.target = options.target;
     this.smart_abyssPrivate = options.smart;
+    this.liveMetadata_abyssPrivate = options.smart !== undefined && options.smart.mode !== 'submit';
     this.state_abyssPrivate = createTaskInputState(this.target.draftSeed ?? '');
     this.draft_abyssPrivate = this.target.draftSeed ?? '';
     this.onSubmit_abyssPrivate = options.onSubmit;
@@ -166,7 +169,7 @@ export class TaskCaptureController {
     this.onResult_abyssPrivate = options.onResult;
     this.onRequestClose_abyssPrivate = options.onRequestClose;
     this.ownedSeed_abyssPrivate = this.target.draftSeed !== undefined;
-    if (this.smart_abyssPrivate !== undefined) this.refreshContext_abyssPrivate();
+    if (this.liveMetadata_abyssPrivate) this.refreshContext_abyssPrivate();
   }
 
   snapshot(): CaptureSnapshot {
@@ -177,7 +180,7 @@ export class TaskCaptureController {
       ariaBusy: this.phase_abyssPrivate === 'submitting',
       focusEpoch: this.focusEpoch_abyssPrivate,
       ...(this.error_abyssPrivate !== undefined && { error: this.error_abyssPrivate }),
-      ...(this.smart_abyssPrivate !== undefined && { metadata: this.smartMetadata_abyssPrivate() }),
+      ...(this.liveMetadata_abyssPrivate && { metadata: this.smartMetadata_abyssPrivate() }),
     };
   }
 
@@ -234,6 +237,7 @@ export class TaskCaptureController {
     if (value.trim().length > 0) this.freezeReference_abyssPrivate();
     this.recognitionPending_abyssPrivate = true;
     if (
+      this.liveMetadata_abyssPrivate &&
       (this.hasContextInput_abyssPrivate() || options?.deferRecognition !== true) &&
       this.compositionBaseline_abyssPrivate === undefined
     )
@@ -508,6 +512,7 @@ export class TaskCaptureController {
 
   flushRecognition(): void {
     if (
+      !this.liveMetadata_abyssPrivate ||
       this.destroyed_abyssPrivate ||
       this.phase_abyssPrivate === 'closed' ||
       this.phase_abyssPrivate === 'submitting'
@@ -717,7 +722,11 @@ export class TaskCaptureController {
         this.closeAfterSuccess_abyssPrivate = true;
       return false;
     }
-    if (this.needsCheckedRetry_abyssPrivate) return false;
+    if (this.needsCheckedRetry_abyssPrivate) {
+      // The plain bar has no retry chip. Only a deliberate Enter can retry after the warning.
+      if (this.liveMetadata_abyssPrivate || cause !== 'enter') return false;
+      this.needsCheckedRetry_abyssPrivate = false;
+    }
     return cause !== 'blur' || !this.requiresEnter_abyssPrivate;
   }
 
@@ -800,7 +809,7 @@ export class TaskCaptureController {
       this.previewFailureRevisions_abyssPrivate.clear();
       this.requiresEnter_abyssPrivate = false;
       this.needsCheckedRetry_abyssPrivate = false;
-      this.refreshContext_abyssPrivate();
+      if (this.liveMetadata_abyssPrivate) this.refreshContext_abyssPrivate();
     } else {
       this.requiresEnter_abyssPrivate = true;
       if (result.type === 'io-error' && result.contentState === 'unknown')

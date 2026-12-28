@@ -1395,7 +1395,124 @@ it.each(['today', 'upcoming'] as const)(
   },
 );
 
-it('passes neutral services only to Q, freezes the active setting and refuses an actual unavailable preview', async () => {
+describe('Add task in the bottom bar', () => {
+  async function openBar(dashboard = false, failFirstWrite = false) {
+    const recognizer = new ChronoTaskInputRecognizer();
+    const recognize = vi.spyOn(recognizer, 'recognize');
+    const h = await mountQuickPanel(
+      dashboard,
+      !dashboard,
+      false,
+      undefined,
+      { recognizer, recurrence: new RecurrenceTextInputParser(), readReference: () => reference },
+      true,
+    );
+    try {
+      if (failFirstWrite) {
+        const plan = h.tasks.planCreate.bind(h.tasks);
+        vi.spyOn(h.tasks, 'planCreate').mockImplementationOnce(async (...args) => {
+          const session = await plan(...args);
+          vi.spyOn(session, 'execute').mockRejectedValueOnce(new Error('Unconfirmed write'));
+          return session;
+        });
+      }
+      expectDefined(h.root.querySelector<HTMLButtonElement>('.abyss-add-task-trigger')).click();
+      await flushMicrotasks();
+      const input = expectDefined(h.root.querySelector<HTMLInputElement>('.abyss-capture-input'));
+      return { ...h, input, recognize };
+    } catch (error) {
+      await h.dispose();
+      throw error;
+    }
+  }
+
+  it('keeps the plain field while typing and saves the date, time and list tag on Enter', async () => {
+    const h = await openBar();
+    try {
+      h.input.value = 'Call tomorrow at 14:00';
+      h.input.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(h.input.value).toBe('Call tomorrow at 14:00');
+      expect(h.root.querySelector('.abyss-capture-metadata')).toBeNull();
+      expect(h.recognize).not.toHaveBeenCalled();
+      h.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await flushMicrotasks();
+      expect(h.index.list({ filePath: 'created.md' })).toMatchObject([
+        { title: 'Call', planning: { due: '2026-10-14', time: '14:00' }, tags: ['#work'] },
+      ]);
+      expect(h.input.value).toBe('');
+      expect(document.activeElement).toBe(h.input);
+      h.settings.parseDatesInQuickCapture = false;
+      enter(h.input, 'Review tomorrow');
+      await flushMicrotasks();
+      expect(h.index.list({ filePath: 'created.md' }).map((task) => task.title)).toEqual([
+        'Call',
+        'Review tomorrow',
+      ]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('saves a recurring task in the project note on blur', async () => {
+    const h = await openBar(true);
+    try {
+      h.input.value = 'Позвонить каждый день в 18:00';
+      h.input.dispatchEvent(new Event('input', { bubbles: true }));
+      h.input.blur();
+      await flushMicrotasks();
+      const created = h.index
+        .list({ filePath: 'Projects/P.md' })
+        .filter((task) => task.title === 'Позвонить');
+      expect(created).toMatchObject([{ recurrence: 'every day', planning: { time: '18:00' } }]);
+      expect(h.input.isConnected).toBe(false);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('does not retry an uncertain write on held Enter or blur', async () => {
+    const h = await openBar(false, true);
+    try {
+      enter(h.input, 'Call tomorrow');
+      await flushMicrotasks();
+      expect(h.root.querySelector('.abyss-capture-error')?.textContent).toContain('created.md');
+      h.input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true }),
+      );
+      h.input.blur();
+      await flushMicrotasks();
+      expect(h.index.list({ filePath: 'created.md' })).toEqual([]);
+      h.input.focus();
+      enter(h.input, 'Call tomorrow');
+      await flushMicrotasks();
+      expect(h.index.list({ filePath: 'created.md' })).toMatchObject([
+        { title: 'Call', planning: { due: '2026-10-14' } },
+      ]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('keeps a date without a title editable and writes only the corrected draft', async () => {
+    const h = await openBar();
+    try {
+      enter(h.input, 'tomorrow');
+      await flushMicrotasks();
+      expect(h.index.list({ filePath: 'created.md' })).toEqual([]);
+      expect(h.input.value).toBe('tomorrow');
+      expect(h.input.getAttribute('aria-invalid')).toBe('true');
+      enter(h.input, 'Read [[Tomorrow]] tomorrow');
+      await flushMicrotasks();
+      expect(h.index.list({ filePath: 'created.md' })).toMatchObject([
+        { markdownTitle: 'Read [[Tomorrow]]', planning: { due: '2026-10-14' } },
+      ]);
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
+it('freezes the active Q setting and refuses an actual unavailable preview', async () => {
   const recognizer = new ChronoTaskInputRecognizer(),
     recognize = vi.spyOn(recognizer, 'recognize'),
     readReference = vi.fn(() => reference);

@@ -77,6 +77,7 @@ import { runAsyncAction } from '../ui/runAsyncAction';
 import { showStatusMenuAt } from '../ui/statusMenu';
 import type { CaptureRevealAuthority } from '../ui/taskCapture/CaptureRevealIntent';
 import { commandBodyForCapture, type CaptureTarget } from '../ui/taskCapture/CaptureTargetResolver';
+import type { CaptureSmartOptions } from '../ui/taskCapture/TaskCaptureController';
 import { formatDateForCapture, getDateClassForCapture } from '../ui/taskCapture/captureDates';
 import { type CreationResultDescription } from '../ui/taskCommandResult';
 import type { TaskContextAction } from '../ui/taskContextMenu';
@@ -283,6 +284,7 @@ interface CenterPanelOptions {
   readonly commentTimeContext?: CommentTimeContextProvider | undefined;
   readonly canvasInspector?: (draft: InspectorCreation) => CreationEditor;
   readonly captureApplication?: (TaskApplicationApi & TaskCaptureApplicationApi) | undefined;
+  readonly barRecognition?: () => CaptureSmartOptions | undefined;
   readonly onCreationResult?:
     | ((
         result: TaskCommandResult,
@@ -514,7 +516,7 @@ export class CenterPanel {
       },
     });
     this.taskMenus_abyssPrivate = this.createTaskMenus_abyssPrivate();
-    this.captureSessions_abyssPrivate = this.createCaptureSessions_abyssPrivate();
+    this.captureSessions_abyssPrivate = this.createCaptureSessions_abyssPrivate(options);
     this.listViewControls_abyssPrivate = this.createListViewControls_abyssPrivate();
     this.searchControls_abyssPrivate = this.createSearchControls_abyssPrivate();
     this.taskCardRenderer_abyssPrivate = this.createTaskCardRenderer_abyssPrivate();
@@ -1994,7 +1996,7 @@ export class CenterPanel {
     });
   }
 
-  private createCaptureSessions_abyssPrivate(): CaptureSessions {
+  private createCaptureSessions_abyssPrivate(options: CenterPanelOptions): CaptureSessions {
     return new CaptureSessions({
       collection: {
         selection: () => this.taskCollectionSelection_abyssPrivate(),
@@ -2005,6 +2007,7 @@ export class CenterPanel {
       state: this.state_abyssPrivate,
       settings: this.settings_abyssPrivate,
       application: this.captureApplication_abyssPrivate,
+      barRecognition: options.barRecognition,
       listNodes: () => this.tasks_abyssPrivate?.queries.listNodes() ?? [],
       captureReveal: (isCurrent) => this.captureRevealAuthority_abyssPrivate(isCurrent),
       onCreationResult: (result, description, revealAuthority) => {

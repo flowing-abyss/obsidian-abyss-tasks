@@ -25,7 +25,10 @@ import {
   type CaptureTarget,
 } from '../../ui/taskCapture/CaptureTargetResolver';
 import { renderAddTaskTrigger } from '../../ui/taskCapture/renderAddTaskTrigger';
-import { TaskCaptureController } from '../../ui/taskCapture/TaskCaptureController';
+import {
+  TaskCaptureController,
+  type CaptureSmartOptions,
+} from '../../ui/taskCapture/TaskCaptureController';
 import {
   describeTaskCreationResult,
   type CreationResultDescription,
@@ -74,6 +77,7 @@ interface CaptureSessionsOptions {
   readonly state: AppState;
   readonly settings: CalendarSettings;
   readonly application: (TaskApplicationApi & TaskCaptureApplicationApi) | null;
+  readonly barRecognition?: (() => CaptureSmartOptions | undefined) | undefined;
   readonly listNodes: () => readonly TaskNodeSnapshot[];
   readonly onCreationResult: (
     result: TaskCommandResult,
@@ -88,6 +92,7 @@ interface CaptureSessionsOptions {
 export class CaptureSessions {
   readonly #app: App | undefined;
   readonly #captureTargets: CaptureTargetResolver | null;
+  readonly #barRecognition: CaptureSessionsOptions['barRecognition'];
   #captureRequestId = 0;
   #resolvingCapture: {
     readonly requestId: number;
@@ -105,6 +110,7 @@ export class CaptureSessions {
 
   constructor(options: CaptureSessionsOptions) {
     this.#app = options.app;
+    this.#barRecognition = options.barRecognition;
     this.#state = options.state;
     this.#collection = options.collection;
     this.#root = options.root;
@@ -232,8 +238,13 @@ export class CaptureSessions {
         if (requestId !== this.#captureRequestId) return;
         this.#resolvingCapture = null;
         const target = this.#targetForCapturePlacement(resolvedTarget, placement);
+        const smart =
+          placement.type === 'list' || placement.type === 'project'
+            ? this.#barRecognition?.()
+            : undefined;
         const controller = new TaskCaptureController({
           target,
+          ...(smart !== undefined && { smart }),
           describe: describeTaskCreationResult,
           onSubmit: () => this.#activeCapture?.revealIntent?.beginSubmission(),
           onResult: (result, description) => {
