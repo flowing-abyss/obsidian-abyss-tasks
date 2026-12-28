@@ -1396,18 +1396,23 @@ it.each(['today', 'upcoming'] as const)(
 );
 
 describe('Add task in the bottom bar', () => {
-  async function openBar(dashboard = false, failFirstWrite = false) {
+  async function openBar(origin: 'list' | 'project' | 'agenda' = 'list', failFirstWrite = false) {
     const recognizer = new ChronoTaskInputRecognizer();
     const recognize = vi.spyOn(recognizer, 'recognize');
     const h = await mountQuickPanel(
-      dashboard,
-      !dashboard,
+      origin === 'project',
+      origin === 'list',
       false,
       undefined,
       { recognizer, recurrence: new RecurrenceTextInputParser(), readReference: () => reference },
       true,
     );
     try {
+      if (origin === 'agenda') {
+        vi.spyOn(h.center, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 360, 700));
+        h.state.set('mode', 'calendar');
+        expectDefined(h.root.querySelector<HTMLElement>('.abyss-calendar-date')).click();
+      }
       if (failFirstWrite) {
         const plan = h.tasks.planCreate.bind(h.tasks);
         vi.spyOn(h.tasks, 'planCreate').mockImplementationOnce(async (...args) => {
@@ -1454,7 +1459,7 @@ describe('Add task in the bottom bar', () => {
   });
 
   it('saves a recurring task in the project note on blur', async () => {
-    const h = await openBar(true);
+    const h = await openBar('project');
     try {
       h.input.value = 'Позвонить каждый день в 18:00';
       h.input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1470,8 +1475,24 @@ describe('Add task in the bottom bar', () => {
     }
   });
 
+  it('combines the selected day in the compact agenda with a typed time', async () => {
+    const h = await openBar('agenda');
+    try {
+      const agenda = expectDefined(h.input.closest<HTMLElement>('.abyss-calendar-agenda'));
+      const due = expectDefined(agenda.dataset['calendarDate']);
+      expect(agenda.querySelector('.abyss-capture-metadata')).toBeNull();
+      enter(h.input, 'Call at 14:00');
+      await flushMicrotasks();
+      expect(h.index.list({ filePath: 'created.md' })).toMatchObject([
+        { title: 'Call', planning: { due, time: '14:00' } },
+      ]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it('does not retry an uncertain write on held Enter or blur', async () => {
-    const h = await openBar(false, true);
+    const h = await openBar('list', true);
     try {
       enter(h.input, 'Call tomorrow');
       await flushMicrotasks();
@@ -1488,6 +1509,23 @@ describe('Add task in the bottom bar', () => {
       expect(h.index.list({ filePath: 'created.md' })).toMatchObject([
         { title: 'Call', planning: { due: '2026-10-14' } },
       ]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('closes a cleared draft on blur after a failed write without retrying', async () => {
+    const h = await openBar('list', true);
+    try {
+      enter(h.input, 'Call tomorrow');
+      await flushMicrotasks();
+      expect(h.input.getAttribute('aria-invalid')).toBe('true');
+      h.input.value = '';
+      h.input.dispatchEvent(new Event('input', { bubbles: true }));
+      h.input.blur();
+      await flushMicrotasks();
+      expect(h.input.isConnected).toBe(false);
+      expect(h.index.list({ filePath: 'created.md' })).toEqual([]);
     } finally {
       await h.dispose();
     }

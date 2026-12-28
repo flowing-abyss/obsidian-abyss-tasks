@@ -722,6 +722,7 @@ export class TaskCaptureController {
         this.closeAfterSuccess_abyssPrivate = true;
       return false;
     }
+    if (!this.liveMetadata_abyssPrivate && this.isEmpty()) return true;
     if (this.needsCheckedRetry_abyssPrivate) {
       // The plain bar has no retry chip. Only a deliberate Enter can retry after the warning.
       if (this.liveMetadata_abyssPrivate || cause !== 'enter') return false;

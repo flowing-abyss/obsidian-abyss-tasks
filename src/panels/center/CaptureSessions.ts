@@ -54,6 +54,10 @@ export type PanelCapturePlacement =
       readonly status: Pick<TaskStatusDef, 'id' | 'symbol' | 'type'>;
     };
 
+function usesAddTaskBar({ type }: PanelCapturePlacement): boolean {
+  return type === 'list' || type === 'project' || type === 'calendar-agenda';
+}
+
 interface PanelCaptureSession {
   readonly requestId: number;
   readonly placement: PanelCapturePlacement;
@@ -238,10 +242,7 @@ export class CaptureSessions {
         if (requestId !== this.#captureRequestId) return;
         this.#resolvingCapture = null;
         const target = this.#targetForCapturePlacement(resolvedTarget, placement);
-        const smart =
-          placement.type === 'list' || placement.type === 'project'
-            ? this.#barRecognition?.()
-            : undefined;
+        const smart = usesAddTaskBar(placement) ? this.#barRecognition?.() : undefined;
         const controller = new TaskCaptureController({
           target,
           ...(smart !== undefined && { smart }),
