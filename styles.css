@@ -60,6 +60,7 @@
 }
 
 .abyss-panel-view,
+.abyss-modal,
 .abyss-global-quick-capture {
   --abyss-priority-a: var(--color-red);
   --abyss-priority-b: var(--color-orange);
@@ -2978,18 +2979,22 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   display: block;
 }
 
+.abyss-right .abyss-inspector-planning .abyss-inspector-fields button.abyss-chip.is-overdue,
 .abyss-task-date.is-overdue {
   color: var(--abyss-date-overdue);
 }
 
+.abyss-right .abyss-inspector-planning .abyss-inspector-fields button.abyss-chip.is-today,
 .abyss-task-date.is-today {
   color: var(--interactive-accent);
 }
 
+.abyss-right .abyss-inspector-planning .abyss-inspector-fields button.abyss-chip.is-tomorrow,
 .abyss-task-date.is-tomorrow {
   color: var(--abyss-date-tomorrow);
 }
 
+.abyss-right .abyss-inspector-planning .abyss-inspector-fields button.abyss-chip.is-soon,
 .abyss-task-date.is-soon {
   color: var(--interactive-accent);
 }
@@ -3972,10 +3977,6 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   background: transparent;
   border-style: dashed;
   color: var(--text-muted);
-}
-
-.abyss-chip-add-date {
-  position: relative;
 }
 
 .abyss-chip-remove {
@@ -5088,6 +5089,7 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
 }
 
 .abyss-dep-search-directions {
+  margin-block-start: var(--size-4-2);
   display: flex;
   flex-wrap: wrap;
   gap: var(--size-2-3);
@@ -5374,10 +5376,10 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
 
 .abyss-comment-row .abyss-comment-edit-input {
   width: 100%;
-  border: none;
-  border-radius: 0;
-  padding: 0;
-  background: transparent;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  padding: var(--size-4-2);
+  background: var(--background-primary);
   box-shadow: none;
   color: var(--text-normal);
   font-size: inherit;
@@ -5627,13 +5629,6 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   overflow: hidden;
 }
 
-.abyss-add-date-menu--compact {
-  right: auto;
-  min-width: 0;
-  inline-size: max-content;
-  max-inline-size: calc(100% - (var(--abyss-popover-edge-gap, 0.5rem) * 2));
-}
-
 .abyss-context-item {
   padding: var(--size-4-2) 14px;
   cursor: pointer;
@@ -5735,7 +5730,7 @@ body.abyss-modal-open .popover.hover-popover {
 }
 
 .abyss-modal .abyss-modal-body.abyss-inspector {
-  height: min(76dvh, 52rem);
+  height: min(80dvh, 37rem);
   flex: 1 1 auto;
 }
 
@@ -5745,10 +5740,7 @@ body.abyss-modal-open .popover.hover-popover {
 }
 
 .abyss-right .abyss-inspector-tabs {
-  display: grid;
-  grid-template-columns:
-    minmax(0, 1.04fr) minmax(0, 1.06fr) minmax(0, 1.28fr) minmax(0, 1.2fr)
-    minmax(0, 0.86fr);
+  display: flex;
   border-bottom: 1px solid var(--background-modifier-border);
   padding-inline: var(--size-2-2);
 }
@@ -5761,7 +5753,7 @@ body.abyss-modal-open .popover.hover-popover {
     .abyss-breadcrumb,
     .abyss-inspector-tracked
   )
-  button {
+  button:where(:not(.abyss-inspector-note, .abyss-time-row-remove, .abyss-undo-btn)) {
   background: none;
   box-shadow: none;
   border: 0;
@@ -5781,7 +5773,7 @@ body.abyss-modal-open .popover.hover-popover {
     .abyss-breadcrumb,
     .abyss-inspector-tracked
   )
-  button:hover,
+  button:where(:not(.abyss-inspector-note, .abyss-time-row-remove, .abyss-undo-btn)):hover,
 .abyss-right .abyss-inspector-planning .abyss-inspector-fields button.abyss-chip:hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
@@ -5789,14 +5781,30 @@ body.abyss-modal-open .popover.hover-popover {
 
 .abyss-right .abyss-inspector-tabs button[role='tab'] {
   display: flex;
+  flex: 1 1 auto;
+  justify-content: center;
+  align-items: center;
   flex-direction: column;
   font-size: var(--font-ui-smaller);
   gap: var(--size-2-1);
   padding: var(--size-4-2) var(--size-2-1);
   border-radius: 0;
   min-height: var(--size-4-12);
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  font-weight: var(--font-medium);
+}
+
+.abyss-inspector-caption,
+.abyss-inspector-short {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.abyss-inspector-tabs .abyss-inspector-total {
+  display: flex;
+  align-items: center;
+  height: 1.25em;
 }
 
 .abyss-inspector-total {
@@ -5806,7 +5814,6 @@ body.abyss-modal-open .popover.hover-popover {
 
 .abyss-right .abyss-inspector-tabs button[aria-selected='true'] {
   color: var(--text-normal);
-  font-weight: var(--font-semibold);
   box-shadow: inset 0 calc(-1 * var(--size-2-1)) var(--interactive-accent);
 }
 
@@ -5850,37 +5857,24 @@ body.abyss-modal-open .popover.hover-popover {
 .abyss-right .abyss-inspector-tools {
   display: flex;
   align-items: center;
-  gap: var(--size-4-2);
-  padding: var(--size-4-3) var(--size-4-3) var(--size-4-1);
+  gap: var(--size-2-1);
+  padding: var(--size-4-2) var(--size-4-2) var(--size-4-1);
   flex-wrap: wrap;
 }
 
 .abyss-inspector-switch {
   display: flex;
   flex: 1;
-  padding: var(--size-2-1);
-  background: var(--background-primary-alt);
   gap: var(--size-2-1);
-  border-radius: var(--radius-s);
   min-width: 0;
 }
 
-.abyss-right .abyss-inspector-switch button {
-  flex: 1;
-  gap: var(--size-4-1);
-  white-space: normal;
+.abyss-right .abyss-inspector-tools .abyss-inspector-switch button {
+  border-radius: var(--radius-s);
+  gap: var(--size-2-2);
   min-height: var(--input-height);
   font-size: var(--font-ui-smaller);
-}
-
-.abyss-right .abyss-inspector-switch button[aria-pressed='true'] {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-  font-weight: var(--font-semibold);
-}
-
-.abyss-inspector-switch [aria-pressed='true'] span {
-  color: var(--text-accent);
+  white-space: normal;
 }
 
 .abyss-inspector-switch button span {
@@ -5888,15 +5882,29 @@ body.abyss-modal-open .popover.hover-popover {
   color: var(--text-muted);
 }
 
-.abyss-inspector-tools .abyss-inspector-find {
-  width: var(--input-height);
+.abyss-right
+  .abyss-inspector-tools
+  :is(.abyss-inspector-find, .abyss-inspector-add, .abyss-right-action-btn) {
+  width: min(var(--input-height), var(--size-4-8));
   height: var(--input-height);
-  border: 1px solid var(--background-modifier-border);
+  justify-content: center;
+  padding: 0;
+}
+
+.abyss-right .abyss-inspector-tools .abyss-inspector-switch button[aria-pressed='true'] {
+  color: var(--text-normal);
+  font-weight: var(--font-medium);
+  background: var(--background-modifier-hover);
+}
+
+.abyss-inspector-tools .abyss-subtask-add-label {
+  display: flex;
 }
 
 .abyss-inspector-tools input[type='search'] {
   width: 100%;
   flex-basis: 100%;
+  order: 1;
 }
 
 .abyss-right > .abyss-right-section[role='tabpanel']:not(.is-inactive-pane) {
@@ -5938,13 +5946,13 @@ body.abyss-modal-open .popover.hover-popover {
   border-top: 1px solid var(--background-modifier-border);
 }
 
-.abyss-right > [role='tabpanel'] .abyss-subtask-add-row:not(.abyss-subtask-add-row--hidden) {
-  margin: 0;
-  padding-block: var(--size-4-3);
-  border-top: 1px solid var(--background-modifier-border);
+.abyss-right > [role='tabpanel'] .abyss-comment-input.is-collapsed,
+.abyss-right > [role='tabpanel'] > .abyss-inspector-add {
+  display: none;
 }
 
 .abyss-right > [role='tabpanel'] :is(.abyss-comment-input, .abyss-subtask-new-input) {
+  order: -1;
   margin-block: var(--size-4-2);
   max-height: 40%;
   flex-shrink: 0;
@@ -5964,6 +5972,38 @@ body.abyss-modal-open .popover.hover-popover {
   overscroll-behavior: contain;
   padding: 0 var(--size-4-4) var(--size-4-4);
   font-size: var(--font-ui-small);
+}
+
+.abyss-inspector-meta .abyss-right-header {
+  padding: 0;
+  display: block;
+  font-size: inherit;
+  border: 0;
+}
+
+.abyss-inspector-meta .abyss-right-title {
+  padding-inline: 0;
+  font-size: var(--font-ui-medium);
+  line-height: var(--line-height-normal);
+}
+
+.abyss-inspector-meta .abyss-right-desc-edit {
+  resize: none;
+  overflow-y: hidden;
+}
+
+.abyss-inspector-status {
+  display: flex;
+  align-items: center;
+  padding-inline-start: var(--size-2-3);
+}
+
+.abyss-inspector-status button {
+  flex: 1;
+}
+
+.abyss-inspector-status .abyss-status-marker {
+  margin: 0;
 }
 
 .abyss-inspector-meta .abyss-inspector-description,
@@ -6058,8 +6098,18 @@ body.abyss-modal-open .popover.hover-popover {
 
 .abyss-right .abyss-inspector-tags .abyss-inspector-fields:not([hidden]) {
   display: flex;
+  align-items: center;
   gap: var(--size-2-3);
   flex-wrap: wrap;
+}
+
+.abyss-inspector-tags .abyss-chip-tag.is-pending-removal {
+  display: none;
+}
+
+.abyss-right .abyss-tag-dropdown-anchored.is-submitting {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .abyss-inspector-tags .abyss-chip-tag {
@@ -6148,9 +6198,21 @@ body.abyss-modal-open .popover.hover-popover {
   text-overflow: ellipsis;
 }
 
+.abyss-right .abyss-breadcrumb :is(button, .abyss-breadcrumb-item > span:first-child),
+.abyss-inspector-fold button > span:first-child,
+.abyss-inspector-tracked-label > span:first-child {
+  display: inline-flex;
+  align-items: center;
+}
+
+.abyss-right .abyss-breadcrumb button {
+  min-height: var(--input-height);
+}
+
 .abyss-breadcrumb .abyss-inspector-path-toggle {
   flex: none;
-  gap: var(--size-4-1);
+  width: var(--input-height);
+  justify-content: center;
 }
 
 .abyss-inspector-path {
@@ -6253,14 +6315,12 @@ body.abyss-modal-open .popover.hover-popover {
   }
 
   .abyss-right .abyss-inspector-tabs {
-    grid-template-columns:
-      minmax(0, 0.75fr) minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.16fr)
-      minmax(0, 0.85fr);
     padding-inline: 0;
   }
 
   .abyss-right .abyss-inspector-tabs button[role='tab'] {
-    font-size: var(--font-smallest);
+    padding-inline: var(--size-2-1);
+    font-size: min(var(--font-ui-smaller), 4cqi);
   }
 
   .abyss-inspector-meta {
@@ -9340,7 +9400,6 @@ button.abyss-project-dashboard-date {
 :is(.abyss-project-dashboard-title, .abyss-project-dashboard-date):hover,
 .abyss-project-dashboard-property:hover,
 .abyss-status-icon-field button.abyss-status-icon-result:hover,
-.abyss-time-row:hover,
 .abyss-rail-tracking :is(.abyss-rail-tracking-toggle, .abyss-rail-tracking-task):hover,
 .abyss-time-tracking-popover--tasks .abyss-tracked-day-header:hover,
 .abyss-tracked-row:hover,
@@ -10017,6 +10076,8 @@ body.is-phone .abyss-layout > .abyss-right.abyss-inspector {
   grid-row: 2;
   grid-column: 1 / -1;
   white-space: normal;
+  overflow: visible;
+  min-width: 0;
   overflow-wrap: anywhere;
   display: block;
   line-height: var(--line-height-normal);
@@ -10030,15 +10091,37 @@ body.is-phone .abyss-layout > .abyss-right.abyss-inspector {
   overflow-wrap: anywhere;
   color: var(--text-normal);
   justify-content: flex-start;
-  padding-inline: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  min-height: var(--input-height);
+  font-size: var(--font-ui-small);
+  padding-inline: var(--size-4-1);
+}
+
+.abyss-inspector-sessions .abyss-inspector-note:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
 }
 
 .abyss-inspector-sessions .abyss-inspector-note-input {
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: var(--input-height);
+  border-radius: var(--radius-s);
 }
 
-.abyss-inspector-sessions .abyss-time-row-duration {
-  color: var(--text-normal);
+.abyss-right .abyss-inspector-sessions .abyss-time-row-note .abyss-inspector-note[hidden] {
+  display: none;
+}
+
+.abyss-right .abyss-inspector-sessions .abyss-time-row-note button.abyss-inspector-note:hover {
+  background: var(--background-modifier-hover);
+}
+
+.abyss-inspector-sessions .abyss-time-row + .abyss-time-row {
+  border-top: 1px solid var(--background-modifier-border);
 }
 
 .abyss-inspector-sessions .abyss-time-row-range {
@@ -10401,18 +10484,22 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
  * compact pane, which sits one step under `--layer-popover` on purpose, so the family takes that
  * layer rather than the `.abyss-popover-anchored` default meant for surfaces inside a pane.
  */
+.abyss-inspector-sessions,
 .abyss-time-tracking-popover {
   /* Time already earned reads as a gain. The theme's own green follows the theme, and mixing it
      toward that theme's text colour is what carries a 13px total over the contrast a bare green
      cannot reach. */
   --abyss-time-gain: color-mix(in srgb, var(--color-green) 60%, var(--text-normal));
+}
 
+.abyss-time-tracking-popover {
   z-index: var(--layer-popover, 30);
   gap: var(--size-2-1);
   overflow-y: auto;
 }
 
 /* A dark background takes far more of the green before the mix stops reading as green. */
+.theme-dark .abyss-inspector-sessions,
 .theme-dark .abyss-time-tracking-popover {
   --abyss-time-gain: color-mix(in srgb, var(--color-green) 85%, var(--text-normal));
 }
@@ -10506,6 +10593,7 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
 }
 
 /* The class limits sibling invalidation when unrelated virtual lists remove rows. */
+.abyss-inspector-note + span.abyss-time-row-node,
 span + span.abyss-time-row-node {
   margin-inline-start: var(--size-4-2);
 }
@@ -10528,24 +10616,6 @@ span + span.abyss-time-row-node {
 .abyss-time-tracking-popover--sessions .abyss-undo-row {
   gap: var(--size-2-3);
   padding: 0 var(--size-2-3);
-}
-
-/*
- * A pane too narrow for the note to say a word drops it rather than leave a stub of two characters.
- * The row carries what it said as its tooltip at every width, so nothing is lost here, and what is
- * left reads as a total and the span it covers. Under this width the inspector overlay is
- * `100cqi - 48px`, which leaves the note cell below 60px. A line that could not be read keeps its
- * text, because that text is the whole point of the row.
- */
-@container abyss-panel-layout (max-width: 20rem) {
-  .abyss-time-row:not(.is-broken) .abyss-time-row-note {
-    display: none;
-  }
-
-  /* The span takes the room the note gave up and reads from the start of it, not the end. */
-  .abyss-time-row:not(.is-broken) {
-    grid-template-columns: minmax(5.2em, auto) minmax(0, 1fr) 14px;
-  }
 }
 
 /*

@@ -616,13 +616,9 @@ describe('Shared popover styles', () => {
     expect(priorityOptionCheck).not.toContain('margin-left: auto');
   });
 
-  it('keeps the add-date chooser content-sized without inheriting context-menu alignment or width', () => {
-    const compact = declarationsFor('.abyss-add-date-menu--compact');
+  it('uses the date fields directly and keeps the task menu readable', () => {
     const context = declarationsFor('.abyss-context-menu');
-
-    expect(compact).toContain('right: auto');
-    expect(compact).toContain('min-width: 0');
-    expect(compact).toContain('inline-size: max-content');
+    expect(css).not.toContain('.abyss-add-date-menu');
     expect(context).toContain('min-width: 140px');
   });
 
@@ -672,6 +668,7 @@ describe('Shared popover styles', () => {
     const tomorrowDate = declarationsFor('.abyss-task-date.is-tomorrow');
 
     expect(panel).toContain('--abyss-date-overdue: var(--color-red)');
+    expect(declarationsFor('.abyss-modal')).toContain('--abyss-date-overdue: var(--color-red)');
     expect(panel).toContain('--abyss-date-tomorrow: var(--color-orange)');
     expect(overdueDate).toContain('color: var(--abyss-date-overdue)');
     expect(tomorrowDate).toContain('color: var(--abyss-date-tomorrow)');

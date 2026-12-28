@@ -1899,6 +1899,18 @@ describe('complete known settings ownership', () => {
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,
   );
 
+  it('recovers invalid inspector preferences while keeping extensions', async () => {
+    const inspector = { tab: 'ghost', tagsOpen: 'no', descriptionOpen: true, extension: 123 };
+    const port = memoryPort(markedStatic({}), stateEnvelope({ inspector }));
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(settings.inspector).toEqual({ descriptionOpen: true });
+    await coordinator.saveViewState(settings);
+    expect(JSON.parse(port.stateText ?? '')).toMatchObject({
+      recovery: { malformedViews: { inspector } },
+      views: { inspector: { extension: 123, descriptionOpen: true } },
+    });
+  });
   it('routes every populated known view root to state and preserves extensions across independent saves', async () => {
     // Deliberately literal expectations: adding/changing a classified view root
     // requires enrolling a populated fixture here, independently of stripMovedFields.
@@ -1906,7 +1918,7 @@ describe('complete known settings ownership', () => {
       Object.entries(CALENDAR_SETTINGS_OWNERS)
         .filter(([, owner]) => owner === 'view')
         .map(([key]) => key),
-    ).toEqual(['listViewStates', 'sectionCollapse']);
+    ).toEqual(['listViewStates', 'sectionCollapse', 'inspector']);
     expect(
       Object.entries(CALENDAR_SETTINGS_OWNERS)
         .filter(([, owner]) => owner === 'partitioned')
@@ -1934,6 +1946,7 @@ describe('complete known settings ownership', () => {
             futureList: 8,
           },
         },
+        inspector: { tab: 'subtasks', trackedOpen: true, planningOpen: false, future: 'keep' },
         sectionCollapse: { pinned: true, projects: false, tags: true },
         projects: {
           futureProjects: 'keep',
@@ -1959,6 +1972,8 @@ describe('complete known settings ownership', () => {
     const coordinator = new SettingsPersistenceCoordinator(port);
     const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
     const staticBefore = structuredClone(port.staticData);
+    expect(settings.inspector).toEqual({ tab: 'subtasks', trackedOpen: true, planningOpen: false });
+    settings.inspector = { ...settings.inspector, tab: 'comments', tagsOpen: false };
     settings.sectionCollapse.projects = true;
     await coordinator.saveViewState(settings);
     expect(port.staticData).toEqual(staticBefore);
@@ -1975,6 +1990,13 @@ describe('complete known settings ownership', () => {
             filters: [],
             futureList: 8,
           },
+        },
+        inspector: {
+          tab: 'comments',
+          trackedOpen: true,
+          planningOpen: false,
+          tagsOpen: false,
+          future: 'keep',
         },
         sectionCollapse: { pinned: true, projects: true, tags: true },
         projects: {
@@ -1997,7 +2019,7 @@ describe('complete known settings ownership', () => {
       projects: { futureProjectStatic: 42 },
     });
     const staticOutput = port.staticData as Record<string, unknown>;
-    for (const key of ['listViewStates', 'sectionCollapse'])
+    for (const key of ['listViewStates', 'sectionCollapse', 'inspector'])
       expect(staticOutput).not.toHaveProperty(key);
     for (const key of ['table', 'kanban', 'timeline', 'overviewView'])
       expect(staticOutput['projects']).not.toHaveProperty(key);

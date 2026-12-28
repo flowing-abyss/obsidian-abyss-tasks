@@ -141,8 +141,6 @@ function mountBareBadge(stack: TrackingStack, clock: { readonly win: Window }) {
     win: clock.win,
   });
   const handle = mountTimeBadge({
-    popoverOwner: host,
-    boundary: host,
     node: () => {
       const root = stack.index.list()[0];
       return root === undefined
@@ -239,7 +237,7 @@ function badge(el: HTMLElement): HTMLElement {
 }
 
 function sessionsPopover(el: HTMLElement): HTMLElement | null {
-  return el.querySelector<HTMLElement>('.abyss-time-tracking-popover');
+  return el.querySelector<HTMLElement>('.abyss-inspector-sessions');
 }
 
 function body(el: HTMLElement): HTMLButtonElement {
@@ -269,7 +267,7 @@ describe('inspector tracked time badge', () => {
     expect(accessibleName(body(el))).toBe('Tracked time 0m');
     expect(body(el).getAttribute('aria-label')).toBe('Tracked time 0m');
     expect(body(el).hasAttribute('title')).toBe(false);
-    expect(body(el).getAttribute('aria-haspopup')).toBe('dialog');
+    expect(body(el).hasAttribute('aria-haspopup')).toBe(false);
     expect(body(el).getAttribute('aria-expanded')).toBe('false');
     expect(accessibleName(toggle(el))).toBe('Start tracking');
     if (!toggle(el).disabled) expect(toggle(el).getAttribute('aria-label')).toBe('Start tracking');
@@ -368,6 +366,9 @@ describe('inspector tracked time badge', () => {
   it('opens a session from the badge and closes it again', async () => {
     const harness = await inspector(UNTRACKED);
 
+    toggle(harness.el).click();
+    expect(accessibleName(toggle(harness.el))).toBe('Pause tracking');
+    expect(toggle(harness.el).getAttribute('aria-busy')).toBe('true');
     toggle(harness.el).click();
     await flushMicrotasks();
 
@@ -498,7 +499,7 @@ describe('inspector tracked time badge', () => {
     expect(ledger.outstanding()).toEqual([]);
   });
 
-  it('closes the sessions popover when the inspector clears its popovers', async () => {
+  it('keeps expanded sessions when the inspector clears its popovers', async () => {
     const harness = await inspector(CLOSED_SESSIONS);
     // A dirty recurrence draft reopens its editor after the next render, and that reopening clears
     // every popover in the panel without any pointer event reaching the sessions list.
@@ -518,8 +519,8 @@ describe('inspector tracked time badge', () => {
     await flushMicrotasks();
 
     expect(harness.el.querySelector('.abyss-recurrence-popover')).not.toBeNull();
-    expect(sessionsPopover(harness.el)).toBeNull();
-    expect(body(harness.el).getAttribute('aria-expanded')).toBe('false');
+    expect(sessionsPopover(harness.el)).not.toBeNull();
+    expect(body(harness.el).getAttribute('aria-expanded')).toBe('true');
     expect(ledger.outstanding()).toEqual([]);
   });
 

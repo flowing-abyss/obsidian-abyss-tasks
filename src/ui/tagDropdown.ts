@@ -18,6 +18,7 @@ type TagCommitOutcome = 'committed' | 'failed';
 interface TagDropdownContext {
   readonly segment: SearchWordSegmenter;
   readonly sortedTags: readonly string[];
+  readonly positions: ReadonlyMap<string, number>;
   readonly dropdownId: string;
   readonly input: HTMLInputElement;
   readonly dropdown: HTMLElement;
@@ -86,7 +87,7 @@ function renderOption(context: TagDropdownContext, tag: string): void {
     cls: `abyss-tag-dropdown-opt${active ? ' is-active' : ''}`,
     text: tag,
     attr: {
-      id: `${context.dropdownId}-option-${context.sortedTags.indexOf(tag)}`,
+      id: `${context.dropdownId}-option-${context.positions.get(tag) ?? 0}`,
       role: 'option',
       'aria-selected': String(active),
     },
@@ -102,20 +103,20 @@ function renderOption(context: TagDropdownContext, tag: string): void {
 }
 
 function updateActive(context: TagDropdownContext, delta: number): void {
-  const options = Array.from(
-    context.dropdown.querySelectorAll<HTMLElement>('.abyss-tag-dropdown-opt'),
-  );
-  if (options.length === 0) return;
-  const activeIndex = options.findIndex(
-    (option) => option.getAttribute('aria-selected') === 'true',
-  );
-  const nextIndex = Math.max(0, Math.min(options.length - 1, activeIndex + delta));
-  context.activeTag = options[nextIndex]?.textContent ?? undefined;
-  renderOptions(context, context.input.value);
-  const active = context.dropdown.querySelector<HTMLElement>('.abyss-tag-dropdown-opt.is-active');
-  if (active != null && typeof active.scrollIntoView === 'function') {
-    active.scrollIntoView({ block: 'nearest' });
-  }
+  const { dropdown, input } = context;
+  const previous = dropdown.querySelector<HTMLElement>('.abyss-tag-dropdown-opt.is-active');
+  const next = previous === null ? dropdown.firstElementChild : adjacentOption(previous, delta);
+  if (next === null) return;
+  previous?.removeClass('is-active');
+  previous?.setAttribute('aria-selected', 'false');
+  next.classList.add('is-active');
+  next.setAttribute('aria-selected', 'true');
+  input.setAttribute('aria-activedescendant', next.id);
+  context.activeTag = next.textContent;
+  if (typeof next.scrollIntoView === 'function') next.scrollIntoView({ block: 'nearest' });
+}
+function adjacentOption(option: Element, delta: number): Element | null {
+  return delta > 0 ? option.nextElementSibling : option.previousElementSibling;
 }
 
 function bindInput(context: TagDropdownContext, close: () => void): void {
@@ -226,8 +227,10 @@ export function showTagDropdown(
     wrap.remove();
   };
   const commit = tagCommitHandler({ input, feedback, onCommit, close });
+  const sortedTags = sortedCandidates(candidates);
   const context: TagDropdownContext = {
-    sortedTags: sortedCandidates(candidates),
+    sortedTags,
+    positions: new Map(sortedTags.map((tag, index) => [tag, index])),
     segment: createSearchWordSegmenter(),
     dropdownId,
     input,

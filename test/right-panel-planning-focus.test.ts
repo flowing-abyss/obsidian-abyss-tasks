@@ -93,15 +93,6 @@ function selectedTitle(h: InspectorHarness): string | undefined {
   return stack[stack.length - 1]?.title;
 }
 
-function addDateItem(h: InspectorHarness, label: string): HTMLElement {
-  return expectDefined(
-    Array.from(h.el.querySelectorAll<HTMLElement>('.abyss-add-date-menu-item')).find(
-      (item) => item.textContent === label,
-    ),
-    `Missing ${label}`,
-  );
-}
-
 function editorButton(h: InspectorHarness, label: string): HTMLButtonElement {
   return expectDefined(
     Array.from(h.el.querySelectorAll<HTMLButtonElement>('.abyss-recurrence-editor button')).find(
@@ -202,12 +193,12 @@ describe('iOS inspector pickers', () => {
     },
   );
 
-  it('applies a time and duration together after the duration field loses focus', async () => {
+  it('applies only the duration after its field loses focus', async () => {
     const source = '- [ ] Current ⏰ 08:30 ⏱️ 30m\n';
     const h = await hosted(source);
     const writes = vi.spyOn(h.api, 'execute');
-    activate(control(h, '.abyss-chip-time'));
-    change(control<HTMLInputElement>(h, '.abyss-time-input'), '14:30');
+    activate(control(h, '.abyss-inspector-duration'));
+    expect(h.el.querySelector('.abyss-time-input')).toBeNull();
     const duration = control<HTMLInputElement>(h, '.abyss-duration-input');
     duration.focus();
     change(duration, '90m');
@@ -215,62 +206,61 @@ describe('iOS inspector pickers', () => {
     await flushMicrotasks();
     expect(await h.read()).toBe(source);
     expect(writes).not.toHaveBeenCalled();
-    control(h, '[aria-label^="Apply time"]').click();
+    activate(control(h, '[aria-label="Apply"]'));
     await flushMicrotasks();
-    expect(await h.read()).toBe('- [ ] Current ⏰ 14:30 ⏱️ 1h30m\n');
+    expect(await h.read()).toBe('- [ ] Current ⏰ 08:30 ⏱️ 1h30m\n');
     expect(writes).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['0m', '0h', '00:00'])(
-    'applies the new time and clears a duration entered as %s',
-    async (zero) => {
-      const h = await hosted('- [ ] Current ⏰ 08:30 ⏱️ 30m\n');
-      activate(control(h, '.abyss-chip-time'));
-      change(control<HTMLInputElement>(h, '.abyss-time-input'), '14:30');
-      change(control<HTMLInputElement>(h, '.abyss-duration-input'), zero);
-      activate(control(h, '[aria-label="Apply time and duration"]'));
-      await flushMicrotasks();
-      expect(await h.read()).toBe('- [ ] Current ⏰ 14:30\n');
-    },
-  );
-
+  it.each(['0m', '0h', '00:00'])('clears only duration for %s', async (zero) => {
+    const h = await hosted('- [ ] Current ⏰ 08:30 ⏱️ 30m\n');
+    activate(control(h, '.abyss-inspector-duration'));
+    change(control<HTMLInputElement>(h, '.abyss-duration-input'), zero);
+    activate(control(h, '[aria-label="Apply"]'));
+    await flushMicrotasks();
+    expect(await h.read()).toBe('- [ ] Current ⏰ 08:30\n');
+  });
   it.each(['time', 'duration'] as const)(
-    'honors Clear %s after a pending write fills a previously empty field',
+    'honors Clear %s after a pending write fills the field',
     async (field) => {
-      const h = await hosted('- [ ] Current\n');
+      const h = await hosted('- [ ] Current ⏰ 08:30\n');
       const held = holdNextWrite(h);
-      activate(control(h, '.abyss-chip-time'));
-      change(control<HTMLInputElement>(h, '.abyss-time-input'), '14:30');
-      change(control<HTMLInputElement>(h, '.abyss-duration-input'), '30m');
-      activate(control(h, '[aria-label="Apply time and duration"]'));
-      activate(control(h, '.abyss-chip-time'));
+      const selector = field === 'time' ? '.abyss-chip-time' : '.abyss-inspector-duration';
+      activate(control(h, selector));
+      change(
+        control<HTMLInputElement>(
+          h,
+          field === 'time' ? '.abyss-time-input' : '.abyss-duration-input',
+        ),
+        field === 'time' ? '14:30' : '30m',
+      );
+      activate(control(h, field === 'time' ? '[aria-label="Apply time"]' : '[aria-label="Apply"]'));
+      activate(control(h, selector));
       held.release();
       await flushMicrotasks();
-      expect(await h.read()).toBe('- [ ] Current ⏰ 14:30 ⏱️ 30m\n');
+      expect(await h.read()).toBe(
+        field === 'time' ? '- [ ] Current ⏰ 14:30\n' : '- [ ] Current ⏰ 08:30 ⏱️ 30m\n',
+      );
       activate(control(h, `[aria-label="Clear ${field}"]`));
       await flushMicrotasks();
       expect(await h.read()).toBe(
-        field === 'time' ? '- [ ] Current ⏱️ 30m\n' : '- [ ] Current ⏰ 14:30\n',
+        field === 'time' ? '- [ ] Current\n' : '- [ ] Current ⏰ 08:30\n',
       );
     },
   );
 
-  it('keeps the time draft when clearing duration and rejects a mistyped duration', async () => {
+  it('rejects a mistyped duration and clears it without changing time', async () => {
     const source = '- [ ] Current ⏰ 08:30 ⏱️ 30m\n';
     const h = await hosted(source);
-    activate(control(h, '.abyss-chip-time'));
-    change(control<HTMLInputElement>(h, '.abyss-time-input'), '14:30');
+    activate(control(h, '.abyss-inspector-duration'));
     const duration = control<HTMLInputElement>(h, '.abyss-duration-input');
     change(duration, 'wrong');
-    activate(control(h, '[aria-label="Apply time and duration"]'));
+    activate(control(h, '[aria-label="Apply"]'));
     expect(duration.validity.customError).toBe(true);
-    activate(control(h, '[aria-label="Clear duration"]'));
-    expect(duration.value).toBe('');
-    expect(duration.isConnected).toBe(true);
     expect(await h.read()).toBe(source);
-    activate(control(h, '[aria-label="Apply time and duration"]'));
+    activate(control(h, '[aria-label="Clear duration"]'));
     await flushMicrotasks();
-    expect(await h.read()).toBe('- [ ] Current ⏰ 14:30\n');
+    expect(await h.read()).toBe('- [ ] Current ⏰ 08:30\n');
   });
 
   it('retains a time draft across a preceding date write and a later metadata refresh', async () => {
@@ -404,8 +394,7 @@ describe('inspector planning focus continuity', () => {
       const h = await hosted('- [ ] Current\n');
       if (field === 'due') activate(dateChip(h));
       else {
-        activate(control(h, '.abyss-chip-add-date'));
-        activate(addDateItem(h, field === 'start' ? '🛫 Start' : '⏳ Plan'));
+        activate(control(h, field === 'start' ? '.abyss-chip-start' : '.abyss-chip-scheduled'));
       }
       const input = control<HTMLInputElement>(h, '.abyss-date-popover .abyss-date-input');
       const showPicker = vi.fn(function (this: HTMLInputElement) {
@@ -584,7 +573,7 @@ describe('inspector planning focus continuity', () => {
       const h = await hosted(childCompleted, selected);
       const locate = () => {
         if (selected === 'Child')
-          return control(h, '.abyss-right-header .abyss-status-marker[role="checkbox"]');
+          return control(h, '.abyss-inspector-status .abyss-status-marker[role="checkbox"]');
         const label = expectDefined(
           Array.from(h.el.querySelectorAll<HTMLElement>('.abyss-subtask-label')).find(
             (candidate) => candidate.textContent === 'Child',
@@ -835,12 +824,11 @@ describe('inspector planning focus continuity', () => {
     expectRebuiltFocus(chip, control(h, '.abyss-chip-scheduled.abyss-chip-empty'));
   });
 
-  it('moves focus to the new plan chip when "+ date" → Plan removes "+ date"', async () => {
+  it('keeps focus on Plan when Start exists', async () => {
     const h = await hosted('- [ ] Current 🛫 2026-09-24\n');
-    const add = control(h, '.abyss-chip-add-date');
+    const add = control(h, '.abyss-chip-scheduled');
 
     activate(add);
-    activate(addDateItem(h, '⏳ Plan'));
     await flushMicrotasks();
     change(control<HTMLInputElement>(h, '.abyss-date-popover .abyss-date-input'), '2026-09-25');
     await flushMicrotasks();
@@ -850,18 +838,17 @@ describe('inspector planning focus continuity', () => {
     expectRebuiltFocus(add, control(h, '.abyss-chip-scheduled'));
   });
 
-  it('returns focus to the rebuilt "+ date" after "+ date" → Plan while it stays', async () => {
+  it('returns focus to the rebuilt Plan field when Start is empty', async () => {
     const h = await hosted('- [ ] Current\n');
-    const add = control(h, '.abyss-chip-add-date');
+    const add = control(h, '.abyss-chip-scheduled');
 
     activate(add);
-    activate(addDateItem(h, '⏳ Plan'));
     await flushMicrotasks();
     change(control<HTMLInputElement>(h, '.abyss-date-popover .abyss-date-input'), '2026-09-25');
     await flushMicrotasks();
 
     expect(await h.read()).toBe('- [ ] Current ⏳ 2026-09-25\n');
-    expectRebuiltFocus(add, control(h, '.abyss-chip-add-date'));
+    expectRebuiltFocus(add, control(h, '.abyss-chip-scheduled'));
   });
 
   it('returns focus to the rebuilt "+ tag" after a tag is added', async () => {

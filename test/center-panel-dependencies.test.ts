@@ -345,7 +345,9 @@ async function mountSurface(h: Harness, surface: Surface): Promise<HTMLElement> 
     mountInspector(h, surface === 'inspector-subtask' ? 'Parent' : 'Current');
     return element(
       h.el,
-      surface === 'inspector' ? '.abyss-right-header' : '.abyss-subtask-section .abyss-subtask-row',
+      surface === 'inspector'
+        ? '.abyss-inspector-meta'
+        : '.abyss-subtask-section .abyss-subtask-row',
     );
   }
   return mountCalendarSurface(h, surface, task);
@@ -606,7 +608,7 @@ describe('strict dependency checkbox surfaces', () => {
   it('retains inspector checkbox focus when a reconciled counterpart becomes active', async () => {
     const h = await harness('- [ ] Current ⛔ schema\n- [x] Write schema 🆔 schema\n');
     mountInspector(h);
-    const marker = element(h.el, '.abyss-right-header [role="checkbox"]');
+    const marker = element(h.el, '.abyss-inspector-status [role="checkbox"]');
     const title = element(h.el, '.abyss-right-title');
     marker.focus();
     expect(marker.ownerDocument.activeElement).toBe(marker);
@@ -616,7 +618,7 @@ describe('strict dependency checkbox surfaces', () => {
       symbol: ' ',
     });
     await flushMicrotasks();
-    const wrapper = element(h.el, '.abyss-right-header [role="checkbox"]');
+    const wrapper = element(h.el, '.abyss-inspector-status [role="checkbox"]');
     expect(wrapper.getAttribute('aria-disabled')).toBe('true');
     expect(marker.ownerDocument.activeElement).toBe(wrapper);
     expect(wrapper.firstElementChild).toBe(marker);
@@ -642,7 +644,7 @@ describe('strict dependency checkbox surfaces', () => {
   it('refreshes the inspector checkbox when a counterpart is satisfied, retaining mounted title draft', async () => {
     const h = await harness(markdownFor('inspector'));
     mountInspector(h);
-    const before = element(h.el, '.abyss-right-header [role="checkbox"]');
+    const before = element(h.el, '.abyss-inspector-status [role="checkbox"]');
     expect(before.getAttribute('aria-disabled')).toBe('true');
     const title = element(h.el, '.abyss-right-title');
     before.focus();
@@ -652,7 +654,7 @@ describe('strict dependency checkbox surfaces', () => {
       symbol: 'x',
     });
     await flushMicrotasks();
-    const control = element(h.el, '.abyss-right-header [role="checkbox"]');
+    const control = element(h.el, '.abyss-inspector-status [role="checkbox"]');
     expect(control.getAttribute('aria-disabled')).not.toBe('true');
     expect(activeDocument.activeElement).toBe(control);
     expect(element(h.el, '.abyss-right-title')).toBe(title);

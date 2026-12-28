@@ -663,7 +663,7 @@ function finishTask(el: HTMLElement, choice: FinishAction): void {
   const row =
     choice.surface === 'card'
       ? cardFor(el, 'Alpha')
-      : expectDefined(el.querySelector<HTMLElement>('.abyss-right-header'));
+      : expectDefined(el.querySelector<HTMLElement>('.abyss-inspector-meta'));
   const marker = expectDefined(row.querySelector<HTMLElement>('[role="checkbox"]'));
   if (choice.action === 'checkbox') marker.click();
   else if (choice.action === 'status menu') chooseStatus(marker, choice.status);

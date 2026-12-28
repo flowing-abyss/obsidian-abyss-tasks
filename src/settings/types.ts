@@ -82,6 +82,15 @@ export interface ProjectsSettings {
 
 import type { TimeTrackingReminderInterval } from './timeTrackingReminderSettings';
 
+export interface InspectorPreferences {
+  tab?: 'metadata' | 'subtasks' | 'comments' | 'blocked-by' | 'blocks';
+  titleOpen?: boolean;
+  descriptionOpen?: boolean;
+  planningOpen?: boolean;
+  trackedOpen?: boolean;
+  tagsOpen?: boolean;
+}
+
 export interface CalendarSettings {
   interfaceLanguage: InterfaceLanguage;
   recognitionLanguages: LocaleId[];
@@ -105,6 +114,7 @@ export interface CalendarSettings {
   taskInsertionSection: string;
   taskInsertionSectionPosition: 'top' | 'bottom';
   sourceNoteDisplay: 'never' | 'always' | 'non-default';
+  inspector?: InspectorPreferences;
   listViewStates?: Record<string, ListViewState>;
   projects: ProjectsSettings;
   sectionCollapse: { pinned: boolean; projects: boolean; tags: boolean };
@@ -122,6 +132,7 @@ export interface CalendarSettings {
 
 /** Saved view preferences composed into CalendarSettings at runtime. */
 export interface SavedViewState {
+  inspector?: InspectorPreferences;
   listViewStates?: Record<string, ListViewState>;
   sectionCollapse: CalendarSettings['sectionCollapse'];
   projects: {
@@ -137,6 +148,7 @@ export interface SavedViewStateRecovery {
   preSplitData?: unknown;
   /** Invalid nested values omitted from the active runtime representation. */
   malformedViews?: {
+    inspector?: unknown;
     listViewStates?: Record<string, unknown>;
     sectionCollapse?: unknown;
     projectTable?: unknown;

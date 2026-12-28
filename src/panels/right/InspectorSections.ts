@@ -1,4 +1,4 @@
-import { Component, Platform, type App } from 'obsidian';
+import { Component, Platform, setIcon, type App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
 import { uiText } from '../../languages/messages';
 import type { LinkToken } from '../../markdown/links';
@@ -124,7 +124,10 @@ function replaceCommentText(row: HTMLElement, value: string): HTMLTextAreaElemen
 
 export function growCommentEditor(textarea: HTMLElement): void {
   const required = textarea.scrollHeight;
-  if (required > textarea.clientHeight) textarea.setCssStyles({ height: `${required}px` });
+  if (required > textarea.clientHeight)
+    textarea.setCssStyles({
+      height: `${required + Math.max(0, textarea.offsetHeight - textarea.clientHeight)}px`,
+    });
 }
 
 function fitCommentEditor(textarea: HTMLTextAreaElement, owner: Component): void {
@@ -318,7 +321,13 @@ export class InspectorSections {
         time: stamp.precision === 'instant' ? stamp.epochMs : Date.parse(stamp.value),
       };
     });
-    if (entries.every((e) => e.time !== undefined)) entries.sort((a, b) => a.time - b.time);
+    // Undated entries stay in their note slots. Only date-bearing rows can be ranked by time.
+    const dated = entries.filter((e) => e.time !== undefined).sort((a, b) => a.time - b.time);
+    let at = 0;
+    for (const [index, item] of entries.entries()) {
+      if (item.time === undefined) continue;
+      entries[index] = dated[at++] ?? item;
+    }
     if (latest) entries.reverse();
     let before = list.firstElementChild;
     for (const { entry } of entries) {
@@ -565,6 +574,7 @@ export class InspectorSections {
     this.#enablePaste(textarea, task, () => () => !lifecycle.isClosed(), editorOwner);
     this.#enableWikiLinks(textarea, task, editorOwner);
     textarea.setCssStyles({ height: `${Math.max(start, 60)}px` });
+    fitCommentEditor(textarea, editorOwner);
     textarea.ownerDocument.defaultView?.setTimeout(() => {
       textarea.focus();
     }, 0);
@@ -669,20 +679,30 @@ export class InspectorSections {
 
   #renderAddSubtaskControl(subSection: HTMLElement, task: TaskLike): void {
     const owner = this.#host.taskOwner(task);
-    const addSubRow = subSection.createDiv({ cls: 'abyss-subtask-add-row' });
-    addSubRow.createSpan({ cls: 'abyss-subtask-add-icon', text: '+' });
-    addSubRow.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('addSubTask') });
+    const toolbar = subSection.closest('.abyss-inspector') !== null;
+    const addSubRow = toolbar
+      ? subSection.createEl('button', {
+          cls: 'clickable-icon abyss-inspector-add abyss-subtask-add-row',
+          attr: { type: 'button', 'aria-label': uiText('addSubTask') },
+        })
+      : subSection.createDiv({ cls: 'abyss-subtask-add-row' });
+    if (toolbar) setIcon(addSubRow.createSpan({ cls: 'abyss-subtask-add-label' }), 'plus');
+    else {
+      addSubRow.createSpan({ cls: 'abyss-subtask-add-icon', text: '+' });
+      addSubRow.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('addSubTask') });
+    }
     addSubRow.addEventListener('click', () => {
       const current = owner.current;
-      if (current !== undefined && subSection.querySelector('.abyss-subtask-new-input') === null)
-        this.#openSubtaskInput(subSection, addSubRow, current);
+      const existing = subSection.querySelector<HTMLInputElement>('.abyss-subtask-new-input');
+      if (existing !== null) existing.focus();
+      else if (current !== undefined) this.#openSubtaskInput(subSection, addSubRow, current);
     });
   }
 
   #openSubtaskInput(section: HTMLElement, trigger: HTMLElement, task: TaskLike): void {
     const owner = this.#host.taskOwner(task);
     const height = renderedHeight(trigger);
-    trigger.addClass('abyss-subtask-add-row--hidden');
+    if (!trigger.hasClass('abyss-inspector-add')) trigger.addClass('abyss-subtask-add-row--hidden');
     const input = section.createEl('input', {
       cls: 'abyss-subtask-new-input',
       // Android's default Next action changes focus without sending the Enter that adds the draft.
@@ -729,11 +749,23 @@ export class InspectorSections {
     input.focus();
   }
 
+  #toolbarEvent(input: HTMLElement, event: Event): boolean {
+    const win = input.ownerDocument.defaultView;
+    const target = event.target;
+    return (
+      win !== null &&
+      target instanceof win.Element &&
+      target
+        .closest('.abyss-inspector-tabs,.abyss-inspector-tools')
+        ?.closest('.abyss-inspector') === input.closest('.abyss-inspector')
+    );
+  }
   #isEntryExit(
     input: HTMLInputElement | HTMLTextAreaElement,
     kind: 'new-subtask' | 'new-comment',
     event: Event,
   ): boolean {
+    if (this.#toolbarEvent(input, event)) return false;
     return (
       input.isConnected &&
       event.target !== input &&
@@ -810,6 +842,23 @@ export class InspectorSections {
     return cleanup;
   }
 
+  #addCommentControl(section: HTMLElement, input: HTMLTextAreaElement): void {
+    if (section.closest('.abyss-inspector') === null) return;
+    const add = section.createEl('button', {
+      cls: 'clickable-icon abyss-inspector-add',
+      attr: { type: 'button', 'aria-label': uiText('writeAComment') },
+    });
+    setIcon(add, 'plus');
+    input.addClass('is-collapsed');
+    input.addEventListener('focus', () => {
+      input.removeClass('is-collapsed');
+    });
+    add.addEventListener('click', () => {
+      input.removeClass('is-collapsed');
+      input.focus();
+    });
+  }
+
   renderCommentSection(task: TaskLike, commentTimeContext?: CommentTimeContext): void {
     const owner = this.#host.taskOwner(task);
     const commentSection = this.#host
@@ -834,6 +883,7 @@ export class InspectorSections {
       cls: 'abyss-comment-input',
       attr: { placeholder: uiText('writeAComment'), rows: '2' },
     });
+    this.#addCommentControl(commentSection, commentInput);
     this.#enableWikiLinks(commentInput, task);
     this.#host.component().register(
       enableAttachmentDrop(commentInput, {
@@ -855,6 +905,8 @@ export class InspectorSections {
       close: () => {
         session++;
         commentInput.blur();
+        if (commentInput.value === '' && commentSection.closest('.abyss-inspector') !== null)
+          commentInput.addClass('is-collapsed');
       },
     });
     commentInput.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -876,7 +928,7 @@ export class InspectorSections {
                 return;
               const text = commentInput.value;
               if (normalizeCommentText(text).type !== 'empty')
-                await this.#commands.addComment(current, text, commentList, commentInput);
+                await this.#commands.addComment(owner.current, text, commentList, commentInput);
             } finally {
               if (submittingSession === capturedSession) submittingSession = undefined;
             }
@@ -938,10 +990,10 @@ export class InspectorSections {
     const startHeight = renderedHeight(view);
     view.hide();
     const ta = inspectorTitleEditor(header, startHeight);
-    // Keep the textarea in the title's slot so the ⋯/× action buttons stay on the right.
     view.insertAdjacentElement('afterend', ta);
     ta.value = task.markdownTitle;
     const editorOwner = this.#editorOwner(ta, undefined, advanceTarget);
+    growCommentEditor(ta);
     this.#enablePaste(ta, task, () => () => !lifecycle.isClosed(), editorOwner);
     this.#enableWikiLinks(ta, task, editorOwner);
     ta.ownerDocument.defaultView?.setTimeout(() => {

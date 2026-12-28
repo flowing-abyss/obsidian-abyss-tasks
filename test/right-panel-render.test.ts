@@ -44,7 +44,7 @@ import {
 
 useRealMoment();
 
-// A panel keeps its document listeners, such as the keys of an open "+ date" menu, until it is
+// A panel keeps its document listeners, such as the keys of an open priority menu, until it is
 // destroyed, and many rows leave theirs mounted, so an earlier row's menu could take a later
 // row's Escape. Each row's panels are destroyed when the row ends.
 const mountedPanels: RightPanel[] = [];
@@ -515,13 +515,6 @@ describe('RightPanel interaction ownership', () => {
       focus: '.abyss-task-context-menu [role="menuitem"]',
     },
     {
-      category: 'add-date',
-      open: (el: HTMLElement) => {
-        click(expectDefined(el.querySelector<HTMLElement>('.abyss-chip-add-date')));
-      },
-      focus: '.abyss-add-date-menu [role="menuitem"]',
-    },
-    {
       category: 'date',
       open: (el: HTMLElement) => {
         click(expectDefined(el.querySelector<HTMLElement>('.abyss-chip-due')));
@@ -612,13 +605,6 @@ describe('RightPanel interaction ownership', () => {
       surface: '.abyss-task-context-menu',
     },
     {
-      category: 'add-date',
-      open: (el: HTMLElement) => {
-        click(expectDefined(el.querySelector<HTMLElement>('.abyss-chip-add-date')));
-      },
-      surface: '.abyss-add-date-menu',
-    },
-    {
       category: 'date',
       open: (el: HTMLElement) => {
         click(expectDefined(el.querySelector<HTMLElement>('.abyss-chip-due')));
@@ -689,7 +675,7 @@ describe('RightPanel interaction ownership', () => {
         expect(el.querySelector(surface)).not.toBeNull();
 
         const statusMarker = expectDefined(
-          el.querySelector<HTMLElement>('.abyss-right-header > .abyss-status-marker'),
+          el.querySelector<HTMLElement>('.abyss-inspector-status .abyss-status-marker'),
         );
         statusMarker.focus();
         statusMarker.dispatchEvent(
@@ -866,12 +852,15 @@ describe('RightPanel.renderTask', () => {
 
       const header = expectDefined(el.querySelector<HTMLElement>('.abyss-right-header'));
       const marker = expectDefined(
-        header.querySelector<HTMLElement>(':scope > .abyss-status-marker'),
+        el.querySelector<HTMLElement>('.abyss-inspector-status .abyss-status-marker'),
       );
-      const title = expectDefined(header.querySelector<HTMLElement>(':scope > .abyss-right-title'));
-      expect(header.querySelectorAll(':scope > .abyss-status-marker')).toHaveLength(1);
+      const title = expectDefined(header.querySelector<HTMLElement>('.abyss-right-title'));
+      expect(el.querySelectorAll('.abyss-inspector-status .abyss-status-marker')).toHaveLength(1);
       expect(marker).not.toBeNull();
-      expect(marker.nextElementSibling).toBe(title);
+      expect(marker.nextElementSibling?.textContent).toBe(
+        registry.bySymbol(child.statusSymbol)?.name,
+      );
+      expect(title.closest('.abyss-inspector-fields')).not.toBeNull();
       expect(marker.getAttribute('data-status')).toBe('status-waiting');
       expect(marker.getAttribute('data-priority')).toBe('F');
 
@@ -891,7 +880,7 @@ describe('RightPanel.renderTask', () => {
       );
 
       const currentMarker = expectDefined(
-        el.querySelector<HTMLElement>('.abyss-right-header > .abyss-status-marker'),
+        el.querySelector<HTMLElement>('.abyss-inspector-status .abyss-status-marker'),
       );
       currentMarker.dispatchEvent(
         new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
@@ -922,7 +911,7 @@ describe('RightPanel.renderTask', () => {
       });
 
       expectDefined(
-        el.querySelector<HTMLElement>('.abyss-right-header > .abyss-status-marker'),
+        el.querySelector<HTMLElement>('.abyss-inspector-status .abyss-status-marker'),
       ).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
       click(
         expectDefined(
@@ -950,13 +939,13 @@ describe('RightPanel.renderTask', () => {
     const render = vi.spyOn(taskText, 'renderTaskText');
 
     state.set('taskStack', [parent]);
-    expect(el.firstElementChild?.classList.contains('abyss-right-header')).toBe(true);
+    expect(el.firstElementChild?.classList.contains('abyss-inspector-tabs')).toBe(true);
     expect(el.querySelector('.abyss-breadcrumb')).toBeNull();
 
     state.set('taskStack', [parent, child]);
     const breadcrumb = el.firstElementChild;
     expect(breadcrumb?.classList.contains('abyss-breadcrumb')).toBe(true);
-    expect(breadcrumb?.nextElementSibling?.classList.contains('abyss-right-header')).toBe(true);
+    expect(breadcrumb?.nextElementSibling?.classList.contains('abyss-inspector-tabs')).toBe(true);
     // Crumb text renders via MarkdownRenderer (mocked as a noop in tests), so we
     // assert on the crumb item element's presence rather than its textContent.
     const crumb = expectDefined(breadcrumb?.querySelector<HTMLElement>('.abyss-breadcrumb-item'));
@@ -1378,6 +1367,7 @@ describe('RightPanel.renderTask', () => {
 
     const group = expectDefined(el.querySelector<HTMLElement>('.abyss-inspector-planning'));
     expect([...group.querySelectorAll('.abyss-inspector-name')].map((e) => e.textContent)).toEqual([
+      'Status',
       'Priority',
       'Start',
       'Plan',
@@ -2328,7 +2318,7 @@ describe('RightPanel popovers', () => {
     expect(el.querySelector('.abyss-chip-scheduled.abyss-chip-empty')).not.toBeNull();
   });
 
-  it('time chip click → popover has both a time input and a duration input', async () => {
+  it('opens independent time and duration editors', async () => {
     const { panel, state, el } = await makePanel();
     state.set('taskStack', [
       task({
@@ -2345,6 +2335,10 @@ describe('RightPanel popovers', () => {
     expect(el.querySelector('.abyss-time-popover')).not.toBeNull();
     const timeInput = expectDefined(el.querySelector<HTMLInputElement>('.abyss-time-input'));
     expect(timeInput.value).toBe('15:00');
+    expect(el.querySelector('.abyss-duration-input')).toBeNull();
+    timeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    click(expectDefined(el.querySelector<HTMLElement>('.abyss-inspector-duration')));
+    expect(el.querySelector('.abyss-time-input')).toBeNull();
     const durationInput = expectDefined(
       el.querySelector<HTMLInputElement>('.abyss-duration-input'),
     );
@@ -2411,15 +2405,9 @@ describe('RightPanel popovers', () => {
       const clearTime = expectDefined(
         popover.querySelector<HTMLButtonElement>('[aria-label="Clear time"]'),
       );
-      const durationInput = expectDefined(
-        popover.querySelector<HTMLInputElement>('.abyss-duration-input'),
-      );
-      const clearDuration = expectDefined(
-        popover.querySelector<HTMLButtonElement>('[aria-label="Clear duration"]'),
-      );
 
       expect(ownerDocument.activeElement).toBe(timeInput);
-      for (const control of [clearTime, durationInput, clearDuration]) {
+      for (const control of [clearTime, timeInput, clearTime]) {
         control.focus();
         vi.advanceTimersByTime(250);
         expect(el.querySelector('.abyss-time-popover')).toBe(popover);
@@ -2581,7 +2569,7 @@ describe('RightPanel popovers', () => {
     );
     activeDocument.body.append(el);
     state.set('taskStack', [selected]);
-    const chip = expectDefined(el.querySelector<HTMLButtonElement>('.abyss-chip-time'));
+    const chip = expectDefined(el.querySelector<HTMLButtonElement>('.abyss-inspector-duration'));
 
     try {
       chip.focus();
@@ -2663,11 +2651,6 @@ describe('RightPanel popovers', () => {
       ],
       [inlineTagTrigger, '.abyss-tag-dropdown', 'listbox'],
       [
-        expectDefined(el.querySelector<HTMLButtonElement>('.abyss-chip-add-date')),
-        '.abyss-add-date-menu',
-        'menu',
-      ],
-      [
         expectDefined(el.querySelector<HTMLButtonElement>('.abyss-priority-chip')),
         '.abyss-priority-popover',
         'listbox',
@@ -2691,40 +2674,6 @@ describe('RightPanel popovers', () => {
     } finally {
       panel.destroy();
       el.remove();
-    }
-  });
-
-  it('updates the +date trigger while its menu hands ownership to the date dialog', async () => {
-    const { panel, state, el } = await makePanel();
-    const frame = activeDocument.body.createEl('iframe');
-    const ownerDocument = expectDefined(frame.contentDocument);
-    ownerDocument.body.append(ownerDocument.adoptNode(el));
-    state.set('taskStack', [task({ title: 'Add a date' })]);
-    const trigger = expectDefined(el.querySelector<HTMLButtonElement>('.abyss-chip-add-date'));
-
-    try {
-      click(trigger);
-      click(expectDefined(el.querySelector<HTMLElement>('.abyss-add-date-menu-item')));
-      const dialog = expectDefined(el.querySelector<HTMLElement>('.abyss-date-popover'));
-
-      expect(dialog.getAttribute('role')).toBe('dialog');
-      expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
-      expect(trigger.getAttribute('aria-expanded')).toBe('true');
-
-      expectDefined(dialog.querySelector<HTMLInputElement>('.abyss-date-input')).dispatchEvent(
-        new (expectDefined(ownerDocument.defaultView).KeyboardEvent)('keydown', {
-          key: 'Escape',
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-      expect(el.querySelector('.abyss-date-popover')).toBeNull();
-      expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
-      expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    } finally {
-      panel.destroy();
-      el.remove();
-      frame.remove();
     }
   });
 
@@ -2804,6 +2753,31 @@ describe('RightPanel popovers', () => {
     }
   });
 
+  it('previews tag additions immediately, restoring the input and count on rejection', async () => {
+    const root = task({ title: 'Tags', tags: ['#existing'] });
+    const held = deferred<TaskCommandResult>();
+    const { panel, state, el } = await makePanel(
+      {},
+      { queries: queryApiForTasks(() => [root]), execute: () => held.promise },
+    );
+    activeDocument.body.append(el);
+    state.set('taskStack', [root]);
+    click(expectDefined(el.querySelector<HTMLElement>('[aria-label="Add tag"]')));
+    const input = expectDefined(el.querySelector<HTMLInputElement>('.abyss-tag-input'));
+    input.value = 'work home';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(el.querySelector('.abyss-inspector-tags .abyss-inspector-total')?.textContent).toBe('3');
+    expect(
+      el.querySelector('.abyss-inspector-tags .abyss-inspector-fields')?.textContent,
+    ).toContain('#work');
+    held.resolve({ type: 'io-error', cause: 'repository-error', contentState: 'unchanged' });
+    await flushMicrotasks();
+    expect(el.querySelectorAll('.abyss-chip-tag')).toHaveLength(1);
+    expect(el.querySelector('.abyss-inspector-tags .abyss-inspector-total')?.textContent).toBe('1');
+    expect(input.value).toBe('work home');
+    panel.destroy();
+    el.remove();
+  });
   it('keeps the inline tag draft after a command failure and closes it after retry succeeds', async () => {
     const root = task({ title: 'Tag retry', tags: ['#existing'] });
     const execute = vi
@@ -2896,7 +2870,7 @@ describe('RightPanel popovers', () => {
         { ref },
       ),
     ]);
-    const chip = expectDefined(el.querySelector<HTMLElement>('.abyss-chip-time'));
+    const chip = expectDefined(el.querySelector<HTMLElement>('.abyss-inspector-duration'));
     click(chip);
     const durationInput = expectDefined(
       el.querySelector<HTMLInputElement>('.abyss-duration-input'),
@@ -3059,8 +3033,8 @@ describe('RightPanel popovers', () => {
       const wrap = expectDefined(el.querySelector<HTMLElement>('.abyss-tag-dropdown-wrap'));
       const width = Number.parseFloat(wrap.style.getPropertyValue('--abyss-pop-width'));
       const left = 100 + Number.parseFloat(wrap.style.getPropertyValue('--abyss-pop-left'));
-      expect(width).toBe(100);
-      expect(direction === 'rtl' ? left + width : left).toBe(direction === 'rtl' ? 250 : 200);
+      expect(width).toBe(160);
+      expect(left).toBe(direction === 'rtl' ? 108 : 200);
       panel.destroy();
       el.remove();
     },
@@ -3179,7 +3153,6 @@ describe('RightPanel popovers', () => {
     ['date', '.abyss-chip-due', '.abyss-date-popover', 180],
     ['time and duration', '.abyss-chip-time', '.abyss-time-popover', 180],
     ['priority', '.abyss-priority-chip', '.abyss-priority-popover', 180],
-    ['add date', '.abyss-chip-add-date', '.abyss-add-date-menu', 180],
     ['task actions', '[aria-label="More actions"]', '.abyss-task-context-menu', 88],
   ] as const)(
     'anchors every floating task surface to its actual containing block: %s',
@@ -3468,15 +3441,18 @@ describe('RightPanel popovers', () => {
 });
 
 describe('RightPanel Start/Plan badges (round-pill, unified with due/time/priority)', () => {
-  it('offers empty Start and Plan fields alongside the date shortcut', async () => {
+  it('offers Start and Plan once each without an extra date menu', async () => {
     const { state, el } = await makePanel();
     state.set('taskStack', [task({ title: 'Dated', planning: { due: '2026-06-25' } })]);
     expect(el.querySelector('.abyss-chip-start.abyss-chip-empty')).not.toBeNull();
     expect(el.querySelector('.abyss-chip-scheduled.abyss-chip-empty')).not.toBeNull();
     expect(el.querySelector('.abyss-planning-section')).toBeNull();
-    // Compact "+"-style control, mirroring the "+ tag" button's pattern.
-    const addBtn = el.querySelector<HTMLElement>('.abyss-chip-add-date');
-    expect(addBtn).not.toBeNull();
+    expect(el.querySelector('.abyss-chip-add-date')).toBeNull();
+    expect(
+      el.querySelector(
+        '.abyss-inspector-tags .abyss-inspector-fields > .abyss-chip-add:last-child',
+      ),
+    ).not.toBeNull();
   });
 
   it('a task with scheduled set shows a value-bearing (non-empty) scheduled badge in the top row', async () => {
@@ -3505,93 +3481,6 @@ describe('RightPanel Start/Plan badges (round-pill, unified with due/time/priori
     expect(chip?.classList.contains('abyss-chip-empty')).toBe(false);
   });
 
-  it('the "+" control\'s menu offers both Start and Plan when neither is set', async () => {
-    const frame = activeDocument.body.createEl('iframe');
-    const ownerDocument = expectDefined(frame.contentDocument);
-    const { state, el, panel } = await makePanel();
-    ownerDocument.body.append(ownerDocument.adoptNode(el));
-    state.set('taskStack', [task({ title: 'Dated', planning: { due: '2026-06-25' } })]);
-    const addBtn = expectDefined(el.querySelector<HTMLElement>('.abyss-chip-add-date'));
-    try {
-      addBtn.focus();
-      click(addBtn);
-      const menu = expectDefined(el.querySelector<HTMLElement>('.abyss-add-date-menu'));
-      const firstItem = expectDefined(menu.querySelector<HTMLElement>('.abyss-add-date-menu-item'));
-      expect(menu.getAttribute('role')).toBe('menu');
-      expect(firstItem.getAttribute('role')).toBe('menuitem');
-      expect(firstItem.tabIndex).toBe(0);
-      expect(ownerDocument.activeElement).toBe(firstItem);
-      expect(menu.textContent).toContain('Start');
-      expect(menu.textContent).toContain('Plan');
-
-      firstItem.dispatchEvent(
-        new (expectDefined(ownerDocument.defaultView).KeyboardEvent)('keydown', {
-          key: 'Escape',
-          bubbles: true,
-        }),
-      );
-      expect(el.querySelector('.abyss-add-date-menu')).toBeNull();
-      expect(ownerDocument.activeElement).toBe(addBtn);
-    } finally {
-      panel.destroy();
-      el.remove();
-      frame.remove();
-    }
-  });
-
-  it('keeps a wrapped left-edge "+ date" chooser inside a narrow panel as a compact child surface', async () => {
-    const { state, el } = await makePanel();
-    state.set('taskStack', [task({ title: 'Dated', planning: { due: '2026-06-25' } })]);
-    const addBtn = expectDefined(el.querySelector<HTMLElement>('.abyss-chip-add-date'));
-    Object.defineProperty(el, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => rect(100, 40, 180, 280),
-    });
-    Object.defineProperty(addBtn, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => rect(96, 120, 50, 24),
-    });
-    const real = methodOf(HTMLElement.prototype, 'getBoundingClientRect');
-    const measure = vi
-      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-      .mockImplementation(function (this: HTMLElement) {
-        if (this.classList.contains('abyss-add-date-menu')) return rect(0, 0, 90, 72);
-        return real.call(this);
-      });
-
-    click(addBtn);
-
-    const menu = expectDefined(el.querySelector<HTMLElement>('.abyss-add-date-menu'));
-    expect(menu.parentElement).toBe(el);
-    expect(addBtn.contains(menu)).toBe(false);
-    expect(menu.classList.contains('abyss-add-date-menu--compact')).toBe(true);
-    expect(menu.style.getPropertyValue('--abyss-pop-left')).toBe('8px');
-    expect(
-      Array.from(menu.querySelectorAll('.abyss-add-date-menu-item')).map(
-        (item) => item.textContent,
-      ),
-    ).toEqual(['🛫 Start', '⏳ Plan']);
-    measure.mockRestore();
-  });
-
-  it('the "+" control\'s menu offers only the currently-unset field when the other is already set', async () => {
-    const { state, el } = await makePanel();
-    state.set('taskStack', [
-      task({
-        title: 'Sched',
-        planning: { scheduled: '2026-07-05' },
-      }),
-    ]);
-    // Plan is set, so it renders as a normal pill and is no longer offered in the menu.
-    expect(el.querySelector('.abyss-chip-scheduled')).not.toBeNull();
-    const addBtn = expectDefined(el.querySelector<HTMLElement>('.abyss-chip-add-date'));
-    click(addBtn);
-    const menu = el.querySelector('.abyss-add-date-menu');
-    expect(menu).not.toBeNull();
-    expect(menu?.textContent).toContain('Start');
-    expect(menu?.textContent).not.toContain('Plan');
-  });
-
   it('the "+" control does not render once both Start and Plan are set', async () => {
     const { state, el } = await makePanel();
     state.set('taskStack', [
@@ -3603,41 +3492,14 @@ describe('RightPanel Start/Plan badges (round-pill, unified with due/time/priori
     expect(el.querySelector('.abyss-chip-add-date')).toBeNull();
   });
 
-  it('Space on "Start" in the "+" menu opens the shared date popover', async () => {
+  it.each(['start', 'scheduled'])('opens %s directly from its empty field', async (field) => {
     const { state, el } = await makePanel();
-    state.set('taskStack', [task({ title: 'Dated', planning: { due: '2026-06-25' } })]);
-    const addBtn = expectDefined(el.querySelector<HTMLElement>('.abyss-chip-add-date'));
-    click(addBtn);
-    const startOption = expectDefined(
-      Array.from(el.querySelectorAll<HTMLElement>('.abyss-add-date-menu-item')).find((o) =>
-        o.textContent.includes('Start'),
-      ),
-    );
-    startOption.dispatchEvent(
-      new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }),
-    );
-    const popover = el.querySelector('.abyss-date-popover');
-    expect(popover).not.toBeNull();
-    expect(popover?.querySelector('input[type="date"]')).not.toBeNull();
+    state.set('taskStack', [task({ title: 'Blank' })]);
+    click(expectDefined(el.querySelector<HTMLElement>(`.abyss-chip-${field}`)));
+    expect(el.querySelector('.abyss-date-popover .abyss-date-input')).not.toBeNull();
   });
 
-  it('clicking "Plan" in the "+" menu opens the same date popover style used for the due-date chip', async () => {
-    const { state, el } = await makePanel();
-    state.set('taskStack', [task({ title: 'Dated', planning: { due: '2026-06-25' } })]);
-    const addBtn = expectDefined(el.querySelector<HTMLElement>('.abyss-chip-add-date'));
-    click(addBtn);
-    const planOption = expectDefined(
-      Array.from(el.querySelectorAll<HTMLElement>('.abyss-add-date-menu-item')).find((o) =>
-        o.textContent.includes('Plan'),
-      ),
-    );
-    click(planOption);
-    const popover = el.querySelector('.abyss-date-popover');
-    expect(popover).not.toBeNull();
-    expect(popover?.querySelector('input[type="date"]')).not.toBeNull();
-  });
-
-  it('setting a Start date via the "+" menu delegates a typed planning command', async () => {
+  it('setting a Start date delegates a typed planning command', async () => {
     const ref: TaskRef = { filePath: 'f.md', line: 0, revision: 'revision' };
     const execute = vi.fn<TaskApplicationApi['execute']>().mockResolvedValue({
       type: 'not-found',
@@ -3663,14 +3525,7 @@ describe('RightPanel Start/Plan badges (round-pill, unified with due/time/priori
         { ref },
       ),
     ]);
-    const addBtn = expectDefined(el.querySelector<HTMLElement>('.abyss-chip-add-date'));
-    click(addBtn);
-    const startOption = expectDefined(
-      Array.from(el.querySelectorAll<HTMLElement>('.abyss-add-date-menu-item')).find((o) =>
-        o.textContent.includes('Start'),
-      ),
-    );
-    click(startOption);
+    click(expectDefined(el.querySelector<HTMLElement>('.abyss-chip-start')));
     const input = expectDefined(
       el.querySelector<HTMLInputElement>('.abyss-date-popover .abyss-date-input'),
     );
@@ -3685,7 +3540,7 @@ describe('RightPanel Start/Plan badges (round-pill, unified with due/time/priori
     expect(await readMd(app, 'f.md')).toBe('- [ ] Dated 📅 2026-06-25\n');
   });
 
-  it('a SubTask (no duration field) offers the "+" control for its own unset Start/Plan — not gated on the removed Planning disclosure', async () => {
+  it('offers Start and Plan fields directly for a subtask', async () => {
     const { state, el } = await makePanel();
     const sub = subtask({
       title: 'sub-thing',
@@ -3698,15 +3553,15 @@ describe('RightPanel Start/Plan badges (round-pill, unified with due/time/priori
     expect(el.querySelector('.abyss-planning-section')).toBeNull();
     expect(el.querySelector('.abyss-chip-start.abyss-chip-empty')).not.toBeNull();
     expect(el.querySelector('.abyss-chip-scheduled.abyss-chip-empty')).not.toBeNull();
-    expect(el.querySelector('.abyss-chip-add-date')).not.toBeNull();
+    expect(el.querySelector('.abyss-chip-add-date')).toBeNull();
   });
 
-  it('time and duration have distinct values and share the accessible time summary', async () => {
+  it('shows a time independently of its optional duration', async () => {
     const emptyPanel = await makePanel();
     emptyPanel.state.set('taskStack', [task({ title: 'Empty time' })]);
     const empty = expectDefined(emptyPanel.el.querySelector<HTMLButtonElement>('.abyss-chip-time'));
     expect(empty.textContent).toBe('Set time');
-    expect(empty.getAttribute('aria-label')).toBe('Set time and duration');
+    expect(empty.hasAttribute('aria-label')).toBe(false);
 
     const withBothPanel = await makePanel();
     withBothPanel.state.set('taskStack', [
@@ -3717,9 +3572,7 @@ describe('RightPanel Start/Plan badges (round-pill, unified with due/time/priori
     );
     expect(withBoth.textContent).toBe('15:00');
     expect(withBothPanel.el.querySelector('.abyss-inspector-duration')?.textContent).toBe('1h30m');
-    expect(withBoth.getAttribute('aria-label')).toBe(
-      'Change time, currently 15:00, duration 90 minutes',
-    );
+    expect(withBoth.hasAttribute('aria-label')).toBe(false);
 
     const timeOnlyPanel = await makePanel();
     timeOnlyPanel.state.set('taskStack', [task({ title: 'T', planning: { time: '15:00' } })]);
@@ -3727,7 +3580,7 @@ describe('RightPanel Start/Plan badges (round-pill, unified with due/time/priori
       timeOnlyPanel.el.querySelector<HTMLButtonElement>('.abyss-chip-time'),
     );
     expect(timeOnly.textContent).toBe('15:00');
-    expect(timeOnly.getAttribute('aria-label')).toBe('Change time, currently 15:00, no duration');
+    expect(timeOnly.hasAttribute('aria-label')).toBe(false);
   });
 });
 

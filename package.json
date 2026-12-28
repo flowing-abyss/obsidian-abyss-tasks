@@ -70,7 +70,7 @@
   },
   "release": {
     "mainJsBudgetBytes": 4800000,
-    "stylesCssBudgetBytes": 239616
+    "stylesCssBudgetBytes": 241664
   },
   "keywords": [
     "obsidian",

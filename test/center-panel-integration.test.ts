@@ -3946,13 +3946,13 @@ describe('CenterPanel calendar mode — Today/Week/Month switcher', () => {
     });
     try {
       panelHost
-        .querySelector<HTMLElement>('.abyss-right-header > .abyss-status-marker')
+        .querySelector<HTMLElement>('.abyss-inspector-status .abyss-status-marker')
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
       await flushMicrotasks();
 
       modal.open(recurring);
       activeDocument
-        .querySelector<HTMLElement>('.abyss-modal .abyss-right-header > .abyss-status-marker')
+        .querySelector<HTMLElement>('.abyss-modal .abyss-inspector-status .abyss-status-marker')
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
       await flushMicrotasks();
 
@@ -8353,7 +8353,7 @@ describe('calendar child inspector and parent navigation', () => {
         expect(modal.querySelector('.abyss-right-title')?.textContent).toBe('Child');
         expect(
           modal
-            .querySelector('.abyss-right-header > .abyss-status-marker')
+            .querySelector('.abyss-inspector-status .abyss-status-marker')
             ?.getAttribute('data-status-type'),
         ).toBe('in-progress');
         expect(modal.querySelector('.abyss-breadcrumb-item')?.textContent).toContain('Parent');
@@ -8383,7 +8383,7 @@ describe('calendar child inspector and parent navigation', () => {
       );
       expectDefined(
         document.querySelector<HTMLElement>(
-          '.abyss-modal .abyss-right-header > .abyss-status-marker',
+          '.abyss-modal .abyss-inspector-status .abyss-status-marker',
         ),
       ).click();
       await vi.advanceTimersByTimeAsync(30);

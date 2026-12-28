@@ -462,8 +462,16 @@ describe('RightPanel block editing', () => {
         input.setSelectionRange(2, 7);
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await flushMicrotasks();
+        if (kind === 'comment') {
+          expect(
+            container.querySelector('.abyss-comment-row[aria-busy=true]')?.textContent,
+          ).toContain('exact text');
+          expect(input.value).toBe('');
+        }
         first.resolve({ type: 'io-error', cause: 'repository-error', contentState: 'unchanged' });
         await flushMicrotasks(20);
+        expect(container.querySelector('[aria-busy=true]')).toBeNull();
         expect(input.value).toBe('  exact text  ');
         expect([input.selectionStart, input.selectionEnd]).toEqual([2, 7]);
         expect(activeDocument.activeElement).toBe(input);
@@ -1600,7 +1608,7 @@ describe('RightPanel block editing', () => {
     expect(input.value).toBe('keep this draft');
     expect(
       container.querySelector('.abyss-subtask-add-row')?.hasClass('abyss-subtask-add-row--hidden'),
-    ).toBe(true);
+    ).toBe(false);
     panel.destroy();
   });
 

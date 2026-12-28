@@ -383,6 +383,38 @@ function mergeRecovery(
   return Object.keys(recovery).length === 0 ? undefined : recovery;
 }
 
+const inspectorFolds = [
+  'titleOpen',
+  'descriptionOpen',
+  'planningOpen',
+  'trackedOpen',
+  'tagsOpen',
+] as const;
+function decodeInspector(raw: unknown): NonNullable<CalendarSettings['inspector']> | undefined {
+  if (!isRecord(raw)) return undefined;
+  const prefs: NonNullable<CalendarSettings['inspector']> = {};
+  const tab = raw['tab'];
+  if (
+    tab === 'metadata' ||
+    tab === 'comments' ||
+    tab === 'subtasks' ||
+    tab === 'blocks' ||
+    tab === 'blocked-by'
+  )
+    prefs.tab = tab;
+  for (const key of inspectorFolds) if (typeof raw[key] === 'boolean') prefs[key] = raw[key];
+  return prefs;
+}
+function malformedInspector(raw: unknown): boolean {
+  if (raw === undefined) return false;
+  const prefs = decodeInspector(raw);
+  return (
+    prefs === undefined ||
+    !isRecord(raw) ||
+    (['tab', ...inspectorFolds] as const).some((key) => raw[key] !== prefs[key])
+  );
+}
+
 function collectMalformedViews(
   views: Record<string, unknown>,
   projects: Record<string, unknown>,
@@ -391,6 +423,7 @@ function collectMalformedViews(
 ): NonNullable<SavedViewStateRecovery['malformedViews']> | undefined {
   const malformed: NonNullable<SavedViewStateRecovery['malformedViews']> = {};
   if (listViewStates !== undefined) malformed.listViewStates = listViewStates;
+  if (malformedInspector(views['inspector'])) malformed.inspector = detached(views['inspector']);
   if (isMalformedSectionCollapse(views['sectionCollapse'])) {
     malformed.sectionCollapse = detached(views['sectionCollapse']);
   }
@@ -454,6 +487,7 @@ function decodeProjectViews(projects: Record<string, unknown>): SavedViewState['
 
 function decodeViews(raw: unknown, defaults: CalendarSettings): DecodedViews {
   const views: Record<string, unknown> = isRecord(raw) ? raw : {};
+  const inspector = decodeInspector(views['inspector']);
   const list = decodeListViewStates(views['listViewStates']);
   const projects: Record<string, unknown> = isRecord(views['projects']) ? views['projects'] : {};
   const table: Record<string, unknown> = isRecord(projects['table']) ? projects['table'] : {};
@@ -461,6 +495,7 @@ function decodeViews(raw: unknown, defaults: CalendarSettings): DecodedViews {
   const malformedViews = collectMalformedViews(views, projects, list.malformed, badColumns);
   return {
     views: {
+      ...(inspector === undefined ? {} : { inspector }),
       ...(list.states === undefined ? {} : { listViewStates: list.states }),
       sectionCollapse: decodeSectionCollapse(views['sectionCollapse'], defaults.sectionCollapse),
       projects: decodeProjectViews(projects),
@@ -492,6 +527,7 @@ function movedViewSource(raw: Record<string, unknown>): Record<string, unknown> 
 function stripMovedFields(raw: Record<string, unknown>): void {
   delete raw['listViewStates'];
   delete raw['sectionCollapse'];
+  delete raw['inspector'];
   if (!isRecord(raw['projects'])) return;
   delete raw['projects']['table'];
   delete raw['projects']['kanban'];
@@ -503,6 +539,7 @@ function hasMovedFields(raw: Record<string, unknown>): boolean {
   return (
     'listViewStates' in raw ||
     'sectionCollapse' in raw ||
+    'inspector' in raw ||
     (isRecord(raw['projects']) &&
       (hasOwn(raw['projects'], 'table') ||
         hasOwn(raw['projects'], 'kanban') ||
@@ -533,6 +570,14 @@ function languagePreferences(
   };
 }
 
+function applyListAndInspectorPreferences(settings: CalendarSettings, views: SavedViewState): void {
+  if (views.listViewStates === undefined) delete settings.listViewStates;
+  else settings.listViewStates = views.listViewStates;
+  settings.sectionCollapse = views.sectionCollapse;
+  if (views.inspector === undefined) delete settings.inspector;
+  else settings.inspector = views.inspector;
+}
+
 function composeSettings(
   rawStatic: Record<string, unknown>,
   decoded: DecodedViews,
@@ -557,9 +602,7 @@ function composeSettings(
     typeof staticData['parseDatesInQuickCapture'] === 'boolean'
       ? staticData['parseDatesInQuickCapture']
       : true;
-  if (decoded.views.listViewStates === undefined) delete settings.listViewStates;
-  else settings.listViewStates = decoded.views.listViewStates;
-  settings.sectionCollapse = decoded.views.sectionCollapse;
+  applyListAndInspectorPreferences(settings, decoded.views);
   settings.projects.table = decoded.views.projects.table;
   if (decoded.views.projects.kanban === undefined) delete settings.projects.kanban;
   else settings.projects.kanban = decoded.views.projects.kanban;
@@ -755,6 +798,11 @@ function mergeViews(
   const listViewStates = mergeListViewStates(raw['listViewStates'], settings.listViewStates);
   if (listViewStates === undefined) delete views['listViewStates'];
   else views['listViewStates'] = listViewStates;
+  const inspector = isRecord(raw['inspector']) ? detached(raw['inspector']) : {};
+  for (const key of ['tab', ...inspectorFolds]) delete inspector[key];
+  if (settings.inspector !== undefined || Object.keys(inspector).length > 0)
+    views['inspector'] = { ...inspector, ...settings.inspector };
+  else delete views['inspector'];
   views['sectionCollapse'] = {
     ...(isRecord(raw['sectionCollapse']) ? detached(raw['sectionCollapse']) : {}),
     ...detached(settings.sectionCollapse),

@@ -2561,8 +2561,8 @@ describe('RightPanel dependency inspector', () => {
   });
 
   it.each([
-    { location: 'task header', selected: 'Current', selector: '.abyss-right-header' },
-    { location: 'nested header', selected: 'Child', selector: '.abyss-right-header' },
+    { location: 'task header', selected: 'Current', selector: '.abyss-inspector-status' },
+    { location: 'nested header', selected: 'Child', selector: '.abyss-inspector-status' },
     { location: 'subtask row', selected: 'Current', selector: '.abyss-subtask-row' },
   ])(
     'retains $location status focus through prerequisite selection reconciliation',
@@ -2606,7 +2606,7 @@ describe('RightPanel dependency inspector', () => {
       const h = await harness(
         '- [ ] Current ⛔ blocker\n  - [ ] Child\n- [ ] Blocker 🆔 blocker\n',
       );
-      button(h.el, '.abyss-right-header [role="checkbox"]').focus();
+      button(h.el, '.abyss-inspector-status [role="checkbox"]').focus();
       const destination = selected === undefined ? undefined : h.node(selected);
 
       h.state.updateInspectorSelection(

@@ -23,9 +23,15 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function harness(surface: 'panel' | 'modal', source: string, selected: string) {
+async function harness(
+  surface: 'panel' | 'modal',
+  source: string,
+  selected: string,
+  settings = structuredClone(DEFAULT_SETTINGS),
+) {
+  const save = vi.fn(async () => {});
   const app = await createAppWithFiles({ 'tasks.md': `\n${source}` });
-  const application = configuredTaskApplication(app, DEFAULT_SETTINGS, { authority: true });
+  const application = configuredTaskApplication(app, settings, { authority: true });
   await application.index.initialize();
   const node = (title: string) =>
     expectDefined(application.index.listNodes().find(({ node }) => node.title === title));
@@ -36,8 +42,8 @@ async function harness(surface: 'panel' | 'modal', source: string, selected: str
     const leaf = new (WorkspaceLeaf as unknown as { new (app: App): WorkspaceLeaf })(app);
     const view = new PanelView(
       leaf,
-      DEFAULT_SETTINGS,
-      new TagManager(app, DEFAULT_SETTINGS, async () => {}, {
+      settings,
+      new TagManager(app, settings, async () => {}, {
         check: () => 'ready',
         apply: async (_change, applyLive) => {
           applyLive();
@@ -46,6 +52,9 @@ async function harness(surface: 'panel' | 'modal', source: string, selected: str
       application.index,
       application.tasks,
       application.statusRegistry,
+      undefined,
+      undefined,
+      save,
     );
     activeDocument.body.append(view.containerEl);
     await view.onOpen();
@@ -64,7 +73,8 @@ async function harness(surface: 'panel' | 'modal', source: string, selected: str
     const modal = new TaskModal({
       app,
       statusRegistry: application.statusRegistry,
-      settings: DEFAULT_SETTINGS,
+      settings,
+      onSaveViewState: save,
       queries: application.index,
       tasks: application.tasks,
     });
@@ -92,7 +102,7 @@ async function harness(surface: 'panel' | 'modal', source: string, selected: str
     const current = node(title);
     return [current.root, ...current.path];
   };
-  return { ...application, app, state, panel, el, node, click, liveStack };
+  return { ...application, app, state, panel, el, node, click, liveStack, settings, save };
 }
 
 const back = '[aria-label="Back to previous task"]';
@@ -140,6 +150,94 @@ const onlyChildSource = {
 } as const;
 
 describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surface) => {
+  it.each(['comments', 'subtasks'])(
+    'opens the %s composer from a plus after search',
+    async (tab) => {
+      const h = await harness(surface, '- [ ] Root\n', 'Root');
+      h.click(`[data-inspector-tab=${tab}]`);
+      const plus = '.abyss-inspector-tools .abyss-inspector-find + .abyss-inspector-add';
+      const selector = tab === 'comments' ? '.abyss-comment-input' : '.abyss-subtask-new-input';
+      expect(
+        h.el.querySelector<HTMLElement>(selector)?.classList.contains('is-collapsed') ?? true,
+      ).toBe(true);
+      h.click(plus);
+      const field = expectDefined(
+        h.el.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector),
+      );
+      expect(field.classList.contains('is-collapsed')).toBe(false);
+      expect(field.ownerDocument.activeElement).toBe(field);
+      expect(h.el.querySelector(plus)?.classList.contains('abyss-subtask-add-row--hidden')).toBe(
+        false,
+      );
+      field.value = 'Test';
+      h.click(plus);
+      expect(h.el.querySelector(selector)).toBe(field);
+      expect(field.value).toBe('Test');
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await flushMicrotasks(90);
+      expect(h.node('Root').node[tab === 'comments' ? 'comments' : 'subtasks']).toHaveLength(1);
+    },
+  );
+  it('opens child details from Sub-tasks and returns to the parent list', async () => {
+    const h = await harness(surface, '- [ ] Root\n  - [ ] Child\n', 'Root');
+    h.click('[data-inspector-tab=subtasks]');
+    h.click('.abyss-subtask-section .abyss-subtask-label');
+    expect(h.el.querySelector('[data-inspector-tab=metadata]')?.getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    expect(h.el.querySelector('.abyss-breadcrumb-item')).not.toBeNull();
+    expect(h.el.querySelector('.abyss-inspector-path-toggle')?.textContent).toBe('');
+    h.click('.abyss-breadcrumb-item');
+    expect(h.el.querySelector('[data-inspector-tab=subtasks]')?.getAttribute('aria-selected')).toBe(
+      'true',
+    );
+  });
+  it('puts a collapsible title before the description and status before priority', async () => {
+    const h = await harness(surface, '- [ ] Root\n', 'Root');
+    expect(h.el.querySelector('.abyss-inspector-meta [data-inspector-fold]')?.textContent).toBe(
+      'Title',
+    );
+    expect(h.el.querySelector('.abyss-inspector-planning .abyss-inspector-name')?.textContent).toBe(
+      'Status',
+    );
+    h.click('[data-inspector-fold=title]');
+    expect(h.settings.inspector?.titleOpen).toBe(false);
+  });
+  it('saves inspector preferences without writing searches or editing the note', async () => {
+    const h = await harness(surface, '- [ ] Root\n  - [ ] Child\n', 'Root');
+    h.click('[data-inspector-fold=planning]');
+    h.click('.abyss-inspector-tracked-label');
+    h.click('[data-inspector-tab=comments]');
+    h.click('.abyss-inspector-find');
+    expect(h.save).toHaveBeenCalledTimes(3);
+    expect(h.settings.inspector).toEqual({
+      planningOpen: false,
+      trackedOpen: true,
+      tab: 'comments',
+    });
+    expect(h.el.querySelector('.abyss-inspector-tabs [aria-label]')).toBeNull();
+    const button = h.el.querySelector('[data-inspector-tab=comments]');
+    const pane = h.el.querySelector('.abyss-inspector-comments');
+    expect(button?.id).toBeTruthy();
+    expect(pane?.getAttribute('aria-labelledby')).toBe(button?.id);
+    expect(h.el.querySelector('.abyss-inspector-switch')?.getAttribute('aria-labelledby')).toBe(
+      button?.id,
+    );
+    expect(h.el.querySelector('.abyss-inspector-switch')?.textContent).toContain('Newest first');
+    expect(h.el.querySelector('.abyss-inspector-switch')?.textContent).toContain('Oldest first');
+    h.state.set('taskStack', []);
+    expect(h.el.querySelector('.abyss-inspector-tabs')).toBeNull();
+    h.state.set('taskStack', h.liveStack('Root'));
+    expect(h.el.querySelector('[data-inspector-tab=comments]')?.getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    h.click('[data-inspector-tab=metadata]');
+    expect(
+      h.el.querySelector('[data-inspector-fold=planning]')?.getAttribute('aria-expanded'),
+    ).toBe('false');
+    expect(h.el.querySelector('.abyss-inspector-sessions')).not.toBeNull();
+  });
+
   it('keeps the active child selected when a note is added to its session', async () => {
     const h = await harness(
       surface,
@@ -318,7 +416,7 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       await flushMicrotasks(100);
     };
-    h.click('.abyss-subtask-section .abyss-subtask-add-row');
+    h.click('.abyss-inspector-tools .abyss-subtask-add-row');
     await enter('.abyss-subtask-new-input', 'Third');
     await verify('subtasks');
     expect(h.node('Owner').node.subtasks).toHaveLength(3);
@@ -326,6 +424,7 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
     await verify('subtasks');
     expect(h.node('Third').node.status).toBe('done');
     tab('comments');
+    h.click('.abyss-inspector-tools .abyss-inspector-add');
     await enter('.abyss-comment-input', 'Looks good');
     await verify('comments');
     expect(h.node('Owner').node.comments).toHaveLength(1);
@@ -439,20 +538,15 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
     expect(h.state.get('taskStack')).toEqual(h.liveStack('Parent'));
   });
 
-  it('opens the correct date target from an add-date menu retained through reorder', async () => {
+  it('opens the correct start field after reordering children', async () => {
     const h = await harness(
       surface,
       '- [ ] Root\n  - [ ] Parent\n    - [ ] First\n    - [ ] Second\n',
       'Parent',
     );
-    h.click('[aria-label="Add start or plan date"]');
     reorderRows(h.el, 1, 0, 'before');
     await flushMicrotasks(50);
-    expectDefined(
-      [...h.el.querySelectorAll<HTMLElement>('.abyss-add-date-menu-item')].find(
-        (item) => item.textContent === '🛫 Start',
-      ),
-    ).click();
+    h.click('.abyss-chip-start');
     const input = expectDefined(h.el.querySelector<HTMLInputElement>('.abyss-date-input'));
     input.value = '2031-02-12';
     input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -528,8 +622,12 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
   );
 
   it('saves root duration from an already open popup after sibling reorder', async () => {
-    const h = await harness(surface, '- [ ] Root\n  - [ ] First\n  - [ ] Second\n', 'Root');
-    h.click('.abyss-chip-time');
+    const h = await harness(
+      surface,
+      '- [ ] Root ⏰ 09:00\n  - [ ] First\n  - [ ] Second\n',
+      'Root',
+    );
+    h.click('.abyss-inspector-duration');
     await flushMicrotasks(5);
     reorderRows(h.el, 1, 0, 'before');
     await flushMicrotasks(50);

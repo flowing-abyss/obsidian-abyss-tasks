@@ -1,9 +1,13 @@
 import { setIcon } from 'obsidian';
 import { uiText } from '../../languages/messages';
+import { DEFAULT_SETTINGS } from '../../settings/defaults';
+import type { CalendarSettings, InspectorPreferences } from '../../settings/types';
 import { sameTaskNodeRef, type DependencyDirection } from '../../tasks';
+import { runAsyncAction } from '../../ui/runAsyncAction';
 import { taskNodeRef } from '../../ui/taskSelection';
 import type { TaskLike } from './inspectorTypes';
 
+let inspectorSequence = 0;
 const tabs = ['metadata', 'subtasks', 'comments', 'blocked-by', 'blocks'] as const;
 type Tab = (typeof tabs)[number];
 type Filter = 'active' | 'closed' | 'all';
@@ -37,13 +41,15 @@ interface Choice {
   choose: () => void;
   count?: number;
 }
-function freshView(): View {
+const folds = ['title', 'description', 'planning', 'tags'] as const;
+type Fold = (typeof folds)[number];
+function freshView(prefs?: InspectorPreferences, child = false): View {
   return {
-    tab: 'metadata',
+    tab: child ? 'metadata' : (prefs?.tab ?? 'metadata'),
     filters: { subtasks: 'active', 'blocked-by': 'all', blocks: 'all' },
     latest: true,
     searches: new Map(),
-    folded: new Set(),
+    folded: new Set(folds.filter((key) => prefs?.[`${key}Open`] === false)),
     scroll: new Map(),
   };
 }
@@ -64,11 +70,10 @@ function adjacent(tab: Tab, key: string): Tab | undefined {
 }
 function choices(view: View, key: ListTab, task: TaskLike, pane: HTMLElement | null): Choice[] {
   if (key === 'comments') {
-    const dated = task.comments.every((c) => c.timestamp !== undefined);
     return [
       {
         id: 'newest',
-        text: dated ? uiText('inspectorNewest') : uiText('inspectorReverse'),
+        text: uiText('inspectorNewest'),
         selected: view.latest,
         choose: () => {
           view.latest = true;
@@ -76,7 +81,7 @@ function choices(view: View, key: ListTab, task: TaskLike, pane: HTMLElement | n
       },
       {
         id: 'oldest',
-        text: dated ? uiText('inspectorOldest') : uiText('inspectorNoteOrder'),
+        text: uiText('inspectorOldest'),
         selected: !view.latest,
         choose: () => {
           view.latest = false;
@@ -112,7 +117,7 @@ function updateTab(button: HTMLButtonElement, key: Tab, task: TaskLike, active: 
   if (pane != null) {
     pane.classList.toggle('is-inactive-pane', !active);
     pane.setAttribute('role', 'tabpanel');
-    pane.setAttribute('aria-label', labels()[key]);
+    pane.setAttribute('aria-labelledby', button.id);
   }
   button.setAttribute('aria-selected', String(active));
   button.tabIndex = active ? 0 : -1;
@@ -120,7 +125,6 @@ function updateTab(button: HTMLButtonElement, key: Tab, task: TaskLike, active: 
   const n = total(task, key, pane ?? null);
   const count = button.querySelector<HTMLElement>('.abyss-inspector-total');
   if (count !== null && count.textContent !== String(n)) count.setText(String(n));
-  button.setAttribute('aria-label', `${labels()[key]} (${String(n)})`);
 }
 interface Host {
   readonly root: HTMLElement;
@@ -153,11 +157,29 @@ function isClosed(node: TaskLike): boolean {
 }
 
 export class InspectorTabs {
+  readonly #prefix = `abyss-inspector-${++inspectorSequence}`;
   #view = freshView();
   #frames: Array<{ node: TaskLike; view: View }> = [];
   #host: Host | undefined;
   #task: TaskLike | undefined;
   #selectionIntent = -1;
+  readonly #settings: CalendarSettings | undefined;
+  readonly #save: (() => Promise<void>) | undefined;
+  readonly #expand = new WeakMap<HTMLElement, () => void>();
+  constructor(settings?: CalendarSettings, save?: () => Promise<void>) {
+    this.#settings = settings;
+    this.#save = save;
+  }
+  save(patch: InspectorPreferences): void {
+    if (
+      this.#settings === undefined ||
+      this.#settings === DEFAULT_SETTINGS ||
+      this.#save === undefined
+    )
+      return;
+    this.#settings.inspector = { ...this.#settings.inspector, ...patch };
+    runAsyncAction(this.#save(), uiText('couldNotSaveSectionState'));
+  }
 
   // Stay with the proven selection through owned writes and index-only updates (including timers).
   // Explicit navigation keeps only the common ancestry of the two paths.
@@ -172,7 +194,13 @@ export class InspectorTabs {
         shared &&
         previous !== undefined &&
         (samePath || sameTaskNodeRef(taskNodeRef(previous.node), taskNodeRef(node)));
-      return { node, view: shared && previous !== undefined ? previous.view : freshView() };
+      return {
+        node,
+        view:
+          shared && previous !== undefined
+            ? previous.view
+            : freshView(this.#settings?.inspector, index > 0),
+      };
     });
     this.#view = this.#frames[this.#frames.length - 1]?.view ?? freshView();
     this.#task = stack[stack.length - 1];
@@ -198,7 +226,7 @@ export class InspectorTabs {
           type: 'button',
           role: 'tab',
           'data-inspector-tab': key,
-          'aria-label': labels()[key],
+          id: `${this.#prefix}-${key}`,
         },
       });
       const count = tab.createSpan({ cls: 'abyss-inspector-total' });
@@ -208,14 +236,14 @@ export class InspectorTabs {
         tab.createSpan({ cls: 'abyss-inspector-short', text: uiText('inspectorInfo') });
       if (key !== 'metadata' && key !== 'comments') host.bindDrop(tab, key);
       tab.addEventListener('click', () => {
-        this.show(key);
+        this.show(key, true);
       });
       tab.addEventListener('keydown', (e) => {
         const next = adjacent(key, e.key);
         if (next === undefined) return;
         e.preventDefault();
         e.stopPropagation();
-        this.show(next);
+        this.show(next, true);
         this.#button(next)?.focus({ preventScroll: true });
       });
     }
@@ -231,24 +259,22 @@ export class InspectorTabs {
     if (key === 'metadata' || editor.closest('.is-filtered-out') === null) return;
     this.#view.searches.delete(key);
     if (key !== 'comments') this.#view.filters[key] = 'all';
-    root.querySelector('.abyss-inspector-tools')?.empty();
+    root.querySelector<HTMLElement>('.abyss-inspector-tools')?.removeAttribute('data-tab');
     this.refresh();
   }
   #unfoldEditor(editor: HTMLElement): void {
     const group = editor.closest<HTMLElement>('.abyss-inspector-fields');
-    if (group?.hidden === true)
-      group.previousElementSibling
-        ?.querySelector<HTMLButtonElement>('[data-inspector-fold]')
-        ?.click();
+    if (group?.hidden === true) this.#expand.get(group)?.();
   }
   #button(key: Tab): HTMLButtonElement | null | undefined {
     return this.#host?.root.querySelector<HTMLButtonElement>(`[data-inspector-tab="${key}"]`);
   }
-  show(key: Tab): void {
+  show(key: Tab, persist = false): void {
     if (this.#view.tab === key || this.#host === undefined) return;
     this.remember();
     this.#host.dismiss();
     this.#view.tab = key;
+    if (persist) this.save({ tab: key });
     this.refresh();
     this.restore();
   }
@@ -272,23 +298,49 @@ export class InspectorTabs {
     });
     const tools = root.querySelector<HTMLElement>('.abyss-inspector-tools');
     if (tools === null) return;
+    if (active === 'comments') host.orderComments(this.#view.latest);
+    this.#refreshTools(root, tools, active, task);
+    if (active !== 'metadata') this.#filter(active, task);
+  }
+
+  #refreshTools(root: HTMLElement, tools: HTMLElement, active: Tab, task: TaskLike): void {
+    if (active === 'metadata' && tools.hidden === true) return;
+    const rebuild = tools.dataset['tab'] !== active || tools.childElementCount === 0;
+    const actions = root.querySelector<HTMLElement>('.abyss-right-header-actions');
+    if (rebuild) this.#returnActions(root, tools, actions);
     tools.hidden = active === 'metadata';
     if (active === 'metadata') {
       tools.empty();
       return;
     }
-    if (active === 'comments') host.orderComments(this.#view.latest);
-    this.#tools(tools, active, choices(this.#view, active, task, section(root, active)));
-    this.#filter(active, task);
+    this.#tools(tools, active, choices(this.#view, active, task, section(root, active)), rebuild);
+    if (rebuild) this.#attachActions(root, tools, active, actions);
+  }
+  #attachActions(
+    root: HTMLElement,
+    tools: HTMLElement,
+    active: ListTab,
+    actions: HTMLElement | null,
+  ): void {
+    const add = section(root, active)?.querySelector('.abyss-inspector-add');
+    if (add != null) tools.querySelector('.abyss-inspector-find')?.after(add);
+    if (actions !== null) tools.append(actions);
+  }
+  #returnActions(root: HTMLElement, tools: HTMLElement, actions: HTMLElement | null): void {
+    const add = tools.querySelector('.abyss-inspector-add');
+    if (add !== null)
+      section(root, tools.dataset['tab'] === 'comments' ? 'comments' : 'subtasks')?.append(add);
+    if (actions !== null && tools.contains(actions))
+      root.querySelector('.abyss-right-header .abyss-inspector-fold')?.append(actions);
   }
 
-  #tools(tools: HTMLElement, key: ListTab, options: Choice[]): void {
-    if (tools.dataset['tab'] !== key || tools.childElementCount === 0) {
+  #tools(tools: HTMLElement, key: ListTab, options: Choice[], rebuild: boolean): void {
+    if (rebuild) {
       tools.empty();
       tools.dataset['tab'] = key;
       const group = tools.createDiv({
         cls: 'abyss-inspector-switch',
-        attr: { role: 'group', 'aria-label': labels()[key] },
+        attr: { role: 'group', 'aria-labelledby': `${this.#prefix}-${key}` },
       });
       for (const option of options) this.#option(group, option);
       this.#search(tools, key);
@@ -335,6 +387,7 @@ export class InspectorTabs {
         'aria-expanded': String(query !== undefined),
       },
     });
+    tools.querySelector('.abyss-inspector-switch')?.after(toggle);
     setIcon(toggle, query === undefined ? 'search' : 'x');
     toggle.addEventListener('click', () => {
       this.remember();
@@ -370,6 +423,42 @@ export class InspectorTabs {
     });
   }
 
+  previewComment(
+    list: HTMLElement,
+    input: HTMLTextAreaElement,
+    text: string,
+  ): (changed: boolean) => void {
+    if (
+      input.ownerDocument.activeElement !== input ||
+      input.value !== text ||
+      this.#host?.root.contains(input) !== true
+    )
+      return () => {};
+    const start = input.selectionStart,
+      end = input.selectionEnd;
+    input.value = '';
+    const row = list.createDiv({ cls: 'abyss-comment-row', attr: { 'aria-busy': 'true' } });
+    row.createDiv({ cls: 'abyss-comment-text', text });
+    const latest = this.#view.latest;
+    if (latest) list.prepend(row);
+    const query = this.#view.searches.get('comments')?.trim().toLocaleLowerCase() ?? '';
+    const visible = text.toLocaleLowerCase().includes(query);
+    row.classList.toggle('is-filtered-out', !visible);
+    if (visible) {
+      this.#empty(list, false);
+      list.scrollTop = latest ? 0 : list.scrollHeight;
+    }
+    return (changed) => {
+      row.remove();
+      if (!input.isConnected) return;
+      if (!changed && input.value === '') {
+        input.value = text;
+        input.setSelectionRange(start, end);
+      }
+      if (this.#view.tab === 'comments' && this.#task !== undefined)
+        this.#filter('comments', this.#task);
+    };
+  }
   #filter(key: ListTab, task: TaskLike): void {
     const host = this.#host;
     if (host === undefined) return;
@@ -388,7 +477,9 @@ export class InspectorTabs {
       const child = key === 'subtasks' ? task.subtasks[index] : undefined;
       const closed = child !== undefined ? isClosed(child) : row.dataset['state'] === 'satisfied';
       const text =
-        key === 'comments' ? (host.commentText(row) ?? '') : (child?.title ?? row.textContent);
+        key === 'comments'
+          ? (host.commentText(row) ?? row.textContent)
+          : (child?.title ?? row.textContent);
       const hidden =
         (filter !== 'all' && (filter === 'closed') !== closed) ||
         !text.toLocaleLowerCase().includes(query);
@@ -403,7 +494,7 @@ export class InspectorTabs {
       (empty ?? list.createDiv({ cls: 'abyss-inspector-empty' })).setText(uiText('noResults'));
     } else empty?.remove();
   }
-  fold(section: HTMLElement, key: string, label: string): HTMLElement {
+  fold(section: HTMLElement, key: Fold, label: string): HTMLElement {
     const head = section.createDiv({ cls: 'abyss-inspector-fold' });
     const button = head.createEl('button', {
       attr: { type: 'button', 'data-inspector-fold': key },
@@ -419,10 +510,15 @@ export class InspectorTabs {
       button.setAttribute('aria-expanded', String(!body.hidden));
       setIcon(icon, body.hidden ? 'chevron-right' : 'chevron-down');
     };
+    this.#expand.set(body, () => {
+      this.#view.folded.delete(key);
+      update();
+    });
     button.addEventListener('click', () => {
       if (body.hidden === true) this.#view.folded.delete(key);
       else this.#view.folded.add(key);
       update();
+      this.save({ [`${key}Open`]: body.hidden === false });
     });
     update();
     return body;

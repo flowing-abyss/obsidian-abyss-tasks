@@ -52,7 +52,6 @@ async function fixture(child = '') {
 }
 
 const surfaces = [
-  ['sessions', '.abyss-time-badge-body', '.abyss-time-tracking-popover--sessions'],
   ['dependencies', '.abyss-dep-badge-body', '.abyss-dep-search'],
   ['comment links', '.abyss-comment-input', '.abyss-link-suggest'],
   ['title links', '.abyss-right-title-view', '.abyss-link-suggest'],
@@ -179,28 +178,10 @@ describe('native Back across inspector owners', () => {
     },
   );
 
-  it('dismisses newer and reopened sessions before the retained recurrence editor', async () => {
+  it('does not trap Android Back in the inline time history', async () => {
     const h = await fixture();
-    const repeat = expectDefined(h.host.modalEl.querySelector<HTMLElement>('.abyss-repeat-chip'));
-    repeat.click();
-    const recurrence = expectDefined(h.host.modalEl.querySelector('.abyss-recurrence-popover'));
-    const daily = expectDefined(
-      recurrence.querySelector<HTMLButtonElement>('[data-recurrence-preset="daily"]'),
-    );
-    daily.click();
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const { surface } = await openSurface(h.host, surfaces[0]);
-      h.host.onHistoryBack();
-      expect(surface.isConnected).toBe(false);
-      expect(recurrence.isConnected).toBe(true);
-      expect(
-        recurrence.querySelector('[data-recurrence-preset="daily"]')?.getAttribute('aria-pressed'),
-      ).toBe('true');
-    }
-    h.host.onHistoryBack();
-    expect(recurrence.isConnected).toBe(false);
-    expect(h.host.modalEl.isConnected).toBe(true);
-    expect(document.activeElement).toBe(repeat);
+    expectDefined(h.host.modalEl.querySelector<HTMLElement>('.abyss-time-badge-body')).click();
+    expect(h.host.modalEl.querySelector('.abyss-inspector-sessions')).not.toBeNull();
     h.host.onHistoryBack();
     expect(h.host.modalEl.isConnected).toBe(false);
   });
@@ -209,7 +190,7 @@ describe('native Back across inspector owners', () => {
     const h = await fixture();
     expectDefined(h.host.modalEl.querySelector<HTMLElement>('.abyss-repeat-chip')).click();
     const recurrence = expectDefined(h.host.modalEl.querySelector('.abyss-recurrence-popover'));
-    const { surface } = await openSurface(h.host, surfaces[1]);
+    const { surface } = await openSurface(h.host, surfaces[0]);
     expect(recurrence.isConnected).toBe(false);
     h.host.onHistoryBack();
     expect(surface.isConnected).toBe(false);
@@ -220,7 +201,7 @@ describe('native Back across inspector owners', () => {
 
   it('does not let an invisible pending completion consume Back or revive after host replacement', async () => {
     const h = await fixture();
-    const initial = await openSurface(h.host, surfaces[2]);
+    const initial = await openSurface(h.host, surfaces[1]);
     h.host.onHistoryBack();
     expect(initial.surface.isConnected).toBe(false);
     const items = await new VaultFileSuggestionSource(h.app).links(
@@ -247,7 +228,7 @@ describe('native Back across inspector owners', () => {
     expect(signal?.aborted).toBe(true);
     h.modal.open(h.current);
     const replacement = expectDefined(h.opened.mock.instances[1]) as Modal;
-    const latest = await openSurface(replacement, surfaces[2]);
+    const latest = await openSurface(replacement, surfaces[1]);
     held.resolve(items);
     await flushMicrotasks();
     expect(document.querySelectorAll('.abyss-link-suggest')).toHaveLength(1);

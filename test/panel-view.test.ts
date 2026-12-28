@@ -637,7 +637,7 @@ describe('PanelView own task removals', () => {
         if (hold) release = panel.holdIndexEvents();
         expectDefined(
           sidebarInspector(panel).querySelector<HTMLElement>(
-            '.abyss-right-header .abyss-status-marker',
+            '.abyss-inspector-status .abyss-status-marker',
           ),
         ).click();
         await settleRemoval();

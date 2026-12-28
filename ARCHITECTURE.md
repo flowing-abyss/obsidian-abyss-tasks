@@ -273,8 +273,10 @@ writers and host APIs. Each new access needs a narrow reason and acceptance and 
 [PanelView](src/views/PanelView.ts) owns the sidebar lifetime. The rail switches modes, the
 left panel navigates and the center displays collections. The right panel owns inspector
 edits, drafts and undo. [TaskModal](src/ui/TaskModal.ts) reuses the inspector with its own
-selection. [InspectorTabs](src/panels/right/InspectorTabs.ts) keeps filters, folds and scroll
-positions in memory for each level of that selection. Filtering and comment sorting affect
+selection. [InspectorTabs](src/panels/right/InspectorTabs.ts) saves the chosen tab and section visibility
+in the optional `views.inspector` field of `state.json` through the view-state coordinator.
+Without it, Metadata opens with Tracked collapsed. Filters, search and scroll positions stay
+in memory for each level of the selection. Filtering and comment sorting affect
 the view only. Tag moves and session notes use task commands that verify the original tag
 slots or time entry before editing Markdown.
 

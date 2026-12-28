@@ -1,11 +1,7 @@
 import type { App } from 'obsidian';
 import { Menu, Platform, setIcon, setTooltip, type Component } from 'obsidian';
 import { priorityLabel, uiText } from '../../languages/messages';
-import {
-  formatDurationFromMinutes,
-  parseDurationInputMinutes,
-  parseDurationToMinutes,
-} from '../../parser/TaskParser';
+import { formatDurationFromMinutes, parseDurationInputMinutes } from '../../parser/TaskParser';
 import { PRIORITY_LEVELS } from '../../priority';
 import { DEFAULT_SETTINGS } from '../../settings/defaults';
 import type { CalendarSettings } from '../../settings/types';
@@ -17,10 +13,11 @@ import {
   durationMinutes,
   localDate,
   localTime,
+  normalizeTaskTagInput,
   ownTimerRunning,
   recurrenceLabel,
+  sameTag,
   sameTaskNodeRef,
-  type DurationMinutes,
   type LocalDate,
   type PlanningTarget,
   type RecurrenceInputParser,
@@ -52,13 +49,13 @@ import { setStatusMarkerCompletionBlocked, updateStatusMarker } from '../../ui/S
 import { showStatusMenuAt, type StatusMenuHandle } from '../../ui/statusMenu';
 import { showTagDropdown } from '../../ui/tagDropdown';
 import { TagPickerModal } from '../../ui/TagPickerModal';
+import { getDateClassForCapture } from '../../ui/taskCapture/captureDates';
 import {
   aiContextLabel,
   createTaskContextMenu,
   type TaskContextAction,
 } from '../../ui/taskContextMenu';
 import { type RightPanelDraftState } from '../../ui/taskDraftContinuity';
-import { taskTimeText } from '../../ui/taskMetadataDisplay';
 import { openInFile } from '../../ui/taskNavigation';
 import { taskNodeLine, taskNodeRef } from '../../ui/taskSelection';
 import {
@@ -97,11 +94,8 @@ function pickerFieldEdited(input: HTMLInputElement, clearRequested: boolean): bo
   return input.value !== input.defaultValue || (clearRequested && input.value === '');
 }
 
-function iosDurationPatch(
-  input: HTMLInputElement | undefined,
-  clearRequested: boolean,
-): TaskPatch | undefined {
-  if (input === undefined || !pickerFieldEdited(input, clearRequested)) return {};
+function durationPatch(input: HTMLInputElement, clearRequested: boolean): TaskPatch | undefined {
+  if (!pickerFieldEdited(input, clearRequested)) return {};
   const minutes = parseDurationInputMinutes(input.value);
   if (minutes === undefined || !Number.isSafeInteger(minutes)) {
     input.setCustomValidity(uiText('enterADurationSuchAsValue', { value: DURATION_INPUT_EXAMPLE }));
@@ -164,23 +158,6 @@ interface InspectorPlanningSurfacesOptions {
   readonly timeTracking: TrackingSurface | undefined;
   readonly host: InspectorPlanningHost;
   readonly commands: InspectorPlanningCommands;
-}
-
-function timeChipPresentation(
-  time: string | undefined,
-  duration: DurationMinutes | undefined,
-): { readonly text: string; readonly label: string } {
-  if (time == null) return { text: uiText('timeLabel'), label: uiText('setTimeAndDuration') };
-  if (duration == null) {
-    return { text: `⏰ ${time}`, label: uiText('changeTimeCurrentlyValueNoDuration', { time }) };
-  }
-  return {
-    text: `⏰ ${taskTimeText(time, duration)}`,
-    label: uiText('changeTimeCurrentlyValueDurationValueMinutes', {
-      time,
-      value2: String(duration),
-    }),
-  };
 }
 
 function dimensionOrFallback(primary: number, secondary: number, fallback: number): number {
@@ -331,13 +308,8 @@ function restorePopupRole(anchor: HTMLElement, previous: string | null): void {
 }
 
 /** The controls to focus after a rebuild, in order, for focus that was on (or opened from) `key`. */
-function planningReturnKeys(
-  key: PlanningControlKey,
-  addDateField: AddDateField | undefined,
-): readonly PlanningControlKey[] {
-  if (key === 'scheduled' || key === 'start') return [key, 'add-date', 'date'];
-  if (key === 'add-date')
-    return addDateField === undefined ? ['add-date', 'date'] : ['add-date', addDateField, 'date'];
+function planningReturnKeys(key: PlanningControlKey): readonly PlanningControlKey[] {
+  if (key === 'duration') return ['duration', 'time'];
   if (key === 'tracking-toggle') return ['tracking-toggle', 'tracking-sessions'];
   return [key];
 }
@@ -514,9 +486,6 @@ export class InspectorPlanningSurfaces {
     }
   >();
 
-  /** The field of the date popover "+ date" opened, until the next render. */
-  #addDateField: AddDateField | undefined;
-
   /**
    * The control that opened the latest repeat editor. It is kept until the next open, a selection
    * change that does not continue the owned selection, or destroy. A restore continues it.
@@ -554,7 +523,6 @@ export class InspectorPlanningSurfaces {
     this.#dependencyStatusMarkers.clear();
     this.#planningControls.clear();
     this.#planningControlKeys.clear();
-    this.#addDateField = undefined;
   }
 
   // Get the current control again after capture replaces the draft's presentation.
@@ -589,7 +557,7 @@ export class InspectorPlanningSurfaces {
 
   planningFocusKeys(): readonly PlanningControlKey[] | undefined {
     const key = this.#focusedPlanningKey();
-    return key === undefined ? undefined : planningReturnKeys(key, this.#addDateField);
+    return key === undefined ? undefined : planningReturnKeys(key);
   }
 
   #hasRetainedFocus(retainedFocus?: Element | null): boolean {
@@ -688,14 +656,12 @@ export class InspectorPlanningSurfaces {
 
   renderTimeChip(container: HTMLElement, task: TaskLike, field = false): void {
     const owner = this.#host.taskOwner(task);
-    const duration = 'source' in task ? task.planning.duration : undefined;
     const time = task.planning.time;
-    const presentation = timeChipPresentation(time, duration);
+    const compact = time == null ? uiText('timeLabel') : `⏰ ${time}`;
     const chip = container.createEl('button', {
       cls: `abyss-chip abyss-chip-time${time == null ? ' abyss-chip-empty' : ''}`,
-      text: field ? (time ?? uiText('setTime')) : presentation.text,
+      text: field ? (time ?? uiText('setTime')) : compact,
       attr: {
-        'aria-label': presentation.label,
         'aria-haspopup': 'dialog',
         'aria-expanded': 'false',
       },
@@ -718,10 +684,18 @@ export class InspectorPlanningSurfaces {
       text: value == null ? uiText('setDuration') : formatDurationFromMinutes(value),
       attr: { type: 'button', 'aria-haspopup': 'dialog' },
     });
+    this.registerPlanningControl('duration', chip);
     chip.addEventListener('click', (event) => {
       event.stopPropagation();
-      if (owner.current !== undefined) this.#showTimePopover(chip, owner.current);
+      const current = owner.current;
+      if (current !== undefined && 'source' in current) this.#showDurationPopover(chip, current);
     });
+  }
+
+  #dateTone(chip: HTMLElement, value: string | undefined): void {
+    if (value === undefined) return;
+    const tone = getDateClassForCapture(value);
+    if (tone !== '') chip.addClass(tone);
   }
 
   #dateText(
@@ -746,6 +720,7 @@ export class InspectorPlanningSurfaces {
       cls: `abyss-chip abyss-chip-due${d != null ? '' : ' abyss-chip-empty'}`,
       text: this.#dateText(container, d, '📅', uiText('dateLabel')),
     });
+    this.#dateTone(chip, d);
     this.registerPlanningControl('date', chip);
     chip.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -764,6 +739,7 @@ export class InspectorPlanningSurfaces {
       text: this.#dateText(container, value, '⏳', uiText('plan')),
     });
     setTooltip(chip, uiText('setPlanDate'));
+    this.#dateTone(chip, value);
     this.registerPlanningControl('scheduled', chip);
     chip.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -782,6 +758,7 @@ export class InspectorPlanningSurfaces {
       text: this.#dateText(container, value, '🛫', uiText('startLabel')),
     });
     setTooltip(chip, uiText('setStartDate'));
+    this.#dateTone(chip, value);
     this.registerPlanningControl('start', chip);
     chip.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -789,89 +766,6 @@ export class InspectorPlanningSurfaces {
       if (current === undefined) return;
       this.#showDatePopover(chip, current, 'start');
     });
-  }
-
-  /**
-   * Compact "+"-style control offering to add whichever of Start/Plan are currently unset —
-   * mirrors the "+ tag" button's pattern (small affordance that reveals a chooser) rather than
-   * an always-visible placeholder pill. Renders nothing once both are already set (nothing left
-   * to offer), and remains extensible for future addable properties (e.g. recurrence).
-   */
-  renderAddDateMenu(container: HTMLElement, task: TaskLike): void {
-    const owner = this.#host.taskOwner(task);
-    const options: Array<{ field: AddDateField; label: string }> = [];
-    if (task.planning.start == null) options.push({ field: 'start', label: uiText('startLabel') });
-    if (task.planning.scheduled == null)
-      options.push({ field: 'scheduled', label: uiText('plan') });
-    if (options.length === 0) return;
-
-    const addBtn = container.createEl('button', {
-      cls: 'abyss-chip abyss-chip-add abyss-chip-add-date',
-      text: uiText('dateLabelAlt'),
-      attr: {
-        'aria-label': uiText('addStartOrPlanDate'),
-        'aria-haspopup': 'menu',
-        'aria-expanded': 'false',
-      },
-    });
-    this.registerPlanningControl('add-date', addBtn);
-    addBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const current = owner.current;
-      if (current === undefined) return;
-      this.#showAddDateMenu(addBtn, current, options);
-    });
-  }
-
-  /** Small menu anchored to the "+ date" button — clicking an option opens showDatePopover. */
-  #showAddDateMenu(
-    anchor: HTMLElement,
-    task: TaskLike,
-    options: Array<{ field: AddDateField; label: string }>,
-  ): void {
-    let currentTask = task;
-    const existing = this.#host.root().querySelector('.abyss-add-date-menu');
-    if (existing != null) {
-      this.#removeAnchoredSurface(existing as HTMLElement);
-      return;
-    }
-    this.#host
-      .root()
-      .querySelectorAll<HTMLElement>('.abyss-add-date-menu')
-      .forEach((element) => {
-        this.#removeAnchoredSurface(element);
-      });
-    this.#host
-      .root()
-      .querySelectorAll<HTMLElement>('.abyss-context-menu')
-      .forEach((element) => {
-        this.#removeAnchoredSurface(element);
-      });
-
-    const menu = this.#host.root().createDiv({
-      cls: 'abyss-scroll-root abyss-context-menu abyss-add-date-menu abyss-add-date-menu--compact abyss-popover-anchored',
-      attr: { role: 'menu', 'aria-label': uiText('addDate') },
-    });
-    for (const opt of options) {
-      this.#createContextMenuItem(
-        menu,
-        'abyss-context-item abyss-add-date-menu-item',
-        opt.label,
-        () => {
-          this.#addDateField = opt.field;
-          this.#removeAnchoredSurface(menu);
-          this.#showDatePopover(anchor, currentTask, opt.field);
-        },
-      );
-    }
-
-    this.positionAnchoredSurface(menu, anchor, 'below-start');
-    this.#dismissMenuOnOutsideClick(menu, anchor, undefined, {
-      onReorder: (proof) => {
-        currentTask = proof.successor(currentTask) ?? currentTask;
-      },
-    });
-    menu.querySelector<HTMLElement>('.abyss-context-item')?.focus({ preventScroll: true });
   }
 
   #createContextMenuItem(
@@ -1044,14 +938,58 @@ export class InspectorPlanningSurfaces {
     return false;
   }
 
-  renderTagChip(container: HTMLElement, task: TaskLike, tag: string): void {
-    const owner = this.#host.taskOwner(task);
+  #tagLabel(container: HTMLElement, tag: string): HTMLElement {
     const chip = container.createSpan({ cls: 'abyss-chip abyss-chip-tag' });
     const color = this.#getTagColor(tag);
     if (color !== undefined && color !== '') {
       chip.setCssProps({ '--abyss-chip-tag-color': color });
     }
     chip.createSpan({ text: tag });
+    return chip;
+  }
+
+  #removedTags(patch: NonNullable<TaskPatch['tags']>): string[] {
+    const removed = [...(patch.remove ?? [])];
+    const inbox = this.#settings?.inbox;
+    if (inbox?.removeTagOnAssign === true && inbox.mode !== 'untagged') {
+      const tag = normalizeTaskTagInput(inbox.tag)?.[0];
+      if (tag !== undefined && patch.add?.some((value) => !sameTag(tag, value)) === true)
+        removed.push(tag);
+    }
+    return removed;
+  }
+
+  previewTags(task: TaskLike, patch: NonNullable<TaskPatch['tags']>): (() => void) | undefined {
+    if (!this.#host.mounted()) return;
+    const group = this.#host.root().querySelector<HTMLElement>('.abyss-inspector-tags');
+    const add = group?.querySelector<HTMLElement>('.abyss-chip-add');
+    const count = group?.querySelector<HTMLElement>('.abyss-inspector-total');
+    if (group === null || add == null || count == null) return;
+    const removed = this.#removedTags(patch);
+    const additions = patch.add ?? [];
+    const hidden = [...group.querySelectorAll<HTMLElement>('.abyss-chip-tag')].filter((chip) =>
+      removed.some((tag) => sameTag(tag, chip.firstElementChild?.textContent ?? '')),
+    );
+    for (const chip of hidden) chip.addClass('is-pending-removal');
+    const pending = additions
+      .filter((tag) => ![...task.tags, ...removed].some((value) => sameTag(tag, value)))
+      .map((tag) => {
+        const chip = this.#tagLabel(group, tag);
+        chip.setAttribute('aria-busy', 'true');
+        add.before(chip);
+        return chip;
+      });
+    count.setText(String(task.tags.length + pending.length - hidden.length));
+    return () => {
+      for (const chip of hidden) chip.removeClass('is-pending-removal');
+      for (const chip of pending) chip.remove();
+      count.setText(String(task.tags.length));
+    };
+  }
+
+  renderTagChip(container: HTMLElement, task: TaskLike, tag: string): void {
+    const owner = this.#host.taskOwner(task);
+    const chip = this.#tagLabel(container, tag);
     if (task.tags.length > 1 && container.hasClass('abyss-inspector-fields')) {
       const index = container.childElementCount - 1;
       bindTagOrder(chip, index, task.tags.length, async (destination) => {
@@ -1087,7 +1025,6 @@ export class InspectorPlanningSurfaces {
   clearPopovers(): void {
     // The sessions popover is owned by the badge, not by the anchored-surface map, so it is told
     // to close rather than merely detached; otherwise it would keep its document listeners.
-    this.#host.timeBadge()?.closePopover({ keepInline: true });
     this.#host
       .root()
       .querySelectorAll<HTMLElement>('.abyss-popover')
@@ -1446,11 +1383,12 @@ export class InspectorPlanningSurfaces {
       8,
     );
     const rtl = computed?.direction === 'rtl';
-    const available = rtl
-      ? rect.right - boundary.left - edgeGap
-      : boundary.right - edgeGap - rect.left;
-    const inputWidth = Math.max(rect.width, Math.min(100, available));
-    const left = rtl ? rect.right - inputWidth : rect.left;
+    const available = Math.max(0, boundary.right - boundary.left - 2 * edgeGap);
+    const inputWidth = Math.min(available, Math.max(rect.width, 160));
+    const left = Math.max(
+      boundary.left + edgeGap,
+      Math.min(boundary.right - edgeGap - inputWidth, rtl ? rect.right - inputWidth : rect.left),
+    );
     setPopoverLength(popover, 'width', inputWidth);
     this.#setSurfacePosition(popover, rect.top, left);
     const dropdown = popover.querySelector<HTMLElement>('.abyss-tag-dropdown');
@@ -1513,6 +1451,7 @@ export class InspectorPlanningSurfaces {
       async (tags) => {
         const entry = this.#typedInput;
         if (entry?.surface === surface) entry.submitted = true;
+        surface.addClass('is-submitting');
         try {
           const result = await this.#commands.addTags(currentTask, tags);
           if (result === 'failed') this.#resumeTypedInput(surface);
@@ -1520,6 +1459,8 @@ export class InspectorPlanningSurfaces {
         } catch (error) {
           this.#resumeTypedInput(surface);
           throw error;
+        } finally {
+          surface.removeClass('is-submitting');
         }
       },
       () => {
@@ -1565,13 +1506,13 @@ export class InspectorPlanningSurfaces {
 
   #showTimePopover(anchor: HTMLElement, task: TaskLike): void {
     let currentTask = task;
-    const already = this.#host.root().querySelector('.abyss-time-popover');
+    const already = this.#host.root().querySelector('.abyss-time-input');
     this.clearPopovers();
     if (already != null) return;
 
     const pop = this.#host.root().createDiv({
       cls: 'abyss-scroll-root abyss-popover abyss-time-popover abyss-popover-anchored',
-      attr: { role: 'dialog', 'aria-label': uiText('setTimeAndDuration') },
+      attr: { role: 'dialog', 'aria-label': uiText('setTime') },
     });
 
     const inputRow = pop.createDiv({ cls: 'abyss-popover-input-row' });
@@ -1582,17 +1523,12 @@ export class InspectorPlanningSurfaces {
     if (Platform.isIosApp) {
       const picker = { pop, anchor, inputRow, input };
       this.#bindIosPicker(picker, task, (submit) => {
-        this.#renderIosTimeActions(picker, task, submit);
+        this.#renderIosTimeActions(picker, submit);
       });
       return;
     }
-    const disarmDuration = 'source' in task ? this.#renderDurationInputs(pop, task) : undefined;
     this.#host.root().ownerDocument.defaultView?.setTimeout(() => {
-      if (!pop.isConnected) return;
-      const duration = anchor.hasClass('abyss-inspector-duration')
-        ? pop.querySelector<HTMLInputElement>('.abyss-duration-input')
-        : null;
-      (duration ?? input).focus();
+      if (pop.isConnected) input.focus();
     }, 0);
     // The popover stays open while its write runs, so one keyboard value is written once.
     let written = false;
@@ -1619,7 +1555,6 @@ export class InspectorPlanningSurfaces {
       },
       onCleanup: () => {
         draft.cancel();
-        disarmDuration?.();
       },
     });
   }
@@ -1646,10 +1581,8 @@ export class InspectorPlanningSurfaces {
       submitted: false,
     };
     this.#typedInput = entry;
-    input.setAttribute(
-      'aria-label',
-      input.type === 'time' ? uiText('setTime') : uiText('setDateLabel'),
-    );
+    const label = input.type === 'text' ? uiText('duration') : uiText('setDateLabel');
+    input.setAttribute('aria-label', input.type === 'time' ? uiText('setTime') : label);
     renderActions((write) => {
       if (this.#typedInput !== entry || entry.submitted || !pop.isConnected) return;
       entry.submitted = true;
@@ -1682,50 +1615,28 @@ export class InspectorPlanningSurfaces {
   }
 
   #renderIosTimeActions(
-    { pop, inputRow, input }: PlanningPickerElements,
-    task: TaskLike,
+    { inputRow, input }: PlanningPickerElements,
     submit: SubmitPickerEdit,
   ): void {
-    const duration = 'source' in task ? this.#createDurationInput(pop, task) : undefined;
-    let clearTime = false;
-    let clearDuration = false;
-    const apply = (): void => {
+    const apply = (clear: boolean): void => {
       const time = input.value;
-      if (!input.validity.valid || (time !== '' && time.length !== 5)) return;
-      const durationPatch = iosDurationPatch(duration?.input, clearDuration);
-      if (durationPatch === undefined) return;
-      const patch: TaskPatch = pickerFieldEdited(input, clearTime)
-        ? {
-            ...durationPatch,
-            time: time === '' ? { type: 'clear' } : { type: 'set', value: localTime(time) },
-          }
-        : durationPatch;
+      if (!clear && (!input.validity.valid || (time !== '' && time.length !== 5))) return;
       submit((current) => {
-        if (patch.time !== undefined || patch.duration !== undefined)
-          runAsyncAction(this.#commands.executePlanningPatch(current, patch));
+        if (clear || pickerFieldEdited(input, clear))
+          runAsyncAction(
+            this.#commands.executePlanningPatch(current, {
+              time:
+                clear || time === '' ? { type: 'clear' } : { type: 'set', value: localTime(time) },
+            }),
+          );
       });
     };
     this.#renderPopoverClear(inputRow, uiText('clearTime'), () => {
-      clearTime = true;
-      input.value = '';
-      if (duration?.input.value === duration?.input.defaultValue) apply();
+      apply(true);
     });
-    if (duration !== undefined) {
-      duration.input.addEventListener('input', () => {
-        duration.input.setCustomValidity('');
-      });
-      this.#renderPopoverClear(duration.row, uiText('clearDuration'), () => {
-        clearDuration = true;
-        duration.input.value = '';
-        duration.input.setCustomValidity('');
-        if (input.value === input.defaultValue) apply();
-      });
-    }
-    renderPickerApply(
-      duration === undefined ? inputRow : pop,
-      duration === undefined ? uiText('applyTime') : uiText('applyTimeAndDuration'),
-      apply,
-    );
+    renderPickerApply(inputRow, uiText('applyTime'), () => {
+      apply(false);
+    });
   }
 
   #createDurationInput(
@@ -1746,25 +1657,79 @@ export class InspectorPlanningSurfaces {
     return { row, input };
   }
 
-  #renderDurationInputs(popover: HTMLElement, task: TaskSnapshot): () => void {
-    const { row, input } = this.#createDurationInput(popover, task);
+  #showDurationPopover(anchor: HTMLElement, task: TaskSnapshot): void {
+    const already = this.#host.root().querySelector('.abyss-duration-input');
+    this.clearPopovers();
+    if (already !== null) return;
+    const pop = this.#host.root().createDiv({
+      cls: 'abyss-scroll-root abyss-popover abyss-time-popover abyss-popover-anchored',
+      attr: { role: 'dialog', 'aria-label': uiText('duration') },
+    });
+    const { row: inputRow, input } = this.#createDurationInput(pop, task);
+    input.addEventListener('input', () => {
+      input.setCustomValidity('');
+    });
+    if (Platform.isIosApp) {
+      this.#bindIosPicker({ pop, anchor, inputRow, input }, task, (submit) => {
+        const apply = (clear: boolean): void => {
+          if (clear) input.value = '';
+          const patch = durationPatch(input, clear);
+          if (patch === undefined) return;
+          submit((current) => {
+            if (patch.duration !== undefined)
+              runAsyncAction(this.#commands.executePlanningPatch(current, patch));
+          });
+        };
+        this.#renderPopoverClear(inputRow, uiText('clearDuration'), () => {
+          apply(true);
+        });
+        renderPickerApply(inputRow, uiText('apply'), () => {
+          apply(false);
+        });
+      });
+      return;
+    }
+    const owner = this.#host.taskOwner(task);
     let armed = true;
-    input.addEventListener('change', () => {
-      // Chromium fires change for an edited field it removes; a closed popover writes nothing.
-      if (!armed) return;
-      const minutes = parseDurationToMinutes(input.value);
-      const update =
-        minutes === undefined || minutes === 0
-          ? this.#commands.clearDuration(task)
-          : this.#commands.updateDuration(task, minutes);
-      this.#finishPopoverUpdate(popover, update);
-    });
-    this.#renderPopoverClear(row, uiText('clearDuration'), () => {
-      this.#finishPopoverUpdate(popover, this.#commands.clearDuration(task));
-    });
-    return () => {
+    const save = (clear: boolean): void => {
+      const current = owner.current;
+      if (!armed || current === undefined || !('source' in current)) return;
+      if (clear) input.value = '';
+      const patch = durationPatch(input, clear);
+      if (patch === undefined) return;
       armed = false;
+      const duration = patch.duration;
+      if (duration === undefined) {
+        this.#removeAnchoredSurface(pop);
+        return;
+      }
+      this.#finishPopoverUpdate(
+        pop,
+        duration.type === 'clear'
+          ? this.#commands.clearDuration(current)
+          : this.#commands.updateDuration(current, duration.value),
+      );
     };
+    input.addEventListener('change', () => {
+      save(false);
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        save(false);
+      }
+    });
+    this.#renderPopoverClear(inputRow, uiText('clearDuration'), () => {
+      save(true);
+    });
+    this.positionAnchoredSurface(pop, anchor, 'below-start');
+    this.#dismissMenuOnOutsideClick(pop, anchor, undefined, {
+      focusLeaveDelay: 200,
+      onCleanup: () => {
+        armed = false;
+      },
+    });
+    input.focus();
   }
 
   #finishPopoverUpdate(popover: HTMLElement, update: Promise<void>): void {

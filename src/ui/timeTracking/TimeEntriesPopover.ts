@@ -13,10 +13,8 @@ import {
   type TimeEntryRemovalRecovery,
   type TimeEntrySnapshot,
 } from '../../tasks';
-import { openAnchoredPopover, type AnchoredPopover } from '../anchoredPopover';
 import { writeText, writeTooltip } from '../guardedDomWrites';
 import { createInlineTaskUndo } from '../inlineTaskUndo';
-import type { InteractionOwnershipPort } from '../interactionOwnership';
 import { runAsyncAction } from '../runAsyncAction';
 import {
   formatDayHeading,
@@ -45,25 +43,20 @@ export function trackedNodeKey(node: TrackedNode): string {
   return `${taskNodeAddress(node.ref)} ${source}`;
 }
 
-export interface TimeEntriesPopoverOptions {
-  readonly inline?: boolean;
-  readonly owner: HTMLElement;
+export interface TimeEntriesOptions {
   readonly anchor: HTMLElement;
-  readonly boundary: HTMLElement;
   readonly node: () => TrackedNode | undefined;
   readonly actions: TrackingActions;
   readonly context: () => TrackedTimeContext;
-  readonly onClose: (restoreFocus: boolean) => void;
-  /** Held for as long as the list is open, so a bare letter stays out of the panel shortcuts. */
-  readonly ownership?: InteractionOwnershipPort | undefined;
+  readonly onClose: () => void;
 }
 
-export interface TimeEntriesPopoverHandle {
+export interface TimeEntriesHandle {
   /** Rebuilds the rows from fresh snapshots, keeping the scroll offset and the undo row. */
   update(): void;
   /** Repaints the running rows, which is all a second can change. */
   tick(): void;
-  close(restoreFocus?: boolean): void;
+  close(): void;
 }
 
 /** One entry with the node it belongs to, addressed so a later snapshot can be asked for it again. */
@@ -95,15 +88,16 @@ interface RenderedList {
   readonly dayStartMs: number;
 }
 
-/** One open popover: its surface, the rows a tick repaints, and what a rebuild has to carry over. */
-interface PopoverSession {
+/** Live session rows and the editors and undo offer retained during a rebuild. */
+interface SessionList {
   readonly notes: Map<
     string,
     { row: SessionRow; input: HTMLInputElement; trigger: HTMLButtonElement }
   >;
   redrawing: boolean;
-  readonly options: TimeEntriesPopoverOptions;
-  readonly shell: AnchoredPopover;
+  readonly options: TimeEntriesOptions;
+  readonly element: HTMLElement;
+  heldFocus: boolean;
   readonly undo: ReturnType<typeof createInlineTaskUndo>;
   live: LiveRow[];
   rendered: RenderedList | undefined;
@@ -121,7 +115,6 @@ interface PopoverSession {
   closed: boolean;
 }
 
-const POPOVER_SELECTOR = '.abyss-time-tracking-popover--sessions';
 const emptyText = (): string => uiText('noTrackedTimeYet');
 const brokenHeading = (): string => uiText('needsAttention');
 const BROKEN_KEY = 'broken';
@@ -255,18 +248,23 @@ function insertHeldDay(groups: DayGroup[], key: string, context: TrackedTimeCont
 }
 
 /** Every day the list has to keep standing: the one under the undo row, and one per write. */
-function heldDays(session: PopoverSession): readonly string[] {
+function heldDays(session: SessionList): readonly string[] {
   return session.undoDayKey === undefined
     ? session.removingDays
     : [...session.removingDays, session.undoDayKey];
 }
 
-function close(session: PopoverSession, restoreFocus?: boolean): void {
-  session.shell.close(restoreFocus);
+function close(session: SessionList): void {
+  if (session.closed) return;
+  session.closed = true;
+  clearDayRollover(session);
+  session.undo.clear();
+  session.element.remove();
+  session.options.onClose();
 }
 
 /** Lets one attempt's day go, by the single entry it added, since two can be writing the same day. */
-function releaseRemovingDay(session: PopoverSession, dayKey: string): void {
+function releaseRemovingDay(session: SessionList, dayKey: string): void {
   const at = session.removingDays.indexOf(dayKey);
   if (at >= 0) session.removingDays.splice(at, 1);
 }
@@ -276,11 +274,11 @@ function releaseRemovingDay(session: PopoverSession, dayKey: string): void {
  * landed. It goes only once nothing else is keeping it and the list has nothing to put under it,
  * because a rebuild would otherwise take the rows and the focus of a list that never changed.
  */
-function dropEmptiedDay(session: PopoverSession, dayKey: string): void {
+function dropEmptiedDay(session: SessionList, dayKey: string): void {
   if (session.closed || dayKey === session.undoDayKey || session.removingDays.includes(dayKey)) {
     return;
   }
-  const section = session.shell.element.querySelector(`[data-${DAY_KEY}="${dayKey}"]`);
+  const section = session.element.querySelector(`[data-${DAY_KEY}="${dayKey}"]`);
   // A day with no section of its own has nothing to drop, and one with a session left in it is
   // standing on its own rows rather than on the hold this attempt just gave up.
   if (section?.querySelector('.abyss-time-row') !== null) return;
@@ -288,11 +286,11 @@ function dropEmptiedDay(session: PopoverSession, dayKey: string): void {
 }
 
 async function removeSession(
-  session: PopoverSession,
+  session: SessionList,
   row: SessionRow,
   rowEl: HTMLElement,
 ): Promise<void> {
-  const { actions, context, owner } = session.options;
+  const { actions, context } = session.options;
   const node = session.options.node();
   const current =
     node === undefined ? undefined : collectRows(node).find((entry) => entry.key === row.key);
@@ -338,9 +336,9 @@ async function removeSession(
   const offer = (session.undoOffer += 1);
   holdUndoDay(session, dayKey);
   session.undo.show(
-    owner,
+    session.element,
     {
-      list: `${POPOVER_SELECTOR} [data-${DAY_KEY}="${dayKey}"]`,
+      list: `[data-${DAY_KEY}="${dayKey}"]`,
       index,
       title: rangeLabel(current.entry, context()),
       label: removedLabel(),
@@ -354,7 +352,7 @@ async function removeSession(
       onEnd: () => {
         if (session.undoOffer === offer) holdUndoDay(session, undefined);
         // An offer that ran out took its focused control with it, and no rebuild follows.
-        if (!session.closed) recoverKeyboard(session.shell.element);
+        if (!session.closed) recoverKeyboard(session);
       },
     },
   );
@@ -366,15 +364,12 @@ async function removeSession(
  * dropped only once it has nothing left under it. A list that already reads right keeps the rows a
  * reader is looking at and whatever the keyboard is on.
  */
-function holdUndoDay(session: PopoverSession, key: string | undefined): void {
+function holdUndoDay(session: SessionList, key: string | undefined): void {
   if (session.closed) return;
   const previous = session.undoDayKey;
   if (previous === key) return;
   session.undoDayKey = key;
-  if (
-    key !== undefined &&
-    session.shell.element.querySelector(`[data-${DAY_KEY}="${key}"]`) === null
-  ) {
+  if (key !== undefined && session.element.querySelector(`[data-${DAY_KEY}="${key}"]`) === null) {
     // The day the row is about to be filed under has no section of its own, so the list is drawn
     // again with it, past the memo, and that rebuild settles the day being let go as well.
     redraw(session);
@@ -384,7 +379,7 @@ function holdUndoDay(session: PopoverSession, key: string | undefined): void {
 }
 
 /** Rebuilds the list whatever the memo of the last one says, for a list known to be out of date. */
-function redraw(session: PopoverSession): void {
+function redraw(session: SessionList): void {
   session.rendered = undefined;
   update(session);
 }
@@ -428,7 +423,7 @@ function undoName(
     : uiText('undoRemovingValueOnValue', { spoken, day });
 }
 
-function renderNoteButton(session: PopoverSession, host: HTMLElement, row: SessionRow): void {
+function renderNoteButton(session: SessionList, host: HTMLElement, row: SessionRow): void {
   // The key includes the owner, relative line and exact source. Never replay a draft
   // on a replacement entry at the same line. A new revision needs its current owner ref.
   const existing = session.notes.get(row.key);
@@ -440,11 +435,17 @@ function renderNoteButton(session: PopoverSession, host: HTMLElement, row: Sessi
   const text = row.entry.tail ?? '';
   const trigger = host.createEl('button', {
     cls: 'abyss-inspector-note',
-    text: text !== '' ? text : uiText('writeAComment'),
-    attr: { type: 'button', 'aria-label': `${uiText('inspectorSessionNote')} ${text}` },
+    text,
+    attr: {
+      type: 'button',
+      'data-placeholder': uiText('writeAComment'),
+      'aria-label': `${uiText('inspectorSessionNote')} ${text}`,
+    },
   });
   trigger.addEventListener('click', () => {
-    const input = host.createEl('input', {
+    const parent = trigger.parentElement;
+    if (parent === null || session.notes.has(row.key)) return;
+    const input = parent.createEl('input', {
       type: 'text',
       cls: 'abyss-inspector-note-input',
       attr: { 'aria-label': uiText('inspectorSessionNote') },
@@ -510,7 +511,7 @@ function renderNoteButton(session: PopoverSession, host: HTMLElement, row: Sessi
  * total would be and shows what the note actually holds.
  */
 function renderCells(
-  session: PopoverSession,
+  session: SessionList,
   rowEl: HTMLElement,
   row: SessionRow,
   context: TrackedTimeContext,
@@ -532,9 +533,7 @@ function renderCells(
     text: durationLabel(entry, context.nowMs),
   });
   const note = rowEl.createDiv({ cls: 'abyss-time-row-note' });
-  if (session.options.inline === true) renderNoteButton(session, note, row);
-  else if (entry.tail !== undefined)
-    note.createSpan({ cls: 'abyss-time-row-tail', text: entry.tail });
+  renderNoteButton(session, note, row);
   if (row.node !== undefined) note.createSpan({ cls: 'abyss-time-row-node', text: row.node });
   rowEl.createSpan({
     cls: 'abyss-time-row-range',
@@ -544,7 +543,7 @@ function renderCells(
 }
 
 function renderRow(
-  session: PopoverSession,
+  session: SessionList,
   section: HTMLElement,
   row: SessionRow,
   context: TrackedTimeContext,
@@ -577,12 +576,12 @@ function renderRow(
 
 /** One section per day: its heading, then its rows, and the day it is named by for an undo row. */
 function renderDays(
-  session: PopoverSession,
+  session: SessionList,
   groups: readonly DayGroup[],
   context: TrackedTimeContext,
 ): void {
   for (const group of groups) {
-    const section = session.shell.element.createDiv({ cls: 'abyss-time-day' });
+    const section = session.element.createDiv({ cls: 'abyss-time-day' });
     section.dataset[DAY_KEY] = group.key;
     // The day reads as an inspector section label, so the rows under it carry all the weight.
     section.createDiv({
@@ -594,11 +593,11 @@ function renderDays(
 }
 
 /** The window the surface lives in, which owns its timer. */
-function ownerWindow(session: PopoverSession): Window | null {
-  return session.shell.element.ownerDocument.defaultView;
+function ownerWindow(session: SessionList): Window | null {
+  return session.element.ownerDocument.defaultView;
 }
 
-function clearDayRollover(session: PopoverSession): void {
+function clearDayRollover(session: SessionList): void {
   if (session.rollover === undefined) return;
   ownerWindow(session)?.clearTimeout(session.rollover);
   session.rollover = undefined;
@@ -609,7 +608,7 @@ function clearDayRollover(session: PopoverSession): void {
  * heading below it moves on. The shared tick already rebuilds the list on the second that crosses
  * midnight, so this exists only for the list with nothing running, which nothing else would wake.
  */
-function scheduleDayRollover(session: PopoverSession, context: TrackedTimeContext): void {
+function scheduleDayRollover(session: SessionList, context: TrackedTimeContext): void {
   clearDayRollover(session);
   if (session.closed || session.live.length > 0) return;
   const win = ownerWindow(session);
@@ -633,29 +632,24 @@ function scheduleDayRollover(session: PopoverSession, context: TrackedTimeContex
  * throw away whatever control inside the surface was holding it and leave the document focusing
  * nothing at all. Focus a reader has put somewhere of their own is never taken.
  */
-function recoverKeyboard(element: HTMLElement): void {
+function recoverKeyboard(session: SessionList): void {
+  const { element } = session;
   const { activeElement, body } = element.ownerDocument;
-  if (element.classList.contains('abyss-inspector-sessions')) return;
-  if (activeElement === null || activeElement === body) element.focus({ preventScroll: true });
+  if (session.heldFocus && (activeElement === null || activeElement === body))
+    element.focus({ preventScroll: true });
+  session.heldFocus = element.contains(element.ownerDocument.activeElement);
 }
 
-function attachSessions(session: PopoverSession, element: HTMLElement): void {
-  // A re-rendered inspector empties the panel, so the popover re-enters the surface it owns.
-  if (session.options.inline === true) {
-    const host = session.options.anchor.closest<HTMLElement>('.abyss-inspector-tracked');
-    if (host != null && element.parentElement !== host) host.appendChild(element);
-  } else if (!element.isConnected) session.options.owner.appendChild(element);
-}
-
-function update(session: PopoverSession): void {
+function update(session: SessionList): void {
   if (session.closed) return;
   const node = session.options.node();
   if (node === undefined) {
-    close(session, false);
+    close(session);
     return;
   }
-  const { element } = session.shell;
-  attachSessions(session, element);
+  const { element } = session;
+  const host = session.options.anchor.closest<HTMLElement>('.abyss-inspector-tracked');
+  if (host !== null && element.parentElement !== host) host.append(element);
   const context = session.options.context();
   const rendered: RenderedList = {
     key: trackedNodeKey(node),
@@ -663,13 +657,11 @@ function update(session: PopoverSession): void {
   };
   // A change in another file leaves this node's lines as they were, and only a new day renames a
   // heading, so an unrelated index event neither re-reads the entries nor takes focus off a row.
-  // The placement is still redone, because that same event can have moved the anchor under it.
   if (
     session.rendered?.key === rendered.key &&
     session.rendered.dayStartMs === rendered.dayStartMs
   ) {
-    session.shell.reposition();
-    recoverKeyboard(element);
+    recoverKeyboard(session);
     // A midnight that arrived a moment early leaves the day it was waiting for still ahead, so the
     // wait is armed again rather than dropped on the one frame that changed nothing.
     scheduleDayRollover(session, context);
@@ -681,11 +673,11 @@ function update(session: PopoverSession): void {
 }
 
 function redrawSessions(
-  session: PopoverSession,
+  session: SessionList,
   node: TrackedNode,
   context: TrackedTimeContext,
 ): void {
-  const { element } = session.shell;
+  const { element } = session;
   const { scrollTop } = element;
   const active = element.ownerDocument.activeElement;
   const focused = Array.from(session.notes.values()).find(({ input }) => input === active)?.input;
@@ -700,43 +692,19 @@ function redrawSessions(
     element.createDiv({ cls: 'abyss-time-tracking-empty', text: emptyText() });
   }
   renderDays(session, withHeldDays(dayGroups(rows, context), held, context), context);
-  session.undo.render(session.options.owner);
+  session.undo.render(session.element);
   for (const [key, editor] of session.notes) {
     if (!element.contains(editor.input)) session.notes.delete(key);
   }
   if (focused?.isConnected === true) focused.focus({ preventScroll: true });
   element.scrollTop = scrollTop;
-  session.shell.reposition();
-  recoverKeyboard(element);
+  recoverKeyboard(session);
 }
 
-function tick(session: PopoverSession): void {
+function tick(session: SessionList): void {
   if (session.closed || session.live.length === 0) return;
   const { nowMs } = session.options.context();
   for (const row of session.live) writeText(row.duration, durationLabel(row.entry, nowMs));
-}
-
-function inlineSessions(
-  options: TimeEntriesPopoverOptions,
-  onClose: (focus: boolean) => void,
-): AnchoredPopover {
-  const element = options.owner.ownerDocument.adoptNode(
-    createFragment().createDiv({
-      cls: 'abyss-inspector-sessions abyss-time-tracking-popover--sessions',
-      attr: { role: 'region', 'aria-label': uiText('trackedSessions') },
-    }),
-  );
-  return {
-    element,
-    reposition: () => {},
-    holdOutsideFocus: (run) => {
-      run();
-    },
-    close: () => {
-      element.remove();
-      onClose(false);
-    },
-  };
 }
 
 /**
@@ -746,33 +714,18 @@ function inlineSessions(
  * the entries already in hand. Every removal re-reads the selection first, so the line a click
  * deletes is the line the note holds now rather than the one the row was drawn from.
  */
-export function showTimeEntriesPopover(
-  options: TimeEntriesPopoverOptions,
-): TimeEntriesPopoverHandle {
+export function mountTimeEntries(options: TimeEntriesOptions): TimeEntriesHandle {
   const undo = createInlineTaskUndo();
-  // The shell cannot close before it has been opened, so the session it marks closed is always the
-  // one this call is about to build.
-  const onShellClose = (focused: boolean): void => {
-    session.closed = true;
-    clearDayRollover(session);
-    undo.clear();
-    options.onClose(focused);
-  };
-  const session: PopoverSession = {
+  const element = options.anchor.ownerDocument.adoptNode(
+    createFragment().createDiv({
+      cls: 'abyss-inspector-sessions abyss-time-tracking-popover--sessions',
+      attr: { role: 'region', 'aria-label': uiText('trackedSessions'), tabindex: '-1' },
+    }),
+  );
+  const session: SessionList = {
     options,
-    shell:
-      options.inline === true
-        ? inlineSessions(options, onShellClose)
-        : openAnchoredPopover({
-            owner: options.owner,
-            anchor: options.anchor,
-            boundary: options.boundary,
-            preferred: 'below-start',
-            cls: 'abyss-time-tracking-popover abyss-time-tracking-popover--sessions',
-            attr: { role: 'dialog', 'aria-label': uiText('trackedSessions') },
-            ownership: options.ownership,
-            onClose: onShellClose,
-          }),
+    element,
+    heldFocus: false,
     undo,
     live: [],
     notes: new Map(),
@@ -784,6 +737,12 @@ export function showTimeEntriesPopover(
     rollover: undefined,
     closed: false,
   };
+  element.addEventListener('focusin', () => {
+    session.heldFocus = true;
+  });
+  element.addEventListener('focusout', (event) => {
+    if (event.relatedTarget !== null) session.heldFocus = false;
+  });
   update(session);
   return {
     update: () => {
@@ -792,8 +751,8 @@ export function showTimeEntriesPopover(
     tick: () => {
       tick(session);
     },
-    close: (restoreFocus?: boolean) => {
-      close(session, restoreFocus);
+    close: () => {
+      close(session);
     },
   };
 }

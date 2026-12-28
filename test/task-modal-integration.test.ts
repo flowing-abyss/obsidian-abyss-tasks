@@ -1565,12 +1565,13 @@ describe('TaskModal with real RightPanel', () => {
       activeDocument.querySelector<HTMLElement>('.abyss-modal .abyss-right-header'),
     );
     const initialMarker = expectDefined(
-      header.querySelector<HTMLElement>(':scope > .abyss-status-marker'),
+      activeDocument.querySelector<HTMLElement>(
+        '.abyss-modal .abyss-inspector-status .abyss-status-marker',
+      ),
     );
     expect(initialMarker).not.toBeNull();
-    expect(initialMarker.nextElementSibling).toBe(
-      header.querySelector(':scope > .abyss-right-title'),
-    );
+    expect(header.querySelector('.abyss-right-title')).not.toBeNull();
+    expect(initialMarker.nextElementSibling?.textContent).toBeTruthy();
     expect(initialMarker.getAttribute('data-status')).toBe('status-waiting');
     expect(initialMarker.getAttribute('data-priority')).toBe('F');
 
@@ -1586,13 +1587,13 @@ describe('TaskModal with real RightPanel', () => {
     ).not.toBeNull();
     expect(
       activeDocument
-        .querySelector('.abyss-modal .abyss-right-header > .abyss-status-marker')
+        .querySelector('.abyss-modal .abyss-inspector-status .abyss-status-marker')
         ?.getAttribute('data-status'),
     ).toBe('status-3');
 
     expectDefined(
       activeDocument.querySelector<HTMLElement>(
-        '.abyss-modal .abyss-right-header > .abyss-status-marker',
+        '.abyss-modal .abyss-inspector-status .abyss-status-marker',
       ),
     ).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     const waiting = expectDefined(
@@ -1611,13 +1612,13 @@ describe('TaskModal with real RightPanel', () => {
     ).not.toBeNull();
     expect(
       activeDocument
-        .querySelector('.abyss-modal .abyss-right-header > .abyss-status-marker')
+        .querySelector('.abyss-modal .abyss-inspector-status .abyss-status-marker')
         ?.getAttribute('data-status'),
     ).toBe('status-waiting');
 
     expectDefined(
       activeDocument.querySelector<HTMLElement>(
-        '.abyss-modal .abyss-right-header > .abyss-status-marker',
+        '.abyss-modal .abyss-inspector-status .abyss-status-marker',
       ),
     ).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     click(
@@ -1640,7 +1641,7 @@ describe('TaskModal with real RightPanel', () => {
     ).not.toBeNull();
     expect(
       activeDocument
-        .querySelector('.abyss-modal .abyss-right-header > .abyss-status-marker')
+        .querySelector('.abyss-modal .abyss-inspector-status .abyss-status-marker')
         ?.getAttribute('data-priority'),
     ).toBe('A');
 
@@ -1660,7 +1661,7 @@ describe('TaskModal with real RightPanel', () => {
     events.publish({ type: 'changed', files: ['f.md'] });
 
     const refreshedMarker = activeDocument.querySelector<HTMLElement>(
-      '.abyss-modal .abyss-right-header > .abyss-status-marker',
+      '.abyss-modal .abyss-inspector-status .abyss-status-marker',
     );
     expect(activeDocument.querySelector('.abyss-modal-backdrop')).not.toBeNull();
     expect(activeDocument.querySelector('.abyss-task-selection-stale')).toBeNull();
@@ -1930,7 +1931,7 @@ describe('TaskModal with real RightPanel', () => {
     modal.open(current);
     const marker = expectDefined(
       activeDocument.querySelector<HTMLElement>(
-        '.abyss-modal .abyss-right-header > .abyss-status-marker',
+        '.abyss-modal .abyss-inspector-status .abyss-status-marker',
       ),
     );
 

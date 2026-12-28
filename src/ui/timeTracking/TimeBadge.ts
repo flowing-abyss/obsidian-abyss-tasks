@@ -17,7 +17,6 @@ import {
   writeText,
   writeTooltip,
 } from '../guardedDomWrites';
-import type { InteractionOwnershipPort } from '../interactionOwnership';
 import { runAsyncAction } from '../runAsyncAction';
 import {
   formatTrackedDuration,
@@ -25,9 +24,9 @@ import {
   type TrackedTimeContext,
 } from './formatTracked';
 import {
-  showTimeEntriesPopover,
+  mountTimeEntries,
   trackedNodeKey,
-  type TimeEntriesPopoverHandle,
+  type TimeEntriesHandle,
   type TrackedNode,
 } from './TimeEntriesPopover';
 import type { TrackingActions } from './trackingActions';
@@ -43,21 +42,16 @@ export interface TrackingSurface {
 }
 
 export interface TimeBadgeOptions extends TrackingSurface {
-  /** The positioned surface the sessions popover is placed in, as the date picker uses. */
-  readonly popoverOwner: HTMLElement;
-  readonly boundary: HTMLElement;
   readonly node: () => TrackedNode | undefined;
-  /** Passed to the sessions list, which holds the panel shortcuts while it is open. */
-  readonly ownership?: InteractionOwnershipPort | undefined;
 }
 
 export interface TimeBadgeHandle {
-  /** Places the badge in the chips row of a fresh render, keeping an open popover open. */
+  /** Places the badge in the chips row of a fresh render, retaining expanded sessions. */
   render(host: HTMLElement): void;
   /** Re-reads the selection, which only an index change or a new render can have moved. */
   update(): void;
-  /** Dismisses the sessions popover, for an owner tearing its surfaces down. Idempotent. */
-  closePopover(options?: { keepInline: boolean }): void;
+  /** Collapses the session list, for an owner tearing its surfaces down. Idempotent. */
+  closeSessions(): void;
   toggleInline(): void;
   /** The badge's buttons, so an owner can return keyboard focus to them; undefined before the first render. */
   controls(): Pick<BadgeElements, 'body' | 'toggle'> | undefined;
@@ -85,12 +79,12 @@ interface BadgeModel {
   readonly ownRunning: boolean;
 }
 
-/** One mounted badge: its elements, the total it paints from, and the popover it owns. */
+/** One mounted badge: its elements, the total it paints from, and its session list. */
 interface BadgeSession {
   readonly options: TimeBadgeOptions;
   elements: BadgeElements | undefined;
-  popover: TimeEntriesPopoverHandle | undefined;
-  inline: boolean;
+  sessions: TimeEntriesHandle | undefined;
+  pending?: { address: string; running: boolean };
   model: BadgeModel | undefined;
   icon: 'play' | 'pause' | undefined;
   openedAt: string | undefined;
@@ -141,7 +135,8 @@ function readModel(
 }
 
 function paintToggle(session: BadgeSession, view: BadgeElements, model: BadgeModel): void {
-  const running = model.ownRunning;
+  const running = session.pending?.running ?? model.ownRunning;
+  writeAttribute(view.toggle, 'aria-busy', String(session.pending !== undefined));
   const wanted = running ? 'pause' : 'play';
   if (session.icon !== wanted) {
     setIcon(view.toggle, wanted);
@@ -162,20 +157,21 @@ function paint(session: BadgeSession, context = session.options.context()): void
   writeText(view.body, tracked);
   const label = uiText('trackedTimeValue', { tracked });
   writeText(view.bodyName, label);
-  writeAttribute(
-    view.body,
-    'aria-expanded',
-    String(session.popover !== undefined && !session.inline),
-  );
+  writeAttribute(view.body, 'aria-expanded', String(session.sessions !== undefined));
   const disclosure = view.badge.parentElement?.querySelector<HTMLElement>(
     '.abyss-inspector-tracked-label',
   );
-  if (disclosure != null) writeAttribute(disclosure, 'aria-expanded', String(session.inline));
+  if (disclosure != null)
+    writeAttribute(disclosure, 'aria-expanded', String(session.sessions !== undefined));
   const question =
     model.runningSinceMs === undefined
       ? undefined
       : staleTrackingQuestion(model.runningSinceMs, context);
-  writeClass(view.badge, 'is-tracking', model.runningSinceMs !== undefined);
+  writeClass(
+    view.badge,
+    'is-tracking',
+    session.pending?.running ?? model.runningSinceMs !== undefined,
+  );
   writeClass(view.badge, 'is-stale', question !== undefined);
   writeTooltip(view.body, question ?? label);
   paintToggle(session, view, model);
@@ -184,54 +180,53 @@ function paint(session: BadgeSession, context = session.options.context()): void
 function update(session: BadgeSession): void {
   if (session.destroyed) return;
   const node = session.options.node();
+  const address = node === undefined ? undefined : taskNodeAddress(node.ref);
+  if (session.pending?.address !== address) delete session.pending;
   session.model =
     node === undefined ? undefined : readModel(session, node, session.options.context());
-  if (
-    node === undefined ||
-    (session.openedAt !== undefined && session.openedAt !== taskNodeAddress(node.ref))
-  ) {
-    session.popover?.close(false);
+  if (session.openedAt !== undefined && session.openedAt !== address) {
+    session.sessions?.close();
   }
   paint(session);
-  session.popover?.update();
+  session.sessions?.update();
 }
 
-function toggleTracking(session: BadgeSession): void {
+async function toggleTracking(session: BadgeSession): Promise<void> {
   const node = session.options.node();
-  if (node === undefined) return;
+  if (node === undefined || session.pending !== undefined || session.destroyed) return;
   const { actions } = session.options;
   const running = readModel(session, node, session.options.context()).ownRunning;
-  runAsyncAction(
-    running ? actions.pause(node.ref) : actions.start(node.ref),
-    uiText('couldNotChangeTimeTracking'),
-  );
+  const pending = { address: taskNodeAddress(node.ref), running: !running };
+  session.pending = pending;
+  paint(session);
+  try {
+    if (running) await actions.pause(node.ref);
+    else await actions.start(node.ref);
+  } finally {
+    if (session.pending === pending) {
+      delete session.pending;
+      update(session);
+    }
+  }
 }
 
-function openSessions(session: BadgeSession, view: BadgeElements, inline = false): void {
-  if (session.popover !== undefined) {
-    const same = session.inline === inline;
-    session.popover.close();
-    if (same) return;
+function openSessions(session: BadgeSession, view: BadgeElements): void {
+  if (session.sessions !== undefined) {
+    session.sessions.close();
+    return;
   }
   const node = session.options.node();
   if (node === undefined) return;
   session.openedAt = taskNodeAddress(node.ref);
-  session.inline = inline;
-  session.popover = showTimeEntriesPopover({
-    inline,
-    owner: session.options.popoverOwner,
+  session.sessions = mountTimeEntries({
     anchor: view.body,
-    boundary: session.options.boundary,
     node: session.options.node,
     actions: session.options.actions,
     context: session.options.context,
-    ownership: session.options.ownership,
-    onClose: (restoreFocus) => {
-      session.inline = false;
-      session.popover = undefined;
+    onClose: () => {
+      session.sessions = undefined;
       session.openedAt = undefined;
       paint(session);
-      if (restoreFocus && view.body.isConnected) view.body.focus({ preventScroll: true });
     },
   });
   paint(session);
@@ -241,7 +236,7 @@ function createBadge(session: BadgeSession, host: HTMLElement): BadgeElements {
   const badge = host.createSpan({ cls: 'abyss-chip abyss-time-badge' });
   const body = badge.createEl('button', {
     cls: 'abyss-time-badge-body',
-    attr: { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
+    attr: { type: 'button', 'aria-expanded': 'false' },
   });
   const toggle = badge.createEl('button', {
     cls: 'abyss-time-badge-toggle',
@@ -256,11 +251,15 @@ function createBadge(session: BadgeSession, host: HTMLElement): BadgeElements {
   };
   body.addEventListener('click', (event) => {
     event.stopPropagation();
-    openSessions(session, view);
+    const disclosure = badge.parentElement?.querySelector<HTMLElement>(
+      '.abyss-inspector-tracked-label',
+    );
+    if (disclosure != null) disclosure.click();
+    else openSessions(session, view);
   });
   toggle.addEventListener('click', (event) => {
     event.stopPropagation();
-    toggleTracking(session);
+    runAsyncAction(toggleTracking(session), uiText('couldNotChangeTimeTracking'));
   });
   return view;
 }
@@ -268,17 +267,15 @@ function createBadge(session: BadgeSession, host: HTMLElement): BadgeElements {
 /**
  * The tracked total of one inspector selection, next to the control that starts and pauses it.
  *
- * The badge outlives a render: the inspector rebuilds its chips row on every index change, so the
- * element and the popover it owns are re-placed rather than rebuilt, the way the inline undo row
- * survives the same render. A tick repaints from the total read at the last index change, so a
+ * Keep the badge and its expanded history mounted when possible. A tick repaints from
+ * the total read at the last index change, so a
  * second costs one addition and, while the displayed minute holds, no DOM write at all.
  */
 export function mountTimeBadge(options: TimeBadgeOptions): TimeBadgeHandle {
   const session: BadgeSession = {
     options,
     elements: undefined,
-    popover: undefined,
-    inline: false,
+    sessions: undefined,
     model: undefined,
     icon: undefined,
     openedAt: undefined,
@@ -295,7 +292,7 @@ export function mountTimeBadge(options: TimeBadgeOptions): TimeBadgeHandle {
     // One read of the clock serves the whole frame, so a second still costs the badge one call.
     const context = session.options.context();
     paint(session, context);
-    // The second that crosses local midnight renames every heading the open popover shows, and no
+    // The second that crosses local midnight renames every heading the open list shows, and no
     // index event has to arrive for that, so the tick that notices the new day rebuilds the list.
     if (
       session.model !== undefined &&
@@ -304,7 +301,7 @@ export function mountTimeBadge(options: TimeBadgeOptions): TimeBadgeHandle {
       update(session);
       return;
     }
-    session.popover?.tick();
+    session.sessions?.tick();
   });
   return {
     render(host: HTMLElement): void {
@@ -317,11 +314,10 @@ export function mountTimeBadge(options: TimeBadgeOptions): TimeBadgeHandle {
       update(session);
     },
     toggleInline(): void {
-      if (session.elements !== undefined) openSessions(session, session.elements, true);
+      if (session.elements !== undefined) openSessions(session, session.elements);
     },
-    closePopover(options): void {
-      if (options?.keepInline === true && session.inline) return;
-      session.popover?.close(false);
+    closeSessions(): void {
+      session.sessions?.close();
     },
     controls(): Pick<BadgeElements, 'body' | 'toggle'> | undefined {
       return session.elements;
@@ -330,7 +326,7 @@ export function mountTimeBadge(options: TimeBadgeOptions): TimeBadgeHandle {
       if (session.destroyed) return;
       session.destroyed = true;
       unsubscribe();
-      session.popover?.close(false);
+      session.sessions?.close();
       session.elements?.badge.remove();
       session.elements = undefined;
     },

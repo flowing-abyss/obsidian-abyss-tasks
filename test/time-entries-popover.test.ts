@@ -3,16 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppState } from '../src/app/AppState';
 import { RightPanel } from '../src/panels/RightPanel';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
-import type { ShortcutActionId } from '../src/settings/shortcuts';
 import type { TaskCommandResult, TaskIndexEvent } from '../src/tasks';
 import { systemClock } from '../src/tasks/domain/clock';
 import { isRealmHTMLElement } from '../src/ui/domRealm';
-import { InteractionRegistry, type InteractionOwnershipPort } from '../src/ui/interactionOwnership';
-import { PanelShortcutRouter } from '../src/ui/panelShortcutRouter';
+import type { InteractionOwnershipPort } from '../src/ui/interactionOwnership';
 import { rebuildTaskSelection, rootTaskRef } from '../src/ui/taskSelection';
 import { TrackingTicker } from '../src/ui/timeTracking/TrackingTicker';
 import { createTrackingActions } from '../src/ui/timeTracking/trackingActions';
-import type { PanelNavigationActions } from '../src/views/panelNavigation';
 import {
   configuredTaskApplication,
   createAppWithFiles,
@@ -22,7 +19,6 @@ import {
   expectDefined,
   flushMicrotasks,
   loadPluginStyles,
-  methodOf,
   useRealMoment,
 } from './helpers';
 
@@ -219,32 +215,6 @@ async function inspector(
 }
 
 /** The navigator the router drives, so a bare letter reaching the panel is visible as a call. */
-function panelNavigation(): PanelNavigationActions {
-  return {
-    openTasks: vi.fn(),
-    openList: vi.fn(),
-    openCalendar: vi.fn(),
-    openCalendarView: vi.fn(),
-    openProjects: vi.fn(),
-    openRules: vi.fn(),
-    openStatistics: vi.fn(),
-    openSearch: vi.fn(),
-    openQuickCapture: vi.fn(),
-    rebaseListIdentity: vi.fn(),
-  };
-}
-
-/** The unmodified `q` of the default shortcuts, which is what a list of text must swallow. */
-function letter(): KeyboardEvent {
-  return new KeyboardEvent('keydown', {
-    key: 'q',
-    code: 'KeyQ',
-    bubbles: true,
-    cancelable: true,
-    composed: true,
-  });
-}
-
 function open(el: HTMLElement): HTMLElement {
   expectDefined(el.querySelector<HTMLButtonElement>('.abyss-time-badge-body')).click();
   return popover(el);
@@ -252,7 +222,7 @@ function open(el: HTMLElement): HTMLElement {
 
 function popover(el: HTMLElement): HTMLElement {
   return expectDefined(
-    el.querySelector<HTMLElement>('.abyss-time-tracking-popover'),
+    el.querySelector<HTMLElement>('.abyss-inspector-sessions'),
     'Missing sessions popover',
   );
 }
@@ -325,7 +295,7 @@ function minutesOf(duration: string): number {
   return Number(hours ?? 0) * 60 + Number(minutes ?? 0);
 }
 
-describe('tracked sessions popover', () => {
+describe('inline tracked sessions', () => {
   it('groups every session under the day it started, newest first', async () => {
     const harness = await inspector();
     open(harness.el);
@@ -377,7 +347,7 @@ describe('tracked sessions popover', () => {
     );
 
     expect([...note.children].map((span) => `${span.className} ${span.textContent}`)).toEqual([
-      'abyss-time-row-tail pairing',
+      'abyss-inspector-note pairing',
       'abyss-time-row-node Child',
     ]);
     expect(cssRuleSelectorsFor(css, '.abyss-time-row-note > span + span')).toEqual([]);
@@ -411,24 +381,13 @@ describe('tracked sessions popover', () => {
     ]);
   });
 
-  it('drops the note cell in a pane too narrow to say a word in it', () => {
-    const hidden = cssDeclarationsFor(css, '.abyss-time-row:not(.is-broken) .abyss-time-row-note');
-
-    expect(css).toContain('@container abyss-panel-layout (max-width: 20rem)');
-    expect(cssDeclarationValue(hidden, 'display')).toBe('none');
-    // The line nobody could read is the whole reason its row exists, so the only rule that hides a
-    // note is the one scoped away from those rows, and the note's own rules never hide it.
-    expect(
-      cssRuleSelectorsFor(css, '.abyss-time-row:not(.is-broken) .abyss-time-row-note'),
-    ).toEqual(['.abyss-time-row:not(.is-broken) .abyss-time-row-note']);
-    expect(cssDeclarationsFor(css, '.abyss-time-row-note')).not.toContain('display');
-    // What is left is the total and the span it covers, in that order and each in its own track.
-    expect(
-      cssDeclarationValue(
-        cssDeclarationsFor(css, '.abyss-time-row:not(.is-broken)'),
-        'grid-template-columns',
-      ),
-    ).toBe('minmax(5.2em, auto) minmax(0, 1fr) 14px');
+  it('keeps session notes on their own row in a narrow pane', () => {
+    const note = cssDeclarationsFor(
+      css,
+      '.abyss-inspector-sessions .abyss-time-row:not(.is-broken) .abyss-time-row-note',
+    );
+    expect(cssDeclarationValue(note, 'grid-column')).toBe('1 / -1');
+    expect(cssDeclarationValue(note, 'display')).toBe('block');
   });
 
   it('reads the total first, as what the session added', async () => {
@@ -448,8 +407,8 @@ describe('tracked sessions popover', () => {
   });
 
   it('paints a finished total in the one gain colour, which a live row takes back', () => {
-    const light = cssDeclarationsFor(css, '.abyss-time-tracking-popover');
-    const dark = cssDeclarationsFor(css, '.theme-dark .abyss-time-tracking-popover');
+    const light = cssDeclarationsFor(css, '.abyss-inspector-sessions');
+    const dark = cssDeclarationsFor(css, '.theme-dark .abyss-inspector-sessions');
 
     // Each mix is measured against the background it is read on, 5.0:1 in light and over 7:1 in
     // dark, so the share of green is pinned as written rather than as any green at all.
@@ -599,38 +558,13 @@ describe('tracked sessions popover', () => {
     );
   });
 
-  it('closes on Escape', async () => {
-    const harness = await inspector();
-    open(harness.el);
-
-    activeDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-
-    expect(harness.el.querySelector('.abyss-time-tracking-popover')).toBeNull();
-    expect(harness.el.querySelector('.abyss-time-badge-body')?.getAttribute('aria-expanded')).toBe(
-      'false',
-    );
-  });
-
-  it('takes the keyboard into the list and hands it back on Escape', async () => {
-    const harness = await inspector();
-    const badge = expectDefined(
-      harness.el.querySelector<HTMLButtonElement>('.abyss-time-badge-body'),
-    );
-    badge.focus();
-    badge.click();
-
-    const surface = popover(harness.el);
-    expect(activeDocument.activeElement).toBe(surface);
-    expect(surface.getAttribute('tabindex')).toBe('-1');
-
-    // Tab moves the keyboard onto the first control of the list, which must not dismiss it.
-    expectDefined(rows(harness.el)[0]?.querySelector<HTMLButtonElement>('button')).focus();
-    expect(harness.el.querySelector('.abyss-time-tracking-popover')).not.toBeNull();
-
-    activeDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-
-    expect(harness.el.querySelector('.abyss-time-tracking-popover')).toBeNull();
-    expect(activeDocument.activeElement).toBe(badge);
+  it('opens the same inline list from the amount and collapses it from the heading', async () => {
+    const h = await inspector();
+    const surface = open(h.el);
+    expect(surface.closest('.abyss-inspector-tracked')).not.toBeNull();
+    expect(h.el.querySelector('.abyss-time-tracking-popover')).toBeNull();
+    expectDefined(h.el.querySelector<HTMLElement>('.abyss-inspector-tracked-label')).click();
+    expect(surface.isConnected).toBe(false);
   });
 
   it('closes when another task is selected', async () => {
@@ -639,111 +573,17 @@ describe('tracked sessions popover', () => {
 
     harness.select('Other');
 
-    expect(harness.el.querySelector('.abyss-time-tracking-popover')).toBeNull();
+    expect(harness.el.querySelector('.abyss-inspector-sessions')).toBeNull();
   });
 
-  it('closes on a pointer press outside the popover', async () => {
-    const harness = await inspector();
-    open(harness.el);
-
-    activeDocument.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-
-    expect(harness.el.querySelector('.abyss-time-tracking-popover')).toBeNull();
-  });
-
-  it('closes when the keyboard leaves it', async () => {
-    const harness = await inspector();
-    open(harness.el);
-    const elsewhere = activeDocument.body.createEl('button', { text: 'Elsewhere' });
-
-    // This list opens nothing of its own, so an outside focus is always a reader leaving it. The
-    // shared surface dismisses on it unless the caller holds one of its own actions.
-    elsewhere.focus();
-
-    expect(harness.el.querySelector('.abyss-time-tracking-popover')).toBeNull();
-  });
-
-  it('takes the panel keyboard for as long as the list is open', async () => {
-    const release = vi.fn();
-    const ownership = { acquire: vi.fn<InteractionOwnershipPort['acquire']>(() => ({ release })) };
-    const harness = await inspector(SESSIONS, 'Current', window, ownership);
-    open(harness.el);
-
-    expect(ownership.acquire).toHaveBeenCalledOnce();
-    const dismiss = expectDefined(ownership.acquire.mock.calls[0]?.[0].dismiss);
-    expect(dismiss.element).toBe(
-      harness.el.querySelector('.abyss-time-tracking-popover--sessions'),
-    );
-    expect(typeof dismiss.close).toBe('function');
-    expect(ownership.acquire).toHaveBeenCalledWith({
-      blocksShortcuts: true,
-      dismiss,
-    });
-    expect(release).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    [
-      'Escape',
-      () => {
-        activeDocument.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-        );
-      },
-    ],
-    [
-      'a pointer press outside it',
-      () => {
-        activeDocument.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-      },
-    ],
-    [
-      'the inspector going away',
-      (harness: Awaited<ReturnType<typeof inspector>>) => {
-        harness.panel.destroy();
-      },
-    ],
-  ])('hands the panel keyboard back once on %s', async (_dismissal, dismiss) => {
-    const release = vi.fn();
-    const ownership = { acquire: vi.fn(() => ({ release })) };
-    const harness = await inspector(SESSIONS, 'Current', window, ownership);
-    open(harness.el);
-
-    dismiss(harness);
-
-    expect(harness.el.querySelector('.abyss-time-tracking-popover')).toBeNull();
-    expect(release).toHaveBeenCalledOnce();
-  });
-
-  it('leaves a bare letter to the list rather than to the panel it opened over', async () => {
-    const registry = new InteractionRegistry<ShortcutActionId>();
-    const actions = panelNavigation();
-    const router = new PanelShortcutRouter({
-      ownerDocument: activeDocument,
-      isActive: () => true,
-      settings: () => DEFAULT_SETTINGS.shortcuts,
-      platform: { mod: 'ctrl' },
-      actions,
-      registry,
-      nativeHostBlocks: () => false,
-    });
-    cleanups.push(() => {
-      router.destroy();
-      registry.destroy();
-    });
-    const harness = await inspector(SESSIONS, 'Current', window, registry);
-    const surface = open(harness.el);
-
-    surface.dispatchEvent(letter());
-
-    expect(methodOf(actions, 'openQuickCapture')).not.toHaveBeenCalled();
-
-    activeDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    // The badge takes the keyboard back, and a control is a place the panel never routes from.
-    expectDefined(activeDocument.activeElement as HTMLElement | null).blur();
-    activeDocument.body.dispatchEvent(letter());
-
-    expect(methodOf(actions, 'openQuickCapture')).toHaveBeenCalledOnce();
+  it('does not steal focus or close when another field gets focus', async () => {
+    const h = await inspector();
+    const title = expectDefined(h.el.querySelector<HTMLElement>('[data-inspector-fold=title]'));
+    title.focus();
+    const surface = open(h.el);
+    expect(activeDocument.activeElement).toBe(title);
+    title.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(surface.isConnected).toBe(true);
   });
 
   it('keeps the list alive across an index change', async () => {
@@ -818,7 +658,7 @@ describe('tracked sessions popover', () => {
     expect(activeDocument.activeElement).toBe(surface);
   });
 
-  it('takes the keyboard back when the panel redraws around an unchanged list', async () => {
+  it('does not focus the inline region on an unrelated redraw', async () => {
     const harness = await inspector();
     const surface = open(harness.el);
     const before = rows(harness.el);
@@ -834,7 +674,7 @@ describe('tracked sessions popover', () => {
     // The same row elements prove the list itself was never redrawn, only carried back in.
     expect(after).toHaveLength(before.length);
     for (const [index, row] of after.entries()) expect(row).toBe(before[index]);
-    expect(activeDocument.activeElement).toBe(surface);
+    expect(activeDocument.activeElement).not.toBe(surface);
   });
 
   it('relabels the days once the clock passes local midnight', async () => {
@@ -907,9 +747,11 @@ describe('tracked sessions popover', () => {
       open(harness.el);
       expect(timers.armed()).toHaveLength(1);
 
-      activeDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expectDefined(
+        harness.el.querySelector<HTMLElement>('.abyss-inspector-tracked-label'),
+      ).click();
 
-      expect(harness.el.querySelector('.abyss-time-tracking-popover')).toBeNull();
+      expect(harness.el.querySelector('.abyss-inspector-sessions')).toBeNull();
       expect(timers.cleared()).toEqual(expect.arrayContaining([...timers.armed()]));
     } finally {
       vi.restoreAllMocks();
@@ -964,23 +806,14 @@ describe('tracked sessions popover', () => {
     expect(popover(harness.el).scrollTop).toBe(24);
   });
 
-  it('follows its anchor when an unrelated write moves the inspector', async () => {
-    const harness = await inspector();
-    open(harness.el);
-    const anchor = expectDefined(
-      harness.el.querySelector<HTMLButtonElement>('.abyss-time-badge-body'),
-    );
-    vi.spyOn(harness.el, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 800));
-    const anchorRect = vi
-      .spyOn(anchor, 'getBoundingClientRect')
-      .mockReturnValue(new DOMRect(10, 100, 50, 20));
-    await harness.touchOtherFile();
-    expect(popover(harness.el).style.getPropertyValue('--abyss-pop-top')).toBe('124px');
-
-    anchorRect.mockReturnValue(new DOMRect(10, 200, 50, 20));
-    await harness.touchOtherFile();
-
-    expect(popover(harness.el).style.getPropertyValue('--abyss-pop-top')).toBe('224px');
+  it('does not measure an anchor again on unrelated changes', async () => {
+    const h = await inspector();
+    const surface = open(h.el);
+    const anchor = expectDefined(h.el.querySelector('.abyss-time-badge-body'));
+    const rect = vi.spyOn(anchor, 'getBoundingClientRect');
+    await h.touchOtherFile();
+    expect(rect).not.toHaveBeenCalled();
+    expect(popover(h.el)).toBe(surface);
   });
 
   it('keeps the earlier undo row when the next removal fails', async () => {
@@ -1008,11 +841,11 @@ describe('tracked sessions popover', () => {
 
     harness.state.set('taskStack', []);
 
-    expect(harness.el.querySelector('.abyss-time-tracking-popover')).toBeNull();
+    expect(harness.el.querySelector('.abyss-inspector-sessions')).toBeNull();
 
     harness.select('Current');
 
-    expect(harness.el.querySelector('.abyss-time-tracking-popover')).toBeNull();
+    expect(harness.el.querySelector('.abyss-inspector-sessions')).toBeNull();
   });
 
   it('drops a row whose line the note no longer holds', async () => {

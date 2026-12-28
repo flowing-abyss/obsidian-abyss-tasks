@@ -2593,6 +2593,7 @@ export class CenterPanel {
 
   private initializeOwnedUi_abyssPrivate(): void {
     this.taskModal_abyssPrivate = new TaskModal({
+      onSaveViewState: this.onSaveViewState_abyssPrivate,
       activeTaskContext: this.state_abyssPrivate.activeTaskContext,
       aiContext: this.aiContext_abyssPrivate,
       recurrenceInput: this.recurrenceInput_abyssPrivate,

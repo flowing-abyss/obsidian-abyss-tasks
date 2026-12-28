@@ -13,7 +13,7 @@ export type PlanningControlKey =
   | 'repeat'
   | 'scheduled'
   | 'start'
-  | 'add-date'
+  | 'duration'
   | 'add-tag'
   | 'more-actions'
   | 'tracking-toggle'

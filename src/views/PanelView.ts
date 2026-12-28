@@ -861,6 +861,7 @@ export class PanelView extends ItemView {
   ): void {
     const timeTracking = this.createTrackingSurface_abyssPrivate();
     const shared = {
+      onSaveViewState: this.onSaveViewState_abyssPrivate,
       aiContext: () => this.aiContext_abyssPrivate(),
       recurrenceInput: this.recurrenceParser_abyssPrivate(),
       state: this.state_abyssPrivate,
@@ -902,7 +903,6 @@ export class PanelView extends ItemView {
         this.checkSearchOpportunity_abyssPrivate();
       },
       navigation: this.panelNavigation_abyssPrivate,
-      onSaveViewState: this.onSaveViewState_abyssPrivate,
       onRenderTaskHeaderActions: (header, _title, controls) => {
         this.compactPaneAccess_abyssPrivate.attachHeader(header, controls);
       },

@@ -65,6 +65,7 @@ interface TaskModalOptions {
   readonly app: App;
   readonly statusRegistry: StatusRegistry;
   readonly settings?: CalendarSettings | undefined;
+  readonly onSaveViewState?: (() => Promise<void>) | undefined;
   readonly queries?: TaskQueryApi | undefined;
   readonly tasks?: TaskApplicationApi | undefined;
   readonly search?: TaskSearchApi | undefined;
@@ -114,6 +115,7 @@ export class TaskModal {
   private readonly recurrenceInput_abyssPrivate: RecurrenceInputParser | undefined;
   private readonly statusRegistry_abyssPrivate: StatusRegistry;
   private readonly settings_abyssPrivate: CalendarSettings | undefined;
+  private readonly onSaveViewState_abyssPrivate: TaskModalOptions['onSaveViewState'];
   private readonly queries_abyssPrivate: TaskQueryApi | undefined;
   private readonly onTaskListDraftHandoff_abyssPrivate: TaskListDraftHandoff | undefined;
   private readonly aiContext_abyssPrivate: TaskContextAction | undefined;
@@ -154,6 +156,7 @@ export class TaskModal {
     this.app_abyssPrivate = app;
     this.statusRegistry_abyssPrivate = statusRegistry;
     this.settings_abyssPrivate = settings;
+    this.onSaveViewState_abyssPrivate = options.onSaveViewState;
     this.queries_abyssPrivate = queries;
     this.tasks_abyssPrivate = tasks;
     this.aiContext_abyssPrivate = options.aiContext;
@@ -234,6 +237,7 @@ export class TaskModal {
       app: this.app_abyssPrivate,
       statusRegistry: this.statusRegistry_abyssPrivate,
       settings: this.settings_abyssPrivate,
+      onSaveViewState: this.onSaveViewState_abyssPrivate,
       tasks: this.tasks_abyssPrivate,
       search: this.search_abyssPrivate,
       onShowInTaskList: this.listHandoff_abyssPrivate(openingState),

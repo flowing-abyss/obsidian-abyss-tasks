@@ -107,13 +107,6 @@ export function renderTaskDateMetadata(
   return values;
 }
 
-export function taskTimeText(
-  time: string | undefined,
-  duration: DurationMinutes | undefined,
-): string {
-  const amount = duration === undefined ? '' : formatDurationMinutes(duration);
-  return time === undefined ? amount : [time, amount].filter((part) => part !== '').join(' · ');
-}
 function renderCompletePlanning(
   host: HTMLElement,
   planning: TaskPlanning,
@@ -137,7 +130,7 @@ function renderCompleteTime(
   options: TaskDateDisplayOptions,
   values: Map<string, HTMLElement>,
 ): void {
-  if (taskTimeText(planning.time, planning.duration) === '') return;
+  if (planning.time === undefined && planning.duration === undefined) return;
   const chip = host.createSpan({ cls: 'abyss-task-date' });
   setIcon(chip.createSpan({ cls: 'abyss-date-icon' }), 'clock');
   if (planning.time !== undefined) {
@@ -152,16 +145,19 @@ function renderCompleteTime(
   if (planning.duration !== undefined) {
     if (planning.time !== undefined)
       chip.createSpan({ text: ' · ', attr: { 'aria-hidden': 'true' } });
-    const part = chip.createSpan({
-      cls: 'abyss-task-time-part',
-      text: taskTimeText(undefined, planning.duration),
-    });
-    part.setAttribute(
-      'aria-label',
-      uiText('durationValueMinutes', { value: String(planning.duration) }),
+    values.set(
+      `duration:${String(planning.duration)}`,
+      renderDurationPart(chip, planning.duration),
     );
-    values.set(`duration:${String(planning.duration)}`, part);
   }
+}
+
+function renderDurationPart(chip: HTMLElement, duration: DurationMinutes): HTMLElement {
+  return chip.createSpan({
+    cls: 'abyss-task-time-part',
+    text: formatDurationMinutes(duration),
+    attr: { 'aria-label': uiText('durationValueMinutes', { value: String(duration) }) },
+  });
 }
 
 export function renderDateFilterPart(

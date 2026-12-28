@@ -63,8 +63,11 @@ describe('inline tag dropdown', () => {
     try {
       showTagDropdown(container, ['#alpha', '#beta'], () => undefined, commit);
       const input = expectDefined(container.querySelector<HTMLInputElement>('.abyss-tag-input'));
+      const options = Array.from(container.querySelectorAll('.abyss-tag-dropdown-opt'));
       key(input, 'ArrowDown');
       key(input, 'ArrowDown');
+      expect(container.querySelector('.abyss-tag-dropdown-opt.is-active')).toBe(options[1]);
+      expect(options[0]?.getAttribute('aria-selected')).toBe('false');
       const activeBefore = expectDefined(
         container.querySelector<HTMLElement>('.abyss-tag-dropdown-opt.is-active'),
       );
