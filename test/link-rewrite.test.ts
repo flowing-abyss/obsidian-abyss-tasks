@@ -151,7 +151,9 @@ describe('task link rewrite delegation', () => {
     const off = subscribeInspectorReconciliation(h);
     try {
       await settleRender();
-      const crumbs = h.el.querySelectorAll('.abyss-breadcrumb-item');
+      expectDefined(h.el.querySelector<HTMLButtonElement>('[data-inspector-path]')).click();
+      await settleRender();
+      const crumbs = h.el.querySelectorAll('.abyss-inspector-path button');
       const rootCrumb = expectDefined(crumbs[0]);
       const branchLink = expectDefined(expectDefined(crumbs[1]).querySelector('a'));
       const originalLink = expectDefined(rootCrumb.querySelector('a'));

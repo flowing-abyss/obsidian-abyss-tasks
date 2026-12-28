@@ -1036,6 +1036,9 @@ describe('inspector dependency navigation', () => {
     button(h.el, '[data-dependency-direction="blocks"] .abyss-dep-title').click();
     expect(h.state.get('taskStack').map((node) => node.title)).toEqual(['A', 'A.1', 'A.1.a']);
     button(h.el, '.abyss-breadcrumb-item').click();
+    expect(h.state.get('taskStack').map((node) => node.title)).toEqual(['A', 'A.1']);
+    button(h.el, '[data-inspector-path]').click();
+    button(h.el, '.abyss-inspector-path button').click();
     expect(h.state.get('taskStack').map((node) => node.title)).toEqual(['A']);
     button(h.el, '.abyss-subtask-label').click();
     expect(h.state.get('taskStack').map((node) => node.title)).toEqual(['A', 'A.1']);
@@ -2510,7 +2513,7 @@ describe('RightPanel dependency inspector', () => {
     button(h.el, '.abyss-dep-badge-body').click();
     const input = await search(h.el, 'Candidate');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-    const option = button(h.el, '[aria-selected="true"]');
+    const option = button(h.el, '.abyss-dep-search [aria-selected="true"]');
     option.focus();
     const focus = vi.spyOn(input, 'focus');
     h.index.installCommittedContent('unrelated.md', '- [ ] Unrelated');
@@ -2520,7 +2523,7 @@ describe('RightPanel dependency inspector', () => {
     expect(h.el.ownerDocument.activeElement).toBe(input);
     expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
     await searchUiCompleted(expectDefined(input.closest<HTMLElement>('.abyss-dep-search')));
-    expect(button(h.el, '[aria-selected="true"]').id).toBe(
+    expect(button(h.el, '.abyss-dep-search [aria-selected="true"]').id).toBe(
       input.getAttribute('aria-activedescendant'),
     );
   });
@@ -2703,6 +2706,29 @@ describe('RightPanel dependency inspector', () => {
     expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
     expect(h.el.querySelector('.abyss-dep-badge-add')).not.toBeNull();
   });
+
+  it.each(['blocked-by', 'blocks'] as const)(
+    'accepts card and subtask drops directly on the %s tab',
+    async (direction) => {
+      const h = await harness('- [ ] Current\n  - [ ] Child\n- [ ] Candidate\n');
+      for (const source of ['center-card', 'inspector-subtask'] as const) {
+        const task = h.node(source === 'center-card' ? 'Candidate' : 'Child');
+        h.state.set('draggingTaskNode', { source, task });
+        const target = button(h.el, `[data-inspector-tab="${direction}"]`);
+        const over = new MouseEvent('dragover', { bubbles: true, cancelable: true });
+        target.dispatchEvent(over);
+        expect(over.defaultPrevented).toBe(true);
+        target.dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true }));
+        await flushMicrotasks(100);
+        expect(h.state.get('draggingTaskNode')).toBeNull();
+        const relations = h.api.queries.dependencies(h.node('Current').target);
+        expect(direction === 'blocks' ? relations.blocks : relations.blockedBy).toHaveLength(
+          source === 'center-card' ? 1 : 2,
+        );
+        expect(h.node('Current').node.subtasks).toHaveLength(1);
+      }
+    },
+  );
 
   it('temporarily discloses both empty sections only for a center-card drag', async () => {
     const h = await harness('- [ ] Current\n  - [ ] Child\n- [ ] Candidate\n');

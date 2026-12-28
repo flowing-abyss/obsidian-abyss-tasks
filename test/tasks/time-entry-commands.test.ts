@@ -70,6 +70,50 @@ function committedTask(
 
 for (const authority of [false, true]) {
   describe(`time entry commands ${authority ? 'with' : 'without'} root authority`, () => {
+    it('refuses a session note that looks like an end stamp and preserves the running line', async () => {
+      const source = '- [ ] Track me\r\n    - 2026-09-17T09:12:00+03:00 → Reading\r\n';
+      const app = await createAppWithFiles({ [PATH]: source });
+      const stack = configuredTaskApplication(app, DEFAULT_SETTINGS, { authority });
+      await stack.index.initialize();
+      try {
+        const root = expectDefined(stack.index.list()[0]);
+        const entry = timeEntryRef(taskNode(root), expectDefined(root.timeEntries[0]));
+        const command = { type: 'update-time-entry-note', entry } as const;
+        expect((await stack.tasks.execute({ ...command, text: '10:23:51' })).type).not.toBe('ok');
+        expect(await read(app)).toBe(source);
+        const result = await stack.tasks.execute({ ...command, text: 'Read on tablet' });
+        expect(committedTask(result).task.timeEntries[0]?.state).toBe('running');
+        expect(await read(app)).toBe(source.replace('Reading', 'Read on tablet'));
+      } finally {
+        stack.index.destroy();
+      }
+    });
+
+    it('edits only the note of a confirmed child session and rejects stale or multiline input', async () => {
+      const stack = await stackFor(authority);
+      try {
+        const child = childOf(rootOf(stack));
+        const entry = timeEntryRef(subtaskNode(child), expectDefined(child.timeEntries[0]));
+        const command = { type: 'update-time-entry-note', entry } as const;
+        expect(
+          (await stack.tasks.execute({ ...command, text: 'line\n- [ ] injected' })).type,
+        ).not.toBe('ok');
+        expect(await read(stack.app)).toBe(SOURCE);
+        const result = await stack.tasks.execute({ ...command, text: 'Mobile QA' });
+        expect(result).toMatchObject({ type: 'ok', changed: true });
+        expect((await stack.tasks.execute({ ...command, text: 'stale' })).type).not.toBe('ok');
+        expect(await read(stack.app)).toBe(SOURCE.replace(CHILD_ENTRY, `${CHILD_ENTRY} Mobile QA`));
+        const current = childOf(rootOf(stack));
+        const updated = timeEntryRef(subtaskNode(current), expectDefined(current.timeEntries[0]));
+        expect((await stack.tasks.execute({ ...command, entry: updated, text: '' })).type).toBe(
+          'ok',
+        );
+        expect(await read(stack.app)).toBe(SOURCE);
+      } finally {
+        stack.index.destroy();
+      }
+    });
+
     it('removes exactly the targeted root entry line and reports its recovery', async () => {
       const stack = await stackFor(authority);
       try {

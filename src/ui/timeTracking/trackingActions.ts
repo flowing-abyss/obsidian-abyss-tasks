@@ -9,10 +9,11 @@ import type {
 } from '../../tasks';
 import { shortEntryNotice } from '../taskCommandResult';
 
-/** The four writes every tracking surface shares, each already reported when it fails. */
+/** The writes every tracking surface shares, each already reported when it fails. */
 export interface TrackingActions {
   start(target: TaskNodeRef): Promise<void>;
   pause(target: TaskNodeRef): Promise<void>;
+  updateNote(entry: TimeEntryRef, text: string): Promise<boolean>;
   remove(entry: TimeEntryRef): Promise<TimeEntryRemovalRecovery | undefined>;
   /** Reports its own failure, and hands the outcome back for the surface that offered the undo. */
   restore(recovery: TimeEntryRemovalRecovery): Promise<TaskCommandResult>;
@@ -62,6 +63,9 @@ export function createTrackingActions(
     },
     async pause(target) {
       await run({ type: 'stop-tracking', parent: target });
+    },
+    async updateNote(entry, text) {
+      return (await run({ type: 'update-time-entry-note', entry, text })).type === 'ok';
     },
     async remove(entry) {
       return removalRecovery(await run({ type: 'delete-time-entry', entry }));

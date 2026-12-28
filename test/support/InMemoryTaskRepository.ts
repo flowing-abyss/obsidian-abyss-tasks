@@ -116,6 +116,7 @@ function directNodeTarget(command: TaskEditCommand): PlanningTarget | undefined 
     command.type === 'patch' ||
     command.type === 'set-status' ||
     command.type === 'append-title' ||
+    command.type === 'reorder-tags' ||
     command.type === 'set-dependency-id' ||
     command.type === 'set-depends-on'
   ) {
@@ -144,7 +145,7 @@ function timeEntryNodeTarget(command: TaskEditCommand): PlanningTarget | undefin
   if (command.type === 'add-time-entry' || command.type === 'restore-time-entry') {
     return command.parent;
   }
-  if (command.type === 'close-time-entry' || command.type === 'delete-time-entry') {
+  if ('entry' in command) {
     return command.entry.parent;
   }
   return undefined;
@@ -192,7 +193,7 @@ function timeEntryMutationTarget(command: TaskEditCommand): TaskMutationTarget |
   if (command.type === 'add-time-entry' || command.type === 'restore-time-entry') {
     return command.parent;
   }
-  if (command.type === 'close-time-entry' || command.type === 'delete-time-entry') {
+  if ('entry' in command) {
     return { type: 'time-entry', ref: command.entry };
   }
   return undefined;

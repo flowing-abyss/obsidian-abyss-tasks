@@ -22,6 +22,7 @@ const timeEntryCommands = {
   'add-time-entry': true,
   'close-time-entry': true,
   'delete-time-entry': true,
+  'update-time-entry-note': true,
   'restore-time-entry': true,
 } satisfies Partial<Record<StructuralTaskEditCommand['type'], true>>;
 
@@ -132,7 +133,7 @@ export function structuralOwnershipConflict(
   if (command.type === 'update-comment' || command.type === 'delete-comment') {
     return !ownsComment(node, command.comment);
   }
-  if (command.type === 'close-time-entry' || command.type === 'delete-time-entry') {
+  if ('entry' in command) {
     return !ownsTimeEntry(node, command.entry);
   }
   if (command.type === 'delete-subtask') return !ownsSubtask(node, command.subtask);
@@ -158,6 +159,13 @@ function timeEntryEdit(command: TimeEntryTaskEditCommand): TaskBlockEdit {
         stamp: command.stamp,
         endMs: command.endMs,
         minimumMs: command.minimumMs,
+      };
+    case 'update-time-entry-note':
+      return {
+        type: command.type,
+        text: command.text,
+        relativeLine: command.entry.relativeLine,
+        originalMarkdown: command.entry.originalMarkdown,
       };
     case 'delete-time-entry':
       return {

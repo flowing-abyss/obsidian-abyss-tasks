@@ -46,9 +46,7 @@ function control<T extends HTMLElement = HTMLButtonElement>(
 
 function dateChip(h: InspectorHarness): HTMLButtonElement {
   return expectDefined(
-    Array.from(h.el.querySelectorAll<HTMLButtonElement>('.abyss-chips-row > button')).find(
-      (candidate) => candidate.textContent.startsWith('📅'),
-    ),
+    h.el.querySelector<HTMLButtonElement>('.abyss-chip-due'),
     'Missing date chip',
   );
 }
@@ -431,7 +429,7 @@ describe('inspector planning focus continuity', () => {
   const dateCases = [
     {
       field: 'due',
-      selector: '.abyss-chips-row > button',
+      selector: '.abyss-chip-due',
       picked: '2026-09-24',
       changed: '- [ ] Current #work 🛫 2026-09-21 ⏳ 2026-09-22 📅 2026-09-24 ⏰ 10:30\n',
       cleared: '- [ ] Current #work 🛫 2026-09-21 ⏳ 2026-09-22 ⏰ 10:30\n',
@@ -475,9 +473,7 @@ describe('inspector planning focus continuity', () => {
       expect(await h.read()).toBe(cleared);
       expect(h.node('Current').node.planning[field]).toBeUndefined();
       expect(h.el.querySelector('.abyss-date-popover')).toBeNull();
-      expect(activeDocument.activeElement).toBe(
-        field === 'due' ? dateChip(h) : control(h, '.abyss-chip-add-date'),
-      );
+      expect(activeDocument.activeElement).toBe(control(h, selector));
     },
   );
 
@@ -520,9 +516,9 @@ describe('inspector planning focus continuity', () => {
     },
   );
 
-  it('clears the scheduled fallback through native Clear in the Date calendar', async () => {
+  it('clears the scheduled date through native Clear in the Plan field', async () => {
     const h = await hosted('- [ ] Current #work 🛫 2026-09-21 ⏳ 2026-09-22 ⏰ 10:30\n');
-    activate(dateChip(h));
+    activate(control(h, '.abyss-chip-scheduled'));
     await flushMicrotasks();
     const input = control<HTMLInputElement>(h, '.abyss-date-input');
     expect(input.value).toBe('2026-09-22');
@@ -533,8 +529,8 @@ describe('inspector planning focus continuity', () => {
     expect(await h.read()).toBe('- [ ] Current #work 🛫 2026-09-21 ⏰ 10:30\n');
     expect(h.node('Current').node.planning.scheduled).toBeUndefined();
     expect(h.el.querySelector('.abyss-date-popover')).toBeNull();
-    expect(dateChip(h).textContent).toBe('📅 Date');
-    expect(activeDocument.activeElement).toBe(dateChip(h));
+    expect(dateChip(h).textContent).toBe('Set date');
+    expect(activeDocument.activeElement).toBe(control(h, '.abyss-chip-scheduled'));
   });
 
   const childPlain = '- [ ] Current #parent\n  - [ ] Child #child\n  - [ ] Sibling #sibling\n';
@@ -826,7 +822,7 @@ describe('inspector planning focus continuity', () => {
     expectRebuiltFocus(chip, control(h, '.abyss-chip-time'));
   });
 
-  it('returns focus to the rebuilt "+ date" after the plan date is cleared', async () => {
+  it('returns focus to the empty Plan field after the plan date is cleared', async () => {
     const h = await hosted('- [ ] Current ⏳ 2026-09-25\n');
     const chip = control(h, '.abyss-chip-scheduled');
 
@@ -836,8 +832,7 @@ describe('inspector planning focus continuity', () => {
     await flushMicrotasks();
 
     expect(await h.read()).toBe('- [ ] Current\n');
-    expect(h.el.querySelector('.abyss-chip-scheduled')).toBeNull();
-    expectRebuiltFocus(chip, control(h, '.abyss-chip-add-date'));
+    expectRebuiltFocus(chip, control(h, '.abyss-chip-scheduled.abyss-chip-empty'));
   });
 
   it('moves focus to the new plan chip when "+ date" → Plan removes "+ date"', async () => {
@@ -1424,7 +1419,7 @@ describe('inspector write outcomes', () => {
     const chip = control(h, '.abyss-priority-chip');
     expect(messages).toEqual([PENDING_EDIT_NOTICE]);
     // Keeping the optimistic label would show Medium, a priority that is never written.
-    expect(chip.textContent).toBe('🚩 Highest');
+    expect(chip.textContent).toBe('Highest');
     expect(chip.getAttribute('data-priority')).toBe('A');
     expect(held.spy).toHaveBeenCalledOnce();
 
@@ -1506,7 +1501,7 @@ describe('inspector write outcomes', () => {
 
     expect(messages).toEqual(['Failed to update task. Please try again.']);
     expect(await h.read()).toBe('- [ ] Current\n');
-    expect(chip.textContent).toBe('Priority');
+    expect(chip.textContent).toBe('None');
     expect(chip.getAttribute('data-priority')).toBe('D');
     expect(chip.classList.contains('abyss-chip-empty')).toBe(true);
     expect(activeDocument.activeElement).toBe(chip);
@@ -1538,7 +1533,7 @@ describe('inspector write outcomes', () => {
 
     const none = control(h, '.abyss-priority-option[data-priority="D"]');
     expect(messages).toEqual(['Failed to update task. Please try again.']);
-    expect(chip.textContent).toBe('Priority');
+    expect(chip.textContent).toBe('None');
     expect(chip.getAttribute('data-priority')).toBe('D');
     // A rollback that updates only the chip leaves the open popover marking Highest.
     expect(none.classList.contains('is-active')).toBe(true);
@@ -1573,7 +1568,7 @@ describe('inspector write outcomes', () => {
     activate(chip);
     gate.resolve();
     await flushMicrotasks();
-    expect(chip.textContent).toBe('Priority');
+    expect(chip.textContent).toBe('None');
     activate(control(h, '.abyss-priority-option[data-priority="C"]'));
     await flushMicrotasks();
 
@@ -1583,7 +1578,7 @@ describe('inspector write outcomes', () => {
     ]);
     expect(await h.read()).toBe('- [ ] Current\n');
     // Recording the priority when the popover opened would show Highest, which was never written.
-    expect(chip.textContent).toBe('Priority');
+    expect(chip.textContent).toBe('None');
     expect(chip.getAttribute('data-priority')).toBe('D');
   });
 

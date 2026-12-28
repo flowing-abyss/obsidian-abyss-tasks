@@ -8,6 +8,7 @@ const EDITORS = [
   '.abyss-subtask-new-input',
   '.abyss-comment-input',
   '.abyss-comment-edit-input',
+  '.abyss-inspector-note-input',
 ].join(',');
 
 /** Follow the host's available space, without moving its page or taking over editing. */
@@ -23,10 +24,11 @@ export function mountInspectorFieldVisibility(root: HTMLElement): () => void {
     if (disposed || root.ownerDocument !== doc || !root.isConnected) return;
     const field = doc.activeElement;
     if (!isEditor(field) || !root.contains(field)) return;
-    const viewport = textFieldViewport(field, containers);
+    const current = inspectorScrollContainers(root, field);
+    const viewport = textFieldViewport(field, current);
     const style = win.getComputedStyle(root);
     const gaps = { top: pixels(style.scrollPaddingTop), bottom: pixels(style.scrollPaddingBottom) };
-    for (const container of containers) {
+    for (const container of current) {
       if (scrolls(win.getComputedStyle(container).overflowY))
         revealInContainer(container, field, viewport, gaps);
     }
@@ -96,8 +98,12 @@ function revealInContainer(
     container.scrollTop = Math.max(0, Math.min(maximum, container.scrollTop + delta));
 }
 
-export function inspectorScrollContainers(root: HTMLElement): HTMLElement[] {
+export function inspectorScrollContainers(root: HTMLElement, field?: HTMLElement): HTMLElement[] {
   const containers = [root];
+  const inner = field?.closest<HTMLElement>(
+    '.abyss-inspector-meta, .abyss-comment-list, .abyss-subtask-list',
+  );
+  if (inner != null && root.contains(inner) && inner.clientHeight > 0) containers.unshift(inner);
   const modal = root.closest('.abyss-modal');
   if (modal !== null) {
     for (let parent = root.parentElement; parent !== null; parent = parent.parentElement) {

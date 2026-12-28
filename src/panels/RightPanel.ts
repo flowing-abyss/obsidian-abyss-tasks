@@ -18,6 +18,7 @@ import { InspectorDependencies } from './right/InspectorDependencies';
 import { mountInspectorFieldVisibility } from './right/inspectorFieldVisibility';
 import { InspectorPlanningSurfaces } from './right/InspectorPlanningSurfaces';
 import { growCommentEditor, InspectorSections } from './right/InspectorSections';
+import { InspectorTabs } from './right/InspectorTabs';
 import type {
   AddDateField,
   InspectorTaskOwner,
@@ -326,6 +327,7 @@ export class RightPanel {
   private off_abyssPrivate?: () => void;
   private offDependencyQueries_abyssPrivate: (() => void) | undefined;
   private endTaskDrag_abyssPrivate: (() => void) | undefined;
+  private readonly tabs_abyssPrivate = new InspectorTabs();
   private md_abyssPrivate = new Component();
   private readonly onSuccessfulMutation_abyssPrivate: ((ref?: TaskRef) => void) | undefined;
   private readonly submittedDrafts_abyssPrivate = new Map<object, SubmittedDraft>();
@@ -374,6 +376,7 @@ export class RightPanel {
     this.breadcrumbTitles_abyssPrivate.length = 0;
     this.retainedStack_abyssPrivate = [];
     this.retainedProof_abyssPrivate = undefined;
+    this.tabs_abyssPrivate.detach();
     this.sections_abyssPrivate.destroy();
   }
 
@@ -449,6 +452,7 @@ export class RightPanel {
         updateTime: (task, time) => this.updateTime_abyssPrivate(task, time),
         updateDuration: (task, minutes) => this.updateDuration_abyssPrivate(task, minutes),
         clearDuration: (task) => this.clearDuration_abyssPrivate(task),
+        orderTags: (task, tags) => this.orderTags_abyssPrivate(task, tags),
         removeTag: (task, tag) => this.removeTag_abyssPrivate(task, tag),
         addTags: (task, tags) => this.addTags_abyssPrivate(task, tags),
         executePlanningPatch: (task, patch) => this.executePlanningPatch_abyssPrivate(task, patch),
@@ -506,6 +510,9 @@ export class RightPanel {
         isBlocked: (task) => this.isDependencyBlocked_abyssPrivate(task),
         detachUndo: () => {
           this.undo_abyssPrivate.detach();
+        },
+        refreshTabs: () => {
+          this.tabs_abyssPrivate.refresh();
         },
         renderUndo: () => {
           this.undo_abyssPrivate.render(this.el_abyssPrivate);
@@ -583,10 +590,13 @@ export class RightPanel {
     this.mounted_abyssPrivate = true;
     this.stopFieldVisibility_abyssPrivate = mountInspectorFieldVisibility(container);
     this.mountTimeBadge_abyssPrivate(container);
-    this.dependencies_abyssPrivate.updateDisclosureSelection(
-      this.state_abyssPrivate.get('taskStack'),
+    const stack = this.state_abyssPrivate.get('taskStack');
+    this.tabs_abyssPrivate.select(
+      stack,
+      this.state_abyssPrivate.taskSelectionIntentGeneration,
       false,
     );
+    this.dependencies_abyssPrivate.updateDisclosureSelection(stack, false);
     const offSelection = this.state_abyssPrivate.on('taskStack', (next, previous) => {
       this.creation_abyssPrivate = undefined;
       const prior = this.dependencyTask_abyssPrivate(previous);
@@ -599,6 +609,11 @@ export class RightPanel {
       const continuesOwnedSelection = owned !== undefined;
       this.retainedProof_abyssPrivate = owned?.proof;
       const continuesSelection = sameSelection || continuesOwnedSelection;
+      this.tabs_abyssPrivate.select(
+        next,
+        this.state_abyssPrivate.taskSelectionIntentGeneration,
+        continuesSelection,
+      );
       this.dependencies_abyssPrivate.updateDisclosureSelection(next, continuesSelection);
       const statusFocus = continuesSelection
         ? this.planningSurfaces_abyssPrivate.statusFocusTarget(previous, (focusedStack) => {
@@ -1365,6 +1380,7 @@ export class RightPanel {
     }
     if (focusTarget != null) {
       const focus = focusTarget;
+      this.tabs_abyssPrivate.revealEditor(focus);
       focus.focus();
       const ownerWindow = this.el_abyssPrivate.ownerDocument.defaultView;
       clearOptionalTimer(ownerWindow, this.restoredFocusTimer_abyssPrivate);
@@ -1819,11 +1835,44 @@ export class RightPanel {
     this.retainedDocument_abyssPrivate = this.el_abyssPrivate.ownerDocument;
     if (this.creation_abyssPrivate === undefined) this.renderBreadcrumb_abyssPrivate(stack);
     this.renderTaskHeader_abyssPrivate(task);
-    this.renderTaskMetadata_abyssPrivate(task);
-    this.sections_abyssPrivate.renderDescriptionSection(task);
+    if (this.creation_abyssPrivate === undefined) {
+      const root = this.el_abyssPrivate;
+      const tabs = this.tabs_abyssPrivate;
+      tabs.mount(
+        {
+          root,
+          orderComments: (latest) => {
+            this.sections_abyssPrivate.orderComments(latest);
+          },
+          bindDrop: (target, key) => {
+            if (key === 'subtasks') this.bindHierarchyDrop_abyssPrivate(target, task);
+            else this.dependencies_abyssPrivate.bindTabDrop(target, key);
+          },
+          reveal: () => {
+            this.dependencies_abyssPrivate.revealTabs();
+          },
+          dismiss: () => {
+            this.planningSurfaces_abyssPrivate.clearPopovers();
+          },
+        },
+        task,
+      );
+      const meta = root.createDiv({ cls: 'abyss-inspector-meta' });
+      const desc = meta.createDiv({ cls: 'abyss-right-section abyss-inspector-description' });
+      this.sections_abyssPrivate.renderDescriptionSection(
+        task,
+        tabs.fold(desc, 'description', uiText('description')),
+      );
+      this.renderTaskMetadata_abyssPrivate(task);
+    } else {
+      this.renderTaskMetadata_abyssPrivate(task);
+      this.sections_abyssPrivate.renderDescriptionSection(task);
+    }
     this.dependencies_abyssPrivate.renderSections();
     this.sections_abyssPrivate.renderSubtaskSection(task);
     this.sections_abyssPrivate.renderCommentSection(task, commentTimeContext);
+    this.tabs_abyssPrivate.refresh();
+    this.tabs_abyssPrivate.restore();
     if (this.creation_abyssPrivate === undefined)
       this.undo_abyssPrivate.render(this.el_abyssPrivate);
   }
@@ -1850,23 +1899,88 @@ export class RightPanel {
           ?.focus();
       });
     }
-    for (const [index, item] of stack.slice(0, -1).entries()) {
-      if (index > 0) breadcrumb.createSpan({ cls: 'abyss-breadcrumb-sep', text: ' › ' });
+    const parent = stack[stack.length - 2];
+    if (parent === undefined) return;
+    const jump = (target: HTMLElement, item: TaskLike, index: number): void => {
       const owner = this.taskOwner_abyssPrivate(item);
-      const crumb = breadcrumb.createSpan({ cls: 'abyss-breadcrumb-item' });
+      const title = target.createSpan();
       this.breadcrumbTitles_abyssPrivate.push({
-        element: crumb,
+        element: title,
         owner,
         task: item,
-        component: this.renderBreadcrumbTitle_abyssPrivate(crumb, item, owner),
+        component: this.renderBreadcrumbTitle_abyssPrivate(title, item, owner),
       });
-      crumb.addEventListener('click', () => {
+      target.addEventListener('click', () => {
         if (owner.current === undefined) return;
         this.state_abyssPrivate.navigateInspectorSelection(
           this.retainedStack_abyssPrivate.slice(0, index + 1),
         );
       });
-    }
+    };
+    const up = breadcrumb.createEl('button', {
+      cls: 'abyss-breadcrumb-item',
+      attr: { type: 'button' },
+    });
+    setIcon(up.createSpan(), 'chevron-left');
+    jump(up, parent, stack.length - 2);
+    this.renderPath_abyssPrivate(breadcrumb, jump);
+  }
+  private renderPath_abyssPrivate(
+    breadcrumb: HTMLElement,
+    jump: (target: HTMLElement, item: TaskLike, index: number) => void,
+  ): void {
+    const toggle = breadcrumb.createEl('button', {
+      cls: 'abyss-inspector-path-toggle',
+      attr: { type: 'button', 'data-inspector-path': '', 'aria-expanded': 'false' },
+    });
+    setIcon(toggle.createSpan(), 'list-tree');
+    toggle.createSpan({ text: uiText('inspectorPath') });
+    setIcon(toggle.createSpan(), 'chevron-down');
+    const path = breadcrumb.createDiv({ cls: 'abyss-inspector-path' });
+    path.hidden = true;
+    const close = (): void => {
+      path.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+    };
+    toggle.addEventListener('click', () => {
+      if (path.hidden === false) {
+        close();
+        return;
+      }
+      if (path.childElementCount === 0) {
+        this.retainedStack_abyssPrivate.forEach((item, index, items) => {
+          if (index === items.length - 1) return;
+          jump(path.createEl('button', { attr: { type: 'button' } }), item, index);
+        });
+      }
+      const selected = this.retainedStack_abyssPrivate[this.retainedStack_abyssPrivate.length - 1];
+      const here =
+        path.querySelector<HTMLElement>('[aria-current]') ??
+        path.createDiv({ attr: { 'aria-current': 'location' } });
+      here.setText(selected?.title ?? '');
+      path.hidden = false;
+      toggle.setAttribute('aria-expanded', 'true');
+      path.querySelectorAll('button')[this.retainedStack_abyssPrivate.length - 2]?.focus();
+    });
+    this.md_abyssPrivate.registerDomEvent(
+      breadcrumb.ownerDocument,
+      'pointerdown',
+      (event) => {
+        if (path.hidden === false && !breadcrumb.contains(event.target as Node | null)) close();
+      },
+      true,
+    );
+    breadcrumb.addEventListener('keydown', (event) => {
+      if (path.hidden === false && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        toggle.focus();
+      }
+    });
+    breadcrumb.addEventListener('focusout', (event) => {
+      if (!breadcrumb.contains(event.relatedTarget as Node | null)) close();
+    });
   }
 
   private updateBreadcrumbTitles_abyssPrivate(): void {
@@ -2133,26 +2247,18 @@ export class RightPanel {
   private renderTaskMetadata_abyssPrivate(task: TaskLike): void {
     const owner = this.taskOwner_abyssPrivate(task);
     this.metadataTask_abyssPrivate = task;
-    const chips = this.el_abyssPrivate.createDiv({ cls: 'abyss-chips-row' });
-    this.planningSurfaces_abyssPrivate.renderDateChip(chips, task);
-    this.planningSurfaces_abyssPrivate.renderTimeChip(chips, task);
-    if (this.tasks_abyssPrivate !== undefined) {
-      // Tracked time reads with the chips that plan the task, so it leads the dependency badge.
-      // Both are placed by the order of these calls, which is the order they keep in the row.
-      this.timeBadge_abyssPrivate?.render(chips);
-      this.planningSurfaces_abyssPrivate.registerTrackingControls();
-      chips.createSpan({ cls: 'abyss-chip abyss-dep-badge' });
-      this.dependencies_abyssPrivate.updateBadge();
-    }
-    this.planningSurfaces_abyssPrivate.renderPriorityChip(chips, task);
-    this.planningSurfaces_abyssPrivate.renderRecurrenceChip(chips, task);
-    if (task.planning.scheduled != null)
-      this.planningSurfaces_abyssPrivate.renderScheduledChip(chips, task);
-    if (task.planning.start != null)
-      this.planningSurfaces_abyssPrivate.renderStartChip(chips, task);
-    this.planningSurfaces_abyssPrivate.renderAddDateMenu(chips, task);
-    for (const tag of task.tags) this.planningSurfaces_abyssPrivate.renderTagChip(chips, task, tag);
-    const addTagBtn = chips.createEl('button', {
+    const metadata = this.el_abyssPrivate.querySelector<HTMLElement>('.abyss-inspector-meta');
+    const chips = (metadata ?? this.el_abyssPrivate).createDiv({ cls: 'abyss-chips-row' });
+    const controls = this.planningSurfaces_abyssPrivate;
+    const tags =
+      metadata === null
+        ? this.renderCreationChips_abyssPrivate(chips, task)
+        : this.renderMetadataGroups_abyssPrivate(chips, task);
+    this.dependencies_abyssPrivate.updateBadge();
+    for (const tag of task.tags) controls.renderTagChip(tags, task, tag);
+    const addTagBtn = (
+      chips.querySelector<HTMLElement>('.abyss-inspector-tags .abyss-inspector-fold') ?? chips
+    ).createEl('button', {
       cls: 'abyss-chip abyss-chip-add',
       text: uiText('tag'),
       attr: {
@@ -2166,8 +2272,79 @@ export class RightPanel {
       event.stopPropagation();
       const current = owner.current;
       if (current !== undefined)
-        this.planningSurfaces_abyssPrivate.showTagInput(chips, current, addTagBtn);
+        this.planningSurfaces_abyssPrivate.showTagInput(this.el_abyssPrivate, current, addTagBtn);
     });
+  }
+
+  private renderPlanningFields_abyssPrivate(chips: HTMLElement, task: TaskLike): void {
+    const controls = this.planningSurfaces_abyssPrivate;
+    const group = chips.createDiv({ cls: 'abyss-inspector-planning' });
+    const fields = this.tabs_abyssPrivate.fold(group, 'planning', uiText('inspectorPlanning'));
+    const field = (icon: string, name: string): void => {
+      const label = fields.createSpan({ cls: 'abyss-inspector-name' });
+      setIcon(label.createSpan(), icon);
+      label.createSpan({ text: name });
+    };
+    field('flag', uiText('priority'));
+    controls.renderPriorityChip(fields, task);
+    field('arrow-right-from-line', uiText('start'));
+    controls.renderStartChip(fields, task);
+    field('hourglass', uiText('plannedRole'));
+    controls.renderScheduledChip(fields, task);
+    field('calendar-days', uiText('due'));
+    controls.renderDateChip(fields, task, true);
+    field('clock', uiText('time'));
+    controls.renderTimeChip(fields, task, true);
+    if ('source' in task && (task.planning.time != null || task.planning.duration != null)) {
+      field('timer', uiText('duration'));
+      controls.renderDuration(fields, task);
+    }
+    field('repeat', uiText('repeatLabel'));
+    controls.renderRecurrenceChip(fields, task);
+    const head = group.querySelector<HTMLElement>('.abyss-inspector-fold');
+    if (head !== null) {
+      controls.renderAddDateMenu(head, task);
+      if (this.tasks_abyssPrivate !== undefined)
+        head.createSpan({ cls: 'abyss-chip abyss-dep-badge' });
+    }
+  }
+
+  private renderMetadataGroups_abyssPrivate(chips: HTMLElement, task: TaskLike): HTMLElement {
+    const controls = this.planningSurfaces_abyssPrivate;
+    this.renderPlanningFields_abyssPrivate(chips, task);
+    if (this.timeBadge_abyssPrivate !== undefined) {
+      const tracked = chips.createDiv({ cls: 'abyss-inspector-tracked' });
+      const toggle = tracked.createEl('button', {
+        cls: 'abyss-inspector-tracked-label',
+        attr: { type: 'button' },
+      });
+      setIcon(toggle.createSpan(), 'chevron-right');
+      toggle.createSpan({ text: uiText('tracked') });
+      toggle.addEventListener('click', () => this.timeBadge_abyssPrivate?.toggleInline());
+      this.timeBadge_abyssPrivate.render(tracked);
+      controls.registerTrackingControls();
+    }
+    const tagGroup = chips.createDiv({ cls: 'abyss-inspector-tags' });
+    const tags = this.tabs_abyssPrivate.fold(tagGroup, 'tags', uiText('tags'));
+    tagGroup
+      .querySelector('.abyss-inspector-fold button')
+      ?.createSpan({ cls: 'abyss-inspector-total', text: String(task.tags.length) });
+    return tags;
+  }
+
+  private renderCreationChips_abyssPrivate(chips: HTMLElement, task: TaskLike): HTMLElement {
+    const controls = this.planningSurfaces_abyssPrivate;
+
+    controls.renderDateChip(chips, task);
+    controls.renderTimeChip(chips, task);
+    if (this.tasks_abyssPrivate !== undefined)
+      chips.createSpan({ cls: 'abyss-chip abyss-dep-badge' });
+    controls.renderPriorityChip(chips, task);
+    controls.renderRecurrenceChip(chips, task);
+    if (task.planning.scheduled != null) controls.renderScheduledChip(chips, task);
+    if (task.planning.start != null) controls.renderStartChip(chips, task);
+    controls.renderAddDateMenu(chips, task);
+    return chips;
   }
 
   private dependencyTask_abyssPrivate(
@@ -2718,6 +2895,15 @@ export class RightPanel {
   ): Promise<TaskCommandResult> {
     const patch: SubtaskPatch = { priority: { type: 'set', value: priority } };
     return this.executePlanningPatch_abyssPrivate(task, patch);
+  }
+
+  private async orderTags_abyssPrivate(task: TaskLike, tags: readonly string[]): Promise<boolean> {
+    const target = taskNodeRef(task);
+    const result = await this.executeOwnedCommand_abyssPrivate(
+      { type: 'reorder-tags', target, tags },
+      target,
+    );
+    return result?.type === 'ok';
   }
 
   private async removeTag_abyssPrivate(task: TaskLike, tag: string): Promise<void> {

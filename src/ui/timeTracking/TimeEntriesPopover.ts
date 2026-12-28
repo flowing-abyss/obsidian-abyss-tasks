@@ -46,6 +46,7 @@ export function trackedNodeKey(node: TrackedNode): string {
 }
 
 export interface TimeEntriesPopoverOptions {
+  readonly inline?: boolean;
   readonly owner: HTMLElement;
   readonly anchor: HTMLElement;
   readonly boundary: HTMLElement;
@@ -422,6 +423,63 @@ function undoName(
     : uiText('undoRemovingValueOnValue', { spoken, day });
 }
 
+function renderNoteButton(session: PopoverSession, host: HTMLElement, row: SessionRow): void {
+  const text = row.entry.tail ?? '';
+  const trigger = host.createEl('button', {
+    cls: 'abyss-inspector-note',
+    text: text !== '' ? text : uiText('writeAComment'),
+    attr: { type: 'button', 'aria-label': `${uiText('inspectorSessionNote')} ${text}` },
+  });
+  trigger.addEventListener('click', () => {
+    const input = host.createEl('input', {
+      type: 'text',
+      cls: 'abyss-inspector-note-input',
+      attr: { 'aria-label': uiText('inspectorSessionNote') },
+    });
+    input.value = text;
+    trigger.hidden = true;
+    const finish = (): void => {
+      input.remove();
+      trigger.hidden = false;
+    };
+    const save = async (): Promise<void> => {
+      if (!input.isConnected || input.readOnly) return;
+      const next = input.value.trim();
+      if (next === text) {
+        finish();
+        return;
+      }
+      input.readOnly = true;
+      const ok = await session.options.actions.updateNote(
+        timeEntryRef(row.parent, row.entry),
+        next,
+      );
+      if (!ok) {
+        input.removeAttribute('readonly');
+        return;
+      }
+      finish();
+      if (!session.closed) update(session);
+    };
+    input.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      event.stopPropagation();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        finish();
+        trigger.focus();
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        runAsyncAction(save());
+      }
+    });
+    input.addEventListener('blur', () => {
+      runAsyncAction(save());
+    });
+    input.focus();
+  });
+}
+
 /**
  * The cells of one row, always in reading order: what the session added, what it was about, when it
  * ran. A line the plugin could not read has no span and no total, so it puts the warning where the
@@ -450,7 +508,9 @@ function renderCells(
     text: durationLabel(entry, context.nowMs),
   });
   const note = rowEl.createDiv({ cls: 'abyss-time-row-note' });
-  if (entry.tail !== undefined) note.createSpan({ cls: 'abyss-time-row-tail', text: entry.tail });
+  if (session.options.inline === true) renderNoteButton(session, note, row);
+  else if (entry.tail !== undefined)
+    note.createSpan({ cls: 'abyss-time-row-tail', text: entry.tail });
   if (row.node !== undefined) note.createSpan({ cls: 'abyss-time-row-node', text: row.node });
   rowEl.createSpan({
     cls: 'abyss-time-row-range',
@@ -551,7 +611,16 @@ function scheduleDayRollover(session: PopoverSession, context: TrackedTimeContex
  */
 function recoverKeyboard(element: HTMLElement): void {
   const { activeElement, body } = element.ownerDocument;
+  if (element.classList.contains('abyss-inspector-sessions')) return;
   if (activeElement === null || activeElement === body) element.focus({ preventScroll: true });
+}
+
+function attachSessions(session: PopoverSession, element: HTMLElement): void {
+  // A re-rendered inspector empties the panel, so the popover re-enters the surface it owns.
+  if (session.options.inline === true) {
+    const host = session.options.anchor.closest<HTMLElement>('.abyss-inspector-tracked');
+    if (host != null && element.parentElement !== host) host.appendChild(element);
+  } else if (!element.isConnected) session.options.owner.appendChild(element);
 }
 
 function update(session: PopoverSession): void {
@@ -562,8 +631,7 @@ function update(session: PopoverSession): void {
     return;
   }
   const { element } = session.shell;
-  // A re-rendered inspector empties the panel, so the popover re-enters the surface it owns.
-  if (!element.isConnected) session.options.owner.appendChild(element);
+  attachSessions(session, element);
   const context = session.options.context();
   const rendered: RenderedList = {
     key: trackedNodeKey(node),
@@ -607,6 +675,27 @@ function tick(session: PopoverSession): void {
   for (const row of session.live) writeText(row.duration, durationLabel(row.entry, nowMs));
 }
 
+function inlineSessions(
+  options: TimeEntriesPopoverOptions,
+  onClose: (focus: boolean) => void,
+): AnchoredPopover {
+  const element = options.owner.ownerDocument.createElement('div');
+  element.className = 'abyss-inspector-sessions abyss-time-tracking-popover--sessions';
+  element.setAttribute('role', 'region');
+  element.setAttribute('aria-label', uiText('trackedSessions'));
+  return {
+    element,
+    reposition: () => {},
+    holdOutsideFocus: (run) => {
+      run();
+    },
+    close: () => {
+      element.remove();
+      onClose(false);
+    },
+  };
+}
+
 /**
  * The sessions of one inspector selection, grouped under the day each one started in, newest first.
  *
@@ -628,16 +717,19 @@ export function showTimeEntriesPopover(
   };
   const session: PopoverSession = {
     options,
-    shell: openAnchoredPopover({
-      owner: options.owner,
-      anchor: options.anchor,
-      boundary: options.boundary,
-      preferred: 'below-start',
-      cls: 'abyss-time-tracking-popover abyss-time-tracking-popover--sessions',
-      attr: { role: 'dialog', 'aria-label': uiText('trackedSessions') },
-      ownership: options.ownership,
-      onClose: onShellClose,
-    }),
+    shell:
+      options.inline === true
+        ? inlineSessions(options, onShellClose)
+        : openAnchoredPopover({
+            owner: options.owner,
+            anchor: options.anchor,
+            boundary: options.boundary,
+            preferred: 'below-start',
+            cls: 'abyss-time-tracking-popover abyss-time-tracking-popover--sessions',
+            attr: { role: 'dialog', 'aria-label': uiText('trackedSessions') },
+            ownership: options.ownership,
+            onClose: onShellClose,
+          }),
     undo,
     live: [],
     rendered: undefined,

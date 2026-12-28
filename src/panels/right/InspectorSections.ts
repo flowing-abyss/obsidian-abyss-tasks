@@ -297,6 +297,27 @@ export class InspectorSections {
     entry.update();
   }
 
+  // Keep the model in note order so edits and undo always address the original comment.
+  orderComments(latest: boolean): void {
+    const list = this.#commentList;
+    if (list === undefined) return;
+    const entries = this.#commentRows.map((entry) => {
+      const stamp = entry.comment.timestamp;
+      if (stamp === undefined) return { entry, time: undefined };
+      return {
+        entry,
+        time: stamp.precision === 'instant' ? stamp.epochMs : Date.parse(stamp.value),
+      };
+    });
+    if (entries.every((e) => e.time !== undefined)) entries.sort((a, b) => a.time - b.time);
+    if (latest) entries.reverse();
+    let before = list.firstElementChild;
+    for (const { entry } of entries) {
+      if (entry.row !== before) list.insertBefore(entry.row, before);
+      before = entry.row.nextElementSibling;
+    }
+  }
+
   #updateComments(
     list: HTMLElement,
     task: TaskLike,
@@ -410,7 +431,9 @@ export class InspectorSections {
     const links = new WikiLinkSuggest({
       app: this.#app,
       input,
-      viewportContainers: Platform.isMobile ? inspectorScrollContainers(this.#host.root()) : [],
+      viewportContainers: Platform.isMobile
+        ? inspectorScrollContainers(this.#host.root(), input)
+        : [],
       interactionOwnership: this.#interactionOwnership,
       sourcePath: () => {
         const current = owner.current;
@@ -602,7 +625,11 @@ export class InspectorSections {
     });
   }
 
-  renderDescriptionSection(task: TaskLike): void {
+  renderDescriptionSection(task: TaskLike, container?: HTMLElement): void {
+    if (container !== undefined) {
+      this.#renderDescriptionBlock(container, task);
+      return;
+    }
     const descSection = this.#host.root().createDiv({ cls: 'abyss-right-section' });
     const descHeader = descSection.createDiv({ cls: 'abyss-right-section-header' });
     descHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('description') });
@@ -776,7 +803,9 @@ export class InspectorSections {
 
   renderCommentSection(task: TaskLike, commentTimeContext?: CommentTimeContext): void {
     const owner = this.#host.taskOwner(task);
-    const commentSection = this.#host.root().createDiv({ cls: 'abyss-right-section' });
+    const commentSection = this.#host
+      .root()
+      .createDiv({ cls: 'abyss-right-section abyss-inspector-comments' });
     const commentHeader = commentSection.createDiv({ cls: 'abyss-right-section-header' });
     commentHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('comments') });
     const commentCount = task.comments.length;

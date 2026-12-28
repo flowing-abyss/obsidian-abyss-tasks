@@ -273,7 +273,12 @@ writers and host APIs. Each new access needs a narrow reason and acceptance and 
 [PanelView](src/views/PanelView.ts) owns the sidebar lifetime. The rail switches modes, the
 left panel navigates and the center displays collections. The right panel owns inspector
 edits, drafts and undo. [TaskModal](src/ui/TaskModal.ts) reuses the inspector with its own
-selection. Reuse the [task menu](src/ui/taskContextMenu.ts), [card renderer](src/panels/center/TaskCardRenderer.ts)
+selection. [InspectorTabs](src/panels/right/InspectorTabs.ts) keeps filters, folds and scroll
+positions in memory for each level of that selection. Filtering and comment sorting affect
+the view only. Tag moves and session notes use task commands that verify the original tag
+slots or time entry before editing Markdown.
+
+Reuse the [task menu](src/ui/taskContextMenu.ts), [card renderer](src/panels/center/TaskCardRenderer.ts)
 and panel commands. Capture the clicked node when constructing an action so a later selection
 cannot redirect it. [Menu tests](test/task-menus.test.ts) · [Inspector writes](test/right-panel-writers.test.ts) ·
 [History](test/inspector-history-transitions.test.ts)

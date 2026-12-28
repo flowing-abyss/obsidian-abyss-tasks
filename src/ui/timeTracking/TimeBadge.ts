@@ -58,6 +58,7 @@ export interface TimeBadgeHandle {
   update(): void;
   /** Dismisses the sessions popover, for an owner tearing its surfaces down. Idempotent. */
   closePopover(): void;
+  toggleInline(): void;
   /** The badge's buttons, so an owner can return keyboard focus to them; undefined before the first render. */
   controls(): Pick<BadgeElements, 'body' | 'toggle'> | undefined;
   destroy(): void;
@@ -89,6 +90,7 @@ interface BadgeSession {
   readonly options: TimeBadgeOptions;
   elements: BadgeElements | undefined;
   popover: TimeEntriesPopoverHandle | undefined;
+  inline: boolean;
   model: BadgeModel | undefined;
   icon: 'play' | 'pause' | undefined;
   openedAt: string | undefined;
@@ -160,7 +162,15 @@ function paint(session: BadgeSession, context = session.options.context()): void
   writeText(view.body, tracked);
   const label = uiText('trackedTimeValue', { tracked });
   writeText(view.bodyName, label);
-  writeAttribute(view.body, 'aria-expanded', String(session.popover !== undefined));
+  writeAttribute(
+    view.body,
+    'aria-expanded',
+    String(session.popover !== undefined && !session.inline),
+  );
+  const disclosure = view.badge.parentElement?.querySelector<HTMLElement>(
+    '.abyss-inspector-tracked-label',
+  );
+  if (disclosure != null) writeAttribute(disclosure, 'aria-expanded', String(session.inline));
   const question =
     model.runningSinceMs === undefined
       ? undefined
@@ -197,15 +207,18 @@ function toggleTracking(session: BadgeSession): void {
   );
 }
 
-function openSessions(session: BadgeSession, view: BadgeElements): void {
+function openSessions(session: BadgeSession, view: BadgeElements, inline = false): void {
   if (session.popover !== undefined) {
+    const same = session.inline === inline;
     session.popover.close();
-    return;
+    if (same) return;
   }
   const node = session.options.node();
   if (node === undefined) return;
   session.openedAt = taskNodeAddress(node.ref);
+  session.inline = inline;
   session.popover = showTimeEntriesPopover({
+    inline,
     owner: session.options.popoverOwner,
     anchor: view.body,
     boundary: session.options.boundary,
@@ -214,6 +227,7 @@ function openSessions(session: BadgeSession, view: BadgeElements): void {
     context: session.options.context,
     ownership: session.options.ownership,
     onClose: (restoreFocus) => {
+      session.inline = false;
       session.popover = undefined;
       session.openedAt = undefined;
       paint(session);
@@ -264,6 +278,7 @@ export function mountTimeBadge(options: TimeBadgeOptions): TimeBadgeHandle {
     options,
     elements: undefined,
     popover: undefined,
+    inline: false,
     model: undefined,
     icon: undefined,
     openedAt: undefined,
@@ -300,6 +315,9 @@ export function mountTimeBadge(options: TimeBadgeOptions): TimeBadgeHandle {
     },
     update(): void {
       update(session);
+    },
+    toggleInline(): void {
+      if (session.elements !== undefined) openSessions(session, session.elements, true);
     },
     closePopover(): void {
       session.popover?.close(false);

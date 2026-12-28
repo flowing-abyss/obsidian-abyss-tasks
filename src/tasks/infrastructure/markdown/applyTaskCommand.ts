@@ -226,6 +226,8 @@ function patchHasInvertedSpan(patch: TaskPatch): boolean {
 }
 
 function basicPlan(command: TaskEditCommand): CommandPlan | undefined {
+  if (command.type === 'reorder-tags')
+    return { edits: [{ type: command.type, tags: command.tags }], requestedFields: [] };
   if (command.type === 'append-title')
     return { edits: [{ type: 'append-title', markdown: command.markdown }], requestedFields: [] };
   if (command.type === 'edit-link') {

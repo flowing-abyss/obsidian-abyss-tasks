@@ -1,5 +1,5 @@
 import type { App } from 'obsidian';
-import { Platform, setIcon, setTooltip, type Component } from 'obsidian';
+import { Menu, Platform, setIcon, setTooltip, type Component } from 'obsidian';
 import { priorityLabel, uiText } from '../../languages/messages';
 import {
   formatDurationFromMinutes,
@@ -146,6 +146,7 @@ interface InspectorPlanningCommands {
   readonly updateTime: (task: TaskLike, time: string) => Promise<void>;
   readonly updateDuration: (task: TaskSnapshot, minutes: number) => Promise<void>;
   readonly clearDuration: (task: TaskSnapshot) => Promise<void>;
+  readonly orderTags: (task: TaskLike, tags: readonly string[]) => Promise<boolean>;
   readonly removeTag: (task: TaskLike, tag: string) => Promise<void>;
   readonly addTags: (task: TaskLike, tags: readonly string[]) => Promise<'committed' | 'failed'>;
   readonly executePlanningPatch: (task: TaskLike, patch: TaskPatch) => Promise<TaskCommandResult>;
@@ -246,8 +247,81 @@ function constrainDependencyPicker(
   return boundary;
 }
 
+const tagMoves = new WeakMap<HTMLElement, (destination: number) => void>();
+
+function bindTagOrder(
+  chip: HTMLElement,
+  index: number,
+  size: number,
+  move: (destination: number) => Promise<void>,
+): void {
+  chip.draggable = true;
+  chip.tabIndex = 0;
+  chip.setAttribute('aria-keyshortcuts', 'Alt+ArrowLeft Alt+ArrowRight');
+  const shift = (delta: number): void => {
+    const destination = index + delta;
+    if (destination >= 0 && destination < size && destination !== index)
+      runAsyncAction(move(destination));
+  };
+  chip.addEventListener('keydown', (event) => {
+    if (event.target !== chip || !event.altKey || !['ArrowLeft', 'ArrowRight'].includes(event.key))
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    shift(event.key === 'ArrowLeft' ? -1 : 1);
+  });
+  chip.addEventListener('dragstart', (event) => {
+    event.stopPropagation();
+    chip.addClass('is-reordering-tag');
+    event.dataTransfer?.setData('text/plain', String(index));
+  });
+  chip.addEventListener('dragend', () => {
+    chip.removeClass('is-reordering-tag');
+  });
+  const dragged = (): HTMLElement | null =>
+    chip.parentElement?.querySelector<HTMLElement>('.is-reordering-tag') ?? null;
+  chip.addEventListener('dragover', (event) => {
+    if (dragged() === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  chip.addEventListener('drop', (event) => {
+    const source = dragged();
+    if (source === null || source === chip) return;
+    event.preventDefault();
+    event.stopPropagation();
+    tagMoves.get(source)?.(index);
+  });
+  tagMoves.set(chip, (destination) => {
+    shift(destination - index);
+  });
+  chip.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const menu = new Menu();
+    if (index > 0)
+      menu.addItem((item) =>
+        item
+          .setTitle(uiText('inspectorMoveLeft'))
+          .setIcon('arrow-left')
+          .onClick(() => {
+            shift(-1);
+          }),
+      );
+    if (index < size - 1)
+      menu.addItem((item) =>
+        item
+          .setTitle(uiText('inspectorMoveRight'))
+          .setIcon('arrow-right')
+          .onClick(() => {
+            shift(1);
+          }),
+      );
+    menu.showAtMouseEvent(event);
+  });
+}
+
 function datePopoverValue(task: TaskLike, field: SchedulingDateField): string | undefined {
-  if (field === 'due') return task.planning.due ?? task.planning.scheduled;
+  if (field === 'due') return task.planning.due;
   return field === 'scheduled' ? task.planning.scheduled : task.planning.start;
 }
 
@@ -296,7 +370,10 @@ const PRIORITY_CHIP_LABELS: Readonly<Record<string, string>> = {
 
 /** The priority chip's label, `data-priority`, and classes, for a render and a pending change. */
 function applyPriorityChipPresentation(chip: HTMLElement, priority: string): void {
-  chip.textContent = PRIORITY_CHIP_LABELS[priority] ?? uiText('priority');
+  chip.textContent =
+    chip.closest('.abyss-inspector-fields') === null
+      ? (PRIORITY_CHIP_LABELS[priority] ?? uiText('priority'))
+      : priorityLabel(PRIORITY_LEVELS.find((option) => option.value === priority)?.value ?? 'D');
   chip.setAttribute('data-priority', priority);
   chip.className = `abyss-chip abyss-priority-chip abyss-priority-chip--${priority}${priority === 'D' ? ' abyss-chip-empty' : ''}`;
 }
@@ -609,14 +686,14 @@ export class InspectorPlanningSurfaces {
     }
   }
 
-  renderTimeChip(container: HTMLElement, task: TaskLike): void {
+  renderTimeChip(container: HTMLElement, task: TaskLike, field = false): void {
     const owner = this.#host.taskOwner(task);
     const duration = 'source' in task ? task.planning.duration : undefined;
     const time = task.planning.time;
     const presentation = timeChipPresentation(time, duration);
     const chip = container.createEl('button', {
       cls: `abyss-chip abyss-chip-time${time == null ? ' abyss-chip-empty' : ''}`,
-      text: presentation.text,
+      text: field ? (time ?? uiText('setTime')) : presentation.text,
       attr: {
         'aria-label': presentation.label,
         'aria-haspopup': 'dialog',
@@ -632,14 +709,42 @@ export class InspectorPlanningSurfaces {
     });
   }
 
-  renderDateChip(container: HTMLElement, task: TaskLike): void {
+  renderDuration(container: HTMLElement, task: TaskLike): void {
+    if (!('source' in task)) return;
     const owner = this.#host.taskOwner(task);
-    const d = task.planning.due ?? task.planning.scheduled;
-    let field: 'due' | 'scheduled' = 'due';
-    if (task.planning.due == null && task.planning.scheduled != null) field = 'scheduled';
+    const value = task.planning.duration;
     const chip = container.createEl('button', {
-      cls: `abyss-chip${d != null ? '' : ' abyss-chip-empty'}`,
-      text: d != null ? `📅 ${this.#host.formatDate(d)}` : uiText('dateLabel'),
+      cls: 'abyss-chip abyss-inspector-duration',
+      text: value == null ? uiText('setDuration') : formatDurationFromMinutes(value),
+      attr: { type: 'button', 'aria-haspopup': 'dialog' },
+    });
+    chip.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (owner.current !== undefined) this.#showTimePopover(chip, owner.current);
+    });
+  }
+
+  #dateText(
+    container: HTMLElement,
+    value: TaskLike['planning']['due'],
+    icon: string,
+    empty: string,
+  ): string {
+    const field = container.hasClass('abyss-inspector-fields');
+    if (value == null) return field ? uiText('setDateLabel') : empty;
+    const date = this.#host.formatDate(value);
+    return field ? date : `${icon} ${date}`;
+  }
+
+  renderDateChip(container: HTMLElement, task: TaskLike, explicitDue = false): void {
+    const owner = this.#host.taskOwner(task);
+    const d = task.planning.due ?? (explicitDue ? undefined : task.planning.scheduled);
+    let field: 'due' | 'scheduled' = 'due';
+    if (!explicitDue && task.planning.due == null && task.planning.scheduled != null)
+      field = 'scheduled';
+    const chip = container.createEl('button', {
+      cls: `abyss-chip abyss-chip-due${d != null ? '' : ' abyss-chip-empty'}`,
+      text: this.#dateText(container, d, '📅', uiText('dateLabel')),
     });
     this.registerPlanningControl('date', chip);
     chip.addEventListener('click', (e) => {
@@ -656,7 +761,7 @@ export class InspectorPlanningSurfaces {
     const value = task.planning.scheduled;
     const chip = container.createEl('button', {
       cls: `abyss-chip abyss-chip-scheduled${value != null ? '' : ' abyss-chip-empty'}`,
-      text: value != null ? `⏳ ${this.#host.formatDate(value)}` : uiText('plan'),
+      text: this.#dateText(container, value, '⏳', uiText('plan')),
     });
     setTooltip(chip, uiText('setPlanDate'));
     this.registerPlanningControl('scheduled', chip);
@@ -674,7 +779,7 @@ export class InspectorPlanningSurfaces {
     const value = task.planning.start;
     const chip = container.createEl('button', {
       cls: `abyss-chip abyss-chip-start${value != null ? '' : ' abyss-chip-empty'}`,
-      text: value != null ? `🛫 ${this.#host.formatDate(value)}` : uiText('startLabel'),
+      text: this.#dateText(container, value, '🛫', uiText('startLabel')),
     });
     setTooltip(chip, uiText('setStartDate'));
     this.registerPlanningControl('start', chip);
@@ -828,7 +933,9 @@ export class InspectorPlanningSurfaces {
       renderRecurrenceBadge(chip, recurrenceBadgeInput(recurrence));
       chip.createSpan({ cls: 'abyss-repeat-chip-label', text: recurrenceLabel(recurrence) });
     } else {
-      chip.setText(uiText('repeat'));
+      chip.setText(
+        container.hasClass('abyss-inspector-fields') ? uiText('none') : uiText('repeat'),
+      );
     }
     chip.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -907,7 +1014,7 @@ export class InspectorPlanningSurfaces {
 
   #createRecurrencePopover(): { popover: HTMLElement; inline: boolean } {
     const surfaceRoot = this.#host.root();
-    const chips = surfaceRoot.querySelector<HTMLElement>(':scope > .abyss-chips-row');
+    const chips = surfaceRoot.querySelector<HTMLElement>('.abyss-chips-row');
     const inline = surfaceRoot.closest('.abyss-modal') !== null && chips !== null;
     const popover = surfaceRoot.createDiv({
       cls: `abyss-scroll-root abyss-popover abyss-recurrence-popover ${inline ? 'abyss-recurrence-popover-inline' : 'abyss-popover-anchored'}`,
@@ -943,7 +1050,24 @@ export class InspectorPlanningSurfaces {
       chip.setCssProps({ '--abyss-chip-tag-color': color });
     }
     chip.createSpan({ text: tag });
+    if (task.tags.length > 1 && container.hasClass('abyss-inspector-fields')) {
+      const index = container.childElementCount - 1;
+      bindTagOrder(chip, index, task.tags.length, async (destination) => {
+        const current = owner.current;
+        if (current?.tags[index] !== tag) return;
+        const reordered = [...current.tags];
+        reordered.splice(index, 1);
+        reordered.splice(destination, 0, tag);
+        if (await this.#commands.orderTags(current, reordered)) {
+          const chips = this.#host
+            .root()
+            .querySelectorAll<HTMLElement>('.abyss-inspector-tags .abyss-chip-tag');
+          chips[destination]?.focus({ preventScroll: true });
+        }
+      });
+    }
     const x = chip.createEl('button', { cls: 'abyss-chip-remove', text: '×' });
+    x.setAttribute('aria-label', `${uiText('removeTag')} ${tag}`);
     this.#registerTagRemoveControl(x);
     x.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1017,7 +1141,12 @@ export class InspectorPlanningSurfaces {
    * metadata date is being edited — the popover markup, positioning, and clear-button
    * behavior are identical for all three; only the read/write pair differs.
    */
-  #showDatePopover(anchor: HTMLElement, task: TaskLike, field: SchedulingDateField = 'due'): void {
+  #showDatePopover(
+    anchor: HTMLElement,
+    task: TaskLike,
+    field: SchedulingDateField,
+    suggestion?: string,
+  ): void {
     const already = this.#host.root().querySelector('.abyss-date-popover');
     this.clearPopovers();
     if (already != null) return;
@@ -1037,13 +1166,10 @@ export class InspectorPlanningSurfaces {
     const inputRow = pop.createDiv({ cls: 'abyss-popover-input-row' });
     const input = inputRow.createEl('input', {
       cls: 'abyss-date-input',
-      attr: { type: 'date', value: datePopoverValue(task, field) ?? '' },
+      attr: { type: 'date', value: datePopoverValue(task, field) ?? suggestion ?? '' },
     });
     if (Platform.isIosApp) {
-      const clearField =
-        field === 'due' && task.planning.due == null && task.planning.scheduled != null
-          ? 'scheduled'
-          : field;
+      const clearField = field;
       this.#bindIosPicker(
         { pop, anchor, inputRow, input },
         task,
@@ -1149,8 +1275,9 @@ export class InspectorPlanningSurfaces {
 
   #commitDateChoice(task: TaskLike, field: SchedulingDateField, value: string): void {
     if (value !== '') runAsyncAction(this.#commands.updateDate(task, field, localDate(value)));
-    else if (field === 'due') runAsyncAction(this.#commands.clearDate(task));
-    else runAsyncAction(this.#commands.clearPlanningDate(task, field));
+    else if (field === 'due') {
+      if (task.planning.due != null) runAsyncAction(this.#commands.clearDate(task));
+    } else runAsyncAction(this.#commands.clearPlanningDate(task, field));
   }
 
   #showPriorityPopover(anchor: HTMLElement, task: TaskLike): void {
@@ -1459,7 +1586,11 @@ export class InspectorPlanningSurfaces {
     }
     const disarmDuration = 'source' in task ? this.#renderDurationInputs(pop, task) : undefined;
     this.#host.root().ownerDocument.defaultView?.setTimeout(() => {
-      input.focus();
+      if (!pop.isConnected) return;
+      const duration = anchor.hasClass('abyss-inspector-duration')
+        ? pop.querySelector<HTMLInputElement>('.abyss-duration-input')
+        : null;
+      (duration ?? input).focus();
     }, 0);
     // The popover stays open while its write runs, so one keyboard value is written once.
     let written = false;
@@ -1679,7 +1810,7 @@ export class InspectorPlanningSurfaces {
         setStatus: (symbol) => this.#commands.setStatus(task, symbol),
         setPriority: (priority) => this.#commands.updatePriority(task, priority),
         openDatePicker: (opener) => {
-          this.#showDatePopover(opener, task);
+          this.#showDatePopover(opener, task, 'due', task.planning.scheduled);
         },
         openTagPicker: () => {
           new TagPickerModal(

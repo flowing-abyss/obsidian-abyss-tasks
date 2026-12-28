@@ -430,7 +430,8 @@ function prepareBlockCommand(
 function retryPolicy(command: TaskEditCommand): RetryPolicy {
   if (command.type === 'restore-subtask') return 'exact-target';
   if (command.type === 'delete') return 'relocation-only';
-  if (command.type === 'reorder-subtask') return 'never';
+  if (['reorder-subtask', 'reorder-tags', 'update-time-entry-note'].includes(command.type))
+    return 'never';
   const tagOnlyPatch =
     command.type === 'patch' &&
     command.patch.tags !== undefined &&

@@ -16,7 +16,7 @@ import { taskNodeRef, type TaskSelectionNode } from './taskSelection';
 
 type ContentCommand = Extract<
   TaskCommand,
-  { type: 'patch' | 'set-description' | 'set-status' | 'toggle-completion' }
+  { type: 'patch' | 'reorder-tags' | 'set-description' | 'set-status' | 'toggle-completion' }
 >;
 
 function childPath(root: TaskSnapshot, target: TaskNodeRef, unique: boolean): number[] | undefined {
@@ -125,6 +125,19 @@ function patchFields(
   return fields;
 }
 
+function tagOrderFields(
+  before: TaskSelectionNode,
+  after: TaskSelectionNode,
+  tags: readonly string[],
+): Set<string> | undefined {
+  const permutation = JSON.stringify([...tags].sort()) === JSON.stringify([...before.tags].sort());
+  return permutation &&
+    tags.length === after.tags.length &&
+    tags.every((tag, index) => tag === after.tags[index])
+    ? new Set(['tags'])
+    : undefined;
+}
+
 function editedFields(
   before: TaskSelectionNode,
   after: TaskSelectionNode,
@@ -135,6 +148,7 @@ function editedFields(
     return dependencySubtaskChild(before, after, command, policy) === undefined
       ? undefined
       : new Set(['dependencyId', 'dependsOn']);
+  if (command.type === 'reorder-tags') return tagOrderFields(before, after, command.tags);
   if (command.type === 'patch') return patchFields(before, after, command.patch);
   if (command.type === 'set-description') {
     return after.description === (command.text ?? undefined) ? new Set(['description']) : undefined;
@@ -509,6 +523,7 @@ function rebuildContentSelection(
   if (
     ![
       'patch',
+      'reorder-tags',
       'set-description',
       'set-status',
       'toggle-completion',

@@ -159,6 +159,19 @@ describe('mobile inspector field visibility', () => {
     expect(h.el.scrollTop).toBe(108);
   });
 
+  it('keeps the header still and reveals an editor inside the metadata scrollport', async () => {
+    const h = await fixture();
+    const meta = expectDefined(h.el.querySelector<HTMLElement>('.abyss-inspector-meta'));
+    scrollport(meta, () => new DOMRect(50, 280, 360, 260), 1000);
+    expectDefined(meta.querySelector<HTMLElement>('.abyss-right-desc-view')).click();
+    const editor = expectDefined(meta.querySelector<HTMLTextAreaElement>('.abyss-right-desc-edit'));
+    rect(editor, () => new DOMRect(68, 610 - meta.scrollTop, 322, 60));
+    editor.focus();
+    h.keyboard();
+    expect(meta.scrollTop).toBe(146);
+    expect(h.el.scrollTop).toBe(0);
+  });
+
   it('leaves an already visible description in place', async () => {
     const h = await fixture();
     expectDefined(h.el.querySelector<HTMLElement>('.abyss-right-desc-view')).click();

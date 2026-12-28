@@ -37,6 +37,7 @@ import {
 } from '../../domain/validation';
 
 export type LineEdit =
+  | { readonly type: 'reorder-tags'; readonly tags: readonly string[] }
   | { readonly type: 'set-title'; readonly markdownTitle: string }
   | { readonly type: 'append-title'; readonly markdown: string }
   | { readonly type: 'edit-link'; readonly occurrence: number; readonly replacement: string }
@@ -919,6 +920,25 @@ function introducedTitleIssues(
   return valueIssues.length > 0 ? valueIssues : [{ code: 'invalid-target', field: 'title' }];
 }
 
+// Only permute exact source tokens. Titles, intervening metadata and whitespace keep their slots.
+function prepareTagOrder(parsed: ParsedTaskLine, tags: readonly string[]): PreparedLineEdit {
+  const slots = parsed.occurrences.get('tag') ?? [];
+  const original = slots.map(({ from, to }) => parsed.original.slice(from, to));
+  if (
+    !tagsAreValid(tags) ||
+    JSON.stringify([...original].sort()) !== JSON.stringify([...tags].sort())
+  )
+    return invalidTaskTarget('tags');
+  let content = parsed.original;
+  for (let i = slots.length - 1; i >= 0; i--) {
+    const span = slots[i],
+      tag = tags[i];
+    if (span === undefined || tag === undefined) return invalidTaskTarget('tags');
+    content = spliceSource(content, span.from, span.to, tag);
+  }
+  return { type: 'prepared', content, fields: [] };
+}
+
 function prepareTagChange(
   parsed: ParsedTaskLine,
   add: readonly string[],
@@ -1030,6 +1050,7 @@ function prepareLineEdit(
   if (isTitleLineEdit(edit)) return prepareTitleLineEdit(parsed, edit);
   if (isDependencyLineEdit(edit)) return prepareDependencyLineEdit(parsed, edit);
   if (isPlanningLineEdit(edit)) return preparePlanningLineEdit(parsed, edit);
+  if (edit.type === 'reorder-tags') return prepareTagOrder(parsed, edit.tags);
   if (edit.type === 'change-tags') return prepareTagChange(parsed, edit.add, edit.remove);
   switch (edit.type) {
     case 'set-status':

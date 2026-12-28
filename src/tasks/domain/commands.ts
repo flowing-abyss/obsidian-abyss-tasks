@@ -88,6 +88,12 @@ export type TaskCommand =
       readonly target: { readonly type: 'subtask'; readonly ref: SubtaskRef };
       readonly patch: SubtaskPatch;
     }
+  | {
+      readonly type: 'reorder-tags';
+      readonly target: TaskNodeRef;
+      readonly tags: readonly string[];
+    }
+  | { readonly type: 'update-time-entry-note'; readonly entry: TimeEntryRef; readonly text: string }
   | { readonly type: 'append-title'; readonly target: TaskNodeRef; readonly markdown: string }
   | { readonly type: 'set-status'; readonly target: TaskStatusTarget; readonly symbol: string }
   | { readonly type: 'toggle-completion'; readonly target: TaskStatusTarget }

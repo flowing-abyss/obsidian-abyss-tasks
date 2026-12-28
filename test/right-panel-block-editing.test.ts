@@ -2461,12 +2461,7 @@ describe('consumed draft recovery over the real index', () => {
         const original = taskNodeRef(h.node('Owner').node);
         if (kind === 'priority')
           expectDefined(h.el.querySelector<HTMLElement>('.abyss-priority-chip')).click();
-        else
-          expectDefined(
-            [...h.el.querySelectorAll<HTMLButtonElement>('.abyss-chips-row > button')].find(
-              (button) => button.textContent.startsWith('📅'),
-            ),
-          ).click();
+        else expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-chip-due')).click();
         await call<Promise<boolean>>(h.panel, 'addSubTask', h.node('Owner').node, 'Added');
         const owner = h.node('Owner').node;
         await call<Promise<void>>(

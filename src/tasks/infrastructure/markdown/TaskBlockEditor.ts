@@ -161,6 +161,12 @@ export type TaskBlockEdit =
       readonly minimumMs: number;
     }
   | {
+      readonly type: 'update-time-entry-note';
+      readonly relativeLine: number;
+      readonly originalMarkdown: string;
+      readonly text: string;
+    }
+  | {
       readonly type: 'delete-time-entry';
       readonly relativeLine: number;
       readonly originalMarkdown: string;
@@ -198,7 +204,11 @@ type TimeEntryEdit = Extract<
   TaskBlockEdit,
   {
     readonly type:
-      'add-time-entry' | 'close-time-entry' | 'delete-time-entry' | 'restore-time-entry';
+      | 'add-time-entry'
+      | 'close-time-entry'
+      | 'delete-time-entry'
+      | 'restore-time-entry'
+      | 'update-time-entry-note';
   }
 >;
 
@@ -208,6 +218,7 @@ const TIME_ENTRY_EDIT_TYPES: ReadonlySet<string> = new Set(
     'add-time-entry': true,
     'close-time-entry': true,
     'delete-time-entry': true,
+    'update-time-entry-note': true,
     'restore-time-entry': true,
   } satisfies Readonly<Record<TimeEntryEdit['type'], true>>),
 );
@@ -1279,6 +1290,40 @@ function restoredEntryLine(context: BlockEditContext, relativeLine: number): num
     : context.parentLine + relativeLine;
 }
 
+function sameSession(
+  before: ParsedTimeEntry,
+  after: ParsedTimeEntry | undefined,
+  text: string,
+): boolean {
+  return (
+    after?.state === before.state &&
+    after.startMs === before.startMs &&
+    after.endMs === before.endMs &&
+    (after.tail ?? '') === text
+  );
+}
+
+function updateTimeEntryNote(
+  context: BlockEditContext,
+  edit: Extract<TaskBlockEdit, { readonly type: 'update-time-entry-note' }>,
+): TaskBlockEditResult | undefined {
+  const found = confirmedEntryLine(context, edit);
+  if (found === undefined) return { type: 'conflict' };
+  const source = found.line.text;
+  // Both parses use the same offset. A note must never become an end stamp on a running line.
+  const before = parseTimeEntryLine(source, () => 0);
+  if (before === undefined || before.state === 'broken' || /[\r\n]/u.test(edit.text))
+    return { type: 'invalid', field: 'time-entry' };
+  const body = source.trimEnd();
+  const head = body.slice(0, body.length - (before.tail?.length ?? 0)).trimEnd();
+  const text = edit.text.trim();
+  const next = (text === '' ? head : `${head} ${text}`) + source.slice(body.length);
+  const after = parseTimeEntryLine(next, () => 0);
+  if (!sameSession(before, after, text)) return { type: 'invalid', field: 'time-entry' };
+  found.line.text = next;
+  return undefined;
+}
+
 function editTimeEntry(
   context: BlockEditContext,
   edit: TimeEntryEdit,
@@ -1288,6 +1333,8 @@ function editTimeEntry(
       return addTimeEntry(context, edit);
     case 'close-time-entry':
       return closeTimeEntry(context, edit);
+    case 'update-time-entry-note':
+      return updateTimeEntryNote(context, edit);
     case 'delete-time-entry':
       return deleteTimeEntry(context, edit);
     case 'restore-time-entry':

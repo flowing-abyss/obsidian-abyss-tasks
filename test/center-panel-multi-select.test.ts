@@ -128,6 +128,7 @@ function makeCenter(
           actions: {
             start: async () => {},
             pause: async () => {},
+            updateNote: async () => true,
             remove: async () => undefined,
             restore: async () => ({ type: 'ok', outcome: { type: 'stopped' }, changed: false }),
           },

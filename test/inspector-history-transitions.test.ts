@@ -140,6 +140,135 @@ const onlyChildSource = {
 } as const;
 
 describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surface) => {
+  it('keeps the active child selected when a note is added to its session', async () => {
+    const h = await harness(
+      surface,
+      '- [ ] Root\n  - [ ] Child\n    - 2026-09-05T11:00:00Z → 2026-09-05T11:01:00Z\n',
+      'Child',
+    );
+    h.click('.abyss-inspector-tracked-label');
+    h.click('.abyss-inspector-note');
+    const input = expectDefined(
+      h.el.querySelector<HTMLInputElement>('.abyss-inspector-note-input'),
+    );
+    input.value = 'Check orientation';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushMicrotasks(100);
+    expect(h.node('Child').node.timeEntries[0]?.tail).toBe('Check orientation');
+    expect(h.state.get('taskStack')).toEqual(h.liveStack('Child'));
+    expect(h.el.querySelector('.abyss-inspector-note')?.textContent).toBe('Check orientation');
+  });
+
+  it('moves a tag in a nested inspector while preserving the original Markdown slots', async () => {
+    const h = await harness(
+      surface,
+      '- [ ] Root\n  - [ ] Child #One  ⏳ 2026-09-10 #two #three\n',
+      'Child',
+    );
+    const tag = expectDefined(
+      h.el.querySelector<HTMLElement>('.abyss-inspector-tags .abyss-chip-tag'),
+    );
+    tag.focus();
+    tag.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }),
+    );
+    await flushMicrotasks(100);
+    expect(h.node('Child').node.tags).toEqual(['#two', '#One', '#three']);
+    expect(h.state.get('taskStack')[1]?.title).toBe('Child');
+    const file = h.app.vault.getAbstractFileByPath('tasks.md');
+    if (!(file instanceof TFile)) throw Error('Missing fixture');
+    expect(await h.app.vault.read(file)).toBe(
+      '\n- [ ] Root\n  - [ ] Child #two  ⏳ 2026-09-10 #One #three\n',
+    );
+  });
+
+  it('sorts comments by date and filters the selected list without reordering the source', async () => {
+    const h = await harness(
+      surface,
+      '- [ ] Root\n  - 2026-09-10: Second\n  - 2026-09-05: First\n  - [x] Completed\n  - [ ] Travel\n  - [ ] Follow up\n',
+      'Root',
+    );
+    h.click('[data-inspector-tab=comments]');
+    const first = (): string | undefined => h.el.querySelector('.abyss-comment-row')?.textContent;
+    expect(first()).toContain('Second');
+    h.click('[data-inspector-filter=oldest]');
+    expect(first()).toContain('First');
+    h.click('[data-inspector-tab=subtasks]');
+    h.click('.abyss-inspector-find');
+    const input = expectDefined(h.el.querySelector<HTMLInputElement>('[data-search-tab=subtasks]'));
+    input.value = 'follow';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(
+      h.el.querySelectorAll('.abyss-subtask-section .abyss-subtask-row:not(.is-filtered-out)'),
+    ).toHaveLength(1);
+    expect(
+      h.el.querySelector('.abyss-subtask-section .abyss-subtask-row:not(.is-filtered-out)')
+        ?.textContent,
+    ).toContain('Follow up');
+    h.click('[data-inspector-tab=comments]');
+    expect(first()).toContain('First');
+    expect(h.node('Root').node.comments[0]?.text).toContain('Second');
+  });
+
+  it('keeps the active inspector tab and deep selection on comment, child and timer writes', async () => {
+    const h = await harness(
+      surface,
+      '- [ ] Root\n  - [ ] Parent\n    - [ ] Owner\n      - [x] Finished\n      - [ ] Pending\n  - 2026-09-05T11:00:00Z → 2026-09-05T11:01:00Z\n',
+      'Owner',
+    );
+    const tab = (name: string) => {
+      h.click(`[data-inspector-tab="${name}"]`);
+    };
+    const verify = async (name: string) => {
+      await flushMicrotasks(100);
+      expect(h.state.get('taskStack')).toEqual(h.liveStack('Owner'));
+      expect(
+        h.el.querySelector('[role=tab][aria-selected=true]')?.getAttribute('data-inspector-tab'),
+      ).toBe(name);
+    };
+    expect(h.el.querySelectorAll('[data-inspector-tab]')).toHaveLength(5);
+    expect(h.el.querySelector('.abyss-breadcrumb-item')?.textContent).toContain('Parent');
+    h.click('[data-inspector-path]');
+    expect(h.el.querySelectorAll('.abyss-inspector-path button')).toHaveLength(2);
+    tab('subtasks');
+    expect(
+      h.el.querySelectorAll('.abyss-subtask-section .abyss-subtask-row:not(.is-filtered-out)'),
+    ).toHaveLength(1);
+    h.click('[data-inspector-filter=all]');
+    expect(
+      h.el.querySelectorAll('.abyss-subtask-section .abyss-subtask-row:not(.is-filtered-out)'),
+    ).toHaveLength(2);
+    const enter = async (selector: string, value: string) => {
+      const input = expectDefined(h.el.querySelector<HTMLInputElement>(selector));
+      input.focus();
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await flushMicrotasks(100);
+    };
+    h.click('.abyss-subtask-section .abyss-subtask-add-row');
+    await enter('.abyss-subtask-new-input', 'Third');
+    await verify('subtasks');
+    expect(h.node('Owner').node.subtasks).toHaveLength(3);
+    h.click('.abyss-subtask-section .abyss-subtask-row:last-child [role=checkbox]');
+    await verify('subtasks');
+    expect(h.node('Third').node.status).toBe('done');
+    tab('comments');
+    await enter('.abyss-comment-input', 'Looks good');
+    await verify('comments');
+    expect(h.node('Owner').node.comments).toHaveLength(1);
+    tab('metadata');
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    h.click('.abyss-time-badge-toggle');
+    await verify('metadata');
+    expect(h.tasks.queries.activeEntries().some((e) => e.title === 'Owner')).toBe(true);
+    clock.mockReturnValue(now + 120000);
+    h.click('.abyss-time-badge-toggle');
+    await verify('metadata');
+    expect(h.tasks.queries.activeEntries()).toHaveLength(0);
+  });
+
   it.each([
     { moved: 0, target: 1, placement: 'before' as const },
     { moved: 1, target: 0, placement: 'after' as const },
@@ -201,11 +330,7 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
         'Parent',
       );
       if (kind === 'date')
-        expectDefined(
-          [...h.el.querySelectorAll<HTMLButtonElement>('.abyss-chips-row > button')].find(
-            (button) => button.textContent.startsWith('📅'),
-          ),
-        ).click();
+        expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-chip-due')).click();
       else h.click(kind === 'time' ? '.abyss-chip-time' : '[aria-label="Add tag"]');
       await flushMicrotasks(5);
       const input = expectDefined(h.el.querySelector<HTMLInputElement>(selector));
@@ -318,11 +443,7 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
         'Parent',
       );
       if (kind === 'date')
-        expectDefined(
-          [...h.el.querySelectorAll<HTMLButtonElement>('.abyss-chips-row > button')].find(
-            (button) => button.textContent.startsWith('📅'),
-          ),
-        ).click();
+        expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-chip-due')).click();
       else h.click('.abyss-chip-time');
       await flushMicrotasks(5);
       reorderRows(h.el, 1, 0, 'before');

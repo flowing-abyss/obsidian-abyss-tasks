@@ -209,6 +209,7 @@ function trackingActionStubs(): TrackingActions {
   return {
     start: async () => {},
     pause: async () => {},
+    updateNote: async () => true,
     remove: async () => undefined,
     restore: async () => ({ type: 'ok', changed: false }) as TaskCommandResult,
   };
@@ -8355,8 +8356,11 @@ describe('calendar child inspector and parent navigation', () => {
             .querySelector('.abyss-right-header > .abyss-status-marker')
             ?.getAttribute('data-status-type'),
         ).toBe('in-progress');
-        expect(modal.textContent).toContain('Root');
-        expect(modal.textContent).toContain('Parent');
+        expect(modal.querySelector('.abyss-breadcrumb-item')?.textContent).toContain('Parent');
+        expectDefined(modal.querySelector<HTMLButtonElement>('[data-inspector-path]')).click();
+        expect(
+          [...modal.querySelectorAll('.abyss-inspector-path button')].map((e) => e.textContent),
+        ).toEqual(['Root', 'Parent']);
         const modalOwner = expectDefined(h.panel['taskModal_abyssPrivate']);
         const selection = expectDefined(modalOwner['innerState_abyssPrivate']).get('taskStack');
         expect(selection.map((node) => node.title)).toEqual(['Root', 'Parent', 'Child']);

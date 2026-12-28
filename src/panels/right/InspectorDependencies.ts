@@ -64,6 +64,7 @@ interface InspectorDependenciesOptions {
     readonly isBlocked: (task: TaskLike) => boolean;
     readonly detachUndo: () => void;
     readonly renderUndo: () => void;
+    readonly refreshTabs: () => void;
     readonly refreshTimeBadge: () => void;
     readonly finishTaskDrag: () => void;
     readonly setTaskDragCleanup: (cleanup: () => void) => void;
@@ -277,6 +278,14 @@ export class InspectorDependencies {
     }
   }
 
+  revealTabs(): void {
+    if (this.#disclosure === undefined || this.#disclosure.latched) return;
+    this.#latchDependencyDisclosure();
+    this.refresh();
+  }
+  bindTabDrop(tab: HTMLElement, direction: DependencyDirection): void {
+    this.#bindDependencyDrop(tab, direction);
+  }
   renderSections(): void {
     this.#renderedSections = undefined;
     const inputs = this.#sectionInputs();
@@ -465,7 +474,9 @@ export class InspectorDependencies {
   clearDropClasses(): void {
     this.#host
       .root()
-      .querySelectorAll('.abyss-dep-section')
+      .querySelectorAll(
+        '.abyss-dep-section, [data-inspector-tab="blocks"], [data-inspector-tab="blocked-by"]',
+      )
       .forEach((section) => {
         section.removeClass('is-drop-target', 'is-drop-disabled');
       });
@@ -635,6 +646,7 @@ export class InspectorDependencies {
     this.clearDropClasses();
     this.#search?.refresh();
     this.#host.renderUndo();
+    this.#host.refreshTabs();
     this.#positionDependencySearch();
   }
 

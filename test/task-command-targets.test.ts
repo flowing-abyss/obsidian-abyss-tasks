@@ -34,6 +34,14 @@ const cases = {
     command: { type: 'patch', target: child, patch: { priority: { type: 'set', value: 'A' } } },
     target: child,
   },
+  'reorder-tags': {
+    command: { type: 'reorder-tags', target: child, tags: ['#a', '#b'] },
+    target: child,
+  },
+  'update-time-entry-note': {
+    command: { type: 'update-time-entry-note', entry, text: 'QA' },
+    target: { type: 'time-entry', ref: entry },
+  },
   'append-title': {
     command: { type: 'append-title', target: child, markdown: 'more' },
     target: child,
