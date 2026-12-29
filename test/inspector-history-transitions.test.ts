@@ -150,6 +150,49 @@ const onlyChildSource = {
 } as const;
 
 describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surface) => {
+  it('aligns totals after the captions and hides zero counts without shifting the labels', async () => {
+    const h = await harness(surface, '- [ ] Root\n  - [ ] Child\n', 'Root');
+    const totals = () =>
+      [...h.el.querySelectorAll<HTMLElement>('.abyss-inspector-tabs .abyss-inspector-total')].map(
+        (el) => [el.previousElementSibling?.textContent, el.textContent, el.hidden],
+      );
+    expect(totals()).toEqual([
+      ['Sub-tasks', '1', false],
+      ['Comments', '0', true],
+      ['Blocked by', '0', true],
+      ['Blocks', '0', true],
+    ]);
+    h.state.set('taskStack', h.liveStack('Child'));
+    expect(totals()[0]).toEqual(['Sub-tasks', '0', true]);
+    h.click('.abyss-breadcrumb-item');
+    expect(totals()[0]).toEqual(['Sub-tasks', '1', false]);
+  });
+
+  it('moves vertically between paired collection tabs while keeping one tab stop', async () => {
+    const h = await harness(surface, '- [ ] Root\n', 'Root');
+    for (const [upper, lower] of [
+      ['subtasks', 'blocked-by'],
+      ['comments', 'blocks'],
+    ] as const) {
+      h.click(`[data-inspector-tab=${upper}]`);
+      for (const [key, expected] of [
+        ['ArrowDown', lower],
+        ['ArrowUp', upper],
+      ] as const) {
+        const tab = expectDefined(
+          h.el.querySelector<HTMLElement>('[role=tab][aria-selected=true]'),
+        );
+        tab.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        const selected = expectDefined(
+          h.el.querySelector<HTMLElement>(`[data-inspector-tab=${expected}]`),
+        );
+        expect(selected.getAttribute('aria-selected')).toBe('true');
+        expect(activeDocument.activeElement).toBe(selected);
+        expect(h.el.querySelectorAll('[role=tab][tabindex="0"]')).toHaveLength(1);
+      }
+    }
+  });
+
   it.each(['comments', 'subtasks'])(
     'opens the %s composer from a plus after search',
     async (tab) => {

@@ -16,7 +16,7 @@ type Tab = (typeof tabs)[number];
 type Filter = 'active' | 'closed' | 'all';
 type ListTab = Exclude<Tab, 'metadata'>;
 const labels = (): Record<Tab, string> => ({
-  metadata: uiText('metadata'),
+  metadata: uiText('inspectorInfo'),
   subtasks: uiText('subTasks'),
   comments: uiText('comments'),
   'blocked-by': uiText('blockedBy'),
@@ -56,6 +56,8 @@ function freshView(prefs?: InspectorPreferences, child = false): View {
     scroll: new Map(),
   };
 }
+const below: Partial<Record<Tab, Tab>> = { subtasks: 'blocked-by', comments: 'blocks' };
+const above: Partial<Record<Tab, Tab>> = { 'blocked-by': 'subtasks', blocks: 'comments' };
 function adjacent(tab: Tab, key: string): Tab | undefined {
   const pos = tabs.indexOf(tab);
   switch (key) {
@@ -63,6 +65,10 @@ function adjacent(tab: Tab, key: string): Tab | undefined {
       return tabs[0];
     case 'End':
       return tabs[tabs.length - 1];
+    case 'ArrowDown':
+      return below[tab];
+    case 'ArrowUp':
+      return above[tab];
     case 'ArrowRight':
       return tabs[(pos + 1) % tabs.length];
     case 'ArrowLeft':
@@ -127,7 +133,10 @@ function updateTab(button: HTMLButtonElement, key: Tab, task: TaskLike, active: 
   if (key === 'metadata') return;
   const n = total(task, key, pane ?? null);
   const count = button.querySelector<HTMLElement>('.abyss-inspector-total');
-  if (count !== null && count.textContent !== String(n)) count.setText(String(n));
+  if (count !== null && count.textContent !== String(n)) {
+    count.setText(String(n));
+    count.hidden = n === 0;
+  }
 }
 interface Host {
   readonly root: HTMLElement;
@@ -269,11 +278,9 @@ export class InspectorTabs {
           id: `${this.#prefix}-${key}`,
         },
       });
-      const count = tab.createSpan({ cls: 'abyss-inspector-total' });
-      if (key === 'metadata') setIcon(count, 'sliders-horizontal');
+      if (key === 'metadata') setIcon(tab, 'sliders-horizontal');
       tab.createSpan({ cls: 'abyss-inspector-caption', text: labels()[key] });
-      if (key === 'metadata')
-        tab.createSpan({ cls: 'abyss-inspector-short', text: uiText('inspectorInfo') });
+      if (key !== 'metadata') tab.createSpan({ cls: 'abyss-inspector-total' });
       if (key !== 'metadata' && key !== 'comments') host.bindDrop(tab, key);
       tab.addEventListener('click', () => {
         this.show(key, true);

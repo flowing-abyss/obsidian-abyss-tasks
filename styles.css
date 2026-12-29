@@ -5759,9 +5759,13 @@ body.abyss-modal-open .popover.hover-popover {
 }
 
 .abyss-right .abyss-inspector-tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, 1fr);
+  gap: var(--size-2-1);
+  min-height: calc(2 * var(--input-height) + var(--size-4-2));
+  padding: var(--size-4-1);
   box-shadow: inset 0 -1px var(--background-modifier-border-hover);
-  padding-inline: var(--size-2-2);
 }
 
 /* Follow the measured center toolbar, including larger mobile controls and theme overrides. */
@@ -5807,30 +5811,27 @@ body.abyss-modal-open .popover.hover-popover {
 
 .abyss-right .abyss-inspector-tabs button[role='tab'] {
   display: flex;
-  flex: 1 1 auto;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
-  flex-direction: column;
-  font-size: var(--font-ui-smaller);
-  gap: var(--size-2-1);
-  padding: var(--size-4-2) var(--size-2-1);
-  border-radius: 0;
-  min-height: var(--size-4-12);
+  gap: var(--size-4-1);
+  padding: 0 var(--size-4-1);
+  font-weight: var(--font-normal);
+  border-radius: var(--radius-s);
   white-space: nowrap;
+  color: var(--nav-item-color);
+}
+
+.abyss-right .abyss-inspector-tabs button[data-inspector-tab='metadata'] {
+  grid-row: 1 / 3;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 3em;
   font-weight: var(--font-medium);
 }
 
-.abyss-inspector-caption,
-.abyss-inspector-short {
-  max-width: 100%;
+.abyss-inspector-caption {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.abyss-inspector-tabs .abyss-inspector-total {
-  display: flex;
-  align-items: center;
-  height: 1.25em;
 }
 
 .abyss-inspector-total {
@@ -5839,11 +5840,11 @@ body.abyss-modal-open .popover.hover-popover {
 }
 
 .abyss-right .abyss-inspector-tabs button[aria-selected='true'] {
-  color: var(--text-normal);
-  box-shadow: inset 0 calc(-1 * var(--size-2-1)) var(--interactive-accent);
+  color: var(--nav-item-color-active);
+  background: var(--nav-item-background-active);
 }
 
-.abyss-inspector-tabs [aria-selected='true'] .abyss-inspector-total {
+.abyss-inspector-tabs [aria-selected='true'] :is(svg, .abyss-inspector-total) {
   color: var(--text-accent);
 }
 
@@ -5856,10 +5857,6 @@ body.abyss-modal-open .popover.hover-popover {
 .abyss-right .abyss-inspector-tabs button.is-drop-disabled {
   color: var(--text-error);
   box-shadow: inset 0 0 0 1px var(--text-error);
-}
-
-.abyss-inspector-short {
-  display: none;
 }
 
 .abyss-inspector-tabs svg,
@@ -6365,11 +6362,6 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
     min-width: 0;
   }
 
-  .abyss-right .abyss-inspector-tabs button[role='tab'] {
-    padding-block: var(--size-4-1);
-    min-height: var(--input-height);
-  }
-
   .abyss-right > .abyss-right-header,
   .abyss-right > .abyss-breadcrumb {
     padding-block: var(--size-2-1);
@@ -6395,23 +6387,6 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 }
 
 @container abyss-inspector (max-width: 22rem) {
-  .abyss-inspector-tabs [data-inspector-tab='metadata'] .abyss-inspector-caption {
-    display: none;
-  }
-
-  .abyss-inspector-tabs .abyss-inspector-short {
-    display: inline;
-  }
-
-  .abyss-right .abyss-inspector-tabs {
-    padding-inline: 0;
-  }
-
-  .abyss-right .abyss-inspector-tabs button[role='tab'] {
-    padding-inline: var(--size-2-1);
-    font-size: min(var(--font-ui-smaller), 4cqi);
-  }
-
   .abyss-right .abyss-inspector-tools .abyss-inspector-switch button {
     padding-inline: var(--size-2-3);
     font-size: var(--font-ui-smaller);

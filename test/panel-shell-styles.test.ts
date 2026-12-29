@@ -140,6 +140,22 @@ describe('Panel shell top rhythm', () => {
     expect(declarationsFor('.abyss-right .abyss-inspector-tabs')).not.toContain('border-bottom:');
   });
 
+  it('reserves the first column for Info and keeps two stable rows of collection tabs', () => {
+    const tabs = declarationsFor('.abyss-right .abyss-inspector-tabs');
+    expect(tabs).toContain('display: grid');
+    expect(tabs).toContain('grid-template-columns: auto repeat(2, minmax(0, 1fr))');
+    expect(tabs).toContain('grid-template-rows: repeat(2, 1fr)');
+    expect(
+      declarationsFor(".abyss-right .abyss-inspector-tabs button[data-inspector-tab='metadata']"),
+    ).toContain('grid-row: 1 / 3');
+    expect(declarationsFor(".abyss-right .abyss-inspector-tabs button[role='tab']")).not.toContain(
+      'font-size:',
+    );
+    expect(declarationsFor(".abyss-right .abyss-inspector-tabs button[role='tab']")).toContain(
+      'justify-content: flex-start',
+    );
+  });
+
   it('shares section typography between navigation and all collapsible inspector headings', () => {
     const heading = cssRuleContaining(css, [
       '.abyss-left-section-title',
