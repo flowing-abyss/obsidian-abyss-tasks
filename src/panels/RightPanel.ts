@@ -2364,15 +2364,14 @@ export class RightPanel {
     const controls = this.planningSurfaces_abyssPrivate;
     const group = chips.createDiv({ cls: 'abyss-inspector-planning' });
     const fields = this.tabs_abyssPrivate.fold(group, 'planning', uiText('inspectorPlanning'));
-    const field = (name: string, marker = ''): HTMLElement => {
+    const field = (name: string, marker: string): void => {
       const label = fields.createSpan('abyss-inspector-name');
-      const icon = label.createSpan({ text: marker, attr: { 'aria-hidden': 'true' } });
+      label.createSpan({ text: marker, attr: { 'aria-hidden': 'true' } });
       label.createSpan({ text: name });
-      return icon;
     };
-    setIcon(field(uiText('status')), 'check-square');
+    field(uiText('status'), '☑️');
     this.renderStatusField_abyssPrivate(fields, task);
-    setIcon(field(uiText('priority')), 'flag');
+    field(uiText('priority'), '⏫');
     controls.renderPriorityChip(fields, task);
     field(uiText('start'), '🛫');
     controls.renderStartChip(fields, task);

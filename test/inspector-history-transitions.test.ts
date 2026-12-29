@@ -304,18 +304,12 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
       'true',
     );
   });
-  it('uses the task menu checkbox and priority flag alongside Markdown planning markers', async () => {
-    for (const icon of ['check-square', 'flag']) {
-      addIcon(icon, '<path />');
-      cleanups.push(() => {
-        removeIcon(icon);
-      });
-    }
+  it('uses emoji for all planning fields, including status and an unset priority', async () => {
     const h = await harness(surface, '- [ ] Root\n', 'Root');
     const names = [...h.el.querySelectorAll('.abyss-inspector-planning .abyss-inspector-name')];
-    expect(expectDefined(names[0]).querySelector('svg.check-square')).not.toBeNull();
-    expect(expectDefined(names[1]).querySelector('svg.flag')).not.toBeNull();
-    expect(names.slice(2).map((name) => name.firstElementChild?.textContent)).toEqual([
+    expect(names.map((name) => name.firstElementChild?.textContent)).toEqual([
+      '☑️',
+      '⏫',
       '🛫',
       '⏳',
       '📅',
@@ -337,9 +331,10 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
       header.nextElementSibling?.matches('.abyss-right-desc-view.abyss-right-desc-empty'),
     ).toBe(true);
     expect(h.el.querySelectorAll('[data-inspector-fold]')).toHaveLength(2);
-    expect(h.el.querySelector('.abyss-inspector-planning .abyss-inspector-name')?.textContent).toBe(
-      'Status',
-    );
+    expect(
+      h.el.querySelector('.abyss-inspector-planning .abyss-inspector-name')?.lastElementChild
+        ?.textContent,
+    ).toBe('Status');
     h.click('.abyss-right-desc-view');
     expect(h.el.querySelector('.abyss-right-desc-edit')).not.toBeNull();
     expect(h.save).not.toHaveBeenCalled();

@@ -1407,7 +1407,9 @@ describe('RightPanel.renderTask', () => {
       'Duration',
       'Repeat',
     ]);
-    expect(names.slice(2).map((name) => name.firstElementChild?.textContent)).toEqual([
+    expect(names.map((name) => name.firstElementChild?.textContent)).toEqual([
+      '☑️',
+      '⏫',
       '🛫',
       '⏳',
       '📅',
@@ -1422,13 +1424,14 @@ describe('RightPanel.renderTask', () => {
     expect(group.querySelector('.abyss-dep-badge')).toBeNull();
   });
 
-  it.each(['A', 'B', 'C', 'E', 'F'] as const)(
-    'priority chip carries data-priority="%s" so it can be color-keyed anywhere it mounts',
+  it.each(['A', 'B', 'C', 'D', 'E', 'F'] as const)(
+    'keeps the same priority field emoji with the color-coded chip for %s',
     async (priority) => {
       const { state, el } = await makePanel();
       state.set('taskStack', [task({ title: 'P', priority })]);
       const chip = el.querySelector('.abyss-priority-chip');
       expect(chip?.getAttribute('data-priority')).toBe(priority);
+      expect(chip?.previousElementSibling?.firstElementChild?.textContent).toBe('⏫');
     },
   );
 
