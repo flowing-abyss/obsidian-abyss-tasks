@@ -304,6 +304,25 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
       'true',
     );
   });
+  it('uses the task menu checkbox and priority flag alongside Markdown planning markers', async () => {
+    for (const icon of ['check-square', 'flag']) {
+      addIcon(icon, '<path />');
+      cleanups.push(() => {
+        removeIcon(icon);
+      });
+    }
+    const h = await harness(surface, '- [ ] Root\n', 'Root');
+    const names = [...h.el.querySelectorAll('.abyss-inspector-planning .abyss-inspector-name')];
+    expect(expectDefined(names[0]).querySelector('svg.check-square')).not.toBeNull();
+    expect(expectDefined(names[1]).querySelector('svg.flag')).not.toBeNull();
+    expect(names.slice(2).map((name) => name.firstElementChild?.textContent)).toEqual([
+      '🛫',
+      '⏳',
+      '📅',
+      '⏰',
+      '🔁',
+    ]);
+  });
   it('keeps the title, menu and description above the collapsible metadata', async () => {
     const h = await harness(surface, '- [ ] Root\n', 'Root');
     expect(

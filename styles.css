@@ -5856,6 +5856,7 @@ body.abyss-modal-open .popover.hover-popover {
   flex: none;
 }
 
+.abyss-inspector-name > span:first-child,
 .abyss-inspector-name svg,
 .abyss-inspector-fold svg,
 .abyss-inspector-tracked svg,
@@ -6143,7 +6144,11 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 }
 
 .abyss-inspector-name > span:first-child {
-  display: flex;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-size: var(--font-ui-smaller);
+  line-height: 1;
 }
 
 .abyss-right .abyss-inspector-planning .abyss-inspector-fields button.abyss-chip {

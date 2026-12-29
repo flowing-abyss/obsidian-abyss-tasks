@@ -1396,7 +1396,8 @@ describe('RightPanel.renderTask', () => {
     state.set('taskStack', [selected]);
 
     const group = expectDefined(el.querySelector<HTMLElement>('.abyss-inspector-planning'));
-    expect([...group.querySelectorAll('.abyss-inspector-name')].map((e) => e.textContent)).toEqual([
+    const names = [...group.querySelectorAll('.abyss-inspector-name')];
+    expect(names.map((name) => name.lastElementChild?.textContent)).toEqual([
       'Status',
       'Priority',
       'Start',
@@ -1406,6 +1407,18 @@ describe('RightPanel.renderTask', () => {
       'Duration',
       'Repeat',
     ]);
+    expect(names.slice(2).map((name) => name.firstElementChild?.textContent)).toEqual([
+      '🛫',
+      '⏳',
+      '📅',
+      '⏰',
+      '⏱️',
+      '🔁',
+    ]);
+    for (const name of names) {
+      expect(name.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+      expect(name.lastElementChild?.getAttribute('aria-hidden')).toBeNull();
+    }
     expect(group.querySelector('.abyss-dep-badge')).toBeNull();
   });
 

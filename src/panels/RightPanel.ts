@@ -2364,28 +2364,29 @@ export class RightPanel {
     const controls = this.planningSurfaces_abyssPrivate;
     const group = chips.createDiv({ cls: 'abyss-inspector-planning' });
     const fields = this.tabs_abyssPrivate.fold(group, 'planning', uiText('inspectorPlanning'));
-    const field = (icon: string, name: string): void => {
-      const label = fields.createSpan({ cls: 'abyss-inspector-name' });
-      setIcon(label.createSpan(), icon);
+    const field = (name: string, marker = ''): HTMLElement => {
+      const label = fields.createSpan('abyss-inspector-name');
+      const icon = label.createSpan({ text: marker, attr: { 'aria-hidden': 'true' } });
       label.createSpan({ text: name });
+      return icon;
     };
-    field('circle-check', uiText('status'));
+    setIcon(field(uiText('status')), 'check-square');
     this.renderStatusField_abyssPrivate(fields, task);
-    field('flag', uiText('priority'));
+    setIcon(field(uiText('priority')), 'flag');
     controls.renderPriorityChip(fields, task);
-    field('arrow-right-from-line', uiText('start'));
+    field(uiText('start'), '🛫');
     controls.renderStartChip(fields, task);
-    field('hourglass', uiText('plannedRole'));
+    field(uiText('plannedRole'), '⏳');
     controls.renderScheduledChip(fields, task);
-    field('calendar-days', uiText('due'));
+    field(uiText('due'), '📅');
     controls.renderDateChip(fields, task);
-    field('clock', uiText('time'));
+    field(uiText('time'), '⏰');
     controls.renderTimeChip(fields, task, true);
     if ('source' in task && (task.planning.time != null || task.planning.duration != null)) {
-      field('timer', uiText('duration'));
+      field(uiText('duration'), '⏱️');
       controls.renderDuration(fields, task);
     }
-    field('repeat', uiText('repeatLabel'));
+    field(uiText('repeatLabel'), '🔁');
     controls.renderRecurrenceChip(fields, task);
   }
 
