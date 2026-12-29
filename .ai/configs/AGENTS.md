@@ -73,6 +73,23 @@ obsidian vault="dev-vault-tasks" dev:errors
 Exercise the changed UI. Inspect screenshots, DOM and captured runtime errors. For layout
 changes, test desktop and constrained widths.
 
+## Development Workflow MCP
+
+This repository is bound to **Abyss Tasks**. For “this task”, always call
+`get_active_context`. Ask if the selection isn't `active` in this project or is ambiguous.
+
+- Before substantial work, find or automatically create one task per goal.
+  Give it a short, self-contained title. Track major milestones as subtasks.
+- Read `taskStatuses` from `find_projects` with `include: ["schema"]`. Use
+  `statusSymbol` for custom stages.
+- Keep the status in sync with the work. Signal when the user's review is
+  needed and update it again when work resumes. Close the task automatically
+  once the final changes are pushed and all agreed work is complete.
+- Keep descriptions to one phrase clarifying the title or a compact line of
+  Markdown links. Link only to web pages or vault notes. Omit if unnecessary.
+- Comment briefly on request or for key findings and decisions. For longer
+  research, link to an Obsidian note in the comment. Skip routine logs.
+
 ## Writing and releases
 
 - Use the `humanizer` skill for user-facing prose, including PRs, commit messages and release

@@ -1,3 +1,10 @@
+[mcp_servers.codegraph]
+command = "node"
+args = [".ai/codegraph.mjs", "serve", "--mcp"]
+
+[mcp_servers.abyss-tasks]
+url = "http://127.0.0.1:27124/mcp"
+
 [mcp_servers.mobile-mcp]
 command = "pnpm"
 args = ["dlx", "@mobilenext/mobile-mcp@latest"]
@@ -7,10 +14,6 @@ enabled = false
 url = "https://mcp.context7.com/mcp"
 env_http_headers = { "CONTEXT7_API_KEY" = "CONTEXT7_API_KEY" }
 enabled = false
-
-[mcp_servers.codegraph]
-command = "node"
-args = [".ai/codegraph.mjs", "serve", "--mcp"]
 
 [mcp_servers.github]
 url = "https://api.githubcopilot.com/mcp/"
