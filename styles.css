@@ -5692,6 +5692,8 @@ body.abyss-modal-open .popover.hover-popover {
 }
 
 .abyss-modal {
+  /* Measure the tab breakpoint in the same em units as the modal width. */
+  container: abyss-inspector / inline-size;
   position: relative;
   background: var(--background-secondary-alt, var(--background-primary));
   border: 1px solid var(--background-modifier-border);
@@ -5703,9 +5705,7 @@ body.abyss-modal-open .popover.hover-popover {
   box-shadow: var(--shadow-l, none);
 }
 
-.abyss-modal > .modal-close-button,
-.abyss-modal > .modal-header-button,
-.abyss-modal > .modal-header {
+.abyss-modal > :is(.modal-close-button, .modal-header-button, .modal-header) {
   display: none;
 }
 
@@ -5721,7 +5721,6 @@ body.abyss-modal-open .popover.hover-popover {
 /* Modal body reuses abyss-right panel styles — no extra CSS needed */
 .abyss-modal-body {
   width: 100%;
-  position: relative;
   overflow: visible;
   scrollbar-gutter: auto;
   border-left: 0;
@@ -5736,7 +5735,8 @@ body.abyss-modal-open .popover.hover-popover {
 }
 
 .abyss-modal .abyss-modal-body.abyss-inspector {
-  container-type: inline-size;
+  /* A theme can give .modal-content a different font size. Keep the named query on the modal. */
+  container: none / inline-size;
   max-height: min(80dvh, 42rem);
   flex: 1 1 auto;
 }
@@ -5819,7 +5819,6 @@ body.abyss-modal-open .popover.hover-popover {
   align-items: center;
   gap: var(--size-4-1);
   padding: 0;
-  font-weight: var(--font-normal);
   border-radius: 0;
   white-space: nowrap;
 }
@@ -5848,6 +5847,7 @@ body.abyss-modal-open .popover.hover-popover {
 }
 
 .abyss-inspector-caption {
+  font-weight: var(--font-normal);
   overflow: hidden;
   text-overflow: ellipsis;
 }

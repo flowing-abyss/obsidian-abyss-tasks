@@ -136,6 +136,19 @@ describe('Panel shell top rhythm', () => {
     expect(declarationsFor('.abyss-right .abyss-inspector-tabs')).not.toContain('border-bottom:');
   });
 
+  it('measures the modal breakpoint on the element that defines its em width', () => {
+    // At 15.6px the modal is 530px wide. A 17px content font would move the threshold to 544px.
+    const modal = declarationsFor('.abyss-modal');
+    expect(modal).toContain('width: min(max(480px, 34em), calc(100vw - 32px))');
+    expect(modal).toContain('container: abyss-inspector / inline-size');
+    expect(declarationsFor('.abyss-modal .abyss-modal-body.abyss-inspector')).toContain(
+      'container: none / inline-size',
+    );
+    expect(declarationsFor('.abyss-right.abyss-inspector')).toContain(
+      'container: abyss-inspector / size',
+    );
+  });
+
   it('uses a single row and switches icon labels by inspector width', () => {
     const tabs = '.abyss-right .abyss-inspector-tabs';
     expect(declarationsFor(tabs)).toContain('display: grid');
@@ -143,6 +156,10 @@ describe('Panel shell top rhythm', () => {
     const button = declarationsFor(`${tabs} button[role='tab']`);
     expect(button).not.toContain('font-size:');
     expect(button).toContain('justify-content: center');
+    // Keep auto-sized tracks stable when the theme bolds the selected button.
+    expect(declarationsFor('.abyss-inspector-caption')).toContain(
+      'font-weight: var(--font-normal)',
+    );
     const tab = `${tabs} button[role='tab']`;
     expect(declarationsFor(`${tab}[aria-selected='true']`)).toContain('var(--interactive-accent)');
     expect(declarationsFor(`${tab}.is-drop-target`)).toContain('box-shadow: inset');
