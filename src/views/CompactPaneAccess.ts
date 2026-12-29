@@ -198,17 +198,16 @@ export class CompactPaneAccess {
     this.#compactHeaderResizeObserver?.disconnect();
     const ownerWindow = header.ownerDocument.defaultView;
     const update = (): void => {
-      const bounds = header.getBoundingClientRect();
       const layout = this.#compactPaneElements?.layout;
-      const height = Math.max(
-        bounds.height,
-        bounds.bottom - (layout?.getBoundingClientRect().top ?? bounds.top),
-      );
+      if (layout === undefined) return;
+      // Obsidian can mount the header before the plugin CSS positions the layout.
+      // Keep the toolbar fallback until the observer sees the styled header.
+      const parent = header.offsetParent;
+      if (parent !== null && !layout.contains(parent)) return;
+      const bounds = header.getBoundingClientRect();
+      const height = Math.max(bounds.height, bounds.bottom - layout.getBoundingClientRect().top);
       if (Number.isFinite(height) && height > 0) {
-        this.#compactPaneElements?.layout.style.setProperty(
-          '--abyss-compact-overlay-top',
-          `${String(height)}px`,
-        );
+        layout.style.setProperty('--abyss-compact-overlay-top', `${String(height)}px`);
       }
     };
     const candidate: unknown =

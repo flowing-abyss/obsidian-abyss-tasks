@@ -83,6 +83,42 @@ it('defers header resize writes out of observer delivery and cancels them on rep
   }
 });
 
+it('ignores toolbar coordinates outside the layout while Obsidian loads the stylesheet', () => {
+  const layout = document.body.createDiv();
+  const header = layout.createDiv();
+  const controls = header.createDiv();
+  const access = new CompactPaneAccess({
+    mode: () => 'tasks',
+    projectDashboard: () => false,
+    hasSelectedTask: () => true,
+    captureState: () => undefined,
+    allowsPaneInteraction: () => true,
+  });
+  const offsetParent = vi.spyOn(header, 'offsetParent', 'get').mockReturnValue(document.body);
+  const bounds = vi
+    .spyOn(header, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 600, 800, 140));
+  vi.spyOn(layout, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 40, 1000, 800));
+  try {
+    access.mount({
+      layout,
+      left: layout.createDiv(),
+      right: layout.createDiv(),
+      leftButton: layout.createEl('button'),
+      rightButton: layout.createEl('button'),
+    });
+    access.attachHeader(header, controls);
+    expect(layout.style.getPropertyValue('--abyss-compact-overlay-top')).toBe('');
+    offsetParent.mockReturnValue(layout);
+    bounds.mockReturnValue(new DOMRect(0, 40, 800, 60));
+    access.attachHeader(header, controls);
+    expect(layout.style.getPropertyValue('--abyss-compact-overlay-top')).toBe('60px');
+  } finally {
+    access.reset();
+    layout.remove();
+  }
+});
+
 it('puts the Rules drawer control at the leading edge and returns it to task controls on navigation', () => {
   const layout = document.body.createDiv();
   let mode: 'rules' | 'tasks' = 'rules';
