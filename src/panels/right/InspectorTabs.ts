@@ -534,13 +534,12 @@ export class InspectorTabs {
         if (done) return;
         done = true;
         row.remove();
-        if (!input.isConnected) return;
-        if (!changed && !dismissed && input.value === '') {
+        if (changed || !list.isConnected) return;
+        if (!dismissed && input.isConnected && input.value === '') {
           input.value = value;
           input.setSelectionRange(start, end);
         }
-        if (!changed && this.#view.tab === key && this.#task !== undefined)
-          this.#filter(key, this.#task);
+        if (this.#view.tab === key && this.#task !== undefined) this.#filter(key, this.#task);
       },
     };
   }

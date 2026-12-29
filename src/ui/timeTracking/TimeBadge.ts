@@ -85,6 +85,8 @@ interface BadgeModel {
 /** One mounted badge: its elements, the total it paints from, and its session list. */
 interface BadgeSession {
   readonly options: TimeBadgeOptions;
+  // A note write can outlive its list when navigating to a different task in the same modal.
+  pendingNotes: number;
   elements: BadgeElements | undefined;
   sessions: TimeEntriesHandle | undefined;
   pending?: { address: string; running: boolean };
@@ -224,6 +226,9 @@ function openSessions(session: BadgeSession, view: BadgeElements): void {
   session.sessions = mountTimeEntries({
     anchor: view.body,
     preserveNote: session.options.preserveNote,
+    onNoteWrite: (delta) => {
+      session.pendingNotes += delta;
+    },
     node: session.options.node,
     actions: session.options.actions,
     context: session.options.context,
@@ -278,6 +283,7 @@ function createBadge(session: BadgeSession, host: HTMLElement): BadgeElements {
 export function mountTimeBadge(options: TimeBadgeOptions): TimeBadgeHandle {
   const session: BadgeSession = {
     options,
+    pendingNotes: 0,
     elements: undefined,
     sessions: undefined,
     model: undefined,
@@ -320,7 +326,7 @@ export function mountTimeBadge(options: TimeBadgeOptions): TimeBadgeHandle {
     toggleInline(): void {
       if (session.elements !== undefined) openSessions(session, session.elements);
     },
-    hasUnsavedNote: () => session.sessions?.canCollapse() === false,
+    hasUnsavedNote: () => session.pendingNotes > 0 || session.sessions?.canCollapse() === false,
     closeSessions(): void {
       session.sessions?.close();
     },

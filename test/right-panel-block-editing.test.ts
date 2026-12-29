@@ -441,6 +441,7 @@ describe('RightPanel block editing', () => {
     ['comment', true, 'outside'],
     ['comment', false, 'outside'],
     ['comment', false, 'Escape'],
+    ['subtask', false, 'Escape'],
   ] as const)(
     'recovers a rejected %s exactly once unless cancelled, switch selection %s, dismissal %s',
     async (kind, change, dismissal) => {
@@ -479,6 +480,7 @@ describe('RightPanel block editing', () => {
         else expect(tray?.textContent).toContain('preserve these words');
         expect(activeDocument.activeElement).toBe(outside);
         if (!change) {
+          expect(container.querySelector('.abyss-inspector-empty')?.textContent).toBe('No results');
           expectDefined(
             container.querySelector<HTMLElement>('.abyss-inspector-tools .abyss-inspector-add'),
           ).click();

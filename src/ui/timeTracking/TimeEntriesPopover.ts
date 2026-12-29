@@ -50,6 +50,7 @@ export interface TimeEntriesOptions {
   readonly actions: TrackingActions;
   readonly context: () => TrackedTimeContext;
   readonly onClose: () => void;
+  readonly onNoteWrite: (delta: 1 | -1) => void;
   readonly preserveNote: (entry: TimeEntryRef, value: string, taskTitle: string) => void;
 }
 
@@ -506,14 +507,18 @@ function editNote(
       return;
     }
     input.readOnly = true;
-    const ok = await session.options.actions.updateNote(reference, next);
-    if (!ok) {
-      input.removeAttribute('readonly');
-      if (session.notes.get(row.key) !== editor) editor.preserve();
-      return;
+    session.options.onNoteWrite(1);
+    try {
+      if (await session.options.actions.updateNote(reference, next)) {
+        finish();
+        update(session);
+      } else {
+        input.removeAttribute('readonly');
+        if (session.notes.get(row.key) !== editor) editor.preserve();
+      }
+    } finally {
+      session.options.onNoteWrite(-1);
     }
-    finish();
-    update(session);
   };
   input.addEventListener('keydown', (event) => {
     if (event.isComposing) return;

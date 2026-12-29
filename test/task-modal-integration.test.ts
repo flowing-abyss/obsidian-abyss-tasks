@@ -18,6 +18,7 @@ import { TaskModal } from '../src/ui/TaskModal';
 import { PanelNavigator } from '../src/views/panelNavigation';
 import {
   createAppWithFiles,
+  deferred,
   dropFocusFromDisabledButton,
   expectDefined,
   flushMicrotasks,
@@ -2477,6 +2478,7 @@ it.each([
   'Show in task list',
   'Add to AI context',
   'pending write',
+  'pending write after navigating to a child',
   'task removed',
   'task removed before editing',
 ])('protects only unsaved session text on %s', async (action) => {
@@ -2519,6 +2521,26 @@ it.each([
     }
     // The command rejects a note that would turn a running session into a finished one.
     input.value = '10:23:51';
+    if (action === 'pending write after navigating to a child') {
+      const gate = deferred<void>();
+      const execute = h.api.execute.bind(h.api);
+      vi.spyOn(h.api, 'execute').mockImplementationOnce(async (command) => {
+        await gate.promise;
+        return execute(command);
+      });
+      input.blur();
+      expect(input.readOnly).toBe(true);
+      expectDefined(dialog.querySelector<HTMLElement>('[data-inspector-tab=subtasks]')).click();
+      expectDefined(dialog.querySelector<HTMLElement>('.abyss-subtask-label')).click();
+      await flushMicrotasks();
+      expect(input.isConnected).toBe(false);
+      choose('Show in task list');
+      gate.resolve();
+      await flushMicrotasks(40);
+      expect(dialog.isConnected).toBe(true);
+      expect(dialog.querySelector('.abyss-detached-draft')?.textContent).toContain('10:23:51');
+      return;
+    }
     input.blur();
     if (action === 'pending write') choose('Show in task list');
     await flushMicrotasks(40);
