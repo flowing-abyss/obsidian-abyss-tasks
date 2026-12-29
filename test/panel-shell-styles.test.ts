@@ -149,6 +149,40 @@ describe('Panel shell top rhythm', () => {
     );
   });
 
+  it('keeps toolbar spacing and entry height stable while a keyboard shrinks the inspector', () => {
+    postcss.parse(css).walkAtRules('container', (rule) => {
+      if (!rule.params.startsWith('abyss-inspector (max-height:')) return;
+      expect(
+        cssDeclarationText(rule.toString(), '.abyss-right .abyss-inspector-tools'),
+      ).not.toContain('padding-block:');
+      for (const field of ['.abyss-comment-input', '.abyss-subtask-new-input']) {
+        expect(
+          cssDeclarationText(rule.toString(), `.abyss-right > [role='tabpanel'] ${field}`),
+        ).not.toContain('height:');
+      }
+    });
+    const entry = cssDeclarationText(css, '.abyss-comment-input');
+    expect(entry).toContain('font-family: var(--font-interface, var(--font-interface-theme))');
+    expect(entry).toContain(
+      'min-height: calc(2em * var(--line-height-tight) + var(--size-4-4) + 2px)',
+    );
+  });
+
+  it('uses theme sizing for the tab strip, tag editor and suggestion list', () => {
+    const tab = declarationsFor(".abyss-right .abyss-inspector-tabs button[role='tab']");
+    expect(tab).toContain('border-radius: var(--radius-m)');
+    expect(tab).toContain('background-color: var(--background-modifier-hover)');
+    expect(declarationsFor('.abyss-right .abyss-inspector-tabs')).toContain('gap: var(--size-2-1)');
+    expect(declarationsFor('body.is-mobile .abyss-chip-add--hidden')).toContain('flex-basis: 100%');
+    expect(declarationsFor('.abyss-right .abyss-tag-dropdown-anchored .abyss-tag-input')).toContain(
+      'height: var(--input-height)',
+    );
+    expect(declarationsFor('.abyss-tag-dropdown-opt')).toContain('font-size: var(--font-ui-small)');
+    expect(declarationsFor('.abyss-tag-dropdown-anchored .abyss-tag-dropdown')).toContain(
+      'var(--abyss-pop-height)',
+    );
+  });
+
   it('uses a single row and switches icon labels by inspector width', () => {
     const tabs = '.abyss-right .abyss-inspector-tabs';
     expect(declarationsFor(tabs)).toContain('display: grid');

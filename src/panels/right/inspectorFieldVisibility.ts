@@ -3,6 +3,7 @@ import { isRealmHTMLElement } from '../../ui/domRealm';
 import { textFieldAnchor, textFieldViewport } from '../../ui/textFieldAnchor';
 
 const EDITORS = [
+  '.abyss-tag-input',
   '.abyss-right-title-edit',
   '.abyss-right-desc-edit',
   '.abyss-subtask-new-input',
@@ -24,13 +25,21 @@ export function mountInspectorFieldVisibility(root: HTMLElement): () => void {
     if (disposed || root.ownerDocument !== doc || !root.isConnected) return;
     const field = doc.activeElement;
     if (!isEditor(field) || !root.contains(field)) return;
-    const current = inspectorScrollContainers(root, field);
+    // The floating tag input is outside the scrolling metadata. Keep its row in view.
+    const anchor = field.matches('.abyss-tag-input')
+      ? (root.querySelector<HTMLElement>('.abyss-inspector-tags .abyss-chip-add--hidden') ?? field)
+      : field;
+    const current = inspectorScrollContainers(root, anchor);
     const viewport = textFieldViewport(field, current);
     const style = win.getComputedStyle(root);
-    const gaps = { top: pixels(style.scrollPaddingTop), bottom: pixels(style.scrollPaddingBottom) };
+    const limits = {
+      viewport,
+      top: pixels(style.scrollPaddingTop),
+      bottom: pixels(style.scrollPaddingBottom),
+    };
     for (const container of current) {
       if (scrolls(win.getComputedStyle(container).overflowY))
-        revealInContainer(container, field, viewport, gaps);
+        revealInContainer(container, field, anchor, limits);
     }
   };
   const schedule = (): void => {
@@ -74,18 +83,19 @@ export function mountInspectorFieldVisibility(root: HTMLElement): () => void {
 function revealInContainer(
   container: HTMLElement,
   field: HTMLInputElement | HTMLTextAreaElement,
-  viewport: DOMRect,
-  gaps: { readonly top: number; readonly bottom: number },
+  anchor: HTMLElement,
+  limits: { readonly viewport: DOMRect; readonly top: number; readonly bottom: number },
 ): void {
   const maximum = container.scrollHeight - container.clientHeight;
   if (maximum <= 0) return;
+  const { viewport } = limits;
   const bounds = container.getBoundingClientRect();
-  const top = Math.max(bounds.top + container.clientTop, viewport.top) + gaps.top;
+  const top = Math.max(bounds.top + container.clientTop, viewport.top) + limits.top;
   const bottom =
     Math.min(bounds.top + container.clientTop + container.clientHeight, viewport.bottom) -
-    gaps.bottom;
+    limits.bottom;
   if (bottom <= top) return;
-  const fieldBounds = field.getBoundingClientRect();
+  const fieldBounds = anchor.getBoundingClientRect();
   if (fieldBounds.height <= 0 || fieldBounds.width <= 0) return;
   // A long editor cannot fit in the remaining space. Keep its active line visible instead.
   const caret = field.selectionDirection === 'backward' ? field.selectionStart : field.selectionEnd;

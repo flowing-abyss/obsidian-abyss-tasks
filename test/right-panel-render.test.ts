@@ -3043,6 +3043,78 @@ describe('RightPanel popovers', () => {
     el.remove();
   });
 
+  it('keeps the active tag and suggestions visible as the keyboard changes the viewport', async () => {
+    const viewport = Object.assign(new EventTarget(), {
+      offsetLeft: 0,
+      offsetTop: 0,
+      width: 400,
+      height: 900,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const { panel, state, el } = await makePanel();
+    activeDocument.body.append(el);
+    try {
+      state.set('taskStack', [task({ title: 'Tag near keyboard' })]);
+      const trigger = expectDefined(el.querySelector<HTMLElement>('[aria-label="Add tag"]'));
+      const meta = expectDefined(trigger.closest('.abyss-inspector-meta'));
+      let bottom = 860;
+      vi.spyOn(el, 'getBoundingClientRect').mockImplementation(() =>
+        rect(50, 100, 320, bottom - 100),
+      );
+      vi.spyOn(meta, 'getBoundingClientRect').mockImplementation(() =>
+        rect(50, 150, 320, bottom - 150),
+      );
+      vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(rect(200, 580, 50, 44));
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(44);
+      click(trigger);
+      const wrap = expectDefined(el.querySelector<HTMLElement>('.abyss-tag-dropdown-wrap'));
+      const list = expectDefined(wrap.querySelector<HTMLElement>('.abyss-tag-dropdown'));
+      const input = expectDefined(wrap.querySelector<HTMLInputElement>('.abyss-tag-input'));
+      const top = (): number =>
+        100 + Number.parseFloat(wrap.style.getPropertyValue('--abyss-pop-top'));
+      input.value = 'draft';
+      expect(top()).toBe(580);
+      // Some Android WebViews publish keyboard events without resizing the window.
+      viewport.height = 480;
+      const owner = expectDefined(el.ownerDocument.defaultView);
+      owner.dispatchEvent(new Event('keyboardDidShow'));
+      expect(top()).toBe(428);
+      viewport.offsetLeft = 85;
+      viewport.width = 145;
+      viewport.height = 410;
+      viewport.dispatchEvent(new Event('resize'));
+      expect(wrap.style.getPropertyValue('--abyss-pop-left')).toBe('43px');
+      for (const surface of [wrap, list])
+        expect(surface.style.getPropertyValue('--abyss-pop-width')).toBe('129px');
+      expect(top()).toBe(358);
+      expect(wrap.dataset['side']).toBe('above');
+      expect(
+        Number.parseFloat(list.style.getPropertyValue('--abyss-pop-height')),
+      ).toBeLessThanOrEqual(208);
+      expect(activeDocument.activeElement).toBe(input);
+      expect(input.value).toBe('draft');
+      viewport.height = 900;
+      viewport.offsetLeft = 0;
+      viewport.width = 400;
+      bottom = 360;
+      expectDefined(el.ownerDocument.defaultView).dispatchEvent(new Event('resize'));
+      expect(top()).toBe(308);
+      bottom = 860;
+      viewport.dispatchEvent(new Event('scroll'));
+      expect(top()).toBe(580);
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(el.querySelector('.abyss-tag-input')).toBeNull();
+      viewport.height = 300;
+      viewport.dispatchEvent(new Event('resize'));
+      owner.dispatchEvent(new Event('keyboardDidShow'));
+      expect(top()).toBe(580);
+    } finally {
+      panel.destroy();
+      el.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(['ltr', 'rtl'] as const)(
     'expands the tag editor away from preceding chips in %s layout',
     async (direction) => {
@@ -3061,6 +3133,10 @@ describe('RightPanel popovers', () => {
         configurable: true,
         value: () => rect(200, 80, 50, 24),
       });
+      vi.spyOn(
+        expectDefined(trigger.closest('.abyss-inspector-meta')),
+        'getBoundingClientRect',
+      ).mockReturnValue(rect(100, 50, 300, 720));
 
       click(trigger);
 
@@ -3096,6 +3172,10 @@ describe('RightPanel popovers', () => {
       configurable: true,
       value: () => rect(300, 80, 50, 24),
     });
+    vi.spyOn(
+      expectDefined(trigger.closest('.abyss-inspector-meta')),
+      'getBoundingClientRect',
+    ).mockReturnValue(rect(100, 50, 272, 720));
     // The suggestion list itself also has a classic vertical scrollbar.
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(160);
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(143);

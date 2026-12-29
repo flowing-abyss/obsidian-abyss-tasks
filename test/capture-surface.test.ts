@@ -642,7 +642,9 @@ describe('CaptureSurface', () => {
       ':is(.abyss-cal-nav-left, .abyss-cal-nav-right, .abyss-cal-nav-title-group)',
       true,
     );
-    const hitArea = declarationsFor('.abyss-cal-nav button::after');
+    const hitArea = declarationsFor(
+      '.abyss-cal-nav button::after, .abyss-inspector-tabs button::after',
+    );
     const calendarFeedback = declarationsForSource(
       compact,
       '.abyss-center .abyss-calendar-capture-feedback',

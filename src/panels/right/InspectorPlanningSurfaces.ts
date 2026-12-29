@@ -58,6 +58,7 @@ import {
 import { type RightPanelDraftState } from '../../ui/taskDraftContinuity';
 import { openInFile } from '../../ui/taskNavigation';
 import { taskNodeLine, taskNodeRef } from '../../ui/taskSelection';
+import { textFieldViewport } from '../../ui/textFieldAnchor';
 import {
   type TimeBadgeHandle,
   type TrackedNode,
@@ -1317,6 +1318,12 @@ export class InspectorPlanningSurfaces {
       ownerWindow?.[method]('resize', position);
       ownerWindow?.[method]('scroll', position);
       ownerDocument[method]('scroll', position, true);
+      if (preferred === 'replace') {
+        ownerWindow?.[method]('keyboardWillShow', position);
+        ownerWindow?.[method]('keyboardDidShow', position);
+        ownerWindow?.visualViewport?.[method]('resize', position);
+        ownerWindow?.visualViewport?.[method]('scroll', position);
+      }
     };
     listen('addEventListener');
     // A surface changes size once it is placed (the inspector's scrollbar goes, its content
@@ -1406,19 +1413,34 @@ export class InspectorPlanningSurfaces {
       8,
     );
     const rtl = computed?.direction === 'rtl';
-    const available = Math.max(0, boundary.right - boundary.left - 2 * edgeGap);
+    // The floating tag editor must fit both the scrollport and the visible keyboard viewport.
+    const viewport = textFieldViewport(popover, [
+      anchor.closest('.abyss-inspector-meta') ?? this.#host.root(),
+    ]);
+    const start = Math.max(boundary.left, viewport.left) + edgeGap;
+    const end = Math.min(boundary.right, viewport.right) - edgeGap;
+    const available = Math.max(0, end - start);
     const inputWidth = Math.min(available, Math.max(rect.width, 160));
     const left = Math.max(
-      boundary.left + edgeGap,
-      Math.min(boundary.right - edgeGap - inputWidth, rtl ? rect.right - inputWidth : rect.left),
+      start,
+      Math.min(end - inputWidth, rtl ? rect.right - inputWidth : rect.left),
     );
     setPopoverLength(popover, 'width', inputWidth);
-    this.#setSurfacePosition(popover, rect.top, left);
+    const height = popover.offsetHeight;
+    const top = Math.max(
+      viewport.top + edgeGap,
+      Math.min(rect.top, viewport.bottom - height - edgeGap),
+    );
+    this.#setSurfacePosition(popover, top, left);
     const dropdown = popover.querySelector<HTMLElement>('.abyss-tag-dropdown');
     if (dropdown === null) return;
+    const above = top - viewport.top;
+    const below = viewport.bottom - top - height;
+    popover.dataset['side'] = above > below ? 'above' : 'below';
+    setPopoverLength(dropdown, 'height', Math.max(0, Math.max(above, below) - 2 * edgeGap));
     const width = Math.min(
       Math.max(160, dropdown.scrollWidth + dropdown.offsetWidth - dropdown.clientWidth),
-      Math.max(0, boundary.width - 2 * edgeGap),
+      available,
       240,
     );
     setPopoverLength(dropdown, 'width', width);
@@ -1426,8 +1448,7 @@ export class InspectorPlanningSurfaces {
     setPopoverLength(
       dropdown,
       'left',
-      Math.max(boundary.left + edgeGap, Math.min(preferredLeft, boundary.right - edgeGap - width)) -
-        left,
+      Math.max(start, Math.min(preferredLeft, end - width)) - left,
     );
   }
 
@@ -1492,6 +1513,7 @@ export class InspectorPlanningSurfaces {
       { focus: false },
     );
     surface.addClass('abyss-tag-dropdown-anchored');
+    anchor.addClass('abyss-chip-add--hidden');
     this.positionAnchoredSurface(surface, anchor, 'replace');
     const input = surface.querySelector<HTMLInputElement>('.abyss-tag-input');
     if (input !== null) {
@@ -1504,7 +1526,6 @@ export class InspectorPlanningSurfaces {
         submitted: false,
       };
     }
-    anchor.addClass('abyss-chip-add--hidden');
     this.#dismissMenuOnOutsideClick(
       surface,
       anchor,

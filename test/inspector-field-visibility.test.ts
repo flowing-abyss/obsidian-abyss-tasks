@@ -172,6 +172,27 @@ describe('mobile inspector field visibility', () => {
     expect(h.el.scrollTop).toBe(0);
   });
 
+  it('scrolls the tag row above the keyboard even though the input lives outside the metadata', async () => {
+    const h = await fixture();
+    const meta = expectDefined(h.el.querySelector<HTMLElement>('.abyss-inspector-meta'));
+    scrollport(meta, () => new DOMRect(50, 280, 360, 260), 1000);
+    const add = expectDefined(
+      meta.querySelector<HTMLElement>('.abyss-inspector-tags .abyss-chip-add'),
+    );
+    rect(add, () => new DOMRect(68, 640 - meta.scrollTop, 60, 44));
+    add.click();
+    const field = expectDefined(h.el.querySelector<HTMLInputElement>('.abyss-tag-input'));
+    expect(meta.contains(field)).toBe(false);
+    rect(field, () => new DOMRect(68, 480, 160, 44));
+    field.focus();
+    field.value = 'draft';
+    h.keyboard();
+    expect(meta.scrollTop).toBe(160);
+    expect(h.el.scrollTop).toBe(0);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe('draft');
+  });
+
   it('leaves an already visible description in place', async () => {
     const h = await fixture();
     expectDefined(h.el.querySelector<HTMLElement>('.abyss-right-desc-view')).click();
