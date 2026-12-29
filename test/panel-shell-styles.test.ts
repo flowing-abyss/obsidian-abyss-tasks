@@ -23,7 +23,9 @@ const centerHeaders = [
   '.abyss-layout--search > .abyss-center-shell > .abyss-center > .abyss-center-header',
   '.abyss-center-shell > .abyss-center > .abyss-rule-surface > .abyss-center-header',
   '.abyss-center-shell > .abyss-center > .abyss-statistics > .abyss-center-header',
-  '.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar',
+  '.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-center-header',
+  '.abyss-layout > .abyss-right > .abyss-rule-inspector > .abyss-center-header',
+  '.abyss-layout--calendar > .abyss-center-shell > .abyss-center > .abyss-cal-nav',
 ].join(', ');
 
 function withoutWhitespace(source: string): string {
@@ -80,8 +82,8 @@ function supplementalTopPaddingPx(selector: string): number {
 }
 
 function defaultSpacingPx(base: valueParser.Node | undefined): number {
-  // Independently documented Default-theme spacing; this assertion guards the original geometry.
-  const defaults: Record<string, number> = { '--size-4-2': 8, '--size-4-3': 12 };
+  // Independently documented Default-theme spacing; this assertion guards the desktop geometry.
+  const defaults: Record<string, number> = { '--size-4-1': 4, '--size-4-2': 8, '--size-4-3': 12 };
   if (base?.type === 'function' && base.value === 'var')
     return defaults[base.nodes[0]?.value ?? ''] ?? defaultSpacingPx(base.nodes[2]);
   return base?.type === 'word' ? Number.parseFloat(base.value) : NaN;
@@ -104,19 +106,9 @@ describe('Panel shell top rhythm', () => {
   });
 
   it.each([
-    ['.abyss-layout > .abyss-rail', 'var(--size-4-2)', false],
-    ['.abyss-layout > .abyss-left > .abyss-left-section:first-child', 'var(--size-4-3)', false],
-    [centerHeaders, 'var(--abyss-toolbar-top-padding, var(--size-4-3))', true],
-    [
-      '.abyss-layout--calendar > .abyss-center-shell > .abyss-center > .abyss-cal-nav',
-      'var(--size-4-2)',
-      true,
-    ],
-    [
-      '.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar',
-      'var(--abyss-toolbar-top-padding, var(--size-4-3))',
-      true,
-    ],
+    ['.abyss-layout > .abyss-rail', 'var(--size-4-1)', false],
+    ['.abyss-layout > .abyss-left > .abyss-left-section:first-child', 'var(--size-4-2)', false],
+    [centerHeaders, 'var(--size-4-2)', true],
     ['.abyss-layout > .abyss-right > .abyss-right-header:first-child', 'var(--size-4-3)', false],
   ])(
     'adds the inset to the approved top-level surface %s',
@@ -124,8 +116,12 @@ describe('Panel shell top rhythm', () => {
       const inset = capped
         ? 'min(var(--abyss-shell-top-inset), 5px)'
         : 'var(--abyss-shell-top-inset)';
+      const offset =
+        selector.includes('.abyss-rail') || selector.includes('.abyss-left')
+          ? ' + var(--abyss-nav-offset, 0px)'
+          : '';
       expect(withoutWhitespace(declarationsFor(selector))).toContain(
-        withoutWhitespace(`padding-top: calc(${existingTopPadding} + ${inset})`),
+        withoutWhitespace(`padding-top: calc(${existingTopPadding} + ${inset}${offset})`),
       );
     },
   );
@@ -160,15 +156,15 @@ describe('Panel shell top rhythm', () => {
         containers.set(rule.params, rule.toString());
       }
     });
-    const compact = containers.get('abyss-inspector (width <= 29em)') ?? '';
-    const wide = containers.get('abyss-inspector (width > 29em)') ?? '';
+    const compact = containers.get('abyss-inspector (width <= 32em)') ?? '';
+    const wide = containers.get('abyss-inspector (width > 32em)') ?? '';
     const caption = cssDeclarationText(compact, '.abyss-inspector-tabs svg + span');
     expect(caption).toContain('position: absolute');
     expect(caption).toContain('width: 0');
     expect(caption).not.toContain('display: none');
-    expect(
-      cssDeclarationText(wide, '.abyss-inspector-tabs button:not(:first-child) svg'),
-    ).toContain('display: none');
+    expect(wide).not.toContain('display: none');
+    expect(declarationsFor('.abyss-inspector-tabs svg')).toContain('flex: none');
+    expect(cssDeclarationText(wide, '.abyss-inspector-tabs svg + span')).not.toContain('width: 0');
     expect(cssDeclarationText(wide, tabs)).toContain('grid-template-columns: repeat(5, auto)');
   });
 
@@ -217,7 +213,7 @@ describe('Panel shell top rhythm', () => {
     );
   });
 
-  it('calibrates the first task-mode controls to the same 26px plus inset centerline', () => {
+  it('calibrates the first task-mode controls to the same 22px plus inset centerline', () => {
     // Existing geometry after each supplemental top padding:
     // rail half-button 18; left row margin 1 + padding 5 + half-icon 8; filter half-height 14.
     const centerlines = [
@@ -229,7 +225,29 @@ describe('Panel shell top rhythm', () => {
       supplementalTopPaddingPx(centerHeaders) + 14,
     ];
 
-    expect(centerlines).toEqual([26, 26, 26]);
+    expect(centerlines).toEqual([22, 22, 22]);
+  });
+
+  it('aligns the mobile rail, Analysis heading and toolbar on the same centerline', () => {
+    const mobile = declarationsFor('body.is-mobile .abyss-panel-view');
+    expect(mobile).toContain('--abyss-shell-top-inset: 1px');
+    expect(mobile).toContain('--abyss-nav-offset: var(--size-4-1)');
+    const navOffset = 4;
+    const inset = 1;
+    const left = '.abyss-layout > .abyss-left > .abyss-left-section:first-child';
+    const title = cssDeclarations(css, '.abyss-statistics-navigation h2', true).find(
+      (item) => item.prop === 'padding',
+    );
+    const headingTop = defaultSpacingPx(valueParser(title?.value ?? '').nodes[0]);
+    // The default mobile toolbar and rail buttons are 36px. The heading line is 19.2px.
+    const center = supplementalTopPaddingPx(centerHeaders) + inset + 18;
+    expect(center).toBe(27);
+    expect(supplementalTopPaddingPx('.abyss-layout > .abyss-rail') + inset + navOffset + 18).toBe(
+      center,
+    );
+    expect(Math.round(supplementalTopPaddingPx(left) + inset + navOffset + headingTop + 9.6)).toBe(
+      center,
+    );
   });
 
   it('does not add the inset to content, grid, empty, section, or modal surfaces', () => {
@@ -242,7 +260,6 @@ describe('Panel shell top rhythm', () => {
         '.abyss-layout > .abyss-rail',
         '.abyss-layout > .abyss-left > .abyss-left-section:first-child',
         centerHeaders,
-        '.abyss-layout--calendar > .abyss-center-shell > .abyss-center > .abyss-cal-nav',
         '.abyss-layout > .abyss-right > .abyss-right-header:first-child',
       ].map(normalizeCssSelector),
     );

@@ -320,16 +320,18 @@ describe('CenterPanel task metadata styles', () => {
     expect(period).toContain('min-inline-size: 0');
     const dropdown = declarationsFor('body.is-phone .abyss-center-controls select[aria-label]');
     expect(dropdown).toContain('inline-size: 100%');
-    expect(dropdown).toContain('block-size: var(--abyss-toolbar-control-size)');
-    expect(dropdown).toContain('border-radius: 8px');
+    expect(declarationsFor('body.is-mobile .abyss-center-controls select[aria-label]')).toContain(
+      'border-radius: 8px',
+    );
   });
 
   it('extends the phone Rules group choice like the Analysis period', () => {
     const group = declarationsFor('body.is-phone .abyss-center-controls select[aria-label]');
     expect(group).toContain('flex: 1');
     expect(group).toContain('max-width: 100%');
-    expect(group).toContain('border-radius: 8px');
-    expect(group).toContain('background-color: var(--background-modifier-border)');
+    const mobile = declarationsFor('body.is-mobile .abyss-center-controls select[aria-label]');
+    expect(mobile).toContain('border-radius: 8px');
+    expect(mobile).toContain('background-color: var(--background-modifier-border)');
     expect(declarationsFor('body.is-phone .abyss-rule-surface .abyss-center-controls')).toContain(
       'flex: 1',
     );
@@ -360,9 +362,47 @@ describe('CenterPanel task metadata styles', () => {
     );
   });
 
-  it('dresses standalone phone controls as switcher cells', () => {
+  it('uses the same mobile control height and icon size on both sides of the divider', () => {
+    for (const header of ['.abyss-center-header', '.abyss-cal-nav']) {
+      const controls = declarationsFor(`body.is-mobile .abyss-panel-view ${header}`);
+      expect(controls).toContain('--abyss-toolbar-control-size: var(--size-4-9)');
+      expect(controls).not.toContain('min-height: 0');
+    }
+    for (const control of [
+      '.abyss-view-mode',
+      '.abyss-view-state-btn',
+      '.abyss-compact-pane-button',
+      '.abyss-inspector-tabs',
+      '.abyss-inspector-tools',
+    ]) {
+      const icon = declarationsFor(`body.is-mobile ${control} .svg-icon`);
+      expect(icon, control).toContain('inline-size: 18px');
+      expect(icon, control).toContain('block-size: 18px');
+    }
+    expect(declarationsFor('body.is-mobile .abyss-panel-view')).toContain(
+      '--abyss-shell-top-inset: 1px',
+    );
+    expect(declarationsFor('body.is-mobile .abyss-panel-view')).toContain(
+      '--abyss-center-toolbar-height: calc(var(--size-4-9) + var(--size-4-4) + 2px)',
+    );
+    expect(declarationsFor('.abyss-cal-nav-right')).toContain(
+      'margin-block: min(0px, (var(--abyss-toolbar-control-size) - 44px) / 2)',
+    );
+    expect(declarationsFor('.abyss-cal-nav')).toContain('row-gap: var(--size-4-4)');
+    for (const control of [
+      '.abyss-center-controls select[aria-label]',
+      '.abyss-projects-table button.abyss-project-status-filter',
+      '.abyss-project-tasks button.abyss-project-back',
+    ]) {
+      expect(declarationsFor(`body.is-mobile ${control}`), control).toContain(
+        'block-size: var(--abyss-toolbar-control-size)',
+      );
+    }
+  });
+
+  it('dresses standalone phone and tablet controls as switcher cells', () => {
     const selector =
-      'body.is-phone .abyss-panel-view :is(.abyss-view-state-btn, button.abyss-compact-pane-button)';
+      'body.is-mobile .abyss-panel-view :is(.abyss-view-state-btn, button.abyss-compact-pane-button)';
     const rule = declarationsFor(selector);
     expect(rule).toContain('border: 0');
     expect(rule).toContain('border-radius: 8px');
@@ -371,24 +411,23 @@ describe('CenterPanel task metadata styles', () => {
     expect(declarationsFor(`${selector}:hover`)).toContain(
       'background: var(--background-modifier-hover)',
     );
-    expect(declarationsFor('body.is-phone .abyss-panel-view .abyss-center-search')).toContain(
+    expect(declarationsFor('body.is-mobile .abyss-panel-view .abyss-center-search')).toContain(
       'border-radius: 8px',
     );
     // The tray the family copies (its :is() list is expanded for these assertions).
     expect(declarationsFor('.abyss-cal-view-switcher')).toContain('border-radius: 8px');
     // The search field takes the tray fill too, so light theme does not paint it lighter than the
     // cells beside it; focus keeps its accent edge.
-    const search = declarationsFor('body.is-phone .abyss-panel-view .abyss-center-search');
+    const search = declarationsFor('body.is-mobile .abyss-panel-view .abyss-center-search');
     expect(search).toContain('background: var(--background-modifier-border)');
     expect(search).toContain('border-color: var(--background-modifier-border)');
-    expect(declarationsFor('body.is-phone .abyss-panel-view .abyss-center-search:focus')).toContain(
-      'border-color: var(--interactive-accent)',
-    );
+    expect(
+      declarationsFor('body.is-mobile .abyss-panel-view .abyss-center-search:focus'),
+    ).toContain('border-color: var(--interactive-accent)');
     expect(declarationsFor('.abyss-center-header')).toContain(
-      'padding: var(--size-4-3) var(--size-4-4)',
+      'padding: var(--size-4-2) var(--size-4-4)',
     );
-    const topInset =
-      'padding-top: calc(var(--abyss-toolbar-top-padding, var(--size-4-3)) + min(var(--abyss-shell-top-inset), 5px))';
+    const topInset = 'padding-top: calc(var(--size-4-2) + min(var(--abyss-shell-top-inset), 5px))';
     expect(
       declarationsFor(
         '.abyss-layout--tasks > .abyss-center-shell > .abyss-center > .abyss-center-header',

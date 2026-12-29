@@ -3,9 +3,9 @@
    ============================================================ */
 .abyss-panel-view {
   --abyss-shell-top-inset: calc(clamp(3px, 0.4vw, 5px) - 2px);
-  --abyss-center-toolbar-height: 60px;
+  --abyss-center-toolbar-height: var(--size-4-12);
 
-  /* One size for every toolbar button and input; Obsidian grows it to the touch size on mobile. */
+  /* Use the host input size unless the toolbar sets its own touch size. */
   --abyss-toolbar-control-size: var(--input-height);
 
   /* Space the host reserves under the panel for floating navigation; only the phone sets it. */
@@ -496,7 +496,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-add-task-trigger,
 .abyss-cal-nav,
 .abyss-right-section-header,
-.abyss-projects-toolbar,
 .abyss-project-table-footer,
 .abyss-project-creation-header,
 .abyss-project-column-add-row,
@@ -2380,7 +2379,7 @@ body.is-phone .abyss-settings-tab .setting-item-control > select:not([aria-hidde
 
 /* ---- Center Panel ---- */
 .abyss-center-header {
-  padding: var(--size-4-3) var(--size-4-4);
+  padding: var(--size-4-2) var(--size-4-4);
 }
 
 :is(.abyss-center-header, .abyss-cal-nav) {
@@ -2412,7 +2411,7 @@ body.is-phone .abyss-settings-tab .setting-item-control > select:not([aria-hidde
 .abyss-center-search:focus,
 .abyss-repeat-chip:not(.abyss-chip-empty),
 .abyss-right-desc:focus,
-body.is-phone .abyss-panel-view .abyss-center-search:focus {
+body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   border-color: var(--interactive-accent);
 }
 
@@ -3421,11 +3420,14 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
 /* ── Calendar Nav ─────────────────────────────────────── */
 .abyss-cal-nav {
   flex-wrap: wrap;
+  row-gap: var(--size-4-4);
   justify-content: space-between;
   padding: var(--size-4-2) var(--size-4-3);
 }
 
 .abyss-cal-nav-right {
+  /* Let the transparent part of the 44px target use the toolbar padding. */
+  margin-block: min(0px, (var(--abyss-toolbar-control-size) - 44px) / 2);
   gap: var(--size-4-1);
   margin-inline-start: auto;
 }
@@ -5694,7 +5696,7 @@ body.abyss-modal-open .popover.hover-popover {
   background: var(--background-secondary-alt, var(--background-primary));
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-l, 8px);
-  width: min(max(480px, 32em), calc(100vw - 32px));
+  width: min(max(480px, 34em), calc(100vw - 32px));
   max-height: min(80vh, calc(100% - var(--size-4-8)));
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
@@ -5832,20 +5834,16 @@ body.abyss-modal-open .popover.hover-popover {
 }
 
 /* Keep compact captions available to assistive technology. */
-@container abyss-inspector (width <= 29em) {
+@container abyss-inspector (width <= 32em) {
   .abyss-inspector-tabs svg + span {
     position: absolute;
     width: 0;
   }
 }
 
-@container abyss-inspector (width > 29em) {
+@container abyss-inspector (width > 32em) {
   .abyss-right .abyss-inspector-tabs {
     grid-template-columns: repeat(5, auto);
-  }
-
-  .abyss-inspector-tabs button:not(:first-child) svg {
-    display: none;
   }
 }
 
@@ -6896,13 +6894,6 @@ button.abyss-view-state-option[aria-pressed] {
 
 .abyss-projects-table {
   position: relative;
-}
-
-.abyss-projects-toolbar {
-  flex: 0 0 auto;
-  min-height: var(--abyss-center-toolbar-height);
-  padding: 17px var(--size-4-4) var(--size-4-3);
-  border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .abyss-projects-title {
@@ -9850,11 +9841,11 @@ button.abyss-project-dashboard-property-label {
 
 /* Seat only the first navigation/control surfaces below the shell edge. */
 .abyss-layout > .abyss-rail {
-  padding-top: calc(var(--size-4-2) + var(--abyss-shell-top-inset));
+  padding-top: calc(var(--size-4-1) + var(--abyss-shell-top-inset) + var(--abyss-nav-offset, 0px));
 }
 
 .abyss-layout > .abyss-left > .abyss-left-section:first-child {
-  padding-top: calc(var(--size-4-3) + var(--abyss-shell-top-inset));
+  padding-top: calc(var(--size-4-2) + var(--abyss-shell-top-inset) + var(--abyss-nav-offset, 0px));
 }
 
 :is(.abyss-layout--tasks, .abyss-layout--search)
@@ -9865,12 +9856,8 @@ button.abyss-project-dashboard-property-label {
   > .abyss-center
   > :is(.abyss-rule-surface, .abyss-statistics)
   > .abyss-center-header,
-.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar {
-  padding-top: calc(
-    var(--abyss-toolbar-top-padding, var(--size-4-3)) + min(var(--abyss-shell-top-inset), 5px)
-  );
-}
-
+.abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-center-header,
+.abyss-layout > .abyss-right > .abyss-rule-inspector > .abyss-center-header,
 .abyss-layout--calendar > .abyss-center-shell > .abyss-center > .abyss-cal-nav {
   padding-top: calc(var(--size-4-2) + min(var(--abyss-shell-top-inset), 5px));
 }
@@ -9936,25 +9923,32 @@ button.abyss-project-dashboard-property-label {
   }
 }
 
-/* ---- Phone ---- */
+/* ---- Mobile ---- */
 
-body.is-phone .abyss-panel-view :is(.abyss-center-header, .abyss-projects-toolbar, .abyss-cal-nav) {
-  --abyss-toolbar-control-size: 36px;
-  --abyss-toolbar-top-padding: var(--size-4-2);
+body.is-mobile .abyss-panel-view {
+  --abyss-shell-top-inset: 1px;
+  --abyss-nav-offset: var(--size-4-1);
 
-  min-height: 0;
-  padding: var(--size-4-2);
+  /* Keep a full row as phone controls shrink, including the 1px top inset and bottom edge. */
+  --abyss-center-toolbar-height: calc(var(--size-4-9) + var(--size-4-4) + 2px);
 }
 
-body.is-phone
-  .abyss-cal-nav
-  :is(.abyss-cal-nav-left, .abyss-cal-nav-right, .abyss-cal-nav-title-group) {
-  min-block-size: 0;
+body.is-mobile .abyss-panel-view :is(.abyss-center-header, .abyss-cal-nav) {
+  --abyss-toolbar-control-size: var(--size-4-9);
 }
 
-body.is-phone
-  :is(.abyss-center-header, .abyss-projects-toolbar)
-  :is(.abyss-view-state-btn, .abyss-compact-pane-button, .abyss-view-mode)
+body.is-phone .abyss-panel-view :is(.abyss-center-header, .abyss-cal-nav) {
+  padding-inline: var(--size-4-2);
+}
+
+body.is-mobile
+  :is(
+    .abyss-view-state-btn,
+    .abyss-compact-pane-button,
+    .abyss-view-mode,
+    .abyss-inspector-tabs,
+    .abyss-inspector-tools
+  )
   .svg-icon {
   inline-size: 18px;
   block-size: 18px;
@@ -10043,7 +10037,7 @@ body.is-phone .abyss-project-dashboard-details {
   justify-self: end;
 }
 
-body.is-phone .abyss-project-tasks :is(button.abyss-project-back, button.abyss-status-pill) {
+body.is-mobile .abyss-project-tasks :is(button.abyss-project-back, button.abyss-status-pill) {
   box-sizing: border-box;
   block-size: var(--abyss-toolbar-control-size);
   min-block-size: 0;
@@ -10076,7 +10070,7 @@ body.is-phone .abyss-project-status-filters {
   flex-wrap: wrap;
 }
 
-body.is-phone .abyss-projects-table button.abyss-project-status-filter {
+body.is-mobile .abyss-projects-table button.abyss-project-status-filter {
   box-sizing: border-box;
   block-size: var(--abyss-toolbar-control-size);
   min-block-size: 0;
@@ -10090,23 +10084,25 @@ body.is-phone :is(.abyss-project-table-footer, .abyss-projects-table button.abys
   padding-block: 0;
 }
 
-/* Every standalone phone control is a cell of the same family as the view switcher: the tray
+/* Every standalone mobile control is a cell of the same family as the view switcher: the tray
    background, the tray radius and the shared control size. Colors stay with each control so the
    active sort accent and each hover color keep working. */
-body.is-phone .abyss-panel-view :is(.abyss-view-state-btn, button.abyss-compact-pane-button) {
+body.is-mobile .abyss-panel-view :is(.abyss-view-state-btn, button.abyss-compact-pane-button) {
   border: 0;
   border-radius: 8px;
   background: var(--background-modifier-border);
   box-shadow: none;
 }
 
-body.is-phone .abyss-panel-view :is(.abyss-view-state-btn, button.abyss-compact-pane-button):hover {
+body.is-mobile
+  .abyss-panel-view
+  :is(.abyss-view-state-btn, button.abyss-compact-pane-button):hover {
   background: var(--background-modifier-hover);
 }
 
 /* The search field is a cell of the family too: the tray fill in both themes, an edge only when
    focused. */
-body.is-phone .abyss-panel-view .abyss-center-search {
+body.is-mobile .abyss-panel-view .abyss-center-search {
   box-sizing: border-box;
   block-size: var(--abyss-toolbar-control-size);
   min-block-size: 0;
@@ -11140,6 +11136,9 @@ body.is-phone .abyss-center-controls select[aria-label] {
   flex: 1;
   max-width: 100%;
   inline-size: 100%;
+}
+
+body.is-mobile .abyss-center-controls select[aria-label] {
   block-size: var(--abyss-toolbar-control-size);
   border-radius: 8px;
   background-color: var(--background-modifier-border);
@@ -11337,7 +11336,7 @@ button.abyss-statistics-evidence-action:hover,
 }
 
 .abyss-statistics-navigation h2 {
-  padding: var(--size-4-3) var(--size-4-4);
+  padding: var(--size-4-1) var(--size-4-4) var(--size-4-3);
 }
 
 .abyss-left--statistics .abyss-left-section-header {

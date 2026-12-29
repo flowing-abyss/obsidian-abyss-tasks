@@ -2605,7 +2605,7 @@ describe('CalendarSettingsTab collapsible cards + default status', () => {
   });
 
   it('keeps the project toolbar contained at constrained panel widths', () => {
-    expect(css).toContain('--abyss-center-toolbar-height: 60px');
+    expect(css).toContain('--abyss-center-toolbar-height: var(--size-4-12)');
     expect(css).toMatch(
       /\.abyss-center-header,\s*\.abyss-cal-nav\s*\{[^}]*min-height: var\(--abyss-center-toolbar-height\)/u,
     );

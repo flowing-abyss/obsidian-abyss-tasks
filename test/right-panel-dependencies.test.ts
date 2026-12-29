@@ -149,6 +149,15 @@ describe('dependency picker visible containment', () => {
     {
       name: 'tablet floating at a 16px UI font size',
       viewport: [1280, 800],
+      panel: [378, -200, 524, 1300],
+      overlay: [368, 180, 544, 440],
+      anchor: [840, 560],
+      limit: [501, 368],
+      position: [590, 188],
+    },
+    {
+      name: 'intermediate floating width',
+      viewport: [1280, 800],
       panel: [394, -200, 492, 1300],
       overlay: [384, 180, 512, 440],
       anchor: [840, 560],
@@ -294,7 +303,7 @@ describe('dependency picker visible containment', () => {
     expect(value('.abyss-dep-search-results', 'overflow')).toBe('hidden auto');
     expect(value('.abyss-dep-search-results', 'min-height')).toBe('0');
     expect(value('.abyss-dep-search-create:not([hidden])', 'text-overflow')).toBe('ellipsis');
-    expect(value('.abyss-modal', 'width')).toBe('min(max(480px, 32em), calc(100vw - 32px))');
+    expect(value('.abyss-modal', 'width')).toBe('min(max(480px, 34em), calc(100vw - 32px))');
   });
 
   it('positions before focusing, and never scrolls the inspector on search focus', async () => {
