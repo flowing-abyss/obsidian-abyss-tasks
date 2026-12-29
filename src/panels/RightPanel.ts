@@ -2411,7 +2411,7 @@ export class RightPanel {
         attr: { type: 'button' },
       });
       setIcon(toggle.createSpan(), 'chevron-right');
-      toggle.createSpan({ text: uiText('tracked') });
+      toggle.createSpan({ cls: 'abyss-right-section-label', text: uiText('tracked') });
       toggle.addEventListener('click', () => {
         this.timeBadge_abyssPrivate?.toggleInline();
         this.tabs_abyssPrivate.save({

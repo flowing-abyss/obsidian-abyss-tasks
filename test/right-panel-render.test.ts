@@ -787,7 +787,7 @@ describe('RightPanel.renderTask', () => {
       (element) => element.textContent,
     );
 
-    expect(headings).toEqual(['Description', 'Sub-tasks', 'Comments']);
+    expect(headings).toEqual(['Title', 'Description', 'Planning', 'Tags', 'Sub-tasks', 'Comments']);
     expect(el.querySelector('.abyss-right-divider')).toBeNull();
   });
 

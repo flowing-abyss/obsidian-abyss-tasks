@@ -3,7 +3,12 @@ import postcss from 'postcss';
 import valueParser from 'postcss-value-parser';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { cssDeclarationText, cssDeclarations, normalizeCssSelector } from './cssHelpers';
+import {
+  cssDeclarationText,
+  cssDeclarations,
+  cssRuleContaining,
+  normalizeCssSelector,
+} from './cssHelpers';
 import { expandCompoundSelectorLists } from './support/expandedCss';
 
 function readStyles(): string {
@@ -133,6 +138,19 @@ describe('Panel shell top rhythm', () => {
       'box-shadow: inset 0 -1px var(--background-modifier-border-hover)',
     );
     expect(declarationsFor('.abyss-right .abyss-inspector-tabs')).not.toContain('border-bottom:');
+  });
+
+  it('shares section typography between navigation and all collapsible inspector headings', () => {
+    const heading = cssRuleContaining(css, [
+      '.abyss-left-section-title',
+      '.abyss-right-section-label',
+    ]);
+    expect(heading).toContain('text-transform: uppercase');
+    expect(heading).toContain('letter-spacing: 0.05em');
+    expect(heading).toContain('font-size: var(--font-ui-smaller)');
+    expect(
+      declarationsFor('.abyss-inspector-description .abyss-right-section-label'),
+    ).not.toContain('text-transform: none');
   });
 
   it('keeps the editor in flow and confines the comment focus indicator to its input', () => {

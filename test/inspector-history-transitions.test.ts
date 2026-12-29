@@ -230,9 +230,11 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
   });
   it('puts a collapsible title before the description and status before priority', async () => {
     const h = await harness(surface, '- [ ] Root\n', 'Root');
-    expect(h.el.querySelector('.abyss-inspector-meta [data-inspector-fold]')?.textContent).toBe(
-      'Title',
-    );
+    expect(
+      [...h.el.querySelectorAll('.abyss-inspector-meta button > .abyss-right-section-label')].map(
+        (label) => label.textContent,
+      ),
+    ).toEqual(['Title', 'Description', 'Planning', 'Tags', 'Tracked']);
     expect(h.el.querySelector('.abyss-inspector-planning .abyss-inspector-name')?.textContent).toBe(
       'Status',
     );

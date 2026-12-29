@@ -46,6 +46,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const metadataHeadings = ['Title', 'Description', 'Planning', 'Tags'];
+const headingsWithoutDependencies = [...metadataHeadings, 'Sub-tasks', 'Comments'];
+const headingsWithDependencies = [
+  ...metadataHeadings,
+  'Blocked by',
+  'Blocks',
+  'Sub-tasks',
+  'Comments',
+];
+
 function labels(el: HTMLElement): Array<string | null> {
   return [...el.querySelectorAll('.abyss-right-section-label')].map(
     (element) => element.textContent,
@@ -2546,7 +2556,7 @@ describe('RightPanel dependency inspector', () => {
       h.el.querySelector('[data-inspector-tab=blocked-by] .abyss-inspector-total')?.textContent,
     ).toBe('4');
     expect(h.el.textContent).toContain('Own description');
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithDependencies);
     expect(dependencyTotals(h.el)).toEqual(['4', '1']);
     expect(h.el.querySelector('.abyss-dep-badge')).toBeNull();
     const rows = [...h.el.querySelectorAll('.abyss-dep-row')];
@@ -2570,10 +2580,10 @@ describe('RightPanel dependency inspector', () => {
 
   it('latches dependency disclosure through search, focus and drag changes until selection changes', async () => {
     const h = await harness('- [ ] Current\n- [ ] Candidate\n');
-    expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithoutDependencies);
     const plus = dependencyAdd(h.el);
     expect(plus.tabIndex).toBe(0);
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithDependencies);
     expect(
       h.el.querySelector('[data-inspector-tab=blocked-by]')?.getAttribute('aria-selected'),
     ).toBe('true');
@@ -2582,21 +2592,21 @@ describe('RightPanel dependency inspector', () => {
     expect(h.el.querySelector('.abyss-dep-search')).not.toBeNull();
     closePickerWithEscape(await search(h.el, ''));
     expect(activeDocument.activeElement).toBe(plus);
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithDependencies);
     const outside = activeDocument.body.createEl('button');
     outside.focus();
     await flushMicrotasks();
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithDependencies);
     expect(activeDocument.activeElement).toBe(outside);
     h.state.set('draggingTaskNode', { source: 'center-card', task: h.node('Candidate') });
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithDependencies);
     h.state.set('draggingTaskNode', null);
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithDependencies);
 
     button(h.el, '[data-inspector-tab=metadata]').click();
     h.state.set('taskStack', [h.node('Candidate').root]);
 
-    expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithoutDependencies);
     expect(dependencyTotals(h.el)).toEqual(['0', '0']);
   });
 
@@ -2625,28 +2635,28 @@ describe('RightPanel dependency inspector', () => {
 
   it('temporarily discloses both empty sections only for a center-card drag', async () => {
     const h = await harness('- [ ] Current\n  - [ ] Child\n- [ ] Candidate\n');
-    expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithoutDependencies);
 
     h.state.set('draggingTaskNode', { source: 'center-card', task: h.node('Candidate') });
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithDependencies);
     h.state.set('draggingTaskNode', null);
-    expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithoutDependencies);
 
     h.state.set('draggingTaskNode', { source: 'inspector-subtask', task: h.node('Child') });
-    expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithoutDependencies);
     h.state.set('draggingTaskNode', null);
   });
 
   it('latches both directions after observing one relation and keeps them after final removal', async () => {
     notices();
     const h = await harness('- [ ] Current ⛔ blocker\n- [ ] Blocker 🆔 blocker\n');
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithDependencies);
 
     button(h.el, '.abyss-dep-remove').click();
     await flushMicrotasks(50);
 
     expect(h.el.querySelector('.abyss-dep-row')).toBeNull();
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(headingsWithDependencies);
     expect(dependencyTotals(h.el)).toEqual(['0', '0']);
   });
 

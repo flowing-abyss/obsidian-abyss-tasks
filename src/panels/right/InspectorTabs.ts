@@ -577,10 +577,7 @@ export class InspectorTabs {
       attr: { type: 'button', 'data-inspector-fold': key },
     });
     const icon = button.createSpan();
-    button.createSpan({
-      cls: key === 'description' ? 'abyss-right-section-label' : 'abyss-inspector-group-label',
-      text: label,
-    });
+    button.createSpan({ cls: 'abyss-right-section-label', text: label });
     const body = section.createDiv({ cls: 'abyss-inspector-fields' });
     const update = (): void => {
       body.hidden = this.#view.folded.has(key);

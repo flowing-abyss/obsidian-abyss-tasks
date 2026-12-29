@@ -540,7 +540,6 @@ button.abyss-project-dashboard-title,
 
 .abyss-suggest-path,
 .abyss-rule-hint,
-.abyss-left-section-title,
 .abyss-progress-label,
 .abyss-project-progress-value,
 .abyss-project-table-value,
@@ -4731,9 +4730,10 @@ body.is-phone .abyss-panel-view .abyss-center-search:focus {
   margin-bottom: var(--size-4-2);
 }
 
+.abyss-left-section-title,
 .abyss-right-section-label {
-  font-size: var(--font-ui-smaller, 11px);
-  font-weight: 600;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
@@ -6092,17 +6092,15 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   align-items: center;
   justify-content: flex-start;
   gap: var(--size-2-3);
-  font-weight: var(--font-semibold);
+  font-size: var(--font-ui-smaller);
   padding-inline: 0;
   min-height: var(--input-height);
   overflow-wrap: anywhere;
   white-space: normal;
 }
 
-.abyss-inspector-description .abyss-right-section-label {
-  letter-spacing: normal;
-  text-transform: none;
-  font: inherit;
+.abyss-right button:hover > .abyss-right-section-label {
+  color: inherit;
 }
 
 .abyss-right.abyss-inspector .abyss-inspector-meta .abyss-right-desc-view {
@@ -6801,8 +6799,6 @@ button.abyss-view-state-option[aria-pressed] {
 
 .abyss-left-section-title {
   flex: 1;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .abyss-left-add {
