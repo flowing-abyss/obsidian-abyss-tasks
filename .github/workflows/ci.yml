@@ -90,12 +90,20 @@ jobs:
         if: needs.shard.outputs.mode == 'full'
         with:
           pattern: vitest-${{ matrix.node-version }}-*
-          path: docs/vitest-blobs
+          path: docs/vitest-archives
           merge-multiple: true
+          # The extractor bundled with v8 calls the deprecated Buffer() constructor.
+          skip-decompress: true
+          digest-mismatch: error
       # Vitest accepts a single blob even if the second one is missing.
       - name: Require both reports
         if: needs.shard.outputs.mode == 'full'
         run: |
+          mkdir -p docs/vitest-blobs
+          for shard in 1 2; do
+            archive="docs/vitest-archives/vitest-${{ matrix.node-version }}-$shard.zip"
+            unzip -p "$archive" "$shard.json" > "docs/vitest-blobs/$shard.json"
+          done
           test -s docs/vitest-blobs/1.json
           test -s docs/vitest-blobs/2.json
       - name: Verify changed content

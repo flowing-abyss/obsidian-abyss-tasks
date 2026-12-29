@@ -265,9 +265,16 @@ describe('verification gates', () => {
     ).toMatchObject({
       pattern: 'vitest-${{ matrix.node-version }}-*',
       'merge-multiple': true,
-      path: 'docs/vitest-blobs',
+      path: 'docs/vitest-archives',
+      'skip-decompress': true,
+      'digest-mismatch': 'error',
     });
     expect(workflow).toContain('pnpm run ci --shard');
+    expect(workflow).toContain('for shard in 1 2; do');
+    expect(workflow).toContain('vitest-${{ matrix.node-version }}-$shard.zip');
+    expect(workflow).toContain(
+      'unzip -p "$archive" "$shard.json" > "docs/vitest-blobs/$shard.json"',
+    );
     for (const index of [1, 2]) {
       expect(workflow).toContain(`test -s docs/vitest-blobs/${index}.json`);
     }
