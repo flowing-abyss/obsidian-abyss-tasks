@@ -1909,16 +1909,29 @@ describe('complete known settings ownership', () => {
     expect(port.staticData).not.toHaveProperty('inspector');
   });
 
-  it('recovers invalid inspector preferences while keeping extensions', async () => {
-    const inspector = { tab: 'ghost', tagsOpen: 'no', descriptionOpen: true, extension: 123 };
+  it('ignores obsolete title and description folds and preserves them for older builds', async () => {
+    const inspector = { titleOpen: false, descriptionOpen: false, tagsOpen: false };
     const port = memoryPort(markedStatic({}), stateEnvelope({ inspector }));
     const coordinator = new SettingsPersistenceCoordinator(port);
     const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
-    expect(settings.inspector).toEqual({ descriptionOpen: true });
+    expect(settings.inspector).toEqual({ tagsOpen: false });
+    settings.inspector = { ...settings.inspector, planningOpen: false };
+    await coordinator.saveViewState(settings);
+    expect(JSON.parse(port.stateText ?? '')).toMatchObject({
+      views: { inspector: { ...inspector, planningOpen: false } },
+    });
+  });
+
+  it('recovers invalid inspector preferences while keeping extensions', async () => {
+    const inspector = { tab: 'ghost', tagsOpen: 'no', planningOpen: true, extension: 123 };
+    const port = memoryPort(markedStatic({}), stateEnvelope({ inspector }));
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(settings.inspector).toEqual({ planningOpen: true });
     await coordinator.saveViewState(settings);
     expect(JSON.parse(port.stateText ?? '')).toMatchObject({
       recovery: { malformedViews: { inspector } },
-      views: { inspector: { extension: 123, descriptionOpen: true } },
+      views: { inspector: { extension: 123, planningOpen: true } },
     });
   });
   it('routes every populated known view root to state and preserves extensions across independent saves', async () => {

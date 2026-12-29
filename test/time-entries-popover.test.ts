@@ -657,11 +657,13 @@ describe('inline tracked sessions', () => {
 
   it('does not steal focus or close when another field gets focus', async () => {
     const h = await inspector();
-    const title = expectDefined(h.el.querySelector<HTMLElement>('[data-inspector-fold=title]'));
-    title.focus();
+    const planning = expectDefined(
+      h.el.querySelector<HTMLElement>('[data-inspector-fold=planning]'),
+    );
+    planning.focus();
     const surface = open(h.el);
-    expect(activeDocument.activeElement).toBe(title);
-    title.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(activeDocument.activeElement).toBe(planning);
+    planning.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     expect(surface.isConnected).toBe(true);
   });
 

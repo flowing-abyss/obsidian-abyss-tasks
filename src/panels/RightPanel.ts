@@ -1917,11 +1917,7 @@ export class RightPanel {
       );
       const meta = root.createDiv({ cls: 'abyss-inspector-meta' });
       this.renderTaskHeader_abyssPrivate(task, meta);
-      const desc = meta.createDiv({ cls: 'abyss-right-section abyss-inspector-description' });
-      this.sections_abyssPrivate.renderDescriptionSection(
-        task,
-        tabs.fold(desc, 'description', uiText('description')),
-      );
+      this.sections_abyssPrivate.renderDescriptionSection(task, meta);
       this.renderTaskMetadata_abyssPrivate(task);
     } else {
       this.renderTaskHeader_abyssPrivate(task);
@@ -2172,12 +2168,9 @@ export class RightPanel {
       this.renderTaskStatusMarker_abyssPrivate(header, task);
       inspectorTitleEditor(header);
     } else {
-      const body = this.tabs_abyssPrivate.fold(header, 'title', uiText('title'));
-      this.sections_abyssPrivate.renderTitleBlock(body, task);
+      this.sections_abyssPrivate.renderTitleBlock(header, task);
     }
-    const headerActions = (
-      header.querySelector<HTMLElement>('.abyss-inspector-fold') ?? header
-    ).createDiv({ cls: 'abyss-right-header-actions' });
+    const headerActions = header.createDiv({ cls: 'abyss-right-header-actions' });
     const menuBtn = headerActions.createEl('button', {
       cls: 'clickable-icon abyss-right-action-btn',
       attr: {

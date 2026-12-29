@@ -6025,17 +6025,25 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 }
 
 .abyss-inspector-meta .abyss-right-header {
-  padding: 0;
-  display: block;
+  padding: var(--size-2-3) 0 0;
+  display: flex;
+  gap: var(--size-4-3);
   font-size: inherit;
   border: 0;
 }
 
+.abyss-inspector-meta .abyss-right-header-actions {
+  align-self: flex-start;
+}
+
+.abyss-inspector-meta .abyss-right-action-btn {
+  height: var(--input-height);
+}
+
 .abyss-inspector-meta .abyss-right-title {
-  padding: var(--size-4-1) var(--size-4-2);
-  margin-inline: calc(-1 * var(--size-4-2));
-  width: calc(100% + var(--size-4-4));
-  resize: none;
+  flex: 1;
+  padding: max(var(--size-4-1), (var(--input-height) - 1lh) / 2) var(--size-2-3);
+  margin-inline: calc(-1 * var(--size-2-3));
   font-size: var(--font-ui-medium);
   line-height: var(--line-height-normal);
 }
@@ -6062,7 +6070,6 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   margin: 0;
 }
 
-.abyss-inspector-meta .abyss-inspector-description,
 .abyss-inspector-meta .abyss-chips-row {
   padding: 0;
   display: block;
@@ -6103,20 +6110,21 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   color: inherit;
 }
 
-.abyss-right.abyss-inspector .abyss-inspector-meta .abyss-right-desc-view {
+.abyss-right .abyss-inspector-meta .abyss-right-desc-view {
   background: transparent;
   overflow: visible;
+  color: var(--text-muted);
 }
 
-.abyss-right.abyss-inspector .abyss-inspector-meta .abyss-right-desc {
-  padding: var(--size-4-1) var(--size-4-2) var(--size-4-2);
-  margin-inline: calc(-1 * var(--size-4-2));
-  width: calc(100% + var(--size-4-4));
+.abyss-right .abyss-inspector-meta .abyss-right-desc {
+  padding: var(--size-2-1) var(--size-2-3);
+  font-size: var(--font-ui-smaller);
+  margin-inline: calc(-1 * var(--size-2-3));
+  width: calc(100% + var(--size-4-3));
   border: 0;
   overflow-wrap: anywhere;
   font-family: var(--font-interface, var(--font-interface-theme));
-  min-height: var(--input-height);
-  color: var(--text-normal);
+  min-height: calc(var(--input-height) - var(--size-4-1));
   line-height: var(--line-height-normal);
 }
 

@@ -46,7 +46,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const metadataHeadings = ['Title', 'Description', 'Planning', 'Tags'];
+const metadataHeadings = ['Planning', 'Tags'];
 const headingsWithoutDependencies = [...metadataHeadings, 'Sub-tasks', 'Comments'];
 const headingsWithDependencies = [
   ...metadataHeadings,

@@ -34,7 +34,7 @@ interface View {
   filters: Record<Exclude<ListTab, 'comments'>, Filter>;
   latest: boolean;
   searches: Map<ListTab, string>;
-  folded: Set<string>;
+  folded: Set<Fold>;
   scroll: Map<string, number>;
 }
 interface Choice {
@@ -44,7 +44,7 @@ interface Choice {
   choose: () => void;
   count?: number;
 }
-const folds = ['title', 'description', 'planning', 'tags'] as const;
+const folds = ['planning', 'tags'] as const;
 type Fold = (typeof folds)[number];
 function freshView(prefs?: InspectorPreferences, child = false): View {
   return {
@@ -465,7 +465,7 @@ export class InspectorTabs {
     const search = tools.createEl('input', {
       type: 'search',
       placeholder: uiText('filter'),
-      attr: { 'data-search-tab': key, 'aria-label': `${uiText('search')} ${labels()[key]}` },
+      attr: { 'data-search-tab': key, 'aria-labelledby': `${this.#prefix}-${key}` },
     });
     search.value = query;
     search.addEventListener('input', () => {

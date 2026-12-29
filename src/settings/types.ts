@@ -84,8 +84,6 @@ import type { TimeTrackingReminderInterval } from './timeTrackingReminderSetting
 
 export interface InspectorPreferences {
   tab?: 'metadata' | 'subtasks' | 'comments' | 'blocked-by' | 'blocks';
-  titleOpen?: boolean;
-  descriptionOpen?: boolean;
   planningOpen?: boolean;
   trackedOpen?: boolean;
   tagsOpen?: boolean;

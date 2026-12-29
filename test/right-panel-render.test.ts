@@ -787,7 +787,7 @@ describe('RightPanel.renderTask', () => {
       (element) => element.textContent,
     );
 
-    expect(headings).toEqual(['Title', 'Description', 'Planning', 'Tags', 'Sub-tasks', 'Comments']);
+    expect(headings).toEqual(['Planning', 'Tags', 'Sub-tasks', 'Comments']);
     expect(el.querySelector('.abyss-right-divider')).toBeNull();
   });
 
@@ -860,7 +860,7 @@ describe('RightPanel.renderTask', () => {
       expect(marker.nextElementSibling?.textContent).toBe(
         registry.bySymbol(child.statusSymbol)?.name,
       );
-      expect(title.closest('.abyss-inspector-fields')).not.toBeNull();
+      expect(title.parentElement).toBe(header);
       expect(marker.getAttribute('data-status')).toBe('status-waiting');
       expect(marker.getAttribute('data-priority')).toBe('F');
 
@@ -1084,6 +1084,13 @@ describe('RightPanel.renderTask', () => {
         expect(editor.style.height).toBe(`${height}px`);
       }
       expect(editor.style.height).toBe(`${height}px`);
+      if (editor.matches('.abyss-right-title-edit, .abyss-right-desc-edit')) {
+        const name = expectDefined(editor.getAttribute('aria-labelledby'));
+        expect(editor.ownerDocument.getElementById(name)?.textContent).toBe(
+          editor.matches('.abyss-right-title-edit') ? 'Title' : 'Description',
+        );
+        expect(editor.hasAttribute('aria-label')).toBe(false);
+      }
       expect(activeDocument.activeElement).toBe(editor);
       el.remove();
     },

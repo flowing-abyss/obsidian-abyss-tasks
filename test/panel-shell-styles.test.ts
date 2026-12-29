@@ -148,9 +148,25 @@ describe('Panel shell top rhythm', () => {
     expect(heading).toContain('text-transform: uppercase');
     expect(heading).toContain('letter-spacing: 0.05em');
     expect(heading).toContain('font-size: var(--font-ui-smaller)');
-    expect(
-      declarationsFor('.abyss-inspector-description .abyss-right-section-label'),
-    ).not.toContain('text-transform: none');
+  });
+
+  it('leaves room above the title hover and pads both sides of its text equally', () => {
+    expect(declarationsFor('.abyss-inspector-meta .abyss-right-header')).toContain(
+      'padding: var(--size-2-3) 0 0',
+    );
+    expect(declarationsFor('.abyss-inspector-meta .abyss-right-title')).toContain(
+      'padding: max(var(--size-4-1), (var(--input-height) - 1lh) / 2) var(--size-2-3)',
+    );
+  });
+
+  it('keeps description text smaller and muted while the editor retains the same type size', () => {
+    const summary = '.abyss-right .abyss-inspector-meta';
+    expect(declarationsFor(`${summary} .abyss-right-desc`)).toContain(
+      'font-size: var(--font-ui-smaller)',
+    );
+    expect(declarationsFor(`${summary} .abyss-right-desc-view`)).toContain(
+      'color: var(--text-muted)',
+    );
   });
 
   it('keeps the editor in flow and confines the comment focus indicator to its input', () => {

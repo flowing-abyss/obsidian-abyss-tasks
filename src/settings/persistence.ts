@@ -383,13 +383,7 @@ function mergeRecovery(
   return Object.keys(recovery).length === 0 ? undefined : recovery;
 }
 
-const inspectorFolds = [
-  'titleOpen',
-  'descriptionOpen',
-  'planningOpen',
-  'trackedOpen',
-  'tagsOpen',
-] as const;
+const inspectorFolds = ['planningOpen', 'trackedOpen', 'tagsOpen'] as const;
 function decodeInspector(raw: unknown): NonNullable<CalendarSettings['inspector']> | undefined {
   if (!isRecord(raw)) return undefined;
   const prefs: NonNullable<CalendarSettings['inspector']> = {};

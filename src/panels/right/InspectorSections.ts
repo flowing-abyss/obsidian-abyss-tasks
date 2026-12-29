@@ -19,6 +19,7 @@ import {
   whenPasteSettled,
 } from '../../ui/attachmentDrop';
 import { commentPreview } from '../../ui/commentPreview';
+import { createControlName } from '../../ui/guardedDomWrites';
 import { isImeOwnedEvent } from '../../ui/ime';
 import { inspectorTitleEditor } from '../../ui/inspectorTaskElements';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
@@ -604,7 +605,10 @@ export class InspectorSections {
     const lifecycle = new AsyncEditLifecycle();
     textarea.value = task.description ?? '';
     const editorOwner = this.#editorOwner(textarea, undefined, advanceTarget);
+    const name = createControlName(textarea, section);
+    name.setText(uiText('description'));
     editorOwner.register(() => {
+      name.remove();
       lifecycle.close();
     });
     this.#enablePaste(textarea, task, () => () => !lifecycle.isClosed(), editorOwner);
@@ -1038,6 +1042,8 @@ export class InspectorSections {
     view.insertAdjacentElement('afterend', ta);
     ta.value = task.markdownTitle;
     const editorOwner = this.#editorOwner(ta, undefined, advanceTarget);
+    const name = createControlName(ta, header);
+    name.setText(uiText('title'));
     growCommentEditor(ta);
     this.#enablePaste(ta, task, () => () => !lifecycle.isClosed(), editorOwner);
     this.#enableWikiLinks(ta, task, editorOwner);
@@ -1047,6 +1053,7 @@ export class InspectorSections {
 
     const lifecycle = new AsyncEditLifecycle();
     editorOwner.register(() => {
+      name.remove();
       lifecycle.close();
     });
     const isCurrent = (): boolean => !lifecycle.isClosed() && ta.isConnected;

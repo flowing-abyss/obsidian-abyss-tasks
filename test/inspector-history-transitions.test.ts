@@ -228,18 +228,26 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
       'true',
     );
   });
-  it('puts a collapsible title before the description and status before priority', async () => {
+  it('keeps the title, menu and description above the collapsible metadata', async () => {
     const h = await harness(surface, '- [ ] Root\n', 'Root');
     expect(
       [...h.el.querySelectorAll('.abyss-inspector-meta button > .abyss-right-section-label')].map(
         (label) => label.textContent,
       ),
-    ).toEqual(['Title', 'Description', 'Planning', 'Tags', 'Tracked']);
+    ).toEqual(['Planning', 'Tags', 'Tracked']);
+    const header = expectDefined(h.el.querySelector('.abyss-inspector-meta > .abyss-right-header'));
+    expect(header.querySelector('.abyss-right-title-view')?.textContent).toBe('Root');
+    expect(header.querySelector('.abyss-right-header-actions button')).not.toBeNull();
+    expect(
+      header.nextElementSibling?.matches('.abyss-right-desc-view.abyss-right-desc-empty'),
+    ).toBe(true);
+    expect(h.el.querySelectorAll('[data-inspector-fold]')).toHaveLength(2);
     expect(h.el.querySelector('.abyss-inspector-planning .abyss-inspector-name')?.textContent).toBe(
       'Status',
     );
-    h.click('[data-inspector-fold=title]');
-    expect(h.settings.inspector?.titleOpen).toBe(false);
+    h.click('.abyss-right-desc-view');
+    expect(h.el.querySelector('.abyss-right-desc-edit')).not.toBeNull();
+    expect(h.save).not.toHaveBeenCalled();
   });
   it('saves inspector preferences without writing searches or editing the note', async () => {
     const h = await harness(surface, '- [ ] Root\n  - [ ] Child\n', 'Root');
@@ -430,6 +438,10 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
     h.click('[data-inspector-tab=subtasks]');
     h.click('.abyss-inspector-find');
     const input = expectDefined(h.el.querySelector<HTMLInputElement>('[data-search-tab=subtasks]'));
+    expect(input.hasAttribute('aria-label')).toBe(false);
+    expect(input.getAttribute('aria-labelledby')).toBe(
+      h.el.querySelector('[data-inspector-tab=subtasks]')?.id,
+    );
     input.value = 'follow';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     expect(
