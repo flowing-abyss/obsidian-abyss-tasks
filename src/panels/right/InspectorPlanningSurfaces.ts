@@ -304,9 +304,9 @@ function bindTagOrder(
 }
 
 const DATE_CHIPS = {
-  due: { cls: 'abyss-chip-due', icon: '📅', label: 'dateLabel' },
-  scheduled: { cls: 'abyss-chip-scheduled', icon: '⏳', label: 'plan' },
-  start: { cls: 'abyss-chip-start', icon: '🛫', label: 'startLabel' },
+  due: { cls: 'abyss-chip-due', icon: '📅', labelKey: 'dateLabel' },
+  scheduled: { cls: 'abyss-chip-scheduled', icon: '⏳', labelKey: 'plan' },
+  start: { cls: 'abyss-chip-start', icon: '🛫', labelKey: 'startLabel' },
 } as const;
 
 function restorePopupRole(anchor: HTMLElement, previous: string | null): void {
@@ -722,10 +722,10 @@ export class InspectorPlanningSurfaces {
   renderDateChip(container: HTMLElement, task: TaskLike, field: SchedulingDateField): void {
     const owner = this.#host.taskOwner(task);
     const value = task.planning[field];
-    const { cls, icon, label } = DATE_CHIPS[field];
+    const { cls, icon, labelKey } = DATE_CHIPS[field];
     const chip = container.createEl('button', {
       cls: `abyss-chip ${cls}${value != null ? '' : ' abyss-chip-empty'}`,
-      text: this.#dateText(container, value, icon, uiText(label)),
+      text: this.#dateText(container, value, icon, uiText(labelKey)),
     });
     if (field !== 'due')
       setTooltip(chip, uiText(field === 'start' ? 'setStartDate' : 'setPlanDate'));

@@ -28,7 +28,8 @@ import { expectDefined, taskQueryApi, testStatusRegistry } from './helpers';
 const captured = vi.hoisted(() => ({
   state: null as AppState | null,
   acknowledgeOwnWrite: undefined as ((ref?: TaskRef) => void) | undefined,
-  captureDraftState: vi.fn(),
+  captureDraftState: vi.fn<RightPanel['captureDraftState']>(),
+  hasUnsavedSessionNote: vi.fn<RightPanel['hasUnsavedSessionNote']>(() => false),
   restoreDraftState: vi.fn(),
   detachDraftState: vi.fn(),
 }));
@@ -48,6 +49,11 @@ vi.mock('../src/panels/RightPanel', () => ({
     }
 
     destroy(): void {}
+
+    hasUnsavedSessionNote = captured.hasUnsavedSessionNote;
+    captureDraftHandoff(): ReturnType<RightPanel['captureDraftHandoff']> {
+      return { live: this.captureDraftState(), detached: [] };
+    }
 
     captureDraftState = captured.captureDraftState;
     restoreDraftState = captured.restoreDraftState;
@@ -168,7 +174,19 @@ describe('revision-aware TaskModal refresh', () => {
   it('shows a visual candidate with its fresh ref and detaches stale drafts without a message', () => {
     const observed = snapshot('old', 'Observed');
     const current = snapshot('new', 'Current visual');
-    const bundle = { entries: [{ kind: 'new-comment', dirty: true }] };
+    const bundle = {
+      entries: [
+        {
+          kind: 'new-comment',
+          parent: { type: 'task', ref: observed.ref },
+          value: 'Draft',
+          dirty: true,
+          hadFocus: true,
+          selectionStart: 0,
+          selectionEnd: 5,
+        },
+      ],
+    } as const;
     captured.captureDraftState.mockReturnValue(bundle);
     const h = queryHarness({
       type: 'visual',
@@ -238,21 +256,28 @@ describe('revision-aware TaskModal refresh', () => {
     modal.close();
   });
 
-  it('closes a missing modal selection', () => {
-    const observed = snapshot('old');
-    const h = queryHarness({ type: 'not-found', ref: observed.ref });
-    const modal = new TaskModal({
-      app: {
-        scope: new Scope(),
-        keymap: { pushScope: vi.fn(), popScope: vi.fn() },
-      } as unknown as App,
-      statusRegistry: testStatusRegistry(),
-      queries: h.queries,
-    });
-    modal.open(observed);
-    h.changed();
-    expect(activeDocument.body.querySelector('.abyss-modal-backdrop')).toBeNull();
-  });
+  it.each([false, true])(
+    'keeps a missing selection open only for an unsaved session note (dirty=%s)',
+    (dirty) => {
+      captured.hasUnsavedSessionNote.mockReturnValue(dirty);
+      const observed = snapshot('old');
+      const h = queryHarness({ type: 'not-found', ref: observed.ref });
+      const modal = new TaskModal({
+        app: {
+          scope: new Scope(),
+          keymap: { pushScope: vi.fn(), popScope: vi.fn() },
+        } as unknown as App,
+        statusRegistry: testStatusRegistry(),
+        queries: h.queries,
+      });
+      modal.open(observed);
+      h.changed();
+      const backdrop = activeDocument.body.querySelector('.abyss-modal-backdrop');
+      if (dirty) expect(backdrop).not.toBeNull();
+      else expect(backdrop).toBeNull();
+      modal.close();
+    },
+  );
 
   it('silently clears an ambiguous resolution instead of rendering a chooser', () => {
     const observed = snapshot('old', 'Observed');
