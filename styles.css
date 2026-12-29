@@ -5753,7 +5753,7 @@ body.abyss-modal-open .popover.hover-popover {
     minmax(var(--input-height), 2fr) repeat(2, minmax(min-content, 3fr))
     6fr minmax(min-content, 4fr);
   min-height: max(var(--input-height), var(--size-4-12));
-  padding-inline: var(--size-4-1);
+  padding-inline: calc(var(--size-4-2) + var(--size-2-1));
   box-shadow: inset 0 -1px var(--background-modifier-border-hover);
 }
 
@@ -5805,9 +5805,9 @@ body.abyss-modal-open .popover.hover-popover {
   align-items: center;
   gap: var(--size-4-1);
   padding: 0;
-  height: var(--abyss-toolbar-control-size, var(--input-height));
-  background-color: var(--background-modifier-hover);
-  border-radius: var(--radius-m);
+  height: calc(var(--abyss-toolbar-control-size, var(--input-height)) - 2 * var(--size-2-1));
+  line-height: normal;
+  border-radius: calc(var(--radius-m) - var(--size-2-1));
   white-space: nowrap;
 }
 

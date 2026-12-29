@@ -169,10 +169,18 @@ describe('Panel shell top rhythm', () => {
   });
 
   it('uses theme sizing for the tab strip, tag editor and suggestion list', () => {
+    const strip = declarationsFor('.abyss-right .abyss-inspector-tabs');
     const tab = declarationsFor(".abyss-right .abyss-inspector-tabs button[role='tab']");
-    expect(tab).toContain('border-radius: var(--radius-m)');
-    expect(tab).toContain('background-color: var(--background-modifier-hover)');
-    expect(declarationsFor('.abyss-right .abyss-inspector-tabs')).toContain('gap: var(--size-2-1)');
+    // Resting tabs inherit the transparent inspector button style. Keep the accent for selection.
+    expect(strip).not.toMatch(/background(?:-color)?:/u);
+    expect(tab).not.toMatch(/background(?:-color)?:/u);
+    expect(strip).toContain('gap: var(--size-2-1)');
+    expect(strip).toContain('padding-inline: calc(var(--size-4-2) + var(--size-2-1))');
+    expect(tab).toContain('line-height: normal');
+    expect(tab).toContain('border-radius: calc(var(--radius-m) - var(--size-2-1))');
+    expect(tab).toContain(
+      'height: calc(var(--abyss-toolbar-control-size, var(--input-height)) - 2 * var(--size-2-1))',
+    );
     expect(declarationsFor('body.is-mobile .abyss-chip-add--hidden')).toContain('flex-basis: 100%');
     expect(declarationsFor('.abyss-right .abyss-tag-dropdown-anchored .abyss-tag-input')).toContain(
       'height: var(--input-height)',
