@@ -1,5 +1,5 @@
 import { setIcon } from 'obsidian';
-import { uiText } from '../../languages/messages';
+import { uiText, type UiKey } from '../../languages/messages';
 import { DEFAULT_SETTINGS } from '../../settings/defaults';
 import type { CalendarSettings, InspectorPreferences } from '../../settings/types';
 import type { StatusRegistry } from '../../status/StatusRegistry';
@@ -15,13 +15,18 @@ const tabs = ['metadata', 'subtasks', 'comments', 'blocked-by', 'blocks'] as con
 type Tab = (typeof tabs)[number];
 type Filter = 'active' | 'closed' | 'all';
 type ListTab = Exclude<Tab, 'metadata'>;
-const labels = (): Record<Tab, string> => ({
-  metadata: uiText('inspectorInfo'),
-  subtasks: uiText('subTasks'),
-  comments: uiText('comments'),
-  'blocked-by': uiText('blockedBy'),
-  blocks: uiText('blocks'),
-});
+const labels: Record<Tab, UiKey> = {
+  metadata: 'inspectorInfo',
+  subtasks: 'subTasks',
+  comments: 'comments',
+  'blocked-by': 'inspectorBlockedBy',
+  blocks: 'blocks',
+};
+const icons: Partial<Record<Tab, string>> = {
+  metadata: 'sliders-horizontal',
+  subtasks: 'list-checks',
+  comments: 'message-square',
+};
 const sections: Record<Tab, string> = {
   metadata: '.abyss-inspector-meta',
   subtasks: '.abyss-subtask-section',
@@ -56,8 +61,6 @@ function freshView(prefs?: InspectorPreferences, child = false): View {
     scroll: new Map(),
   };
 }
-const below: Partial<Record<Tab, Tab>> = { subtasks: 'blocked-by', comments: 'blocks' };
-const above: Partial<Record<Tab, Tab>> = { 'blocked-by': 'subtasks', blocks: 'comments' };
 function adjacent(tab: Tab, key: string): Tab | undefined {
   const pos = tabs.indexOf(tab);
   switch (key) {
@@ -65,10 +68,6 @@ function adjacent(tab: Tab, key: string): Tab | undefined {
       return tabs[0];
     case 'End':
       return tabs[tabs.length - 1];
-    case 'ArrowDown':
-      return below[tab];
-    case 'ArrowUp':
-      return above[tab];
     case 'ArrowRight':
       return tabs[(pos + 1) % tabs.length];
     case 'ArrowLeft':
@@ -278,8 +277,9 @@ export class InspectorTabs {
           id: `${this.#prefix}-${key}`,
         },
       });
-      if (key === 'metadata') setIcon(tab, 'sliders-horizontal');
-      tab.createSpan({ cls: 'abyss-inspector-caption', text: labels()[key] });
+      const icon = icons[key];
+      if (icon !== undefined) setIcon(tab, icon);
+      tab.createSpan({ cls: 'abyss-inspector-caption', text: uiText(labels[key]) });
       if (key !== 'metadata') tab.createSpan({ cls: 'abyss-inspector-total' });
       if (key !== 'metadata' && key !== 'comments') host.bindDrop(tab, key);
       tab.addEventListener('click', () => {

@@ -242,6 +242,7 @@
     "inspectorNewest": "Сначала новые",
     "inspectorOldest": "Сначала старые",
     "inspectorInfo": "Поля",
+    "inspectorBlockedBy": "Зависит от",
     "shown": "Показано",
     "unscheduled": "Без дат",
     "metadataFields": "Поля метаданных",

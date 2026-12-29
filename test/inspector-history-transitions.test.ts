@@ -1,4 +1,12 @@
-import { MarkdownRenderer, Notice, TFile, WorkspaceLeaf, type App } from 'obsidian';
+import {
+  addIcon,
+  MarkdownRenderer,
+  Notice,
+  removeIcon,
+  TFile,
+  WorkspaceLeaf,
+  type App,
+} from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppState } from '../src/app/AppState';
 import type { RightPanel } from '../src/panels/RightPanel';
@@ -168,28 +176,53 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
     expect(totals()[0]).toEqual(['Sub-tasks', '1', false]);
   });
 
-  it('moves vertically between paired collection tabs while keeping one tab stop', async () => {
+  it('keeps names for compact icons and both dependency directions in one tab list', async () => {
+    const icons = ['sliders-horizontal', 'list-checks', 'message-square'];
+    for (const icon of icons) {
+      addIcon(icon, '<path />');
+      cleanups.push(() => {
+        removeIcon(icon);
+      });
+    }
     const h = await harness(surface, '- [ ] Root\n', 'Root');
-    for (const [upper, lower] of [
-      ['subtasks', 'blocked-by'],
-      ['comments', 'blocks'],
+    const tabs = [...h.el.querySelectorAll('.abyss-inspector-tabs [role=tab]')];
+    expect(tabs.map((tab) => tab.querySelector('.abyss-inspector-caption')?.textContent)).toEqual([
+      'Metadata',
+      'Sub-tasks',
+      'Comments',
+      'Blocked by',
+      'Blocks',
+    ]);
+    expect(
+      tabs.map((tab) => icons.find((icon) => tab.querySelector(`svg.${icon}`) !== null)),
+    ).toEqual([...icons, undefined, undefined]);
+  });
+
+  it('moves along one row, leaving vertical arrows for scrolling', async () => {
+    const h = await harness(surface, '- [ ] Root\n', 'Root');
+    h.click('[data-inspector-tab=subtasks]');
+    for (const [key, expected] of [
+      ['ArrowDown', 'subtasks'],
+      ['ArrowRight', 'comments'],
+      ['End', 'blocks'],
+      ['ArrowUp', 'blocks'],
+      ['ArrowRight', 'metadata'],
+      ['ArrowLeft', 'blocks'],
+      ['Home', 'metadata'],
     ] as const) {
-      h.click(`[data-inspector-tab=${upper}]`);
-      for (const [key, expected] of [
-        ['ArrowDown', lower],
-        ['ArrowUp', upper],
-      ] as const) {
-        const tab = expectDefined(
-          h.el.querySelector<HTMLElement>('[role=tab][aria-selected=true]'),
-        );
-        tab.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
-        const selected = expectDefined(
-          h.el.querySelector<HTMLElement>(`[data-inspector-tab=${expected}]`),
-        );
-        expect(selected.getAttribute('aria-selected')).toBe('true');
-        expect(activeDocument.activeElement).toBe(selected);
-        expect(h.el.querySelectorAll('[role=tab][tabindex="0"]')).toHaveLength(1);
-      }
+      const current = expectDefined(
+        h.el.querySelector<HTMLElement>('[role=tab][aria-selected=true]'),
+      );
+      current.focus();
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      current.dispatchEvent(event);
+      const selected = expectDefined(
+        h.el.querySelector<HTMLElement>(`[data-inspector-tab=${expected}]`),
+      );
+      expect(event.defaultPrevented).toBe(key !== 'ArrowUp' && key !== 'ArrowDown');
+      expect(selected.getAttribute('aria-selected')).toBe('true');
+      expect(activeDocument.activeElement).toBe(selected);
+      expect(h.el.querySelectorAll('[role=tab][tabindex="0"]')).toHaveLength(1);
     }
   });
 

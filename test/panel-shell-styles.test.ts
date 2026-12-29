@@ -140,20 +140,36 @@ describe('Panel shell top rhythm', () => {
     expect(declarationsFor('.abyss-right .abyss-inspector-tabs')).not.toContain('border-bottom:');
   });
 
-  it('reserves the first column for Info and keeps two stable rows of collection tabs', () => {
-    const tabs = declarationsFor('.abyss-right .abyss-inspector-tabs');
-    expect(tabs).toContain('display: grid');
-    expect(tabs).toContain('grid-template-columns: auto repeat(2, minmax(0, 1fr))');
-    expect(tabs).toContain('grid-template-rows: repeat(2, 1fr)');
+  it('uses a single row and switches icon labels by inspector width', () => {
+    const tabs = '.abyss-right .abyss-inspector-tabs';
+    expect(declarationsFor(tabs)).toContain('display: grid');
+    expect(declarationsFor(tabs)).not.toContain('grid-template-rows:');
+    const button = declarationsFor(`${tabs} button[role='tab']`);
+    expect(button).not.toContain('font-size:');
+    expect(button).toContain('justify-content: center');
+    const tab = `${tabs} button[role='tab']`;
+    expect(declarationsFor(`${tab}[aria-selected='true']`)).toContain('var(--interactive-accent)');
+    expect(declarationsFor(`${tab}.is-drop-target`)).toContain('box-shadow: inset');
+    expect(declarationsFor(`${tab}.is-drop-disabled`)).toContain('var(--text-error)');
+    const containers = new Map<string, string>();
+    postcss.parse(css).walkAtRules('container', (rule) => {
+      if (
+        rule.params.startsWith('abyss-inspector ') &&
+        rule.toString().includes('.abyss-inspector-tabs')
+      ) {
+        containers.set(rule.params, rule.toString());
+      }
+    });
+    const compact = containers.get('abyss-inspector (width <= 29em)') ?? '';
+    const wide = containers.get('abyss-inspector (width > 29em)') ?? '';
+    const caption = cssDeclarationText(compact, '.abyss-inspector-tabs svg + span');
+    expect(caption).toContain('position: absolute');
+    expect(caption).toContain('width: 0');
+    expect(caption).not.toContain('display: none');
     expect(
-      declarationsFor(".abyss-right .abyss-inspector-tabs button[data-inspector-tab='metadata']"),
-    ).toContain('grid-row: 1 / 3');
-    expect(declarationsFor(".abyss-right .abyss-inspector-tabs button[role='tab']")).not.toContain(
-      'font-size:',
-    );
-    expect(declarationsFor(".abyss-right .abyss-inspector-tabs button[role='tab']")).toContain(
-      'justify-content: flex-start',
-    );
+      cssDeclarationText(wide, '.abyss-inspector-tabs button:not(:first-child) svg'),
+    ).toContain('display: none');
+    expect(cssDeclarationText(wide, tabs)).toContain('grid-template-columns: repeat(5, auto)');
   });
 
   it('shares section typography between navigation and all collapsible inspector headings', () => {
