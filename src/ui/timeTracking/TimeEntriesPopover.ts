@@ -95,7 +95,12 @@ interface RenderedList {
 interface SessionList {
   readonly notes: Map<
     string,
-    { input: HTMLInputElement; trigger: HTMLButtonElement; preserve: () => void }
+    {
+      input: HTMLInputElement;
+      trigger: HTMLButtonElement;
+      dirty: () => boolean;
+      preserve: () => void;
+    }
   >;
   redrawing: boolean;
   readonly options: TimeEntriesOptions;
@@ -474,8 +479,9 @@ function editNote(
   const editor = {
     input,
     trigger,
+    dirty: () => input.value.trim() !== text,
     preserve: () => {
-      if (input.value.trim() !== text) session.options.preserveNote(reference, input.value, title);
+      if (editor.dirty()) session.options.preserveNote(reference, input.value, title);
     },
   };
   session.notes.set(row.key, editor);
@@ -779,7 +785,7 @@ export function mountTimeEntries(options: TimeEntriesOptions): TimeEntriesHandle
     tick: () => {
       tick(session);
     },
-    canCollapse: () => session.notes.size === 0,
+    canCollapse: () => [...session.notes.values()].every((editor) => !editor.dirty()),
     close: () => {
       close(session);
     },

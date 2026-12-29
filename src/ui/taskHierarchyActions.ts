@@ -72,6 +72,8 @@ class HierarchyDropTarget {
     readonly surface: HTMLElement,
     readonly options: HierarchyDropOptions,
   ) {
+    // A quick touch release on a tab can skip dragover. Rows retain their own reorder preview.
+    if (surface.getAttribute('role') === 'tab') surface.addEventListener('dragenter', this.#over);
     surface.addEventListener('dragover', this.#over);
     surface.addEventListener('dragleave', this.#leave);
     surface.addEventListener('drop', this.#drop);
@@ -162,6 +164,7 @@ class HierarchyDropTarget {
   };
   dispose(): void {
     this.#clear();
+    this.surface.removeEventListener('dragenter', this.#over);
     this.surface.removeEventListener('dragover', this.#over);
     this.surface.removeEventListener('dragleave', this.#leave);
     this.surface.removeEventListener('drop', this.#drop);

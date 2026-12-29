@@ -115,35 +115,41 @@ function navigateWhilePending(h: Awaited<ReturnType<typeof mounted>>, kind: stri
 }
 
 describe('task hierarchy surfaces', () => {
-  it.each(['center', 'inspector', 'subtask section', 'add row', 'add label'] as const)(
-    'routes one native %s drop and moves the complete subtree',
-    async (surface) => {
-      const h = await mounted();
-      if (surface !== 'center') h.state.set('taskStack', [h.parent]);
-      const selectors = {
-        'subtask section': '.abyss-subtask-section',
-        'add row': '.abyss-subtask-add-row',
-        'add label': '.abyss-subtask-add-label',
-      };
-      let target: HTMLElement;
-      if (surface === 'center') target = h.card('Parent');
-      else if (surface === 'inspector') target = h.header();
-      else target = expectDefined(h.rightEl.querySelector<HTMLElement>(selectors[surface]));
-      drag(h.card('Move'), 'dragstart');
-      expect(h.state.get('draggingTaskNode')?.task.target).toEqual(h.command.source);
-      expect(drag(target, 'dragover').defaultPrevented).toBe(true);
-      expect(target.closest('.abyss-drop-target')).not.toBeNull();
-      drag(target, 'drop');
-      expect(h.state.get('draggingTaskNode')).toBeNull();
-      drag(target, 'drop');
-      await flushMicrotasks(30);
-      expect(h.execute).toHaveBeenCalledExactlyOnceWith(h.command);
-      expect(await h.read('source.md')).toBe('- [ ] Duplicate\n');
-      expect(await h.read('target.md')).toContain(
-        '    - [ ] Move ⏰ 23:00 ⏱️ 99h ^move\n      description\n      - 2026-10-03: comment\n      - 2026-10-03T10:00:00+00:00 → 2026-10-03T11:00:00+00:00\n      - [ ] Child ^child\n        - [ ] Grandchild ^grand',
-      );
-    },
-  );
+  it.each([
+    'center',
+    'inspector',
+    'subtasks tab',
+    'subtask section',
+    'add row',
+    'add label',
+  ] as const)('routes one native %s drop and moves the complete subtree', async (surface) => {
+    const h = await mounted();
+    if (surface !== 'center') h.state.set('taskStack', [h.parent]);
+    const selectors = {
+      'subtasks tab': '[data-inspector-tab=subtasks]',
+      'subtask section': '.abyss-subtask-section',
+      'add row': '.abyss-subtask-add-row',
+      'add label': '.abyss-subtask-add-label',
+    };
+    let target: HTMLElement;
+    if (surface === 'center') target = h.card('Parent');
+    else if (surface === 'inspector') target = h.header();
+    else target = expectDefined(h.rightEl.querySelector<HTMLElement>(selectors[surface]));
+    drag(h.card('Move'), 'dragstart');
+    expect(h.state.get('draggingTaskNode')?.task.target).toEqual(h.command.source);
+    const preview = surface === 'subtasks tab' ? 'dragenter' : 'dragover';
+    expect(drag(target, preview).defaultPrevented).toBe(true);
+    expect(target.closest('.abyss-drop-target')).not.toBeNull();
+    drag(target, 'drop');
+    expect(h.state.get('draggingTaskNode')).toBeNull();
+    drag(target, 'drop');
+    await flushMicrotasks(30);
+    expect(h.execute).toHaveBeenCalledExactlyOnceWith(h.command);
+    expect(await h.read('source.md')).toBe('- [ ] Duplicate\n');
+    expect(await h.read('target.md')).toContain(
+      '    - [ ] Move ⏰ 23:00 ⏱️ 99h ^move\n      description\n      - 2026-10-03: comment\n      - 2026-10-03T10:00:00+00:00 → 2026-10-03T11:00:00+00:00\n      - [ ] Child ^child\n        - [ ] Grandchild ^grand',
+    );
+  });
   it('uses the selected nested parent when dropping on a populated Subtasks section', async () => {
     const h = await mounted({
       ...files,

@@ -2473,6 +2473,81 @@ it.each([false, true])(
   },
 );
 
+it.each([
+  'Show in task list',
+  'Add to AI context',
+  'pending write',
+  'task removed',
+  'task removed before editing',
+])('protects only unsaved session text on %s', async (action) => {
+  const h = await inspectorHarness(
+    '- [ ] Current\n  - [ ] Child\n    - 2026-09-17T09:12:00+03:00 → Reading',
+  );
+  const root = h.node('Current').root;
+  const modal = new TaskModal({
+    app: h.app,
+    statusRegistry: testStatusRegistry(),
+    queries: h.index,
+    tasks: h.api,
+    aiContext: () => () => {},
+    onShowInTaskList: async (_target, request) => {
+      request.onCommitted?.(root, [root]);
+    },
+    onTaskListDraftHandoff: (drafts, task, path) => h.panel.receiveDraftHandoff(drafts, task, path),
+  });
+  try {
+    modal.open(root);
+    const dialog = expectDefined(document.querySelector('.abyss-modal'));
+    const choose = (label: string) => {
+      expectDefined(dialog.querySelector<HTMLElement>('[aria-label="More actions"]')).click();
+      expectDefined(
+        [...dialog.querySelectorAll<HTMLElement>('.abyss-context-item')].find(
+          (item) => item.textContent === label,
+        ),
+      ).click();
+    };
+    expectDefined(dialog.querySelector<HTMLElement>('.abyss-time-badge-body')).click();
+    expectDefined(dialog.querySelector<HTMLElement>('.abyss-inspector-note')).click();
+    const input = expectDefined(
+      dialog.querySelector<HTMLInputElement>('.abyss-inspector-note-input'),
+    );
+    if (action === 'task removed before editing') {
+      h.index.installCommittedContent('tasks.md', '');
+      await flushMicrotasks();
+      expect(dialog.isConnected).toBe(false);
+      return;
+    }
+    // The command rejects a note that would turn a running session into a finished one.
+    input.value = '10:23:51';
+    input.blur();
+    if (action === 'pending write') choose('Show in task list');
+    await flushMicrotasks(40);
+    expect(input.readOnly).toBe(false);
+    expect(input.isConnected).toBe(true);
+    if (action === 'task removed') {
+      h.index.installCommittedContent('tasks.md', '');
+      await flushMicrotasks();
+      expect(dialog.isConnected).toBe(true);
+      expect(document.querySelector('.abyss-modal .abyss-detached-draft')?.textContent).toContain(
+        '10:23:51',
+      );
+      return;
+    }
+    if (action === 'pending write') return;
+    choose(action);
+    await flushMicrotasks();
+    expect(input.isConnected).toBe(true);
+    expect(input.value).toBe('10:23:51');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    choose(action);
+    await flushMicrotasks();
+    expect(dialog.isConnected).toBe(false);
+  } finally {
+    modal.close();
+    for (const cleanup of inspectorCleanups.splice(0)) cleanup();
+  }
+});
+
 async function modalHandoffHarness(mode: string) {
   const h = await inspectorHarness('- [ ] Current\n  - [ ] Child');
   const root = h.node('Current').root;

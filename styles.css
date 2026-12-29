@@ -3662,14 +3662,6 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   border: 0;
 }
 
-.abyss-right-section-count {
-  font-size: var(--font-ui-small);
-  color: var(--text-faint);
-  background: var(--background-modifier-hover);
-  border-radius: 10px;
-  padding: 0 var(--size-2-3);
-}
-
 /* ---- Right Panel ---- */
 .abyss-right-empty {
   display: flex;
@@ -5607,12 +5599,10 @@ body.is-mobile .abyss-comment-input {
 
 /* Context menu */
 .abyss-context-menu {
-  top: 100%;
-  right: 0;
   border-radius: var(--radius-m);
-  z-index: 100;
   min-width: 140px;
-  overflow: hidden;
+  max-height: var(--abyss-pop-height);
+  overflow: auto;
 }
 
 .abyss-context-item {
@@ -9839,6 +9829,8 @@ button.abyss-project-dashboard-property-label {
 /* Persistent, panel-owned recovery surface for drafts whose task identity became stale. */
 .abyss-detached-drafts {
   display: grid;
+  max-height: min(30cqh, 12rem);
+  overflow: auto;
   gap: var(--size-2-3);
   margin: var(--size-4-2) var(--size-4-3);
   padding: var(--size-4-2);

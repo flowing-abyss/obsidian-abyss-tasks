@@ -21,7 +21,11 @@ import {
 import { commentPreview } from '../../ui/commentPreview';
 import { createControlName } from '../../ui/guardedDomWrites';
 import { isImeOwnedEvent } from '../../ui/ime';
-import { inspectorTitleEditor } from '../../ui/inspectorTaskElements';
+import {
+  inspectorTitleEditor,
+  revealCommentComposer,
+  updateInspectorEmpty,
+} from '../../ui/inspectorTaskElements';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { LinkEditModal } from '../../ui/LinkEditModal';
 import type { OwnedTaskSelectionProof } from '../../ui/ownedTaskSelection';
@@ -132,7 +136,7 @@ function replaceCommentText(row: HTMLElement, value: string): HTMLTextAreaElemen
   return textarea;
 }
 
-export function growCommentEditor(textarea: HTMLElement): void {
+export function growInspectorEditor(textarea: HTMLElement): void {
   const required = textarea.scrollHeight;
   if (required > textarea.clientHeight)
     textarea.setCssStyles({
@@ -143,7 +147,7 @@ export function growCommentEditor(textarea: HTMLElement): void {
 function fitCommentEditor(textarea: HTMLTextAreaElement, owner: Component): void {
   // The preview may show only the first line. Fit the full source before selecting it.
   const grow = (): void => {
-    growCommentEditor(textarea);
+    growInspectorEditor(textarea);
   };
   grow();
   owner.registerDomEvent(textarea, 'input', grow);
@@ -201,9 +205,7 @@ export class InspectorSections {
   #titleUpdate: (() => void) | undefined;
   #descriptionUpdate: (() => void) | undefined;
   #renderedTask: TaskLike | undefined;
-  #subSection: HTMLElement | undefined;
   #subList: HTMLElement | undefined;
-  #commentSection: HTMLElement | undefined;
   #commentList: HTMLElement | undefined;
   #subRows: Array<{
     row: HTMLElement;
@@ -260,9 +262,7 @@ export class InspectorSections {
     this.#subRows = [];
     this.#commentRows = [];
     this.#commentOrder = undefined;
-    this.#subSection = undefined;
     this.#subList = undefined;
-    this.#commentSection = undefined;
     this.#commentList = undefined;
   }
 
@@ -284,16 +284,6 @@ export class InspectorSections {
     this.#updateSubtasks(list, task);
     this.#updateComments(comments, task, context, proof);
     this.#advanceReorderedEditors(proof);
-    this.#updateCount(
-      this.#subSection,
-      task.subtasks.length === 0
-        ? ''
-        : `${task.subtasks.filter((child) => child.status === 'done').length}/${task.subtasks.length}`,
-    );
-    this.#updateCount(
-      this.#commentSection,
-      task.comments.length === 0 ? '' : String(task.comments.length),
-    );
   }
 
   #advanceReorderedEditors(proof: OwnedTaskSelectionProof | undefined): void {
@@ -436,14 +426,6 @@ export class InspectorSections {
     });
   }
 
-  #updateCount(section: HTMLElement | undefined, text: string): void {
-    const header = section?.querySelector<HTMLElement>('.abyss-right-section-header');
-    if (header === undefined || header === null) return;
-    const count = header.querySelector<HTMLElement>('.abyss-right-section-count');
-    if (text === '') count?.remove();
-    else (count ?? header.createSpan({ cls: 'abyss-right-section-count' })).setText(text);
-  }
-
   #draggingSub: SubtaskSnapshot | null = null;
 
   constructor(options: InspectorSectionsOptions) {
@@ -520,7 +502,7 @@ export class InspectorSections {
             onInsert: (links) => {
               if (!el.isConnected || !isCurrent()) return;
               insertAtCaret(el, links);
-              if (el.hasClass('abyss-comment-edit-input')) growCommentEditor(el);
+              if (el.hasClass('abyss-comment-edit-input')) growInspectorEditor(el);
             },
           };
         },
@@ -702,15 +684,6 @@ export class InspectorSections {
     });
     const subHeader = subSection.createDiv({ cls: 'abyss-right-section-header' });
     subHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('subTasks') });
-    const totalSubs = task.subtasks.length;
-    if (totalSubs > 0) {
-      const doneSubs = task.subtasks.filter((s) => s.status === 'done').length;
-      subHeader.createSpan({
-        cls: 'abyss-right-section-count',
-        text: `${doneSubs}/${totalSubs}`,
-      });
-    }
-    this.#subSection = subSection;
     const subList = subSection.createDiv({ cls: 'abyss-subtask-list' });
     this.#subList = subList;
     for (const sub of task.subtasks) this.#renderSubTask(subList, sub, task);
@@ -763,6 +736,7 @@ export class InspectorSections {
       removeDismissal();
       this.#releaseEditor(input);
       trigger.removeClass('abyss-subtask-add-row--hidden');
+      if (parent !== section) updateInspectorEmpty(parent);
     };
     const commit = async (): Promise<void> => {
       const text = input.value.trim();
@@ -790,6 +764,7 @@ export class InspectorSections {
         runAsyncAction(commit());
       }
     });
+    if (parent !== section) updateInspectorEmpty(parent, false);
     input.focus();
     revealEntry(input);
   }
@@ -892,6 +867,12 @@ export class InspectorSections {
     return cleanup;
   }
 
+  #collapseComment(input: HTMLTextAreaElement, list: HTMLElement): void {
+    if (input.value !== '' || input.hasClass('is-collapsed')) return;
+    input.addClass('is-collapsed');
+    updateInspectorEmpty(list);
+  }
+
   #addCommentControl(section: HTMLElement, input: HTMLTextAreaElement): void {
     if (section.closest('.abyss-inspector') === null) return;
     const add = section.createEl('button', {
@@ -901,10 +882,10 @@ export class InspectorSections {
     setIcon(add, 'plus');
     input.addClass('is-collapsed');
     input.addEventListener('focus', () => {
-      input.removeClass('is-collapsed');
+      revealCommentComposer(input);
     });
     add.addEventListener('click', () => {
-      input.removeClass('is-collapsed');
+      revealCommentComposer(input);
       input.focus();
       revealEntry(input);
     });
@@ -917,8 +898,6 @@ export class InspectorSections {
       .createDiv({ cls: 'abyss-right-section abyss-inspector-comments' });
     const commentHeader = commentSection.createDiv({ cls: 'abyss-right-section-header' });
     commentHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('comments') });
-    if (task.comments.length > 0) this.#updateCount(commentSection, String(task.comments.length));
-    this.#commentSection = commentSection;
     const commentList = commentSection.createDiv({ cls: 'abyss-comment-list' });
     this.#commentList = commentList;
     this.#commentZone = commentTimeContext?.timeZone;
@@ -950,11 +929,11 @@ export class InspectorSections {
       return () => capturedSession === session && owner.current !== undefined;
     });
     this.#registerEntryDismissal(commentInput, task, 'new-comment', {
+      // A pending write may already have cleared the text.
       close: () => {
         session++;
         commentInput.blur();
-        if (commentInput.value === '' && commentSection.closest('.abyss-inspector') !== null)
-          commentInput.addClass('is-collapsed');
+        if (parent === commentList) this.#collapseComment(commentInput, commentList);
       },
     });
     commentInput.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -1044,7 +1023,7 @@ export class InspectorSections {
     const editorOwner = this.#editorOwner(ta, undefined, advanceTarget);
     const name = createControlName(ta, header);
     name.setText(uiText('title'));
-    growCommentEditor(ta);
+    growInspectorEditor(ta);
     this.#enablePaste(ta, task, () => () => !lifecycle.isClosed(), editorOwner);
     this.#enableWikiLinks(ta, task, editorOwner);
     ta.ownerDocument.defaultView?.setTimeout(() => {

@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
 import { Menu, Platform, setIcon, setTooltip, type Component } from 'obsidian';
-import { priorityLabel, uiText } from '../../languages/messages';
+import { priorityLabel, uiText, type UiKey } from '../../languages/messages';
 import { formatDurationFromMinutes, parseDurationInputMinutes } from '../../parser/TaskParser';
 import { PRIORITY_LEVELS } from '../../priority';
 import { DEFAULT_SETTINGS } from '../../settings/defaults';
@@ -193,7 +193,7 @@ function setPopoverLength(popover: HTMLElement, property: string, value: number)
   popover.style.setProperty(`--abyss-pop-${property}`, `${value}px`);
 }
 
-function constrainDependencyPicker(
+function constrainListSurface(
   popover: HTMLElement,
   input: Pick<AnchoredPlacementInput, 'anchor' | 'boundary' | 'gap' | 'edgeGap'>,
 ): DOMRect {
@@ -203,6 +203,11 @@ function constrainDependencyPicker(
     popover.closest('.abyss-modal')?.getBoundingClientRect() ?? input.boundary,
     popover.ownerDocument.defaultView,
   );
+  const available = Math.max(0, boundary.height - 2 * edgeGap);
+  if (popover.matches('.abyss-task-context-menu')) {
+    setPopoverLength(popover, 'height', available);
+    return boundary;
+  }
   setPopoverLength(popover, 'width', Math.max(0, boundary.width - 2 * edgeGap));
   const chrome =
     popover.scrollHeight -
@@ -213,7 +218,7 @@ function constrainDependencyPicker(
     Math.max(
       0,
       Math.min(
-        boundary.height - 2 * edgeGap,
+        available,
         Math.max(
           chrome,
           anchor.top - boundary.top - edgeGap - gap,
@@ -298,10 +303,11 @@ function bindTagOrder(
   });
 }
 
-function datePopoverValue(task: TaskLike, field: SchedulingDateField): string | undefined {
-  if (field === 'due') return task.planning.due;
-  return field === 'scheduled' ? task.planning.scheduled : task.planning.start;
-}
+const DATE_CHIPS = {
+  due: { cls: 'abyss-chip-due', icon: '📅', label: 'dateLabel' },
+  scheduled: { cls: 'abyss-chip-scheduled', icon: '⏳', label: 'plan' },
+  start: { cls: 'abyss-chip-start', icon: '🛫', label: 'startLabel' },
+} as const;
 
 function restorePopupRole(anchor: HTMLElement, previous: string | null): void {
   if (previous !== null && previous !== '') anchor.setAttribute('aria-haspopup', previous);
@@ -320,33 +326,22 @@ interface RecurrenceIntent {
   readonly key: PlanningControlKey;
 }
 
-const PRIORITY_CHIP_LABELS: Readonly<Record<string, string>> = {
-  get A() {
-    return uiText('highest');
-  },
-  get B() {
-    return uiText('high');
-  },
-  get C() {
-    return uiText('medium');
-  },
-  get D() {
-    return uiText('priority');
-  },
-  get E() {
-    return uiText('low');
-  },
-  get F() {
-    return uiText('lowest');
-  },
+const PRIORITY_CHIP_LABELS: Readonly<Record<TaskPriority, UiKey>> = {
+  A: 'highest',
+  B: 'high',
+  C: 'medium',
+  D: 'priority',
+  E: 'low',
+  F: 'lowest',
 };
 
 /** The priority chip's label, `data-priority`, and classes, for a render and a pending change. */
 function applyPriorityChipPresentation(chip: HTMLElement, priority: string): void {
+  const value = PRIORITY_LEVELS.find((option) => option.value === priority)?.value ?? 'D';
   chip.textContent =
     chip.closest('.abyss-inspector-fields') === null
-      ? (PRIORITY_CHIP_LABELS[priority] ?? uiText('priority'))
-      : priorityLabel(PRIORITY_LEVELS.find((option) => option.value === priority)?.value ?? 'D');
+      ? uiText(PRIORITY_CHIP_LABELS[value])
+      : priorityLabel(value);
   chip.setAttribute('data-priority', priority);
   chip.className = `abyss-chip abyss-priority-chip abyss-priority-chip--${priority}${priority === 'D' ? ' abyss-chip-empty' : ''}`;
 }
@@ -724,58 +719,22 @@ export class InspectorPlanningSurfaces {
     return field ? date : `${icon} ${date}`;
   }
 
-  renderDateChip(container: HTMLElement, task: TaskLike): void {
+  renderDateChip(container: HTMLElement, task: TaskLike, field: SchedulingDateField): void {
     const owner = this.#host.taskOwner(task);
-    const d = task.planning.due;
+    const value = task.planning[field];
+    const { cls, icon, label } = DATE_CHIPS[field];
     const chip = container.createEl('button', {
-      cls: `abyss-chip abyss-chip-due${d != null ? '' : ' abyss-chip-empty'}`,
-      text: this.#dateText(container, d, '📅', uiText('dateLabel')),
+      cls: `abyss-chip ${cls}${value != null ? '' : ' abyss-chip-empty'}`,
+      text: this.#dateText(container, value, icon, uiText(label)),
     });
-    this.#dateTone(chip, d);
-    this.registerPlanningControl('date', chip);
-    chip.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const current = owner.current;
-      if (current === undefined) return;
-      this.#showDatePopover(chip, current, 'due');
-    });
-  }
-
-  /** "Plan" (⏳/`scheduled`) chip — same round-pill/popover pattern as the due-date chip. */
-  renderScheduledChip(container: HTMLElement, task: TaskLike): void {
-    const owner = this.#host.taskOwner(task);
-    const value = task.planning.scheduled;
-    const chip = container.createEl('button', {
-      cls: `abyss-chip abyss-chip-scheduled${value != null ? '' : ' abyss-chip-empty'}`,
-      text: this.#dateText(container, value, '⏳', uiText('plan')),
-    });
-    setTooltip(chip, uiText('setPlanDate'));
+    if (field !== 'due')
+      setTooltip(chip, uiText(field === 'start' ? 'setStartDate' : 'setPlanDate'));
     this.#dateTone(chip, value);
-    this.registerPlanningControl('scheduled', chip);
+    this.registerPlanningControl(field === 'due' ? 'date' : field, chip);
     chip.addEventListener('click', (e) => {
       e.stopPropagation();
       const current = owner.current;
-      if (current === undefined) return;
-      this.#showDatePopover(chip, current, 'scheduled');
-    });
-  }
-
-  /** "Start" (🛫/`start`) chip — same round-pill/popover pattern as the due-date chip. */
-  renderStartChip(container: HTMLElement, task: TaskLike): void {
-    const owner = this.#host.taskOwner(task);
-    const value = task.planning.start;
-    const chip = container.createEl('button', {
-      cls: `abyss-chip abyss-chip-start${value != null ? '' : ' abyss-chip-empty'}`,
-      text: this.#dateText(container, value, '🛫', uiText('startLabel')),
-    });
-    setTooltip(chip, uiText('setStartDate'));
-    this.#dateTone(chip, value);
-    this.registerPlanningControl('start', chip);
-    chip.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const current = owner.current;
-      if (current === undefined) return;
-      this.#showDatePopover(chip, current, 'start');
+      if (current !== undefined) this.#showDatePopover(chip, current, field);
     });
   }
 
@@ -1129,7 +1088,7 @@ export class InspectorPlanningSurfaces {
     const inputRow = pop.createDiv({ cls: 'abyss-popover-input-row' });
     const input = inputRow.createEl('input', {
       cls: 'abyss-date-input',
-      attr: { type: 'date', value: datePopoverValue(task, field) ?? suggestion ?? '' },
+      attr: { type: 'date', value: task.planning[field] ?? suggestion ?? '' },
     });
     if (Platform.isIosApp) {
       const clearField = field;
@@ -1384,8 +1343,8 @@ export class InspectorPlanningSurfaces {
         4,
       ),
     };
-    if (popover.matches('.abyss-dep-search'))
-      geometry.boundary = constrainDependencyPicker(popover, geometry);
+    if (popover.matches('.abyss-dep-search, .abyss-task-context-menu'))
+      geometry.boundary = constrainListSurface(popover, geometry);
     const floating = popover.getBoundingClientRect();
     const placement = anchoredPlacement({
       ...geometry,

@@ -897,7 +897,8 @@ describe('inspector subtask row removal', () => {
       '2px solid var(--interactive-accent)',
     );
     expect(css).not.toContain('.abyss-dep-badge');
-    expect(value('.abyss-right-section-count', 'padding')).toBe('0 var(--size-2-3)');
+    expect(css).not.toContain('.abyss-right-section-count');
+    expect(value('.abyss-inspector-total', 'font-variant-numeric')).toBe('tabular-nums');
     expect(value('.abyss-dep-indicator', 'gap')).toBe('1px');
     expect(value('.abyss-dep-indicator', 'margin-inline-end')).toBe('-2px');
     expect(Number(value('.abyss-dep-indicator-divider', 'opacity'))).toBeLessThan(1);

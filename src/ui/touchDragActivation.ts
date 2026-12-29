@@ -1,4 +1,4 @@
-const HOLD_SLOP_PX = 8;
+export const HOLD_SLOP_PX = 8;
 
 /** Lets a swipe scroll natively and a held contact become a drag in its owning window. */
 export class TouchDragActivation {

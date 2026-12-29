@@ -149,6 +149,15 @@ describe('Panel shell top rhythm', () => {
     );
   });
 
+  it('lets recovery drafts and task actions scroll inside a short inspector', () => {
+    const drafts = declarationsFor('.abyss-detached-drafts');
+    expect(drafts).toMatch(/max-height: [^;]*cqh/u);
+    expect(drafts).toContain('overflow: auto');
+    const menu = declarationsFor('.abyss-context-menu');
+    expect(menu).toContain('max-height: var(--abyss-pop-height)');
+    expect(menu).toContain('overflow: auto');
+  });
+
   it('keeps toolbar spacing and entry height stable while a keyboard shrinks the inspector', () => {
     postcss.parse(css).walkAtRules('container', (rule) => {
       if (!rule.params.startsWith('abyss-inspector (max-height:')) return;

@@ -52,6 +52,7 @@ export interface TimeBadgeHandle {
   render(host: HTMLElement): void;
   /** Re-reads the selection, which only an index change or a new render can have moved. */
   update(): void;
+  hasUnsavedNote(): boolean;
   /** Collapses the session list, for an owner tearing its surfaces down. Idempotent. */
   closeSessions(): void;
   toggleInline(): void;
@@ -319,6 +320,7 @@ export function mountTimeBadge(options: TimeBadgeOptions): TimeBadgeHandle {
     toggleInline(): void {
       if (session.elements !== undefined) openSessions(session, session.elements);
     },
+    hasUnsavedNote: () => session.sessions?.canCollapse() === false,
     closeSessions(): void {
       session.sessions?.close();
     },

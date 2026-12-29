@@ -236,6 +236,15 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
       expect(
         h.el.querySelector<HTMLElement>(selector)?.classList.contains('is-collapsed') ?? true,
       ).toBe(true);
+      const empty = (): string | undefined =>
+        h.el.querySelector('.abyss-inspector-empty')?.textContent;
+      expect(empty()).toBe('No results');
+      h.click(plus);
+      expect(empty()).toBeUndefined();
+      expectDefined(h.el.querySelector(selector)).dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+      expect(empty()).toBe('No results');
       h.click(plus);
       const field = expectDefined(
         h.el.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector),
@@ -249,11 +258,27 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
       h.click(plus);
       expect(h.el.querySelector(selector)).toBe(field);
       expect(field.value).toBe('Test');
+      expect(empty()).toBeUndefined();
       field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       await flushMicrotasks(90);
       expect(h.node('Root').node[tab === 'comments' ? 'comments' : 'subtasks']).toHaveLength(1);
+      expect(empty()).toBeUndefined();
     },
   );
+  it('hides the empty active filter while adding a subtask among closed children', async () => {
+    const h = await harness(surface, '- [ ] Root\n  - [x] Done\n', 'Root');
+    h.click('[data-inspector-tab=subtasks]');
+    const empty = '.abyss-subtask-list .abyss-inspector-empty';
+    expect(h.el.querySelector(empty)?.textContent).toBe('No results');
+    h.click('.abyss-inspector-tools .abyss-inspector-add');
+    expect(h.el.querySelector(empty)).toBeNull();
+    h.click('[data-inspector-filter=active]');
+    expect(h.el.querySelector(empty)).toBeNull();
+    expectDefined(h.el.querySelector('.abyss-subtask-new-input')).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+    expect(h.el.querySelector(empty)?.textContent).toBe('No results');
+  });
   it('keeps task actions by Title, tags before tracking and a single add action after search', async () => {
     const h = await harness(surface, '- [ ] Root\n  - [ ] Child\n', 'Root');
     expect(h.el.querySelector('.abyss-inspector-tags + .abyss-inspector-tracked')).not.toBeNull();

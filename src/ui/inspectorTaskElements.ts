@@ -1,4 +1,5 @@
 import { setTooltip } from 'obsidian';
+import { uiText } from '../languages/messages';
 import type { DependencyDirection } from '../tasks';
 import { dependencyDirectionLabel } from './taskDependencyPresentation';
 
@@ -18,6 +19,32 @@ export function inspectorTitleEditor(header: HTMLElement, startHeight = 0): HTML
       field.setCssStyles({ height: `${field.scrollHeight}px` });
   });
   return field;
+}
+
+export function revealCommentComposer(
+  input: HTMLTextAreaElement | null,
+): HTMLTextAreaElement | null {
+  if (input?.hasClass('is-collapsed') === true) {
+    input.removeClass('is-collapsed');
+    if (input.parentElement !== null) updateInspectorEmpty(input.parentElement, false);
+  }
+  return input;
+}
+
+/** Filtering already knows the result count. Only a dismissed composer needs to check the rows. */
+export function updateInspectorEmpty(
+  list: HTMLElement,
+  empty = list.querySelector(
+    '.abyss-subtask-row:not(.is-filtered-out):not(.abyss-undo-row), .abyss-comment-row:not(.is-filtered-out)',
+  ) === null,
+): void {
+  const hint = list.querySelector<HTMLElement>('.abyss-inspector-empty');
+  if (
+    empty &&
+    list.querySelector('.abyss-subtask-new-input, .abyss-comment-input:not(.is-collapsed)') === null
+  )
+    (hint ?? list.createDiv({ cls: 'abyss-inspector-empty' })).setText(uiText('noResults'));
+  else hint?.remove();
 }
 
 export function inspectorDependencySection(

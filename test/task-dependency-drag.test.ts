@@ -192,6 +192,44 @@ function finishDrag(
 }
 
 describe('canonical task-node drag sources', () => {
+  it.each(['hold', 'move', 'enter', 'cancel', 'drop'] as const)(
+    'defers the Android context menu until the native gesture ends (%s)',
+    async (gesture) => {
+      const h = await harness('- [ ] A 🆔 a\n- [ ] B 🆔 b\n');
+      const source = activeDocument.body.createDiv();
+      const label = source.createSpan();
+      const menu = vi.fn();
+      label.addEventListener('contextmenu', menu);
+      startTaskNodeDrag(h.state, activeDocument.body, source, {
+        payload: { source: 'center-card', task: h.node('A') },
+        onEnd: () => {},
+      });
+      const touch = new PointerEvent('contextmenu', {
+        cancelable: true,
+        bubbles: true,
+        pointerType: 'touch',
+        clientX: 48,
+        clientY: 72,
+      });
+      label.dispatchEvent(touch);
+      expect(touch.defaultPrevented).toBe(true);
+      expect(menu).not.toHaveBeenCalled();
+      drag(h.el, 'dragenter', { clientX: 0, clientY: 0 });
+      if (gesture === 'enter') drag(h.el, 'dragenter', { clientX: 165, clientY: 200 });
+      if (gesture === 'move') drag(h.el, 'dragover', { clientX: 165, clientY: 200 });
+      if (gesture === 'drop') drag(h.el, 'drop');
+      if (gesture === 'cancel')
+        activeDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      drag(source, 'dragend');
+      expect(menu).toHaveBeenCalledTimes(gesture === 'hold' ? 1 : 0);
+      if (gesture === 'hold')
+        expect(menu).toHaveBeenCalledWith(expect.objectContaining({ clientX: 48, clientY: 72 }));
+      expect(h.state.get('draggingTaskNode')).toBeNull();
+      label.dispatchEvent(touch);
+      expect(menu).toHaveBeenCalledTimes(gesture === 'hold' ? 2 : 1);
+    },
+  );
+
   it('uses the source document observer and releases its subscription when the source disappears', async () => {
     const h = await harness('- [ ] A 🆔 a\n- [ ] B 🆔 b\n');
     const iframe = activeDocument.body.createEl('iframe');
@@ -316,14 +354,13 @@ describe('dependency section drops', () => {
       const history = h.state.get('inspectorBackStack');
       const location = h.node('A');
       const order = h.index.listNodes().map(({ node }) => node.title);
+      const tab = (name: string): HTMLButtonElement =>
+        expectDefined(h.el.querySelector<HTMLButtonElement>(`[data-inspector-tab=${name}]`));
+      tab(kind === 'subtask' ? 'subtasks' : direction).click();
       const source = kind === 'center' ? h.card('A') : h.sub('A');
-      if (kind === 'subtask')
-        expectDefined(
-          h.el.querySelector<HTMLButtonElement>('[data-inspector-tab=blocked-by]'),
-        ).click();
       const centerOrder = h.centerEl.textContent;
       drag(source, 'dragstart');
-      const target = h.section(direction);
+      const target = kind === 'subtask' ? tab(direction) : h.section(direction);
       const preview = drag(target, 'dragover');
       expect(preview.event.defaultPrevented).toBe(true);
       expect(target.classList.contains('is-drop-target')).toBe(true);

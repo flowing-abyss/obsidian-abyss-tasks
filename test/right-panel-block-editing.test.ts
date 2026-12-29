@@ -436,13 +436,14 @@ describe('RightPanel block editing', () => {
   );
 
   it.each([
-    ['subtask', true],
-    ['subtask', false],
-    ['comment', true],
-    ['comment', false],
+    ['subtask', true, 'outside'],
+    ['subtask', false, 'outside'],
+    ['comment', true, 'outside'],
+    ['comment', false, 'outside'],
+    ['comment', false, 'Escape'],
   ] as const)(
-    'preserves a rejected %s in the tray after an outside click, switch selection %s',
-    async (kind, change) => {
+    'recovers a rejected %s exactly once unless cancelled, switch selection %s, dismissal %s',
+    async (kind, change, dismissal) => {
       const pending = deferred<TaskCommandResult>();
       const { panel, state } = await panelWith(
         sourceSnapshot('- [ ] Root', 'before'),
@@ -466,15 +467,27 @@ describe('RightPanel block editing', () => {
         input.value = 'preserve these words';
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         await flushMicrotasks();
-        outside.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+        if (dismissal === 'Escape')
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        else outside.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
         outside.focus();
         if (change) state.set('taskStack', [sourceSnapshot('- [ ] Other', 'other')]);
         pending.resolve({ type: 'io-error', cause: 'repository-error', contentState: 'unchanged' });
         await flushMicrotasks(20);
-        expect(container.querySelector('.abyss-detached-draft')?.textContent).toContain(
-          'preserve these words',
-        );
+        const tray = container.querySelector('.abyss-detached-draft');
+        if (dismissal === 'Escape') expect(tray).toBeNull();
+        else expect(tray?.textContent).toContain('preserve these words');
         expect(activeDocument.activeElement).toBe(outside);
+        if (!change) {
+          expectDefined(
+            container.querySelector<HTMLElement>('.abyss-inspector-tools .abyss-inspector-add'),
+          ).click();
+          expect(
+            expectDefined(
+              container.querySelector<HTMLInputElement | HTMLTextAreaElement>(entrySelector(kind)),
+            ).value,
+          ).toBe('');
+        }
       } finally {
         panel.destroy();
         outside.remove();
@@ -1277,7 +1290,7 @@ describe('RightPanel block editing', () => {
   ] as const)(
     'retains dirty $kind text, focus, and selection across a proven refresh',
     async (entry) => {
-      if (entry.kind === 'existing-comment') {
+      if (entry.kind !== 'new-subtask') {
         vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
           this: HTMLTextAreaElement,
         ) {
@@ -1313,7 +1326,7 @@ describe('RightPanel block editing', () => {
       );
       expect(restored).not.toBeNull();
       expect(restored.value).toBe('local unsaved');
-      if (entry.kind === 'existing-comment') expect(restored.style.height).toBe('100px');
+      if (entry.kind !== 'new-subtask') expect(restored.style.height).toBe('100px');
       expect(restored.selectionStart).toBe(3);
       expect(restored.selectionEnd).toBe(8);
       expect(activeDocument.activeElement).toBe(restored);

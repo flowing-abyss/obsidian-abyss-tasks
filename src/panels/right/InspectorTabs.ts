@@ -5,6 +5,7 @@ import type { CalendarSettings, InspectorPreferences } from '../../settings/type
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import { sameTaskNodeRef, type DependencyDirection } from '../../tasks';
 import { commentPreview } from '../../ui/commentPreview';
+import { updateInspectorEmpty } from '../../ui/inspectorTaskElements';
 import { runAsyncAction } from '../../ui/runAsyncAction';
 import { renderDraftStatusMarker } from '../../ui/StatusMarker';
 import { taskNodeRef } from '../../ui/taskSelection';
@@ -168,7 +169,7 @@ function isClosed(node: TaskLike): boolean {
 }
 
 interface EntryPreview {
-  finish(changed: boolean): void;
+  finish(changed: boolean, dismissed?: boolean): void;
 }
 
 function renderPreview(
@@ -505,7 +506,7 @@ export class InspectorTabs {
         (key === 'subtasks' && this.#view.filters.subtasks === 'closed'))
     )
       this.#filter(key, this.#task);
-    else this.#empty(list, false);
+    else updateInspectorEmpty(list, false);
     list.scrollTop = latest ? 0 : list.scrollHeight;
   }
 
@@ -529,12 +530,12 @@ export class InspectorTabs {
     this.#revealPreview(key, list, latest);
     let done = false;
     return {
-      finish: (changed) => {
+      finish: (changed, dismissed = false) => {
         if (done) return;
         done = true;
         row.remove();
         if (!input.isConnected) return;
-        if (!changed && input.value === '') {
+        if (!changed && !dismissed && input.value === '') {
           input.value = value;
           input.setSelectionRange(start, end);
         }
@@ -570,13 +571,10 @@ export class InspectorTabs {
       row.classList.toggle('is-filtered-out', hidden);
       if (!hidden) matches++;
     });
-    this.#empty(list, matches === 0 && rows.length > 0);
-  }
-  #empty(list: HTMLElement, show: boolean): void {
-    const empty = list.querySelector<HTMLElement>('.abyss-inspector-empty');
-    if (show) {
-      (empty ?? list.createDiv({ cls: 'abyss-inspector-empty' })).setText(uiText('noResults'));
-    } else empty?.remove();
+    updateInspectorEmpty(
+      list,
+      matches === 0 && (rows.length > 0 || key === 'subtasks' || key === 'comments'),
+    );
   }
   fold(section: HTMLElement, key: Fold, label: string): HTMLElement {
     const head = section.createDiv({ cls: 'abyss-inspector-fold' });

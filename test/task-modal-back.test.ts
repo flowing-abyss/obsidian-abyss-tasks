@@ -106,14 +106,18 @@ describe('native Back across inspector owners', () => {
     expect(h.host.modalEl.isConnected).toBe(false);
   });
 
-  it('keeps repeat editing visible from the comments tab', async () => {
+  it('opens the repeat editor after returning from comments to metadata', async () => {
     const h = await fixture();
     for (const selector of [
       '[data-inspector-tab=comments]',
+      '[data-inspector-tab=metadata]',
       '[aria-label="More actions"]',
       '.abyss-task-context-menu .abyss-context-item',
-    ])
-      expectDefined(h.host.modalEl.querySelector<HTMLElement>(selector)).click();
+    ]) {
+      const control = expectDefined(h.host.modalEl.querySelector<HTMLElement>(selector));
+      expect(control.closest('.is-inactive-pane,[hidden]')).toBeNull();
+      control.click();
+    }
     const editor = expectDefined(h.host.modalEl.querySelector('.abyss-recurrence-popover'));
     expect(editor.closest('.is-inactive-pane,[hidden]')).toBeNull();
   });

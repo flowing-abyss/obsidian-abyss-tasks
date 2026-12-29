@@ -506,6 +506,43 @@ async function makePanel(
 }
 
 describe('RightPanel interaction ownership', () => {
+  it('keeps the tab strip first as detached drafts accumulate and clear', async () => {
+    const { panel, state, el } = await makePanel();
+    for (const title of ['First', 'Second']) {
+      state.set('taskStack', [task({ title, source: { filePath: `${title}.md` } })]);
+      expectDefined(el.querySelector<HTMLTextAreaElement>('.abyss-comment-input')).value = title;
+      panel.detachDraftState(panel.captureDraftState());
+    }
+    expect(el.querySelectorAll('.abyss-detached-draft')).toHaveLength(2);
+    expect(el.firstElementChild?.getAttribute('role')).toBe('tablist');
+    click(expectDefined(el.querySelector<HTMLElement>('.abyss-detached-draft-discard')));
+    expect(el.firstElementChild?.getAttribute('role')).toBe('tablist');
+    expect(el.querySelector('.abyss-detached-draft pre')?.textContent).toBe('Second');
+    state.set('taskStack', []);
+    expect(el.querySelector('.abyss-detached-draft pre')?.textContent).toBe('Second');
+  });
+
+  it('limits the task actions to the visible modal height after a resize', async () => {
+    const { state, el } = await makePanel();
+    const modal = el.ownerDocument.body.createDiv({ cls: 'abyss-modal' });
+    modal.append(el);
+    try {
+      state.set('taskStack', [task({ title: 'Short pane' })]);
+      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(rect(20, 50, 320, 400));
+      const bounds = vi.spyOn(modal, 'getBoundingClientRect');
+      bounds.mockReturnValue(rect(20, 50, 320, 160));
+      click(expectDefined(el.querySelector<HTMLElement>('[aria-label="More actions"]')));
+      const menu = expectDefined(el.querySelector<HTMLElement>('.abyss-task-context-menu'));
+      // The visible portion of the inspector leaves an 8px gap at both edges.
+      expect(menu.style.getPropertyValue('--abyss-pop-height')).toBe('144px');
+      bounds.mockReturnValue(rect(20, 50, 320, 260));
+      el.ownerDocument.defaultView?.dispatchEvent(new Event('resize'));
+      expect(menu.style.getPropertyValue('--abyss-pop-height')).toBe('244px');
+    } finally {
+      modal.remove();
+    }
+  });
+
   const cases = [
     {
       category: 'action',

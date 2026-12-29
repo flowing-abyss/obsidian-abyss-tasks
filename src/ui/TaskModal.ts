@@ -268,13 +268,25 @@ export class TaskModal {
     this.bindScope_abyssPrivate(modal, scope);
   }
 
+  // A session editor owns the original entry revision until the write succeeds or is cancelled.
+  private canReleaseDrafts_abyssPrivate(destination?: {
+    root: TaskSnapshot;
+    path: readonly TaskSelectionNode[];
+  }): boolean {
+    const panel = this.innerPanel_abyssPrivate;
+    if (panel === null || panel.hasUnsavedSessionNote()) return false;
+    const drafts = panel.captureDraftHandoff();
+    if (destination !== undefined && this.onTaskListDraftHandoff_abyssPrivate !== undefined)
+      return this.onTaskListDraftHandoff_abyssPrivate(drafts, destination.root, destination.path);
+    return !isDirtyDraftBundle(drafts.live) && drafts.detached.length === 0;
+  }
+
   private aiHandoff_abyssPrivate(openingState: AppState): ReturnType<TaskContextAction> {
     const add = this.aiContext_abyssPrivate?.();
     if (add === undefined) return undefined;
     return (targets) => {
       if (this.innerState_abyssPrivate !== openingState) return;
-      const drafts = this.innerPanel_abyssPrivate?.captureDraftHandoff();
-      if (drafts !== undefined && (isDirtyDraftBundle(drafts.live) || drafts.detached.length > 0)) {
+      if (!this.canReleaseDrafts_abyssPrivate()) {
         new Notice(uiText('finishEditingBeforeOpeningAiContext'));
         return;
       }
@@ -295,16 +307,7 @@ export class TaskModal {
         ...request,
         isCurrent: current,
         onCommitted: (root, path) => {
-          if (!current()) return;
-          const drafts = this.innerPanel_abyssPrivate?.captureDraftHandoff();
-          if (
-            drafts !== undefined &&
-            (this.onTaskListDraftHandoff_abyssPrivate === undefined
-              ? isDirtyDraftBundle(drafts.live) || drafts.detached.length > 0
-              : !this.onTaskListDraftHandoff_abyssPrivate(drafts, root, path))
-          )
-            return;
-          this.close();
+          if (current() && this.canReleaseDrafts_abyssPrivate({ root, path })) this.close();
         },
       });
     };
@@ -469,16 +472,10 @@ export class TaskModal {
     }
     if (
       this.hierarchyContinuations_abyssPrivate.size === 0 &&
-      !this.hasDirtyHierarchyDraft_abyssPrivate(continuation)
+      !isDirtyDraftBundle(continuation.draft) &&
+      this.canReleaseDrafts_abyssPrivate()
     )
       this.close();
-  }
-
-  private hasDirtyHierarchyDraft_abyssPrivate(continuation: HierarchyContinuation): boolean {
-    return (
-      isDirtyDraftBundle(continuation.draft) ||
-      isDirtyDraftBundle(this.innerPanel_abyssPrivate?.captureDraftState())
-    );
   }
 
   private exactHierarchyRestoration_abyssPrivate(
@@ -583,10 +580,11 @@ export class TaskModal {
     stack: readonly TaskSelectionNode[],
     draft: RightPanelDraftBundle | undefined,
   ): void {
+    const canClose = this.canReleaseDrafts_abyssPrivate();
     this.innerState_abyssPrivate?.clearReconciledTaskSelection();
     this.innerPanel_abyssPrivate?.detachDraftState(draft);
     if (this.deferHierarchyClose_abyssPrivate(stack, draft)) return;
-    if (!isDirtyDraftBundle(draft)) this.close();
+    if (canClose) this.close();
   }
 
   private applyResolvedTask_abyssPrivate(
