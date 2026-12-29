@@ -193,6 +193,13 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
       'Blocked by',
       'Blocks',
     ]);
+    expect(tabs.map((tab) => tab.getAttribute('title'))).toEqual([
+      'Metadata',
+      'Sub-tasks',
+      'Comments',
+      'Blocked by',
+      'Blocks',
+    ]);
     expect(
       tabs.map((tab) => icons.find((icon) => tab.querySelector(`svg.${icon}`) !== null)),
     ).toEqual([...icons, undefined, undefined]);

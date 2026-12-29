@@ -270,17 +270,19 @@ export class InspectorTabs {
     // The parent navigation belongs below the fixed toolbar, even in a nested task.
     host.root.prepend(bar);
     for (const key of tabs) {
+      const label = uiText(labels[key]);
       const tab = bar.createEl('button', {
         attr: {
           type: 'button',
           role: 'tab',
           'data-inspector-tab': key,
+          title: label,
           id: `${this.#prefix}-${key}`,
         },
       });
       const icon = icons[key];
       if (icon !== undefined) setIcon(tab, icon);
-      tab.createSpan({ cls: 'abyss-inspector-caption', text: uiText(labels[key]) });
+      tab.createSpan({ cls: 'abyss-inspector-caption', text: label });
       if (key !== 'metadata') tab.createSpan({ cls: 'abyss-inspector-total' });
       if (key !== 'metadata' && key !== 'comments') host.bindDrop(tab, key);
       tab.addEventListener('click', () => {

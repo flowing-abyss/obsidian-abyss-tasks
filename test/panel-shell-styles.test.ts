@@ -184,9 +184,13 @@ describe('Panel shell top rhythm', () => {
     expect(strip).not.toMatch(/background(?:-color)?:/u);
     expect(tab).not.toMatch(/background(?:-color)?:/u);
     expect(strip).toContain('gap: var(--size-2-1)');
-    expect(strip).toContain('padding-inline: calc(var(--size-4-2) + var(--size-2-1))');
+    expect(strip).toContain('padding-inline: var(--size-4-2)');
     expect(tab).toContain('line-height: normal');
-    expect(tab).toContain('border-radius: calc(var(--radius-m) - var(--size-2-1))');
+    const shape = declarationsFor(
+      ".abyss-right.abyss-inspector .abyss-inspector-tabs[role='tablist'] button[role='tab'][data-inspector-tab]",
+    );
+    expect(shape).toContain('border-radius: calc(var(--radius-m) - var(--size-2-1))');
+    expect(shape).toContain('border: 0');
     expect(tab).toContain(
       'height: calc(var(--abyss-toolbar-control-size, var(--input-height)) - 2 * var(--size-2-1))',
     );
@@ -212,7 +216,10 @@ describe('Panel shell top rhythm', () => {
       'font-weight: var(--font-normal)',
     );
     const tab = `${tabs} button[role='tab']`;
-    expect(declarationsFor(`${tab}[aria-selected='true']`)).toContain('var(--interactive-accent)');
+    const selection = declarationsFor(`${tab}[aria-selected='true']`);
+    expect(selection).toContain('background: var(--background-modifier-active-hover)');
+    expect(selection).toContain('color: var(--text-accent)');
+    expect(selection).not.toContain('box-shadow:');
     expect(declarationsFor(`${tab}.is-drop-target`)).toContain('box-shadow: inset');
     expect(declarationsFor(`${tab}.is-drop-disabled`)).toContain('var(--text-error)');
     const containers = new Map<string, string>();
