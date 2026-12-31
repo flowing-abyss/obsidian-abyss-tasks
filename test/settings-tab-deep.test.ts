@@ -1526,6 +1526,38 @@ describe('Tag appearance badges', () => {
     return { plugin, badges };
   }
 
+  it('ignores a null override map and keeps the next card usable', async () => {
+    const { tab, plugin } = makeTab(
+      {
+        tagGroups: [
+          {
+            id: 'legacy',
+            name: 'Legacy',
+            mode: 'prefix',
+            prefix: 'old',
+            tagOverrides: null as never,
+          },
+          {
+            id: 'tasks',
+            name: 'Tasks',
+            mode: 'prefix',
+            prefix: 'task',
+            tagOverrides: { '#task/idea': { displayName: 'Idea' } },
+          },
+        ],
+      },
+      { tasks: [] },
+    );
+    const body = openSection(tab, 2);
+    const legacy = expectDefined(body.querySelector('[data-card-id="legacy"]'));
+    expect(legacy.querySelector('.abyss-tag-customizations')).toBeNull();
+    expectDefined(
+      body.querySelector<HTMLButtonElement>('[data-card-id="tasks"] .multi-select-pill button'),
+    ).click();
+    await flushMicrotasks();
+    expect(plugin.settings.tagGroups[1]?.tagOverrides).toBeUndefined();
+  });
+
   it('clears only the selected entry and removes the empty section after the last reset', async () => {
     const { plugin, badges } = tagCard();
     expect(badges().map((badge) => badge.textContent)).toEqual(['Ideas', 'other/read']);

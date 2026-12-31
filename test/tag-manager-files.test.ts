@@ -1234,6 +1234,43 @@ describe('TagManager global rename of saved tag appearances', () => {
     });
   });
 
+  it('keeps the name and color over two exact renames through a legacy manual group', async () => {
+    const { tm, app, settings } = await makeManager({ 'tasks.md': '- [ ] #task/idea #now' });
+    const idea = { displayName: 'Idea', color: '#eabf45' };
+    settings.tagGroups = [
+      { ...parent, tagOverrides: { '#task/idea': idea } },
+      { id: 'time', name: 'Time', mode: 'manual', tags: ['#later #now', 'soon next'] },
+    ];
+    expect(await tm.renameTagExact('#task/idea', '#later')).toMatchObject({ type: 'ok' });
+    expect(settings.tagGroups[1]?.tags).toEqual(['#later #now', 'soon next']);
+    expect(settings.tagGroups[1]?.tagOverrides).toEqual({ '#later': idea });
+    expect(await tm.renameTagExact('#later', '#future')).toMatchObject({ type: 'ok' });
+    expect(await read(app, 'tasks.md')).toBe('- [ ] #future #now');
+    expect(tagAppearanceFor('#future', settings.tagGroups)).toMatchObject(idea);
+    expect(settings.tagGroups[1]?.tagOverrides).toEqual({ '#future': idea });
+    expect(settings.tagGroups[1]?.tags).toEqual(['#future', '#now', 'soon next']);
+  });
+
+  it('refuses an occupied destination for a legacy manual entry before writing notes', async () => {
+    const { tm, app, settings } = await makeManager({ 'tasks.md': '- [ ] #later #now' });
+    settings.tagGroups = [
+      {
+        id: 'time',
+        name: 'Time',
+        mode: 'manual',
+        tags: ['#later #now'],
+        tagOverrides: { '#later': { displayName: 'Idea' }, '#now': { displayName: 'Today' } },
+      },
+    ];
+    const before = structuredClone(settings.tagGroups);
+    expect(await tm.renameTagExact('#later', '#now')).toEqual({
+      type: 'invalid',
+      reason: 'tag-appearance-conflict',
+    });
+    expect(await read(app, 'tasks.md')).toBe('- [ ] #later #now');
+    expect(settings.tagGroups).toEqual(before);
+  });
+
   it('keeps a valid destination whose numeric root cannot serve as a prefix group', async () => {
     const { tm, settings } = await makeManager();
     settings.tagGroups = [{ ...parent, tagOverrides: entries }];

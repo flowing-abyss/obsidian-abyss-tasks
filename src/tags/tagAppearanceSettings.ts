@@ -97,7 +97,7 @@ export function planAppearanceMoves(
       if (
         key === tagComparisonKey(from) ||
         normalizeTag(from) !== from ||
-        !tagMatchesGroup(from, group)
+        tagAppearanceOwner(tagComparisonKey(from), [group]) === undefined
       )
         continue;
       if (targets.has(key)) return undefined;

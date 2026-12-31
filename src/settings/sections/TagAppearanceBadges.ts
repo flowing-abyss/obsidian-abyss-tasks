@@ -60,7 +60,7 @@ export function renderTagAppearanceBadges(
   if (card === null) return;
   card.querySelector('.abyss-tag-customizations')?.remove();
   const group = groups.find((candidate) => candidate.id === actions.dataset['tagGroupActions']);
-  if (group?.tagOverrides === undefined) return;
+  if (group?.tagOverrides == null) return;
   let row: Setting | undefined;
   for (const tag of Object.keys(group.tagOverrides)) {
     const appearance = customization(tag, group, groups);

@@ -5,7 +5,6 @@ import { moment } from '../../obsidianMoment';
 import { PRIORITY_LEVELS } from '../../priority';
 import type { CalendarSettings, PropertyFilter, TagAppearanceOverride } from '../../settings/types';
 import type { StatusRegistry } from '../../status/StatusRegistry';
-import type { EffectiveTagGroup } from '../../tags/effectiveTagGroups';
 import { collectTaskTags } from '../../tags/taskTagCatalog';
 import type { TaskSearchMenuSummary } from '../../task-lists/taskSearchOrganization';
 import {
@@ -71,11 +70,8 @@ interface TaskMenusHost {
   ): void;
   openRecurrenceEditor(anchor: HTMLElement, task: TaskCommandSubject): void;
   addFilter(filter: PropertyFilter): void;
-  tagCatalog(): {
-    readonly tags: readonly string[];
-    readonly groups: readonly EffectiveTagGroup[];
-  };
-  getTagAppearance(tag: string, groups: readonly EffectiveTagGroup[]): TagAppearanceOverride;
+  observedTags(): readonly string[];
+  getTagAppearance(tag: string): TagAppearanceOverride;
 }
 
 interface TaskMenusOptions {
@@ -237,16 +233,16 @@ export class TaskMenus {
 
   #openTagPicker(task: TaskCommandSubject): void {
     const currentTags = this.#getTaskTags(task);
-    const catalog = this.#options.host.tagCatalog();
+    const { host, settings } = this.#options;
     const handleCommit = (toAdd: string[], toRemove: string[]): void => {
       runAsyncAction(this.#options.commands.patchTaskTags(task, toAdd, toRemove));
     };
     new TagPickerModal(
       this.#options.app,
-      (tag) => this.#options.host.getTagAppearance(tag, catalog.groups),
+      (tag) => host.getTagAppearance(tag),
       currentTags,
       new Set(),
-      collectTaskTags(catalog.tags, this.#options.settings, [...currentTags]),
+      collectTaskTags(host.observedTags(), settings, [...currentTags]),
       handleCommit,
       this.#options.interactionOwnership,
     ).open();
@@ -259,7 +255,7 @@ export class TaskMenus {
       tagSets.every((s) => [...s].some((candidate) => sameTag(candidate, tag)));
     const currentTags = new Set([...allTags].filter(hasAll));
     const partialTags = new Set([...allTags].filter((tag) => !hasAll(tag)));
-    const catalog = this.#options.host.tagCatalog();
+    const { host, settings } = this.#options;
     const handleBulkCommit = (toAdd: string[], toRemove: string[]): void => {
       this.#runTargets(targets, (tasks) =>
         this.#options.commands.applyBulkTaskTags(
@@ -271,10 +267,10 @@ export class TaskMenus {
     };
     new TagPickerModal(
       this.#options.app,
-      (tag) => this.#options.host.getTagAppearance(tag, catalog.groups),
+      (tag) => host.getTagAppearance(tag),
       currentTags,
       partialTags,
-      collectTaskTags(catalog.tags, this.#options.settings, [...currentTags, ...partialTags]),
+      collectTaskTags(host.observedTags(), settings, [...currentTags, ...partialTags]),
       handleBulkCommit,
       this.#options.interactionOwnership,
     ).open();

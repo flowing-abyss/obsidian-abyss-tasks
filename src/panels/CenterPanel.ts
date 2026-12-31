@@ -2459,8 +2459,8 @@ export class CenterPanel {
             : this.listViewControls_abyssPrivate
           ).addPropertyFilter(filter);
         },
-        tagCatalog: () => this.taskTagCatalog_abyssPrivate(),
-        getTagAppearance: (tag, groups) => this.getTagAppearance_abyssPrivate(tag, groups),
+        observedTags: () => this.tasks_abyssPrivate?.queries.observedTags() ?? [],
+        getTagAppearance: (tag) => tagAppearanceFor(tag, this.settings_abyssPrivate.tagGroups),
       },
     });
   }
@@ -4832,18 +4832,8 @@ export class CenterPanel {
   }
 
   private effectiveTagGroups_abyssPrivate(): readonly EffectiveTagGroup[] {
-    return this.taskTagCatalog_abyssPrivate().groups;
-  }
-
-  private taskTagCatalog_abyssPrivate(): {
-    readonly tags: readonly string[];
-    readonly groups: readonly EffectiveTagGroup[];
-  } {
     const tags = this.tasks_abyssPrivate?.queries.observedTags() ?? [];
-    return {
-      tags,
-      groups: resolveEffectiveTagGroups(this.settings_abyssPrivate, tags),
-    };
+    return resolveEffectiveTagGroups(this.settings_abyssPrivate, tags);
   }
 
   private openTaskDatePicker_abyssPrivate(

@@ -424,6 +424,71 @@ describe('CenterPanel drag source', () => {
 });
 
 describe('detached tag catalog menus', () => {
+  it('refreshes picker aliases on window focus while keeping the query, focus and pending edit', async () => {
+    const items = captureMenu();
+    const t = task({ tags: ['#task/inbox'] });
+    const group = { id: 'tasks', name: 'Tasks', mode: 'prefix' as const, prefix: 'task' };
+    const { el, tm, panel, execute } = makeCenter([t], {
+      tagGroups: [{ ...group, tagOverrides: { '#task/inbox': { displayName: 'Old name' } } }],
+    });
+    execute.mockResolvedValue(unchangedTaskResult(t));
+    const opened: TagPickerModal[] = [];
+    vi.spyOn(Modal.prototype, 'open').mockImplementation(function (this: Modal) {
+      if (!(this instanceof TagPickerModal)) throw new Error('expected tag picker');
+      opened.push(this);
+      activeDocument.body.append(this.containerEl);
+      this.onOpen();
+    });
+    try {
+      openMenu(expectDefined(el.querySelector<HTMLElement>('.abyss-task-card')));
+      items.find((item) => item.title__ === 'Set tag…')?.onClick__?.(new MouseEvent('click'));
+      const modal = expectDefined(opened[0]);
+      const search = expectDefined(modal.contentEl.querySelector<HTMLInputElement>('input'));
+      const button = () =>
+        expectDefined(modal.contentEl.querySelector<HTMLButtonElement>('[data-tag="#task/inbox"]'));
+      const owner = expectDefined(search.ownerDocument.defaultView);
+      search.value = 'name';
+      search.dispatchEvent(new Event('input'));
+      expect(button().textContent).toContain('Old name');
+      button().click();
+      await tm.updateTagAppearance(
+        { ...group, origin: 'configured', archived: false },
+        '#task/inbox',
+        {
+          displayName: 'Fresh name',
+          color: '#eabf45',
+        },
+      );
+      owner.dispatchEvent(new Event('focus'));
+      expect(search.value).toBe('name');
+      expect(button().textContent).toContain('Fresh name (#task/inbox)');
+      const label = expectDefined(button().querySelector<HTMLElement>('.abyss-tag-picker-label'));
+      expect(label.style.getPropertyValue('--abyss-tag-picker-color')).toBe('#eabf45');
+      expect(button().getAttribute('aria-pressed')).toBe('false');
+      expect(search.ownerDocument.activeElement).toBe(button());
+      search.focus();
+      search.value = 'fresh';
+      search.dispatchEvent(new Event('input'));
+      expect(button().textContent).toContain('Fresh name');
+      search.value = 'old';
+      search.dispatchEvent(new Event('input'));
+      expect(modal.contentEl.querySelector('[data-tag]')).toBeNull();
+      modal.onClose();
+      await flushMicrotasks();
+      expect(execute).toHaveBeenCalledWith({
+        type: 'patch',
+        target: { type: 'task', ref: t.ref },
+        patch: { tags: { remove: ['#task/inbox'] } },
+      });
+    } finally {
+      for (const modal of opened) {
+        if (modal.contentEl.childElementCount > 0) modal.onClose();
+        modal.containerEl.remove();
+      }
+      panel.destroy();
+    }
+  });
+
   it('opens the real tag menu without list/listNodes using observed strings and configured tags', () => {
     const items = captureMenu();
     const t = task({ tags: ['#task/inbox'] });

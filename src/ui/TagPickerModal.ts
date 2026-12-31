@@ -48,6 +48,7 @@ export class TagPickerModal extends Modal {
   private listEl_abyssPrivate!: HTMLElement;
   private allTags_abyssPrivate: string[] = [];
   private cancelScheduledFocus_abyssPrivate: (() => void) | undefined = undefined;
+  private stopWatchingFocus_abyssPrivate: (() => void) | undefined = undefined;
   private ownershipToken_abyssPrivate: { release(): void } | null = null;
 
   constructor(
@@ -110,8 +111,16 @@ export class TagPickerModal extends Modal {
     this.listEl_abyssPrivate = contentEl.createDiv({ cls: 'abyss-tag-picker-list' });
     this.renderList_abyssPrivate('');
     this.cancelScheduledFocus_abyssPrivate?.();
+    this.stopWatchingFocus_abyssPrivate?.();
     const ownerWindow = contentEl.ownerDocument.defaultView;
     if (ownerWindow !== null) {
+      const refresh = (): void => {
+        this.refreshAppearances_abyssPrivate();
+      };
+      ownerWindow.addEventListener('focus', refresh);
+      this.stopWatchingFocus_abyssPrivate = () => {
+        ownerWindow.removeEventListener('focus', refresh);
+      };
       const timer = ownerWindow.setTimeout(() => {
         this.cancelScheduledFocus_abyssPrivate = undefined;
         this.searchEl_abyssPrivate.focus();
@@ -120,6 +129,17 @@ export class TagPickerModal extends Modal {
         ownerWindow.clearTimeout(timer);
       };
     }
+  }
+
+  private refreshAppearances_abyssPrivate(): void {
+    const list = this.listEl_abyssPrivate;
+    const focused = list.ownerDocument.activeElement;
+    const active = list.contains(focused) ? focused : null;
+    this.choices_abyssPrivate = new TagChoices(this.getTagAppearance_abyssPrivate);
+    this.renderList_abyssPrivate(this.searchEl_abyssPrivate.value);
+    if (active === null) return;
+    const attr = active.hasAttribute('data-remove-tag') ? 'data-remove-tag' : 'data-tag';
+    this.focusTag_abyssPrivate(active.getAttribute(attr) ?? undefined, attr);
   }
 
   private findLocalSearch_abyssPrivate(event: KeyboardEvent): boolean {
@@ -256,12 +276,15 @@ export class TagPickerModal extends Modal {
     }
   }
 
-  private focusTag_abyssPrivate(focusTag: string | undefined): void {
+  private focusTag_abyssPrivate(
+    focusTag: string | undefined,
+    attr: 'data-tag' | 'data-remove-tag' = 'data-tag',
+  ): void {
     if (focusTag === undefined || focusTag.length === 0) return;
     const item = Array.from(
-      this.listEl_abyssPrivate.querySelectorAll<HTMLButtonElement>('[data-tag]'),
-    ).find((button) => button.dataset['tag'] === focusTag);
-    item?.focus({ preventScroll: true });
+      this.listEl_abyssPrivate.querySelectorAll<HTMLButtonElement>(`[${attr}]`),
+    ).find((button) => button.getAttribute(attr) === focusTag);
+    (item ?? this.searchEl_abyssPrivate).focus({ preventScroll: true });
   }
 
   private renderItem_abyssPrivate(tag: string, depth = 0): void {
@@ -323,6 +346,8 @@ export class TagPickerModal extends Modal {
   }
 
   override onClose(): void {
+    this.stopWatchingFocus_abyssPrivate?.();
+    this.stopWatchingFocus_abyssPrivate = undefined;
     this.cancelScheduledFocus_abyssPrivate?.();
     this.cancelScheduledFocus_abyssPrivate = undefined;
     const ownershipToken = this.ownershipToken_abyssPrivate;

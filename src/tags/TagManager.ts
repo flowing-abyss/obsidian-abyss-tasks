@@ -233,7 +233,14 @@ function updateManualTagGroup(
 ): boolean {
   if (group.mode !== 'manual' || group.tags == null) return false;
   const previous = group.tags;
-  const updated = uniqueInOrder(previous.map(replace));
+  const updated = uniqueInOrder(
+    previous.flatMap((value) => {
+      const tags = normalizeTaskTagInput(value);
+      if (tags === undefined) return [value];
+      const renamed = tags.map(replace);
+      return sameValues(tags, renamed) ? [value] : renamed;
+    }),
+  );
   if (sameValues(updated, previous)) return true;
   const applied = [...updated];
   group.tags = updated;
@@ -307,7 +314,15 @@ function updateTagSettings(
     replace: (prefix) => replaceConfiguredPrefix(prefix, oldTag, newTag, scope),
     rollbacks,
   });
-  updateTagGroups({ settings, replace: replaceReference, replacePrefix, scope }, rollbacks);
+  updateTagGroups(
+    {
+      settings,
+      replace: (tag) => replaceSettingTag(tag, oldTag, newTag, scope),
+      replacePrefix,
+      scope,
+    },
+    rollbacks,
+  );
 
   const previousGroups = settings.tagGroups;
   const renamed = moveTagAppearances(settings, moves);

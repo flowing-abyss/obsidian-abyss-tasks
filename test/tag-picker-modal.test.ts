@@ -295,6 +295,39 @@ describe('TagPickerModal', () => {
     modal.onClose();
   });
 
+  it('restores a remove button on owner window focus unless its alias no longer matches', () => {
+    const doc = activeDocument;
+    const owner = expectDefined(doc.defaultView);
+    let name = 'Old idea';
+    const modal = new TagPickerModal(
+      new App(),
+      () => ({ displayName: name }),
+      new Set(['#task']),
+      new Set(),
+      [],
+      vi.fn(),
+    );
+    doc.body.append(modal.containerEl);
+    modal.onOpen();
+    const search = expectDefined(modal.contentEl.querySelector<HTMLInputElement>('input'));
+    const remove = () =>
+      expectDefined(modal.contentEl.querySelector<HTMLButtonElement>('[data-remove-tag]'));
+    search.value = 'idea';
+    search.dispatchEvent(new Event('input'));
+    remove().focus();
+    expect(doc.activeElement).toBe(remove());
+    name = 'Fresh idea';
+    owner.dispatchEvent(new Event('focus'));
+    expect(tagButton(modal, '#task').textContent).toContain('Fresh idea');
+    expect(doc.activeElement).toBe(remove());
+    name = 'Plan';
+    owner.dispatchEvent(new Event('focus'));
+    expect(modal.contentEl.querySelector('[data-tag]')).toBeNull();
+    expect(doc.activeElement).toBe(search);
+    expect(search.value).toBe('idea');
+    modal.onClose();
+  });
+
   it('cancels delayed focus on close before the same modal opens again', () => {
     vi.useFakeTimers();
     const { modal } = makeTagPicker();
