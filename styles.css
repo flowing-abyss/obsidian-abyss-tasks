@@ -324,7 +324,7 @@ body.has-native-chrome .abyss-global-quick-capture {
 }
 
 .abyss-task-header .abyss-center-controls {
-  min-width: 0;
+  min-inline-size: 0;
   flex-wrap: wrap;
   justify-content: flex-end;
 }

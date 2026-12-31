@@ -163,7 +163,7 @@ describe('QuickCaptureCoordinator', () => {
   });
 
   it('lets narrow task-header controls wrap only when their content requires it', () => {
-    const compactControls = declarationsFor('.abyss-task-header .abyss-center-controls');
+    const compactControls = cssDeclarationText(css, '.abyss-task-header .abyss-center-controls');
 
     expect(compactControls).toContain('flex: 1 1 auto');
     expect(compactControls).toContain('min-inline-size: 0');

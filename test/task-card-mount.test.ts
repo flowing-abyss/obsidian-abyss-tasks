@@ -105,6 +105,7 @@ function renderer(useListControls = false) {
     showTaskInList,
     state,
     listControls,
+    controls,
     hostComponent,
     openLinkText,
     trigger,
@@ -1698,11 +1699,8 @@ it('keeps exact roots and children after clicking their rendered interval endpoi
       [2, 0, '2026-10-09'],
       [2, 1, '2026-10-13'],
     ] as const) {
-      h.state.set('centerListViewState', {
-        groupBy: 'none',
-        sortBy: { field: 'date', dir: 'asc' },
-        filters: [],
-      });
+      h.controls.initializeListViewState();
+      expect(h.state.get('centerListViewState').filters).toEqual([]);
       const projection = expectDefined(nodes[index]);
       const mount = h.subject.mount(document.body, projection.root, [], {
         selected: false,
@@ -1726,6 +1724,9 @@ it('keeps exact roots and children after clicking their rendered interval endpoi
         expect(selected).toContain(projection);
         expect(selected).not.toContain(nodes[1]);
         expect(selected).not.toContain(nodes[3]);
+        const chips = h.controls.renderPropertyChips(document.createElement('div'));
+        expectDefined(chips[0]?.querySelector('button')).click();
+        expect(h.state.get('centerListViewState').filters).toEqual([]);
       } finally {
         mount.destroy();
       }
