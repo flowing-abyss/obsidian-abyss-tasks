@@ -136,6 +136,18 @@ describe('Panel shell top rhythm', () => {
     expect(declarationsFor('.abyss-right .abyss-inspector-tabs')).not.toContain('border-bottom:');
   });
 
+  it.each(['tasks', 'rules', 'statistics', 'project-dashboard'])(
+    'keeps the docked inspector width in %s overlays unless it would cover the rail',
+    (mode) => {
+      const overlay = cssDeclarationText(
+        css,
+        `.abyss-layout--${mode} > .abyss-right.is-compact-open`,
+      );
+      expect(overlay).not.toMatch(/^(?:width|inline-size):/mu);
+      expect(overlay).toContain('max-inline-size: calc(100cqi - 48px)');
+    },
+  );
+
   it('measures the modal breakpoint on the element that defines its em width', () => {
     // At 15.6px the modal is 530px wide. A 17px content font would move the threshold to 544px.
     const modal = declarationsFor('.abyss-modal');
