@@ -893,6 +893,47 @@ function captureTaskTagMenu() {
   return { menu: () => expectDefined(shown), items };
 }
 
+it('keeps global search and its descendant menu filter on the original tag path', async () => {
+  const menu = captureTaskTagMenu();
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  settings.tagGroups = [
+    {
+      id: 'work',
+      name: 'Work',
+      mode: 'prefix',
+      prefix: 'work',
+      tagOverrides: { '#work/client': { displayName: 'Partner' } },
+    },
+  ];
+  const h = await mountCanonicalSearchUi(
+    { 'a.md': '- [ ] Parent\n  - [ ] Child #Work/client\n- [ ] Other #Work/client' },
+    settings,
+  );
+  try {
+    h.query('Partner');
+    await h.completed();
+    expect(h.root.dataset['searchLogicalResults']).toBe('0');
+    h.query('client');
+    await h.completed();
+    const card = expectDefined(
+      [...h.root.querySelectorAll<HTMLElement>('.abyss-task-card')].find((el) =>
+        el.textContent.includes('Parent'),
+      ),
+    );
+    expect(card.querySelector('.abyss-task-tag')?.textContent).toBe('Partner');
+    card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expectDefined(
+      menu.items(menu.menu()).find((entry) => entry.title__ === 'Include tag'),
+    ).onClick__();
+    menu.menu().hide();
+    await h.completed();
+    expect(h.root.querySelector('.abyss-filter-chip-label')?.textContent).toBe('#Work/client');
+    expect(h.root.dataset['searchLogicalResults']).toBe('1');
+  } finally {
+    h.dispose();
+  }
+});
+
 it.each(['Include tag', 'Exclude tag'])(
   'reaches descendant-only Search %s through the mounted task menu without writes or row activation',
   async (title) => {

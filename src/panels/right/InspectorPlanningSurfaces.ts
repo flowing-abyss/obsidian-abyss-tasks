@@ -6,7 +6,7 @@ import { PRIORITY_LEVELS } from '../../priority';
 import { DEFAULT_SETTINGS } from '../../settings/defaults';
 import type { CalendarSettings } from '../../settings/types';
 import type { StatusRegistry } from '../../status/StatusRegistry';
-import { colorForTag } from '../../tags/tagColor';
+import { tagAppearanceFor } from '../../tags/tagColor';
 import { collectTaskTags } from '../../tags/taskTagCatalog';
 import type { TaskQueryApi } from '../../tasks';
 import {
@@ -29,6 +29,7 @@ import {
   type TaskSnapshot,
 } from '../../tasks';
 import { anchoredPlacement, type AnchoredPlacementInput } from '../../ui/anchoredPlacement';
+import { writeOptionalAttribute, writeText } from '../../ui/guardedDomWrites';
 import { isImeOwnedEvent } from '../../ui/ime';
 import { type InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { focusOpeningDateInput } from '../../ui/nativeDateInput';
@@ -400,6 +401,7 @@ export class InspectorPlanningSurfaces {
         target: TaskNodeRef;
         readonly opener: HTMLElement;
         readonly pickerOwner?: InspectorTaskOwner;
+        readonly refreshTagAppearance?: () => void;
         openingFocusPending: boolean;
         submitted: boolean;
       }
@@ -909,13 +911,32 @@ export class InspectorPlanningSurfaces {
   }
 
   #tagLabel(container: HTMLElement, tag: string): HTMLElement {
-    const chip = container.createSpan({ cls: 'abyss-chip abyss-chip-tag' });
-    const color = this.#getTagColor(tag);
-    if (color !== undefined && color !== '') {
-      chip.setCssProps({ '--abyss-chip-tag-color': color });
-    }
-    chip.createSpan({ text: tag });
+    const chip = container.createSpan({
+      cls: 'abyss-chip abyss-chip-tag',
+      attr: { 'data-tag': tag },
+    });
+    this.#paintTag(chip, chip.createSpan(), tag);
     return chip;
+  }
+
+  #paintTag(chip: HTMLElement, label: HTMLElement, tag: string): void {
+    const { color, displayName } = this.#getTagAppearance(tag);
+    writeText(label, displayName ?? tag);
+    writeOptionalAttribute(chip, 'title', displayName === undefined ? undefined : tag);
+    if (color === undefined) chip.style.removeProperty('--abyss-chip-tag-color');
+    else chip.setCssProps({ '--abyss-chip-tag-color': color });
+  }
+
+  refreshTagAppearance(): void {
+    if (!this.#host.mounted()) return;
+    this.#typedInput?.refreshTagAppearance?.();
+    for (const chip of this.#host
+      .root()
+      .querySelectorAll<HTMLElement>('.abyss-chip-tag[data-tag]')) {
+      const tag = chip.dataset['tag'];
+      const label = chip.querySelector<HTMLElement>(':scope > span');
+      if (tag !== undefined && label !== null) this.#paintTag(chip, label, tag);
+    }
   }
 
   #removedTags(patch: NonNullable<TaskPatch['tags']>): string[] {
@@ -938,7 +959,7 @@ export class InspectorPlanningSurfaces {
     const removed = this.#removedTags(patch);
     const additions = patch.add ?? [];
     const hidden = [...group.querySelectorAll<HTMLElement>('.abyss-chip-tag')].filter((chip) =>
-      removed.some((tag) => sameTag(tag, chip.firstElementChild?.textContent ?? '')),
+      removed.some((tag) => sameTag(tag, chip.dataset['tag'] ?? '')),
     );
     for (const chip of hidden) chip.addClass('is-pending-removal');
     const pending = additions
@@ -995,9 +1016,8 @@ export class InspectorPlanningSurfaces {
     });
   }
 
-  #getTagColor(tag: string): string | undefined {
-    if (this.#settings == null) return undefined;
-    return colorForTag(tag, this.#settings.tagGroups);
+  #getTagAppearance(tag: string): ReturnType<typeof tagAppearanceFor> {
+    return tagAppearanceFor(tag, this.#settings?.tagGroups ?? []);
   }
 
   clearPopovers(): void {
@@ -1443,14 +1463,14 @@ export class InspectorPlanningSurfaces {
       this.#removeAnchoredSurface(existing);
       return;
     }
-    const surface = showTagDropdown(
+    const { surface, refreshTagAppearance } = showTagDropdown(
       container,
       collectTaskTags(
         this.#queries?.observedTags() ?? [],
         this.#settings ?? DEFAULT_SETTINGS,
         task.tags,
       ),
-      (tag) => this.#getTagColor(tag),
+      (tag) => this.#getTagAppearance(tag),
       async (tags) => {
         const entry = this.#typedInput;
         if (entry?.surface === surface) entry.submitted = true;
@@ -1477,6 +1497,7 @@ export class InspectorPlanningSurfaces {
     const input = surface.querySelector<HTMLInputElement>('.abyss-tag-input');
     if (input !== null) {
       this.#typedInput = {
+        refreshTagAppearance,
         surface,
         input,
         target: taskNodeRef(task),
@@ -1785,7 +1806,7 @@ export class InspectorPlanningSurfaces {
         openTagPicker: () => {
           new TagPickerModal(
             this.#app,
-            (tag) => this.#getTagColor(tag),
+            (tag) => this.#getTagAppearance(tag),
             new Set(task.tags),
             new Set(),
             collectTaskTags(

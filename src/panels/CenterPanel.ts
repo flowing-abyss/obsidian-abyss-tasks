@@ -15,7 +15,7 @@ import {
   tagNavigationGroupTags,
   type EffectiveTagGroup,
 } from '../tags/effectiveTagGroups';
-import { tagColorForGroups } from '../tags/tagColor';
+import { tagAppearanceFor } from '../tags/tagColor';
 import { selectTaskNodes, taskNodeSortComparison } from '../task-lists/TaskListSelector';
 import { normalizeTaskCanvasSettings } from '../task-lists/taskCanvasSettings';
 import { taskCollectionListState } from '../task-lists/taskCollectionSettings';
@@ -665,7 +665,7 @@ export class CenterPanel {
         formatDate: (date) => this.formatDate_abyssPrivate(date, this.cardRenderDate_abyssPrivate),
         getDateClass: (date) =>
           this.getDateClass_abyssPrivate(date, this.cardRenderDate_abyssPrivate),
-        getTagColor: (tag, groups) => this.getTagColor_abyssPrivate(tag, groups),
+        getTagAppearance: (tag, groups) => this.getTagAppearance_abyssPrivate(tag, groups),
       },
     });
   }
@@ -2460,7 +2460,7 @@ export class CenterPanel {
           ).addPropertyFilter(filter);
         },
         tagCatalog: () => this.taskTagCatalog_abyssPrivate(),
-        tagColor: (tag, groups) => this.getTagColor_abyssPrivate(tag, groups),
+        getTagAppearance: (tag, groups) => this.getTagAppearance_abyssPrivate(tag, groups),
       },
     });
   }
@@ -4648,7 +4648,9 @@ export class CenterPanel {
     }
     const representedTags =
       this.state_abyssPrivate.get('mode') === 'search'
-        ? [...card.querySelectorAll('.abyss-task-tag')].map((tag) => tag.textContent)
+        ? [...card.querySelectorAll<HTMLElement>('.abyss-task-tag')].flatMap(
+            (chip) => chip.dataset['tag'] ?? [],
+          )
         : [];
     const menu = this.taskMenus_abyssPrivate.createTaskContextMenu(card, task, representedTags);
     this.showTaskMenu_abyssPrivate(menu, event, card);
@@ -4817,11 +4819,11 @@ export class CenterPanel {
     return getDateClassForCapture(value, referenceDate);
   }
 
-  private getTagColor_abyssPrivate(
+  private getTagAppearance_abyssPrivate(
     tag: string,
     tagGroups: readonly EffectiveTagGroup[] = this.effectiveTagGroups_abyssPrivate(),
-  ): string | undefined {
-    return tagColorForGroups(tag, tagGroups);
+  ): ReturnType<typeof tagAppearanceFor> {
+    return tagAppearanceFor(tag, tagGroups);
   }
 
   private effectiveTagGroups_abyssPrivate(): readonly EffectiveTagGroup[] {

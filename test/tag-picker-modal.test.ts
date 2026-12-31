@@ -96,6 +96,34 @@ afterEach(() => {
 });
 
 describe('TagPickerModal', () => {
+  it('keeps duplicate aliases distinct when searching, adding and removing tags', () => {
+    const onCommit = vi.fn();
+    const modal = new TagPickerModal(
+      new App(),
+      (tag) => (tag === '#other' ? undefined : { displayName: 'Research' }),
+      new Set(['#Task/Idea']),
+      new Set(),
+      ['#work/plan', '#other'],
+      onCommit,
+    );
+    modal.onOpen();
+    const search = expectDefined(modal.contentEl.querySelector<HTMLInputElement>('input'));
+    search.value = 'SEAR';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    const rows = [...modal.contentEl.querySelectorAll('[data-tag]')];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('#Task/Idea'),
+      expect.stringContaining('#work/plan'),
+    ]);
+    expect(rows.every((row) => row.textContent.includes('Research'))).toBe(true);
+    tagButton(modal, '#Task/Idea').click();
+    search.value = '#work/plan';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    tagButton(modal, '#work/plan').click();
+    modal.onClose();
+    expect(onCommit).toHaveBeenCalledWith(['#work/plan'], ['#Task/Idea']);
+  });
+
   it('moves from search to the first or last filtered tag with arrows, skipping headings', () => {
     const { modal } = makeTagPicker({ currentTags: [], partialTags: [], tags: ['#a/one', '#b'] });
     const search = expectDefined(modal.contentEl.querySelector<HTMLInputElement>('input'));

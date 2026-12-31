@@ -96,7 +96,7 @@ function renderer(useListControls = false) {
       openStatusMenu,
       formatDate: String,
       getDateClass: () => '',
-      getTagColor: () => undefined,
+      getTagAppearance: () => ({}),
     },
   });
   return {

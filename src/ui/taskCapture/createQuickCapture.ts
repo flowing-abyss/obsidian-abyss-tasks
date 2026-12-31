@@ -2,10 +2,11 @@ import type { App } from 'obsidian';
 import { latestSettingsSaveRevision } from '../../settings/settingsSaveRevision';
 import type { CalendarSettings } from '../../settings/types';
 import type { StatusRegistry } from '../../status/StatusRegistry';
-import { colorForTag } from '../../tags/tagColor';
+import { tagAppearanceFor } from '../../tags/tagColor';
 import type { TaskApplicationApi, TaskCaptureApplicationApi, TaskInputServices } from '../../tasks';
 import { CommandModeSurface, type CommandModeOptions } from '../commandMode/CommandModeSurface';
 import { shouldShowSourcePath } from '../sourceNoteChip';
+import type { TagAppearanceLookup } from '../taskMetadataContent';
 import { formatDateForCapture, getDateClassForCapture } from './captureDates';
 import { CaptureTargetResolver, type CaptureContext } from './CaptureTargetResolver';
 import {
@@ -74,7 +75,7 @@ export function createQuickCapture(options: QuickCaptureOptions): QuickCaptureCo
   const targets = new CaptureTargetResolver(tasks, settings, undefined, () =>
     tasks.queries.listNodes(),
   );
-  const getTagColor = (tag: string): string | undefined => colorForTag(tag, settings.tagGroups);
+  const getTagAppearance: TagAppearanceLookup = (tag) => tagAppearanceFor(tag, settings.tagGroups);
   const showSource = (path: string): boolean =>
     shouldShowSourcePath(path, settings.sourceNoteDisplay, settings.taskFilePath);
   return new QuickCaptureCoordinator({
@@ -84,7 +85,7 @@ export function createQuickCapture(options: QuickCaptureOptions): QuickCaptureCo
     preserveDraftOnBlur: () =>
       surface.host.ownerDocument.querySelector('.modal-container .prompt') !== null,
     resolveTarget: (context) => targets.resolve(context),
-    getTagColor,
+    getTagAppearance,
     formatDate: formatDateForCapture,
     getDateClass: getDateClassForCapture,
     shouldShowSourceNote: showSource,
@@ -103,7 +104,7 @@ export function createQuickCapture(options: QuickCaptureOptions): QuickCaptureCo
             startWithSelection: surface.initialDraft !== undefined,
             availabilityRevision: () => latestSettingsSaveRevision(settings),
             projectSettings: () => settings.projects,
-            getTagColor,
+            getTagAppearance,
             formatDate: formatDateForCapture,
             getDateClass: getDateClassForCapture,
             showSource,

@@ -3,7 +3,7 @@ import type { AppState } from '../../app/AppState';
 import { uiText } from '../../languages/messages';
 import { countLinksIn } from '../../markdown/links';
 import { projectSearchText } from '../../markdown/searchText';
-import type { CalendarSettings } from '../../settings/types';
+import type { CalendarSettings, TagAppearanceOverride } from '../../settings/types';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import type { EffectiveTagGroup } from '../../tags/effectiveTagGroups';
 import type { TaskOccurrencePresentation } from '../../task-lists/taskOccurrencePresentation';
@@ -186,7 +186,7 @@ interface TaskCardRendererHost {
   ): void;
   formatDate(date: LocalDate): string;
   getDateClass(date: LocalDate): string;
-  getTagColor(tag: string, groups: readonly EffectiveTagGroup[]): string | undefined;
+  getTagAppearance(tag: string, groups: readonly EffectiveTagGroup[]): TagAppearanceOverride;
 }
 
 interface TaskCardRendererOptions {
@@ -1504,7 +1504,7 @@ export class TaskCardRenderer {
     },
   ): HTMLElement {
     const component = dropContext?.component ?? this.#host.component();
-    const element = renderTaskTagContent(host, tag, this.#host.getTagColor(tag, tagGroups));
+    const element = renderTaskTagContent(host, tag, this.#host.getTagAppearance(tag, tagGroups));
     element.addClass('abyss-cursor-pointer');
     component.registerDomEvent(element, 'click', (event) => {
       event.stopPropagation();

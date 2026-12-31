@@ -1,16 +1,12 @@
 import { Modal, Platform, setIcon, type App } from 'obsidian';
 import { uiText } from '../languages/messages';
 import { sameTag } from '../markdown/tagSyntax';
-import {
-  createSearchWordSegmenter,
-  matchesSearchText,
-  prepareSearchQuery,
-  TaskSearchError,
-} from '../tasks';
 import { isRealmHTMLElement } from './domRealm';
 import { isImeOwnedEvent } from './ime';
 import { noInteractionOwnership, type InteractionOwnershipPort } from './interactionOwnership';
 import { handleLocalSearchKey } from './localSearchKeys';
+import { TagChoices } from './tagDropdown';
+import type { TagAppearanceLookup } from './taskMetadataContent';
 
 type TagState = 'checked' | 'partial' | 'removing' | 'unchecked';
 const TAG_STATE_ICONS: Partial<Record<TagState, string>> = {
@@ -40,13 +36,13 @@ function tagNavigationDirection(event: KeyboardEvent): -1 | 1 | undefined {
 }
 
 export class TagPickerModal extends Modal {
-  private readonly getTagColor_abyssPrivate: (tag: string) => string | undefined;
+  private readonly getTagAppearance_abyssPrivate: TagAppearanceLookup;
   private readonly currentTags_abyssPrivate: Set<string>;
   private readonly partialTags_abyssPrivate: Set<string>;
   private readonly candidates_abyssPrivate: readonly string[];
   private readonly onCommit_abyssPrivate: (toAdd: string[], toRemove: string[]) => void;
   private readonly interactionOwnership_abyssPrivate: InteractionOwnershipPort;
-  private readonly segment_abyssPrivate = createSearchWordSegmenter();
+  private choices_abyssPrivate!: TagChoices;
   private readonly pending_abyssPrivate = new Map<string, boolean>(); // true=add, false=remove
   private searchEl_abyssPrivate!: HTMLInputElement;
   private listEl_abyssPrivate!: HTMLElement;
@@ -57,7 +53,7 @@ export class TagPickerModal extends Modal {
   constructor(
     ...args: [
       App,
-      (tag: string) => string | undefined,
+      TagAppearanceLookup,
       Set<string>,
       Set<string>,
       readonly string[],
@@ -65,9 +61,9 @@ export class TagPickerModal extends Modal {
       InteractionOwnershipPort?,
     ]
   ) {
-    const [app, getTagColor, currentTags, partialTags, candidates, onCommit, ownership] = args;
+    const [app, getTagAppearance, currentTags, partialTags, candidates, onCommit, ownership] = args;
     super(app);
-    this.getTagColor_abyssPrivate = getTagColor;
+    this.getTagAppearance_abyssPrivate = getTagAppearance;
     this.currentTags_abyssPrivate = currentTags;
     this.partialTags_abyssPrivate = partialTags;
     this.candidates_abyssPrivate = candidates;
@@ -85,6 +81,7 @@ export class TagPickerModal extends Modal {
     this.ownershipToken_abyssPrivate = this.interactionOwnership_abyssPrivate.acquire({
       blocksShortcuts: true,
     });
+    this.choices_abyssPrivate = new TagChoices(this.getTagAppearance_abyssPrivate);
     const selected = [...this.currentTags_abyssPrivate, ...this.partialTags_abyssPrivate];
     const selectedSet = new Set(selected);
     this.allTags_abyssPrivate = [
@@ -211,7 +208,7 @@ export class TagPickerModal extends Modal {
 
   private renderList_abyssPrivate(query: string, focusTag?: string): void {
     this.listEl_abyssPrivate.empty();
-    const filtered = this.filteredTags_abyssPrivate(query);
+    const filtered = this.choices_abyssPrivate.matching(this.allTags_abyssPrivate, query);
     const selected = filtered.filter(
       (tag) =>
         [...this.currentTags_abyssPrivate].some((candidate) => sameTag(candidate, tag)) ||
@@ -226,23 +223,6 @@ export class TagPickerModal extends Modal {
       });
     }
     this.focusTag_abyssPrivate(focusTag);
-  }
-
-  private filteredTags_abyssPrivate(query: string): readonly string[] {
-    try {
-      const prepared = prepareSearchQuery(query, this.segment_abyssPrivate);
-      const normalized = query.toLowerCase().replace(/^#+/u, '');
-      return normalized.length === 0
-        ? this.allTags_abyssPrivate
-        : this.allTags_abyssPrivate.filter(
-            (tag) =>
-              tag.slice(1).toLowerCase().includes(normalized) ||
-              matchesSearchText(tag, prepared, this.segment_abyssPrivate),
-          );
-    } catch (error) {
-      if (error instanceof TaskSearchError && error.code === 'invalid-query') return [];
-      throw error;
-    }
   }
 
   private renderSelected_abyssPrivate(selected: readonly string[]): void {
@@ -266,7 +246,7 @@ export class TagPickerModal extends Modal {
           renderedHeadings.add(ancestor);
           const heading = this.listEl_abyssPrivate.createDiv({
             cls: 'abyss-tag-picker-heading',
-            text: ancestor,
+            text: this.choices_abyssPrivate.label(ancestor),
             attr: { 'data-depth': String(depth - 1) },
           });
           heading.setCssProps({ '--abyss-tag-indent': `${(depth - 1) * 14}px` });
@@ -300,8 +280,11 @@ export class TagPickerModal extends Modal {
 
     this.renderStateIcon_abyssPrivate(item, state);
 
-    const labelEl = item.createSpan({ cls: 'abyss-tag-picker-label', text: tag });
-    const color = this.getTagColor_abyssPrivate(tag);
+    const labelEl = item.createSpan({
+      cls: 'abyss-tag-picker-label',
+      text: this.choices_abyssPrivate.label(tag),
+    });
+    const { color } = this.choices_abyssPrivate.appearance(tag);
     if (color !== undefined && color.length > 0) {
       labelEl.setCssProps({ '--abyss-tag-picker-color': color });
     }

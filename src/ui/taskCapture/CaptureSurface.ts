@@ -5,6 +5,7 @@ import { createControlName, writeText } from '../guardedDomWrites';
 import { isImeOwnedEvent } from '../ime';
 import type { InteractionOwnershipPort } from '../interactionOwnership';
 import { runAsyncAction } from '../runAsyncAction';
+import type { TagAppearanceLookup } from '../taskMetadataContent';
 import { WikiLinkSuggest } from '../WikiLinkSuggest';
 import { CaptureInteractionBoundary } from './CaptureInteractionBoundary';
 import { CaptureMetadataRow } from './CaptureMetadataRow';
@@ -43,7 +44,7 @@ export interface CaptureSurfaceOptions {
   readonly preferredFile?: TFile;
   readonly closeOnEmptyEnter?: boolean;
   readonly inputLabel?: string;
-  readonly getTagColor?: (tag: string) => string | undefined;
+  readonly getTagAppearance?: TagAppearanceLookup;
   readonly formatDate?: (value: string, referenceDate?: string) => string;
   readonly shouldShowSourceNote?: (path: string) => boolean;
   readonly getDateClass?: (value: string, referenceDate?: string) => string;

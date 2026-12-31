@@ -237,7 +237,7 @@ export class CommandTreeHeader {
       completePlanning: true,
       formatDate: this.options.formatDate ?? ((date) => date),
       getDateClass: this.options.getDateClass ?? (() => ''),
-      getTagColor: this.options.getTagColor ?? (() => undefined),
+      getTagAppearance: this.options.getTagAppearance ?? (() => undefined),
       showSource: this.options.showSource ?? (() => true),
     };
   }

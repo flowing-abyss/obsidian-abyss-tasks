@@ -121,6 +121,36 @@ it('reuses canonical mixed order, updates activation bindings and retires dispos
   expect(h.host.textContent).toBe('');
 });
 
+it('retains the focused metadata chip and raw comparison key when its appearance changes', async () => {
+  const { mountTaskMetadataDisplay } = await import('../src/ui/taskMetadataDisplay');
+  const owner = new Component();
+  owner.load();
+  owners.push(owner);
+  const host = document.body.createDiv();
+  const options = {
+    owner,
+    suppressToday: false,
+    formatDate: (date: string) => date,
+    getDateClass: () => '',
+    getTagAppearance: () => ({ displayName: 'Research', color: '#123456' }),
+    showSource: () => true,
+  };
+  const value = { planning: {}, tags: ['#task/idea'] };
+  const mount = mountTaskMetadataDisplay(host, value, options);
+  const chip = expectDefined(mount.values.get('tag:#task/idea'));
+  expect(chip.textContent).toBe('Research');
+  expect(chip.title).toBe('#task/idea');
+  chip.tabIndex = 0;
+  chip.focus();
+  mount.update(value, { ...options, getTagAppearance: () => ({}) });
+  expect(mount.values.get('tag:#task/idea')).toBe(chip);
+  expect(document.activeElement).toBe(chip);
+  expect(chip.textContent).toBe('#task/idea');
+  expect(chip.hasAttribute('title')).toBe(false);
+  expect(chip.classList.contains('abyss-task-tag--colored')).toBe(false);
+  expect(chip.style.getPropertyValue('--abyss-tag-color')).toBe('');
+});
+
 it.each([false, true])(
   'updates date metadata while retaining focused tag chips (complete planning: %s)',
   async (completePlanning) => {
@@ -136,7 +166,7 @@ it.each([false, true])(
       completePlanning,
       formatDate: (date: string) => date,
       getDateClass: () => '',
-      getTagColor: () => undefined,
+      getTagAppearance: () => undefined,
       showSource: () => true,
     };
     const mount = mountTaskMetadataDisplay(

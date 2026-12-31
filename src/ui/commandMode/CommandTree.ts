@@ -7,6 +7,7 @@ import type { CommandJournalEntry, CommandSessionSnapshot } from '../../ai/comma
 import { messagesVersion, t } from '../../languages/messages';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import { runAsyncAction } from '../runAsyncAction';
+import type { TagAppearanceLookup } from '../taskMetadataContent';
 import {
   mountTaskTreeDisplay,
   type TaskDisplayField,
@@ -59,7 +60,7 @@ export interface CommandTreeOptions {
   readonly allowLink: (href: string, sourcePath: string) => boolean;
   readonly formatDate?: (date: string) => string;
   readonly getDateClass?: (date: string) => string;
-  readonly getTagColor?: (tag: string) => string | undefined;
+  readonly getTagAppearance?: TagAppearanceLookup;
   readonly showSource?: (path: string) => boolean;
 }
 interface Projection {

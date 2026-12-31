@@ -45,6 +45,7 @@ async function harness(
     expectDefined(application.index.listNodes().find(({ node }) => node.title === title));
   let state: AppState;
   let panel: RightPanel;
+  let panelView: PanelView | undefined;
   let el: HTMLElement;
   if (surface === 'panel') {
     const leaf = new (WorkspaceLeaf as unknown as { new (app: App): WorkspaceLeaf })(app);
@@ -66,6 +67,7 @@ async function harness(
     );
     activeDocument.body.append(view.containerEl);
     await view.onOpen();
+    panelView = view;
     const local = view as unknown as {
       state_abyssPrivate: AppState;
       right_abyssPrivate: RightPanel;
@@ -110,7 +112,19 @@ async function harness(
     const current = node(title);
     return [current.root, ...current.path];
   };
-  return { ...application, app, state, panel, el, node, click, liveStack, settings, save };
+  return {
+    ...application,
+    app,
+    state,
+    panel,
+    panelView,
+    el,
+    node,
+    click,
+    liveStack,
+    settings,
+    save,
+  };
 }
 
 const back = '[aria-label="Back to previous task"]';
@@ -156,6 +170,72 @@ const onlyChildSource = {
   'CRLF, gap, no final newline':
     '- [ ] Source\r\n- [ ] Root\r\n  - [ ] Parent\r\n\r\n    - [ ] Only',
 } as const;
+
+function tagSettings() {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  settings.tagGroups = [
+    {
+      id: 'task',
+      name: 'Task',
+      mode: 'prefix',
+      prefix: 'task',
+      color: '#123456',
+      tagOverrides: {
+        '#task/idea': { displayName: 'Idea', color: '#abcdef' },
+        '#task/work': { displayName: 'Idea' },
+      },
+    },
+  ];
+  return settings;
+}
+
+it('refreshes open tag choices without overwriting a typed tag or losing the active path', async () => {
+  const h = await harness('panel', '- [ ] Root\n- [ ] Other #task/work\n', 'Root');
+  h.click('[aria-label="Add tag"]');
+  const input = expectDefined(h.el.querySelector<HTMLInputElement>('.abyss-tag-input'));
+  input.value = 'task/w';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  h.settings.tagGroups = tagSettings().tagGroups;
+  expectDefined(h.panelView).refreshProjectSettings();
+  const active = expectDefined(
+    h.el.querySelector<HTMLElement>('.abyss-tag-dropdown-opt.is-active'),
+  );
+  expect(active.textContent).toContain('Idea');
+  expect(active.textContent).toContain('#task/work');
+  expect(input.getAttribute('aria-activedescendant')).toBe(active.id);
+  expect(input.value).toBe('task/w');
+  expect(input.ownerDocument.activeElement).toBe(input);
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await flushMicrotasks(100);
+  expect(h.node('Root').node.tags).toEqual(['#task/work']);
+});
+
+it('refreshes tag appearance in place while the inspector owns a title draft', async () => {
+  const h = await harness('panel', '- [ ] Root #task/idea\n', 'Root');
+  h.click('.abyss-right-title-view');
+  await flushMicrotasks(5);
+  const title = expectDefined(h.el.querySelector<HTMLTextAreaElement>('.abyss-right-title-edit'));
+  title.value = 'Draft';
+  title.dispatchEvent(new Event('input', { bubbles: true }));
+  const chip = expectDefined(
+    h.el.querySelector<HTMLElement>('.abyss-inspector-tags .abyss-chip-tag'),
+  );
+  h.settings.tagGroups = tagSettings().tagGroups;
+  const view = expectDefined(h.panelView);
+  view.refreshProjectSettings();
+  expect(chip.textContent).toContain('Idea');
+  expect(chip.title).toBe('#task/idea');
+  expect(chip.style.getPropertyValue('--abyss-chip-tag-color')).toBe('#abcdef');
+  h.settings.tagGroups = [];
+  view.refreshProjectSettings();
+  expect(chip.textContent).toContain('#task/idea');
+  expect(chip.hasAttribute('title')).toBe(false);
+  expect(chip.style.getPropertyValue('--abyss-chip-tag-color')).toBe('');
+  expect(h.el.querySelector('.abyss-right-title-edit')).toBe(title);
+  expect(title.value).toBe('Draft');
+  expect(title.ownerDocument.activeElement).toBe(title);
+});
 
 describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surface) => {
   it('aligns totals after the captions and hides zero counts without shifting the labels', async () => {
@@ -450,6 +530,72 @@ describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surfac
     expect(activeDocument.activeElement).toBe(editor());
     expect(editor().value).toBe('Sibling draft');
   });
+
+  it('previews removal and reorders by full tag even when two labels match', async () => {
+    const h = await harness(
+      surface,
+      '- [ ] Root\n  - [ ] Child #task/idea #task/work\n',
+      'Child',
+      tagSettings(),
+    );
+    const chips = () => [
+      ...h.el.querySelectorAll<HTMLElement>('.abyss-inspector-tags .abyss-chip-tag'),
+    ];
+    const chip = expectDefined(chips()[0]);
+    expect(chip.textContent).toContain('Idea');
+    expect(chip.title).toBe('#task/idea');
+    chip.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }),
+    );
+    await flushMicrotasks(100);
+    expect(h.node('Child').node.tags).toEqual(['#task/work', '#task/idea']);
+    expect(chips().map((el) => el.title)).toEqual(['#task/work', '#task/idea']);
+    expectDefined(chips()[1]?.querySelector<HTMLElement>('.abyss-chip-remove')).click();
+    expect(
+      chips()
+        .filter((el) => el.hasClass('is-pending-removal'))
+        .map((el) => el.title),
+    ).toEqual(['#task/idea']);
+    await flushMicrotasks(100);
+    expect(h.node('Child').node.tags).toEqual(['#task/work']);
+  });
+
+  it.each(['keyboard', 'mouse'])(
+    'selects a raw tag by alias or path from the %s dropdown',
+    async (method) => {
+      const h = await harness(
+        surface,
+        '- [ ] Root\n- [ ] Other #task/idea #task/work\n',
+        'Root',
+        tagSettings(),
+      );
+      h.click('[aria-label="Add tag"]');
+      await flushMicrotasks(5);
+      const input = expectDefined(h.el.querySelector<HTMLInputElement>('.abyss-tag-input'));
+      const search = (query: string) => {
+        input.value = query;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return [...h.el.querySelectorAll<HTMLElement>('.abyss-tag-dropdown-opt')];
+      };
+      expect(search('iDe').map((el) => el.textContent)).toEqual([
+        expect.stringContaining('#task/idea'),
+        expect.stringContaining('#task/work'),
+      ]);
+      const result = search('#task/wor');
+      expect(result).toHaveLength(1);
+      const option = expectDefined(result[0]);
+      expect(option.textContent).toContain('Idea');
+      expect(option.textContent).toContain('#task/work');
+      if (method === 'mouse') option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      else {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        expect(input.value).toBe('#task/wor');
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      }
+      await flushMicrotasks(100);
+      expect(h.node('Root').node.tags).toEqual(['#task/work']);
+    },
+  );
 
   it('moves a tag in a nested inspector while preserving the original Markdown slots', async () => {
     const h = await harness(

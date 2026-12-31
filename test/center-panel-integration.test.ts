@@ -3481,6 +3481,50 @@ describe('CenterPanel calendar mode — Today/Week/Month switcher', () => {
     panel.destroy();
   });
 
+  it('updates the displayed alias on a retained card and filters by the original spelling', () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.tagGroups = [
+      {
+        id: 'work',
+        name: 'Work',
+        mode: 'prefix',
+        prefix: 'work',
+        color: '#ff0000',
+        tagOverrides: { '#work/client': { displayName: 'Partner' } },
+      },
+    ];
+    const state = new AppState();
+    state.set('selectedList', 'today');
+    const panel = makeStaticPanel(
+      state,
+      [task({ tags: ['#Work/client'], planning: { due: TODAY } })],
+      settings,
+    );
+    const el = freshContainer();
+    try {
+      panel.mount(el);
+      const card = expectDefined(el.querySelector<HTMLElement>('.abyss-task-card'));
+      const chip = () => expectDefined(card.querySelector<HTMLElement>('.abyss-task-tag'));
+      expect(chip().textContent).toBe('Partner');
+      expect(chip().title).toBe('#Work/client');
+      expect(chip().style.getPropertyValue('--abyss-tag-color')).toBe('#ff0000');
+      expectDefined(settings.tagGroups[0]).tagOverrides = {
+        '#work/client': { displayName: 'Customer', color: '#00ff00' },
+      };
+      panel.refresh();
+      expect(el.querySelector('.abyss-task-card')).toBe(card);
+      expect(chip().textContent).toBe('Customer');
+      expect(chip().style.getPropertyValue('--abyss-tag-color')).toBe('#00ff00');
+      chip().click();
+      expect(state.get('centerListViewState').filters).toContainEqual({
+        type: 'tag',
+        value: '#Work/client',
+      });
+    } finally {
+      panel.destroy();
+    }
+  });
+
   it('derives tag colors once per dense task-card render and preserves promoted group color', () => {
     const tasks = Array.from({ length: 128 }, (_, index) =>
       task({
@@ -3560,6 +3604,7 @@ describe('CenterPanel calendar mode — Today/Week/Month switcher', () => {
           color: '#ff0000',
           mode: 'prefix',
           prefix: 'work',
+          tagOverrides: { '#work/client': { displayName: 'Partner' } },
         },
       ],
     };
@@ -3585,6 +3630,9 @@ describe('CenterPanel calendar mode — Today/Week/Month switcher', () => {
     const open = vi.spyOn(Modal.prototype, 'open').mockImplementation(function (this: Modal) {
       const opening = this.onOpen();
       if (opening instanceof Promise) throw new Error('Expected synchronous tag picker open');
+      expect(this.contentEl.querySelector('[data-tag="#work/client"]')?.textContent).toContain(
+        'Partner',
+      );
     });
 
     const originalAddItem = methodOf(Menu.prototype, 'addItem');

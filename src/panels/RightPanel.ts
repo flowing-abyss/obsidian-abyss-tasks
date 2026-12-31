@@ -2098,6 +2098,10 @@ export class RightPanel {
     this.state_abyssPrivate.backInspectorDependency(selected);
   }
 
+  refreshTagAppearance(): void {
+    this.planningSurfaces_abyssPrivate.refreshTagAppearance();
+  }
+
   refreshLanguage(): void {
     if (
       !this.mounted_abyssPrivate ||

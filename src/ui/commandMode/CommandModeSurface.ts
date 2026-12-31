@@ -44,7 +44,7 @@ export interface CommandSurfaceMemory extends CommandElapsedMemory {
 }
 export interface CommandModeOptions extends Pick<
   CommandTreeOptions,
-  'formatDate' | 'getDateClass' | 'getTagColor' | 'showSource'
+  'formatDate' | 'getDateClass' | 'getTagAppearance' | 'showSource'
 > {
   readonly app: App;
   readonly availability?: () => { agent: boolean; voice: boolean };

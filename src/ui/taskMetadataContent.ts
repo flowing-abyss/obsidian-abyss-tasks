@@ -1,12 +1,31 @@
 import { setIcon } from 'obsidian';
 import { noteNameOfPath } from '../markdown/noteName';
+import type { TagAppearanceOverride } from '../settings/types';
+import { writeClass, writeOptionalAttribute, writeText } from './guardedDomWrites';
 
-export function renderTaskTagContent(host: HTMLElement, tag: string, color?: string): HTMLElement {
-  const element = host.createSpan({ cls: 'abyss-task-tag', text: tag });
-  if (color !== undefined && color !== '') {
+export type TagAppearanceLookup = (tag: string) => TagAppearanceOverride | undefined;
+
+export function updateTaskTagContent(
+  element: HTMLElement,
+  tag: string,
+  appearance?: TagAppearanceOverride,
+): void {
+  const { color, displayName } = appearance ?? {};
+  writeText(element, displayName ?? tag);
+  writeOptionalAttribute(element, 'title', displayName === undefined ? undefined : tag);
+  writeClass(element, 'abyss-task-tag--colored', color !== undefined && color !== '');
+  if (color === undefined || color === '') element.style.removeProperty('--abyss-tag-color');
+  else if (element.style.getPropertyValue('--abyss-tag-color') !== color)
     element.setCssProps({ '--abyss-tag-color': color });
-    element.addClass('abyss-task-tag--colored');
-  }
+}
+
+export function renderTaskTagContent(
+  host: HTMLElement,
+  tag: string,
+  appearance?: TagAppearanceOverride,
+): HTMLElement {
+  const element = host.createSpan({ cls: 'abyss-task-tag', attr: { 'data-tag': tag } });
+  updateTaskTagContent(element, tag, appearance);
   return element;
 }
 

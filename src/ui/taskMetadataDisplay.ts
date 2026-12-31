@@ -11,7 +11,12 @@ import {
   type TaskPlanning,
 } from '../tasks';
 import { recurrenceBadgeInput, renderRecurrenceBadge } from './recurrence/renderRecurrenceBadge';
-import { renderSourceNoteContent, renderTaskTagContent } from './taskMetadataContent';
+import {
+  renderSourceNoteContent,
+  renderTaskTagContent,
+  updateTaskTagContent,
+  type TagAppearanceLookup,
+} from './taskMetadataContent';
 export interface TaskDateDisplayOptions {
   readonly completePlanning?: boolean;
   readonly formatDate: (date: LocalDate) => string;
@@ -28,7 +33,7 @@ export interface TaskMetadataDisplay {
 export interface TaskMetadataDisplayOptions extends TaskDateDisplayOptions {
   readonly owner: Component;
   readonly suppressToday: boolean;
-  readonly getTagColor: (tag: string) => string | undefined;
+  readonly getTagAppearance: TagAppearanceLookup;
   readonly showSource: (path: string) => boolean;
   readonly onTag?: (tag: string, excluded: boolean) => void;
   readonly onSource?: (path: string) => void;
@@ -296,15 +301,16 @@ class MetadataDisplay implements TaskMetadataDisplayMount {
       this.tags.delete(tag);
     }
     for (const tag of next) {
+      const appearance = this.options.getTagAppearance(tag);
       let element = this.tags.get(tag);
       if (element === undefined) {
-        element = renderTaskTagContent(this.host, tag, this.options.getTagColor(tag));
+        element = renderTaskTagContent(this.host, tag, appearance);
         this.tags.set(tag, element);
         element.addEventListener('click', (event) => {
           event.stopPropagation();
           this.options.onTag?.(tag, event.altKey);
         });
-      }
+      } else updateTaskTagContent(element, tag, appearance);
       this.values.set(`tag:${tag}`, element);
     }
   }

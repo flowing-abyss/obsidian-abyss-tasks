@@ -16,7 +16,11 @@ import { isImeOwnedEvent } from '../ime';
 import type { InteractionOwnershipPort } from '../interactionOwnership';
 import { showMenuAtMouseEventWithFocus } from '../nativeMenuFocus';
 import { runAsyncAction } from '../runAsyncAction';
-import { renderSourceNoteContent, renderTaskTagContent } from '../taskMetadataContent';
+import {
+  renderSourceNoteContent,
+  renderTaskTagContent,
+  type TagAppearanceLookup,
+} from '../taskMetadataContent';
 import type { CaptureInteractionBoundary } from './CaptureInteractionBoundary';
 import type { CaptureMetadataSnapshot, TaskCaptureController } from './TaskCaptureController';
 
@@ -27,7 +31,7 @@ interface MetadataRowOptions {
   readonly input: HTMLInputElement | HTMLTextAreaElement;
   readonly flushInput: () => 'ready' | 'blocked';
   readonly isLive: () => boolean;
-  readonly getTagColor?: (tag: string) => string | undefined;
+  readonly getTagAppearance?: TagAppearanceLookup;
   readonly formatDate?: (value: string, referenceDate?: string) => string;
   readonly shouldShowSourceNote?: (path: string) => boolean;
   readonly getDateClass?: (value: string, referenceDate?: string) => string;
@@ -182,10 +186,14 @@ export class CaptureMetadataRow {
         const represented = metadata.destination?.representedInboxTag;
         if (represented !== undefined && sameTag(tag, represented)) continue;
         const chip = this.use(keys, disabled, `tag:${tag.toLowerCase()}`, { removable: true });
-        const color = this.options.getTagColor?.(tag);
-        this.content(chip, `${tag}:${color ?? ''}`, () => {
-          renderTaskTagContent(chip.body, tag, color);
-        });
+        const appearance = this.options.getTagAppearance?.(tag);
+        this.content(
+          chip,
+          JSON.stringify([tag, appearance?.color, appearance?.displayName]),
+          () => {
+            renderTaskTagContent(chip.body, tag, appearance);
+          },
+        );
         chip.body.setAttribute('aria-label', uiText('removeValue', { displayed: tag }));
         chip.body.setAttribute('title', uiText('removeValue', { displayed: tag }));
         chip.dismiss = { type: 'remove-tag', tag };

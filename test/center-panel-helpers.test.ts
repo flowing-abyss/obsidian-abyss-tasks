@@ -682,7 +682,7 @@ describe('CenterPanel pure helpers', () => {
     });
   });
 
-  describe('getTagColor', () => {
+  describe('getTagAppearance', () => {
     it('prefix mode: exact match returns group.color', () => {
       const group: TagGroup = {
         id: 'g1',
@@ -693,7 +693,7 @@ describe('CenterPanel pure helpers', () => {
       };
       const settings: CalendarSettings = { ...DEFAULT_SETTINGS, tagGroups: [group] };
       const { panel } = makePanel([], settings);
-      expect(call<string | undefined>(panel, 'getTagColor', '#work')).toBe('#ff0000');
+      expect(call<{ color?: string }>(panel, 'getTagAppearance', '#work').color).toBe('#ff0000');
     });
 
     it('prefix mode: slash-subtag matches (e.g. #work/deep)', () => {
@@ -706,7 +706,9 @@ describe('CenterPanel pure helpers', () => {
       };
       const settings: CalendarSettings = { ...DEFAULT_SETTINGS, tagGroups: [group] };
       const { panel } = makePanel([], settings);
-      expect(call<string | undefined>(panel, 'getTagColor', '#work/deep')).toBe('#ff0000');
+      expect(call<{ color?: string }>(panel, 'getTagAppearance', '#work/deep').color).toBe(
+        '#ff0000',
+      );
     });
 
     it('manual mode: matches tag with or without leading #', () => {
@@ -719,8 +721,8 @@ describe('CenterPanel pure helpers', () => {
       };
       const settings: CalendarSettings = { ...DEFAULT_SETTINGS, tagGroups: [group] };
       const { panel } = makePanel([], settings);
-      expect(call<string | undefined>(panel, 'getTagColor', '#urgent')).toBe('#00ff00');
-      expect(call<string | undefined>(panel, 'getTagColor', '#low')).toBe('#00ff00');
+      expect(call<{ color?: string }>(panel, 'getTagAppearance', '#urgent').color).toBe('#00ff00');
+      expect(call<{ color?: string }>(panel, 'getTagAppearance', '#low').color).toBe('#00ff00');
     });
 
     it('no matching group → undefined', () => {
@@ -733,12 +735,16 @@ describe('CenterPanel pure helpers', () => {
       };
       const settings: CalendarSettings = { ...DEFAULT_SETTINGS, tagGroups: [group] };
       const { panel } = makePanel([], settings);
-      expect(call<string | undefined>(panel, 'getTagColor', '#personal')).toBeUndefined();
+      expect(
+        call<{ color?: string }>(panel, 'getTagAppearance', '#personal').color,
+      ).toBeUndefined();
     });
 
     it('empty tagGroups → undefined', () => {
       const { panel } = makePanel([]);
-      expect(call<string | undefined>(panel, 'getTagColor', '#anything')).toBeUndefined();
+      expect(
+        call<{ color?: string }>(panel, 'getTagAppearance', '#anything').color,
+      ).toBeUndefined();
     });
 
     it('group with no color property → undefined', () => {
@@ -751,7 +757,7 @@ describe('CenterPanel pure helpers', () => {
       };
       const settings: CalendarSettings = { ...DEFAULT_SETTINGS, tagGroups: [group] };
       const { panel } = makePanel([], settings);
-      expect(call<string | undefined>(panel, 'getTagColor', '#work')).toBeUndefined();
+      expect(call<{ color?: string }>(panel, 'getTagAppearance', '#work').color).toBeUndefined();
     });
   });
 });

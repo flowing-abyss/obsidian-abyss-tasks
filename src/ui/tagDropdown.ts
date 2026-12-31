@@ -1,29 +1,29 @@
 import { Platform } from 'obsidian';
 import { uiText } from '../languages/messages';
+import type { TagAppearanceOverride } from '../settings/types';
 import {
   createSearchWordSegmenter,
   matchesSearchText,
   normalizeTaskTagInput,
   prepareSearchQuery,
   TaskSearchError,
-  type SearchWordSegmenter,
 } from '../tasks';
 import { isImeOwnedEvent } from './ime';
 import { handleLocalSearchKey } from './localSearchKeys';
 import { runAsyncAction } from './runAsyncAction';
+import type { TagAppearanceLookup } from './taskMetadataContent';
 
 let nextTagDropdownId = 0;
 type TagCommitOutcome = 'committed' | 'failed';
 
 interface TagDropdownContext {
-  readonly segment: SearchWordSegmenter;
+  choices: TagChoices;
   readonly sortedTags: readonly string[];
   readonly positions: ReadonlyMap<string, number>;
   readonly dropdownId: string;
   readonly input: HTMLInputElement;
   readonly dropdown: HTMLElement;
   readonly feedback: HTMLElement;
-  readonly getTagColor: (tag: string) => string | undefined;
   readonly commit: (input: string) => void;
   activeTag: string | undefined;
 }
@@ -41,31 +41,56 @@ function sortedCandidates(candidates: readonly string[]): readonly string[] {
   });
 }
 
-function matchingTags(
-  tags: readonly string[],
-  query: string,
-  segment: SearchWordSegmenter,
-): readonly string[] {
-  try {
-    const prepared = prepareSearchQuery(query, segment);
-    const normalized = query.toLowerCase().replace(/^#+/u, '');
-    return normalized.length === 0
-      ? tags
-      : tags.filter(
-          (tag) =>
-            tag.slice(1).toLowerCase().includes(normalized) ||
-            matchesSearchText(tag, prepared, segment),
+/** Share label, color and search lookups until the picker closes or settings change. */
+export class TagChoices {
+  readonly #segment = createSearchWordSegmenter();
+  readonly #appearances = new Map<string, TagAppearanceOverride>();
+
+  constructor(private readonly lookup: TagAppearanceLookup) {}
+
+  appearance(tag: string): TagAppearanceOverride {
+    let appearance = this.#appearances.get(tag);
+    if (appearance === undefined) {
+      appearance = this.lookup(tag) ?? {};
+      this.#appearances.set(tag, appearance);
+    }
+    return appearance;
+  }
+
+  label(tag: string): string {
+    const name = this.appearance(tag).displayName;
+    return name === undefined ? tag : `${name} (${tag})`;
+  }
+
+  matching(tags: readonly string[], query: string): readonly string[] {
+    try {
+      const prepared = prepareSearchQuery(query, this.#segment);
+      const normalized = query.toLowerCase().replace(/^#+/u, '');
+      if (normalized.length === 0) return tags;
+      return tags.filter((tag) => {
+        if (
+          tag.slice(1).toLowerCase().includes(normalized) ||
+          matchesSearchText(tag, prepared, this.#segment)
+        )
+          return true;
+        const alias = this.appearance(tag).displayName;
+        return (
+          alias !== undefined &&
+          (alias.toLowerCase().includes(normalized) ||
+            matchesSearchText(alias, prepared, this.#segment))
         );
-  } catch (error) {
-    if (error instanceof TaskSearchError && error.code === 'invalid-query') return [];
-    throw error;
+      });
+    } catch (error) {
+      if (error instanceof TaskSearchError && error.code === 'invalid-query') return [];
+      throw error;
+    }
   }
 }
 
 function renderOptions(context: TagDropdownContext, query: string): void {
   const { dropdown, input } = context;
   dropdown.empty();
-  const filtered = matchingTags(context.sortedTags, query, context.segment);
+  const filtered = context.choices.matching(context.sortedTags, query);
   if (context.activeTag !== undefined && !filtered.includes(context.activeTag)) {
     context.activeTag = undefined;
   }
@@ -85,14 +110,15 @@ function renderOption(context: TagDropdownContext, tag: string): void {
   const active = tag === context.activeTag;
   const option = context.dropdown.createDiv({
     cls: `abyss-tag-dropdown-opt${active ? ' is-active' : ''}`,
-    text: tag,
+    text: context.choices.label(tag),
     attr: {
+      'data-tag': tag,
       id: `${context.dropdownId}-option-${context.positions.get(tag) ?? 0}`,
       role: 'option',
       'aria-selected': String(active),
     },
   });
-  const color = context.getTagColor(tag);
+  const { color } = context.choices.appearance(tag);
   if (color !== undefined && color.length > 0) {
     option.setCssProps({ '--abyss-tag-opt-color': color });
   }
@@ -112,7 +138,7 @@ function updateActive(context: TagDropdownContext, delta: number): void {
   next.classList.add('is-active');
   next.setAttribute('aria-selected', 'true');
   input.setAttribute('aria-activedescendant', next.id);
-  context.activeTag = next.textContent;
+  context.activeTag = next.getAttribute('data-tag') ?? undefined;
   if (typeof next.scrollIntoView === 'function') next.scrollIntoView({ block: 'nearest' });
 }
 function adjacentOption(option: Element, delta: number): Element | null {
@@ -191,13 +217,13 @@ export function showTagDropdown(
   ...args: [
     container: HTMLElement,
     candidates: readonly string[],
-    getTagColor: (tag: string) => string | undefined,
+    getTagAppearance: TagAppearanceLookup,
     onCommit: (tags: readonly string[]) => TagCommitOutcome | Promise<TagCommitOutcome>,
     onClose?: () => void,
     options?: { focus?: boolean },
   ]
-): HTMLElement {
-  const [container, candidates, getTagColor, onCommit, onClose, options] = args;
+): { surface: HTMLElement; refreshTagAppearance: () => void } {
+  const [container, candidates, getTagAppearance, onCommit, onClose, options] = args;
   container.querySelector('.abyss-tag-dropdown-wrap')?.remove();
   const wrap = container.createDiv({ cls: 'abyss-tag-dropdown-wrap' });
   const dropdownId = `abyss-tag-dropdown-${nextTagDropdownId++}`;
@@ -234,12 +260,11 @@ export function showTagDropdown(
   const context: TagDropdownContext = {
     sortedTags,
     positions: new Map(sortedTags.map((tag, index) => [tag, index])),
-    segment: createSearchWordSegmenter(),
+    choices: new TagChoices(getTagAppearance),
     dropdownId,
     input,
     dropdown,
     feedback,
-    getTagColor,
     commit,
     activeTag: undefined,
   };
@@ -250,5 +275,12 @@ export function showTagDropdown(
   bindInput(context, close);
   renderOptions(context, '');
   if (options?.focus !== false) input.focus();
-  return wrap;
+  return {
+    surface: wrap,
+    refreshTagAppearance: () => {
+      if (closed) return;
+      context.choices = new TagChoices(getTagAppearance);
+      renderOptions(context, input.value);
+    },
+  };
 }

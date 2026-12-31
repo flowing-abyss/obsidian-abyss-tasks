@@ -8,6 +8,7 @@ import { isImeOwnedEvent } from '../ime';
 import type { InteractionOwnershipPort } from '../interactionOwnership';
 import { runAsyncAction } from '../runAsyncAction';
 import { describeTaskCreationResult, type CreationResultDescription } from '../taskCommandResult';
+import type { TagAppearanceLookup } from '../taskMetadataContent';
 import { CaptureRevealIntent, type CaptureRevealAuthority } from './CaptureRevealIntent';
 import {
   CaptureSurface,
@@ -34,7 +35,7 @@ export interface QuickCaptureCoordinatorOptions {
   };
   readonly app?: App;
   readonly smart?: CaptureSmartOptions | undefined;
-  readonly getTagColor?: (tag: string) => string | undefined;
+  readonly getTagAppearance?: TagAppearanceLookup;
   readonly formatDate?: (value: string, referenceDate?: string) => string;
   readonly shouldShowSourceNote?: (path: string) => boolean;
   readonly getDateClass?: (value: string, referenceDate?: string) => string;
@@ -243,7 +244,9 @@ export class QuickCaptureCoordinator {
                 controller.target.context,
               ),
           }),
-      ...(this.options.getTagColor === undefined ? {} : { getTagColor: this.options.getTagColor }),
+      ...(this.options.getTagAppearance === undefined
+        ? {}
+        : { getTagAppearance: this.options.getTagAppearance }),
       ...(this.options.formatDate === undefined ? {} : { formatDate: this.options.formatDate }),
       ...(this.options.shouldShowSourceNote === undefined
         ? {}

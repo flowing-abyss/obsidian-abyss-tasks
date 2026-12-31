@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { tagColorFor } from '../src/tags/tagColor';
 import {
   extractTags,
   hasMeta,
@@ -126,6 +127,30 @@ describe('renderTaskMeta', () => {
   });
 
   describe('renderTagChips', () => {
+    it('shows the alias and keeps the first Markdown tag as the source of the calendar fill', () => {
+      const container = freshContainer();
+      const item = task({ tags: ['#Task/work/plan', '#task/idea'] });
+      const groups = [
+        {
+          id: 'task',
+          name: 'Tasks',
+          mode: 'prefix' as const,
+          prefix: 'task',
+          tagOverrides: {
+            '#task/work': { color: '#123456' },
+            '#task/work/plan': { displayName: 'Schedule' },
+            '#task/idea': { color: '#abcdef' },
+          },
+        },
+      ];
+      renderTagChips(container, item, groups);
+      const chip = expectDefined(container.querySelector<HTMLElement>('.abyss-task-tag'));
+      expect(chip.textContent).toBe('Schedule');
+      expect(chip.title).toBe('#Task/work/plan');
+      expect(chip.style.getPropertyValue('--abyss-tag-color')).toBe('#123456');
+      expect(tagColorFor(item.tags, groups)).toBe('#123456');
+    });
+
     it('renders a chip per tag, uncolored when no tag group matches', () => {
       const container = freshContainer();
       renderTagChips(

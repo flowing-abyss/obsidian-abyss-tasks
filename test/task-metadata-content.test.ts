@@ -6,7 +6,7 @@ import { tagColorForGroups } from '../src/tags/tagColor';
 import { renderSourceNoteContent, renderTaskTagContent } from '../src/ui/taskMetadataContent';
 it('shares full tag spelling and the existing color family', () => {
   const host = createDiv();
-  const tag = renderTaskTagContent(host, '#Work/nested', '#ff0000');
+  const tag = renderTaskTagContent(host, '#Work/nested', { color: '#ff0000' });
   expect(tag.textContent).toBe('#Work/nested');
   expect(tag.classList).toContain('abyss-task-tag--colored');
   expect(tag.style.getPropertyValue('--abyss-tag-color')).toBe('#ff0000');

@@ -2,7 +2,7 @@ import { setIcon, type Component } from 'obsidian';
 import { uiText } from '../../languages/messages';
 import type { ShowInTaskList } from '../../panels/right/inspectorTypes';
 import type { TagGroup } from '../../settings/types';
-import { colorForTag } from '../../tags/tagColor';
+import { tagAppearanceFor } from '../../tags/tagColor';
 import { subtreeRunning, type LocalDate, type TaskNodeRef, type TaskSnapshot } from '../../tasks';
 import { anchoredPlacement } from '../../ui/anchoredPlacement';
 import { isImeOwnedEvent } from '../../ui/ime';
@@ -16,6 +16,7 @@ import {
 } from '../../ui/recurrence/renderRecurrenceBadge';
 import { runAsyncAction } from '../../ui/runAsyncAction';
 import { closeStatusPopovers, registerStatusPopoverClose } from '../../ui/statusMenu';
+import { renderTaskTagContent } from '../../ui/taskMetadataContent';
 import { renderTaskParentButton } from '../../ui/taskParentButton';
 import {
   applyTaskNodePresentationIdentity,
@@ -499,7 +500,7 @@ export function renderCountBadges(container: HTMLElement, task: TaskSnapshot): v
 
 /**
  * Renders up to `max` tag chips into `container`, matching CenterPanel's `.abyss-task-tag`
- * visual language (color driven by the same `colorForTag` lookup). Deliberately
+ * visual language and tag appearance. Deliberately
  * NON-interactive (no click-to-filter, no drag-to-replace) — CenterPanel's tag chips are
  * interactive, but calendar blocks already run delicate pointerdown-based drag/resize
  * logic (renderTimedBlocks.ts's onPointerDown, attachEdgeResize in renderAllDay.ts) and
@@ -514,14 +515,7 @@ export function renderTagChips(
   max = 3,
 ): void {
   const tags = extractTags(task, max);
-  for (const tag of tags) {
-    const tagEl = container.createSpan({ cls: 'abyss-task-tag', text: tag });
-    const color = colorForTag(tag, tagGroups);
-    if (color !== undefined && color.length > 0) {
-      tagEl.setCssProps({ '--abyss-tag-color': color });
-      tagEl.addClass('abyss-task-tag--colored');
-    }
-  }
+  for (const tag of tags) renderTaskTagContent(container, tag, tagAppearanceFor(tag, tagGroups));
 }
 
 /** True if the task has anything for renderCountBadges/renderTagChips to show. */

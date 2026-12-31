@@ -3,7 +3,7 @@ import { priorityLabel, uiText } from '../../languages/messages';
 import { sameTag } from '../../markdown/tagSyntax';
 import { moment } from '../../obsidianMoment';
 import { PRIORITY_LEVELS } from '../../priority';
-import type { CalendarSettings, PropertyFilter } from '../../settings/types';
+import type { CalendarSettings, PropertyFilter, TagAppearanceOverride } from '../../settings/types';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import type { EffectiveTagGroup } from '../../tags/effectiveTagGroups';
 import { collectTaskTags } from '../../tags/taskTagCatalog';
@@ -75,7 +75,7 @@ interface TaskMenusHost {
     readonly tags: readonly string[];
     readonly groups: readonly EffectiveTagGroup[];
   };
-  tagColor(tag: string, groups: readonly EffectiveTagGroup[]): string | undefined;
+  getTagAppearance(tag: string, groups: readonly EffectiveTagGroup[]): TagAppearanceOverride;
 }
 
 interface TaskMenusOptions {
@@ -243,7 +243,7 @@ export class TaskMenus {
     };
     new TagPickerModal(
       this.#options.app,
-      (tag) => this.#options.host.tagColor(tag, catalog.groups),
+      (tag) => this.#options.host.getTagAppearance(tag, catalog.groups),
       currentTags,
       new Set(),
       collectTaskTags(catalog.tags, this.#options.settings, [...currentTags]),
@@ -271,7 +271,7 @@ export class TaskMenus {
     };
     new TagPickerModal(
       this.#options.app,
-      (tag) => this.#options.host.tagColor(tag, catalog.groups),
+      (tag) => this.#options.host.getTagAppearance(tag, catalog.groups),
       currentTags,
       partialTags,
       collectTaskTags(catalog.tags, this.#options.settings, [...currentTags, ...partialTags]),

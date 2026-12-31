@@ -458,7 +458,8 @@ function harness(
     onRequestClose: vi.fn(),
   });
   const options = {
-    getTagColor: () => '#ff0000',
+    getTagAppearance: (tag: string) =>
+      tag === '#task/idea' ? { displayName: 'Research' } : { color: '#ff0000' },
     ...(getDateClass === undefined ? {} : { getDateClass }),
   };
   const surface = new CaptureSurface(host, controller, options);
@@ -525,6 +526,23 @@ function ownedChoiceMenu(hideOrder: 'before' | 'after') {
     },
   };
 }
+it('displays a tag alias in the capture preview while keeping the raw draft and removal target', () => {
+  const h = harness();
+  try {
+    h.type('Call #task/idea');
+    vi.advanceTimersByTime(24);
+    const chip = expectDefined(h.host.querySelector<HTMLElement>('.abyss-task-tag'));
+    expect(chip.textContent).toBe('Research');
+    expect(chip.title).toBe('#task/idea');
+    expect(h.surface.input.value).toBe('Call #task/idea');
+    h.button('Remove #task/idea').click();
+    expect(h.host.querySelector('.abyss-task-tag')).toBeNull();
+    expect(h.surface.input.value).toBe('Call #task/idea');
+  } finally {
+    h.surface.destroy();
+  }
+});
+
 it('starts with destination context and reveals only real policy tags and planning', () => {
   const h = harness({ tags: { add: ['#task/inbox'] } });
   const contents = () =>

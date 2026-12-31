@@ -96,6 +96,20 @@ describe('inline tag dropdown', () => {
     }
   });
 
+  it('submits a literal new tag on Enter when no alias match was selected', () => {
+    const container = freshContainer();
+    const commit = vi.fn<(tags: readonly string[]) => 'committed'>(() => 'committed');
+    showTagDropdown(container, ['#work/urgent'], () => ({ displayName: 'Soon' }), commit);
+    const input = expectDefined(container.querySelector<HTMLInputElement>('.abyss-tag-input'));
+    input.value = 'Soon';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(container.querySelector('.abyss-tag-dropdown-opt')?.textContent).toContain(
+      '#work/urgent',
+    );
+    key(input, 'Enter');
+    expect(commit).toHaveBeenCalledWith(['#Soon']);
+  });
+
   it('retains invalid and command-failed drafts without partially applying tags', async () => {
     const container = freshContainer();
     const commit = vi
@@ -156,7 +170,7 @@ describe('inline tag dropdown', () => {
 it('Find selects the actual tag input and Escape keeps the existing close owner', () => {
   const host = document.body.createDiv();
   const close = vi.fn();
-  const wrap = showTagDropdown(
+  const { surface: wrap } = showTagDropdown(
     host,
     ['#Alpha'],
     () => undefined,
