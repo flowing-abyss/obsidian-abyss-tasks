@@ -1600,9 +1600,10 @@ export class CenterPanel {
       if (saved?.type === 'list') surface.restoreScroll(saved.value);
       return surface;
     }
+    const tabId = activeTaskViewId(this.taskCollectionState_abyssPrivate());
     const surface = new TaskKanbanSurface(options, {
       createTask: (status, _host, trigger) => {
-        this.captureSessions_abyssPrivate.openKanbanCapture(status, trigger);
+        this.captureSessions_abyssPrivate.openKanbanCapture(status, trigger, tabId);
       },
       toggleColumn: (key) => {
         this.listViewControls_abyssPrivate.toggleColumn(key);

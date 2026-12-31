@@ -202,12 +202,12 @@ export class CaptureSessions {
     return description.task;
   }
 
-  openKanbanCapture(status: TaskStatusDef, trigger: HTMLElement): void {
+  openKanbanCapture(status: TaskStatusDef, trigger: HTMLElement, tabId: string): void {
     const selection = this.selection_abyssPrivate();
     this.openCapture(
       {
         type: 'kanban',
-        tabId: activeTaskViewId(this.view_abyssPrivate()),
+        tabId,
         selectionKey: listSelectionToKey(selection),
         status: { id: status.id, symbol: status.symbol, type: status.type },
       },

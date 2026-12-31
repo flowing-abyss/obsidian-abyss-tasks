@@ -1,5 +1,5 @@
 import type { AppState, ListSelection, ViewMode } from '../app/AppState';
-import { listSelectionToKey, resolveListViewStateKey } from '../app/listViewState';
+import { listSelectionToKey, savedListViewKey } from '../app/listViewState';
 import type { TagRenameChange } from '../markdown/tagSyntax';
 import type { CalViewType } from '../panels/calendar/calendarViewType';
 import { getListViewDefaults } from '../settings/defaults';
@@ -241,11 +241,7 @@ export class PanelNavigator implements PanelNavigationActions {
   }
 
   private storeListState_abyssPrivate(selection: ListSelection): boolean {
-    const key = resolveListViewStateKey(
-      selection,
-      this.settings_abyssPrivate.listViewStates,
-      new Set(this.settings_abyssPrivate.tagGroups.map((g) => g.id)),
-    );
+    const key = savedListViewKey(selection, this.settings_abyssPrivate);
     const current = this.state_abyssPrivate.get('centerListViewState');
     // Tab edits already publish to settings. An older panel must never replace a newer tab set.
     const states = this.listViewStates_abyssPrivate();
@@ -268,11 +264,7 @@ export class PanelNavigator implements PanelNavigationActions {
   }
 
   private listState_abyssPrivate(selection: ListSelection): ListViewState {
-    const key = resolveListViewStateKey(
-      selection,
-      this.settings_abyssPrivate.listViewStates,
-      new Set(this.settings_abyssPrivate.tagGroups.map((g) => g.id)),
-    );
+    const key = savedListViewKey(selection, this.settings_abyssPrivate);
     return this.settings_abyssPrivate.listViewStates?.[key] ?? getListViewDefaults(key);
   }
 

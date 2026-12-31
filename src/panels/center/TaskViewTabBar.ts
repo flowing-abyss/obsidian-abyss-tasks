@@ -88,9 +88,12 @@ export class TaskViewTabBar {
 
   constructor(
     host: HTMLElement,
-    private readonly root: HTMLElement,
-    private readonly ownership: InteractionOwnershipPort,
-    private readonly actions: { beforeOpen(): void; change(change: TaskViewChange): void },
+    private readonly root_abyssPrivate: HTMLElement,
+    private readonly ownership_abyssPrivate: InteractionOwnershipPort,
+    private readonly actions_abyssPrivate: {
+      beforeOpen(): void;
+      change(change: TaskViewChange): void;
+    },
   ) {
     this.element_abyssPrivate = host.createDiv({
       cls: 'abyss-view-switcher abyss-task-collection-switcher',
@@ -285,16 +288,16 @@ export class TaskViewTabBar {
       return;
     }
     this.close_abyssPrivate();
-    this.actions.beforeOpen();
+    this.actions_abyssPrivate.beforeOpen();
     this.anchor_abyssPrivate = anchor;
     anchor.setAttribute('aria-expanded', 'true');
     const popup = openAnchoredPopover({
-      owner: this.root,
+      owner: this.root_abyssPrivate,
       anchor,
-      boundary: this.root,
+      boundary: this.root_abyssPrivate,
       preferred: 'below-start',
       cls: 'abyss-task-view-menu abyss-rule-picker',
-      ownership: this.ownership,
+      ownership: this.ownership_abyssPrivate,
       dismissOnOutsideClick: true,
       attr: { role: 'dialog' },
       onClose: (restore) => {
@@ -414,7 +417,7 @@ export class TaskViewTabBar {
 
   private commit_abyssPrivate(change: TaskViewChange): void {
     this.menu_abyssPrivate?.close(true);
-    this.actions.change(change);
+    this.actions_abyssPrivate.change(change);
   }
 
   private close_abyssPrivate(): void {

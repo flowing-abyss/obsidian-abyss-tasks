@@ -138,16 +138,39 @@ describe('PanelNavigator', () => {
     expect(a.state.get('centerListViewState').tabs?.activeId).toBe('list');
   });
 
-  it('shows only filters applied to the displayed panel when another panel edits the same list', () => {
+  it.each([
+    { type: 'tag', value: '#red' },
+    { type: 'file', filePath: 'work.md' },
+  ] as const)(
+    'shows a $type filter already applied in a second panel without writing it again',
+    (filter) => {
+      const config = settings();
+      const a = leaf(config),
+        b = leaf(config);
+      a.controls.addPropertyFilter(filter);
+      const chips = () => b.controls.renderPropertyChips(document.createElement('div'));
+      expect(b.state.get('centerListViewState').filters).toEqual([]);
+      expect(chips()).toHaveLength(0);
+      b.controls.addPropertyFilter(filter);
+      expect(chips()).toHaveLength(1);
+      expect(b.save).not.toHaveBeenCalled();
+      b.controls.addPropertyFilter({ type: 'tag', value: '#blue' });
+      expect(chips()).toHaveLength(2);
+    },
+  );
+
+  it('keeps the collapse requested on screen when the same column changed in another panel', () => {
     const config = settings();
-    const a = leaf(config),
-      b = leaf(config);
-    a.controls.addPropertyFilter({ type: 'tag', value: '#red' });
-    const chips = () => b.controls.renderPropertyChips(document.createElement('div'));
-    expect(b.state.get('centerListViewState').filters).toEqual([]);
-    expect(chips()).toHaveLength(0);
-    b.controls.addPropertyFilter({ type: 'tag', value: '#blue' });
-    expect(chips()).toHaveLength(2);
+    const a = leaf(config);
+    a.controls.changeView({ type: 'add', view: 'kanban', newId: 'plan' });
+    const b = leaf(config);
+    a.controls.toggleColumn('first');
+    b.controls.toggleColumn('first');
+    expect(b.state.get('centerListViewState').kanban?.collapsedColumns).toEqual(['first']);
+    expect(b.save).not.toHaveBeenCalled();
+    a.controls.toggleColumn('second');
+    b.controls.toggleColumn('first');
+    expect(config.listViewStates?.['inbox']?.kanban?.collapsedColumns).toEqual(['second']);
   });
 
   it('never removes a different filter when the same chip was removed in another panel', () => {

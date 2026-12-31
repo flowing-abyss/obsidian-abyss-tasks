@@ -1,6 +1,6 @@
 import { tagComparisonKey } from '../markdown/tagSyntax';
 import { getListViewDefaults } from '../settings/defaults';
-import type { ListViewState } from '../settings/types';
+import type { CalendarSettings, ListViewState } from '../settings/types';
 import { ALL_STATUS_GROUPS } from '../status/statusConstants';
 import { taskCanvasCustomized } from '../task-lists/taskCanvasSettings';
 import { taskKanbanCustomized } from '../task-lists/taskKanbanSettings';
@@ -14,6 +14,19 @@ export function listSelectionToKey(sel: ListSelection): string {
   if (sel.type === 'tag') return `tag:${sel.tag}`;
   if (sel.type === 'project') return `project:${sel.path}`;
   return `group:${sel.groupId}`;
+}
+
+export function savedListViewKey(
+  selection: ListSelection,
+  settings: Pick<CalendarSettings, 'listViewStates' | 'tagGroups'>,
+): string {
+  if (typeof selection === 'string' || selection.type === 'project')
+    return listSelectionToKey(selection);
+  return resolveListViewStateKey(
+    selection,
+    settings.listViewStates,
+    new Set(settings.tagGroups.map((g) => g.id)),
+  );
 }
 
 function canonicalDerivedKey(key: string, configuredGroupIds: ReadonlySet<string>): string {

@@ -169,10 +169,14 @@ export class ListViewControls {
   }
 
   addPropertyFilter(filter: PropertyFilter): void {
-    const vs = this.session_abyssPrivate.read();
+    const session = this.session_abyssPrivate;
+    const vs = session.read();
     if (filter.type === 'tag' || filter.type === 'tag-exclude') {
       const filters = upsertTagFilter(vs.filters, filter);
-      if (JSON.stringify(filters) === JSON.stringify(vs.filters)) return;
+      if (JSON.stringify(filters) === JSON.stringify(vs.filters)) {
+        session.refresh(vs);
+        return;
+      }
       this.updateViewState_abyssPrivate({ ...vs, filters });
       return;
     }
@@ -180,7 +184,10 @@ export class ListViewControls {
     const slot = vs.filters.findIndex(
       (existing) => this.propertyFilterKey_abyssPrivate(existing) === key,
     );
-    if (vs.filters[slot]?.type === filter.type) return;
+    if (vs.filters[slot]?.type === filter.type) {
+      session.refresh(vs);
+      return;
+    }
     const filters = [...vs.filters];
     if (slot < 0) filters.push(filter);
     else filters[slot] = { ...filters[slot], ...filter };
@@ -234,18 +241,26 @@ export class ListViewControls {
   }
 
   toggleColumn(key: string): void {
-    const current = normalizeTaskKanbanSettings(
-      this.session_abyssPrivate.read().kanban,
-    ).collapsedColumns;
-    this.updateKanban({
-      collapsedColumns: current.includes(key)
-        ? current.filter((value) => value !== key)
-        : [...current, key],
-    });
+    const session = this.session_abyssPrivate;
+    const view = session.read();
+    const columns = view.kanban?.collapsedColumns ?? [];
+    const collapsed = columns.includes(key);
+    if (collapsed !== (session.displayed().kanban?.collapsedColumns.includes(key) ?? false)) {
+      session.refresh(view);
+      return;
+    }
+    this.updateKanban(
+      {
+        collapsedColumns: collapsed ? columns.filter((value) => value !== key) : [...columns, key],
+      },
+      view,
+    );
   }
 
-  updateKanban(patch: Partial<TaskKanbanSettings>): void {
-    const current = this.session_abyssPrivate.read();
+  updateKanban(
+    patch: Partial<TaskKanbanSettings>,
+    current = this.session_abyssPrivate.read(),
+  ): void {
     this.updateViewState_abyssPrivate({
       ...current,
       kanban: { ...normalizeTaskKanbanSettings(current.kanban), ...patch },

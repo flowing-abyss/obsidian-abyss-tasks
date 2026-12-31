@@ -1,5 +1,5 @@
 import type { AppState, ListSelection } from '../../app/AppState';
-import { listSelectionToKey, resolveListViewStateKey } from '../../app/listViewState';
+import { savedListViewKey } from '../../app/listViewState';
 import { uiText } from '../../languages/messages';
 import type { TagRenameChange } from '../../markdown/tagSyntax';
 import { getListViewDefaults } from '../../settings/defaults';
@@ -48,14 +48,7 @@ export class TaskViewSession {
 
   savedKey(selection = this.selection()): string {
     if (this.options_abyssPrivate.statePort !== undefined) return 'all';
-    const { settings } = this.options_abyssPrivate;
-    if (typeof selection === 'string' || selection.type === 'project')
-      return listSelectionToKey(selection);
-    return resolveListViewStateKey(
-      selection,
-      settings.listViewStates,
-      new Set(settings.tagGroups.map((g) => g.id)),
-    );
+    return savedListViewKey(selection, this.options_abyssPrivate.settings);
   }
 
   displayed(): ListViewState {
@@ -88,8 +81,9 @@ export class TaskViewSession {
 
   refresh(view: ListViewState): void {
     const context = this.options_abyssPrivate.listContext?.();
-    if (context !== undefined) context.changed(view);
-    else if (this.options_abyssPrivate.statePort === undefined)
+    if (context !== undefined) {
+      if (context.view !== view) context.changed(view);
+    } else if (this.options_abyssPrivate.statePort === undefined)
       this.options_abyssPrivate.state.set('centerListViewState', view);
   }
 
