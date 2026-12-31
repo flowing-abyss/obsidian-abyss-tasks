@@ -157,6 +157,28 @@ describe('nested tag appearance', () => {
     }
   });
 
+  it('matches legacy manual entries containing multiple tags in raw and effective catalogs', () => {
+    const stored: TagGroup[] = [
+      {
+        id: 'manual',
+        name: 'Manual',
+        mode: 'manual',
+        tags: ['#one #two'],
+        color: '#114433',
+        tagOverrides: { '#two': { color: '#eabf45' } },
+      },
+    ];
+    const effective = resolveEffectiveTagGroups({ ...DEFAULT_SETTINGS, tagGroups: stored }, []);
+    for (const [tag, expected] of [
+      ['#one', '#114433'],
+      ['#TWO', '#eabf45'],
+      ['#two/sub', undefined],
+    ] as const) {
+      expect(tagColorForGroups(tag, effective)).toBe(expected);
+      expect(colorForTag(tag, stored)).toBe(expected);
+    }
+  });
+
   it('keeps manual membership exact and does not use a group name as an alias', () => {
     const manual: TagGroup = {
       id: 'one',

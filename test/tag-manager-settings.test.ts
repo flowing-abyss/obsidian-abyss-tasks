@@ -4,6 +4,7 @@ import { expectDefined } from './helpers';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import { resolveEffectiveTagGroups } from '../src/tags/effectiveTagGroups';
+import { tagAppearanceFor } from '../src/tags/tagColor';
 import { TagManager } from '../src/tags/TagManager';
 
 function makeManager(overrides: Partial<typeof DEFAULT_SETTINGS> = {}) {
@@ -408,6 +409,47 @@ describe('TagManager.updateTagAppearance', () => {
       future: 'keep',
       tagOverrides: { '#task/idea': { extension: 42 }, '#else': { displayName: 'Else' } },
     });
+  });
+
+  it('uses the same reactivated owner for a tag and its descendants through color reset', async () => {
+    const { tm, settings } = makeManager({
+      tagGroups: [
+        {
+          id: 'deeper',
+          name: 'Idea',
+          mode: 'prefix',
+          prefix: 'task/work/idea',
+          tagOverrides: { '#task/work': { color: '#eabf45' } },
+        },
+        {
+          ...parentGroup,
+          color: '#41ae81',
+          tagOverrides: { '#task/work': { displayName: 'Work' } },
+        },
+        {
+          id: 'later',
+          name: 'Later',
+          mode: 'prefix',
+          prefix: 'task',
+          tagOverrides: { '#task/work': { color: '#e05252' } },
+        },
+      ],
+    });
+    const owner = expectDefined(resolveEffectiveTagGroups(settings, [])[1]);
+    const assertColor = (expected: string): void => {
+      expect(tagAppearanceFor('#task/work', settings.tagGroups).color).toBe(expected);
+      expect(tagAppearanceFor('#task/work/idea', settings.tagGroups).inheritedColor).toBe(expected);
+    };
+    await tm.updateGroup(owner, { prefix: 'other' });
+    assertColor('#e05252');
+    await tm.updateGroup(owner, { prefix: 'task' });
+    assertColor('#41ae81');
+    await tm.updateTagAppearance(owner, '#task/work', { color: '#112233' });
+    assertColor('#112233');
+    await tm.updateTagAppearance(owner, '#task/work', { color: null });
+    assertColor('#41ae81');
+    await tm.updateTagAppearance(owner, '#task/work', { displayName: null });
+    assertColor('#e05252');
   });
 
   it('does not re-create a stale group after its selector changes', async () => {

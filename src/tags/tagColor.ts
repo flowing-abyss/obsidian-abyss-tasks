@@ -1,6 +1,7 @@
 import { tagComparisonKey, tagHasPrefix } from '../markdown/tagSyntax';
 import type { TagAppearanceOverride, TagGroup } from '../settings/types';
-import { normalizeTagPrefix, tagMatchesGroup, type EffectiveTagGroup } from './effectiveTagGroups';
+import { normalizeTaskTagInput } from '../tasks';
+import { normalizeTagPrefix, type EffectiveTagGroup } from './effectiveTagGroups';
 
 interface TagAppearance extends TagAppearanceOverride {
   ownColor?: string;
@@ -13,7 +14,14 @@ interface Match {
 }
 
 function matchingPath(key: string, group: TagGroup): string | undefined {
-  if (group.mode === 'manual') return tagMatchesGroup(key, group) ? key : undefined;
+  if (group.mode === 'manual') {
+    // Match the catalog's normalization of legacy lists with several tags in one entry.
+    const matches = group.tags?.some(
+      (input) =>
+        normalizeTaskTagInput(input)?.some((tag) => tagComparisonKey(tag) === key) ?? false,
+    );
+    return matches === true ? key : undefined;
+  }
   const prefix = normalizeTagPrefix(group.prefix ?? '');
   if (prefix === undefined) return undefined;
   const path = tagComparisonKey(`#${prefix}`);
@@ -34,7 +42,9 @@ function matchesFor(key: string, groups: readonly TagGroup[]): Match[] {
 }
 
 function overrideOwner(key: string, matches: readonly Match[]): TagGroup | undefined {
-  return matches.find(({ group }) => group.tagOverrides?.[key] != null)?.group;
+  return matches.find(
+    ({ group, path }) => path.length <= key.length && group.tagOverrides?.[key] != null,
+  )?.group;
 }
 
 export function tagAppearanceOwner(key: string, groups: readonly TagGroup[]): TagGroup | undefined {
@@ -55,16 +65,16 @@ function validColor(value: unknown): string | undefined {
 
 // A manual match has the full key as its path, so it only contributes at that path.
 function colorAt(path: string, matches: readonly Match[], ancestor: boolean): string | undefined {
-  let color: string | undefined;
-  for (const match of matches) {
-    if (match.path.length > path.length) continue;
-    if (ancestor) {
-      const override = validColor(match.group.tagOverrides?.[path]?.color);
-      if (override !== undefined) return override;
-    }
-    if (match.path === path) color ??= validColor(match.group.color);
+  if (ancestor) {
+    const override = validColor(overrideOwner(path, matches)?.tagOverrides?.[path]?.color);
+    if (override !== undefined) return override;
   }
-  return color;
+  for (const match of matches) {
+    if (match.path !== path) continue;
+    const color = validColor(match.group.color);
+    if (color !== undefined) return color;
+  }
+  return undefined;
 }
 
 function resetColor(key: string, matches: readonly Match[]): string | undefined {
