@@ -1,23 +1,29 @@
-import type { CalendarSettings, ProjectsSettings, TaskStatusDef } from './types';
+import type { CalendarSettings, ListViewState, ProjectsSettings, TaskStatusDef } from './types';
 
 /** Keep live list objects shared with navigation while removing only this definition's references. */
 export function removeTaskStatusViewState(
   settings: CalendarSettings,
   status: Pick<TaskStatusDef, 'id' | 'symbol'>,
 ): void {
-  for (const view of Object.values(settings.listViewStates ?? {})) {
-    view.filters = view.filters.filter(
-      (filter) => filter.type !== 'status' || filter.value !== status.symbol,
+  for (const saved of Object.values(settings.listViewStates ?? {})) {
+    for (const view of [saved, ...(saved.tabs?.items ?? []).map((tab) => tab.state)]) {
+      if (view !== undefined) clearStatus(view, status);
+    }
+  }
+}
+
+function clearStatus(view: ListViewState, status: Pick<TaskStatusDef, 'id' | 'symbol'>): void {
+  view.filters = view.filters.filter(
+    (filter) => filter.type !== 'status' || filter.value !== status.symbol,
+  );
+  for (const layout of [view.kanban, view.timeline, view.canvas]) {
+    if (layout !== undefined)
+      layout.hiddenStatuses = layout.hiddenStatuses.filter((id) => id !== status.id);
+  }
+  if (view.kanban !== undefined) {
+    view.kanban.collapsedColumns = view.kanban.collapsedColumns.filter(
+      (key) => key !== `status:${status.id}`,
     );
-    for (const layout of [view.kanban, view.timeline, view.canvas]) {
-      if (layout !== undefined)
-        layout.hiddenStatuses = layout.hiddenStatuses.filter((id) => id !== status.id);
-    }
-    if (view.kanban !== undefined) {
-      view.kanban.collapsedColumns = view.kanban.collapsedColumns.filter(
-        (key) => key !== `status:${status.id}`,
-      );
-    }
   }
 }
 

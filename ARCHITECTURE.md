@@ -303,6 +303,16 @@ cannot redirect it. [Menu tests](test/task-menus.test.ts) · [Inspector writes](
 
 ### Collections and search
 
+Each source in `views.listViewStates` starts with one implicit List. [Task view tabs](src/settings/taskViewTabs.ts)
+store the ordered IDs, names and icons under `tabs`. The active tab owns the flat
+preferences at the original location. Each inactive tab carries its own preferences in
+`items[].state`. Switching exchanges those slots. The coordinator matches extensions by
+ID and moves filters and status references for every tab on rename or removal.
+[Legacy layouts](src/settings/legacyTaskViews.ts) get one tab per configured layout during
+normal decoding, saved with the next view write. Schema 3 clients can still read the active
+layout. Back up `state.json` before downgrading since older versions cannot maintain inactive
+tabs. Remove the adapter only when direct upgrades from pre-tab files can be retired.
+
 List, Kanban, Timeline and Canvas implement the [collection surface](src/panels/task-collection/TaskCollectionSurface.ts)
 and mount the same task cards.
 [Tag grouping](src/views/taskGrouping.ts) can place one task in several groups. Each appearance

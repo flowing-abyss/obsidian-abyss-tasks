@@ -30,6 +30,7 @@ import {
 } from '../task-lists/taskTimelineSettings';
 import type { TaskStatusType } from '../tasks/domain/types';
 import { getListViewDefaults } from './defaults';
+import { legacyTabSource, legacyTaskViews } from './legacyTaskViews';
 import {
   mcpPreferencesSchema,
   type McpPreferences,
@@ -44,6 +45,7 @@ import type {
   ListViewState,
   SavedViewState,
   SavedViewStateRecovery,
+  TaskViewTabs,
 } from './types';
 import { rebaseProjectListKey, rebaseSavedNotePath, type NotePathChange } from './viewStatePaths';
 
@@ -242,6 +244,76 @@ function malformedTaskCollectionPreferences(entry: Record<string, unknown>): boo
   );
 }
 
+function tabMetadata(entry: Record<string, unknown>): TaskViewTabs['items'][number] | undefined {
+  const { id, icon, name } = entry;
+  if (
+    typeof id !== 'string' ||
+    id === '' ||
+    (icon !== undefined && typeof icon !== 'string') ||
+    (name !== undefined && typeof name !== 'string')
+  )
+    return undefined;
+  return { id, ...(icon !== undefined && { icon }), ...(name !== undefined && { name }) };
+}
+
+function decodeTab(
+  entry: unknown,
+  key: string,
+  activeId: string,
+): TaskViewTabs['items'][number] | undefined {
+  if (!isRecord(entry)) return undefined;
+  const tab = tabMetadata(entry);
+  if (tab === undefined) return undefined;
+  const state = entry['state'];
+  if (tab.id === activeId) return state === undefined ? tab : undefined;
+  if (
+    !isRecord(state) ||
+    isMalformedListViewState(state) ||
+    malformedTaskCollectionPreferences(state) ||
+    (state['view'] !== undefined && !isTaskCollectionView(state['view']))
+  )
+    return undefined;
+  return { ...tab, state: normalizeListViewState(state, key) };
+}
+
+function decodeTaskTabs(raw: unknown, key: string): TaskViewTabs | undefined {
+  if (!isRecord(raw) || !Array.isArray(raw['items']) || typeof raw['activeId'] !== 'string')
+    return undefined;
+  const activeId = raw['activeId'];
+  const ids = new Set<string>();
+  const items: TaskViewTabs['items'] = [];
+  for (const entry of raw['items']) {
+    const tab = decodeTab(entry, key, activeId);
+    if (tab === undefined || ids.has(tab.id)) return undefined;
+    ids.add(tab.id);
+    items.push(tab);
+  }
+  return ids.has(activeId) ? { activeId, items } : undefined;
+}
+
+function readViewTabs(
+  entry: Record<string, unknown>,
+  view: ListViewState,
+  key: string,
+): TaskViewTabs | undefined {
+  if (entry['tabs'] !== undefined) return decodeTaskTabs(entry['tabs'], key);
+  if (
+    view.view === undefined &&
+    view.kanban === undefined &&
+    view.timeline === undefined &&
+    view.canvas === undefined &&
+    view.canvasViewport === undefined
+  )
+    return undefined;
+  return legacyTaskViews(view);
+}
+
+function malformedView(entry: Record<string, unknown>, tabs: TaskViewTabs | undefined): boolean {
+  return (
+    malformedTaskCollectionPreferences(entry) || (entry['tabs'] !== undefined && tabs === undefined)
+  );
+}
+
 function decodeListViewStates(value: unknown): {
   readonly states: Record<string, ListViewState> | undefined;
   readonly malformed: Record<string, unknown> | undefined;
@@ -251,15 +323,15 @@ function decodeListViewStates(value: unknown): {
   const states: Record<string, ListViewState> = {};
   const malformed: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
-    if (isRecord(entry) && !isMalformedListViewState(entry)) {
-      states[key] = normalizeListViewState(entry, key);
-    }
-    if (
-      states[key] === undefined ||
-      (isRecord(entry) && malformedTaskCollectionPreferences(entry))
-    ) {
+    if (!isRecord(entry) || isMalformedListViewState(entry)) {
       malformed[key] = detached(entry);
+      continue;
     }
+    const view = normalizeListViewState(entry, key);
+    const tabs = readViewTabs(entry, view, key);
+    if (tabs !== undefined) view.tabs = tabs;
+    if (malformedView(entry, tabs)) malformed[key] = detached(entry);
+    states[key] = view;
   }
   return {
     states,
@@ -660,6 +732,54 @@ function mergeTaskCollectionPreferences(
   }
 }
 
+function mergePreferences(raw: unknown, value: ListViewState): Record<string, unknown> {
+  const entry = isRecord(raw) ? { ...raw } : {};
+  delete entry['tabs'];
+  delete entry['show'];
+  mergeTaskCollectionPreferences(entry, value);
+  entry['groupBy'] = value.groupBy;
+  entry['sortBy'] = {
+    ...(isRecord(entry['sortBy']) ? detached(entry['sortBy']) : {}),
+    ...detached(value.sortBy),
+  };
+  entry['filters'] = normalizeTagFilters(detached(value.filters));
+  if (value.statusGroups === undefined) delete entry['statusGroups'];
+  else entry['statusGroups'] = detached(value.statusGroups);
+  return entry;
+}
+
+/** Preserve extensions on the same tab even when its options move into or out of the flat active slot. */
+function mergeTaskTabs(
+  base: Record<string, unknown>,
+  value: ListViewState,
+  tabs: TaskViewTabs,
+): Record<string, unknown> {
+  const old = isRecord(base['tabs']) ? base['tabs'] : {};
+  const previous = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(old['items'])) {
+    for (const item of old['items'])
+      if (isRecord(item) && typeof item['id'] === 'string') previous.set(item['id'], item);
+  }
+  const last = old['activeId'] ?? base['view'] ?? 'list';
+  function source(id: string): unknown {
+    if (id === last) return base;
+    const saved = previous.get(id);
+    if (saved !== undefined) return saved['state'];
+    return base['tabs'] === undefined ? legacyTabSource(base, id) : undefined;
+  }
+  const items = tabs.items.map((tab) => {
+    const item: Record<string, unknown> = { ...previous.get(tab.id) };
+    delete item['icon'];
+    delete item['name'];
+    delete item['state'];
+    Object.assign(item, tab);
+    if (tab.state !== undefined) item['state'] = mergePreferences(source(tab.id), tab.state);
+    return item;
+  });
+  const active = mergePreferences(source(tabs.activeId), value);
+  return { ...active, tabs: { ...old, activeId: tabs.activeId, items } };
+}
+
 function mergeListViewStates(
   raw: unknown,
   current: CalendarSettings['listViewStates'],
@@ -668,18 +788,11 @@ function mergeListViewStates(
   const base = isRecord(raw) ? raw : {};
   const merged: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(current)) {
-    const entry = isRecord(base[key]) ? detached(base[key]) : {};
-    delete entry['show'];
-    mergeTaskCollectionPreferences(entry, value);
-    entry['groupBy'] = value.groupBy;
-    entry['sortBy'] = {
-      ...(isRecord(entry['sortBy']) ? detached(entry['sortBy']) : {}),
-      ...detached(value.sortBy),
-    };
-    entry['filters'] = normalizeTagFilters(detached(value.filters));
-    if (value.statusGroups === undefined) delete entry['statusGroups'];
-    else entry['statusGroups'] = detached(value.statusGroups);
-    merged[key] = entry;
+    const entry = isRecord(base[key]) ? base[key] : {};
+    merged[key] =
+      value.tabs !== undefined
+        ? mergeTaskTabs(entry, value, value.tabs)
+        : mergePreferences(entry, value);
   }
   return merged;
 }

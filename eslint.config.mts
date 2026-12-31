@@ -589,6 +589,8 @@ export default defineConfig(
       'src/panels/task-list/taskOccurrenceSelection.ts',
       'src/projects/ProjectMutationSession.ts',
       'src/settings/viewStatePaths.ts',
+      'src/settings/taskViewTabs.ts',
+      'src/settings/legacyTaskViews.ts',
       'src/settings/tagViewState.ts',
       'src/settings/tagFilters.ts',
       'src/markdown/tagSyntax.ts',

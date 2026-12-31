@@ -125,6 +125,24 @@ export function renameFileFilters(
   oldPath: string,
   newPath: string,
 ): ListViewState | undefined {
+  const active = renamePreferences(state, oldPath, newPath);
+  const tabs = state.tabs;
+  if (tabs === undefined) return active;
+  const items = tabs.items.map((tab) => {
+    if (tab.state === undefined) return tab;
+    const updated = renamePreferences(tab.state, oldPath, newPath);
+    if (updated === undefined) return tab;
+    return { ...tab, state: updated };
+  });
+  return items.some((item, index) => item !== tabs.items[index])
+    ? { ...(active ?? state), tabs: { ...tabs, items } }
+    : active;
+}
+function renamePreferences(
+  state: ListViewState,
+  oldPath: string,
+  newPath: string,
+): ListViewState | undefined {
   if (oldPath === newPath || !state.filters.some((filter) => namesFile(filter, oldPath))) {
     return undefined;
   }

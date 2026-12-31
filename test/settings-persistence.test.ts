@@ -4218,3 +4218,116 @@ it('roundtrips tag appearances in data.json without rewriting view state or exte
     },
   ]);
 });
+
+describe('saved task tabs', () => {
+  it('adopts configured layouts on the next save, preserving filters, camera and the active view', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: {
+          today: {
+            view: 'kanban',
+            groupBy: 'tag',
+            filters: [{ type: 'tag', value: '#work' }],
+            kanban: { groupBy: 'priority' },
+            canvasViewport: { centerX: 11, centerY: 12, scale: 1 },
+          },
+        },
+      }),
+    );
+    const owner = new SettingsPersistenceCoordinator(port);
+    const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+    const view = expectDefined(settings.listViewStates?.['today']);
+    expect(view.tabs?.items.map((t) => t.id)).toEqual(['list', 'kanban', 'canvas']);
+    expect(view.tabs?.activeId).toBe('kanban');
+    expect(port.writes).toEqual([]);
+    view.filters.length = 0;
+    await owner.saveViewState(settings);
+    const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+    const tabs = expectDefined(loaded.settings.listViewStates?.['today']?.tabs);
+    expect(tabs.items[0]?.state).toMatchObject({
+      groupBy: 'tag',
+      filters: [{ type: 'tag', value: '#work' }],
+    });
+    expect(tabs.items[2]?.state?.canvasViewport).toEqual({ centerX: 11, centerY: 12, scale: 1 });
+    expect(tabs.items).toHaveLength(3);
+    expect(port.writes).toEqual([STATE_PATH]);
+  });
+  it('moves inactive filters through note and tag renames and cleans up deleted statuses', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: {
+          inbox: {
+            tabs: {
+              activeId: 'a',
+              items: [
+                { id: 'a' },
+                {
+                  id: 'b',
+                  name: 'Plan',
+                  icon: 'star',
+                  extra: 1,
+                  state: {
+                    groupBy: 'tag',
+                    filters: [
+                      { type: 'tag', value: '#old' },
+                      { type: 'file', filePath: 'A.md' },
+                      { type: 'status', value: '?' },
+                    ],
+                    sortBy: { field: 'date', dir: 'asc', future: 7 },
+                    tagGroupPrefixes: ['#old'],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      }),
+    );
+    const owner = new SettingsPersistenceCoordinator(port);
+    const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+    owner.rebaseNotePath(settings, { type: 'renamed', oldPath: 'A.md', path: 'B.md' });
+    removeTaskStatusViewState(settings, { id: 'old', symbol: '?' });
+    await owner.renameTagViewState(settings, { oldTag: '#old', newTag: '#new', scope: 'prefix' });
+    const saved = savedTagViews(port)['inbox'];
+    expect(saved).toMatchObject({
+      tabs: {
+        items: [
+          { id: 'a' },
+          {
+            id: 'b',
+            name: 'Plan',
+            icon: 'star',
+            extra: 1,
+            state: {
+              tagGroupPrefixes: ['#new'],
+              sortBy: { future: 7 },
+              filters: [
+                { type: 'tag', value: '#new' },
+                { type: 'file', filePath: 'B.md' },
+              ],
+            },
+          },
+        ],
+      },
+    });
+  });
+  it('keeps damaged tab records for recovery without dropping the active filters', async () => {
+    const tabs = { activeId: 'a', items: [{ id: 'a' }, { id: 'a' }] };
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: { today: { filters: [{ type: 'tag', value: '#read' }], tabs } },
+      }),
+    );
+    const owner = new SettingsPersistenceCoordinator(port);
+    const { settings, notices } = await owner.loadSettings(DEFAULT_SETTINGS);
+    expect(notices.length).toBeGreaterThan(0);
+    expect(settings.listViewStates?.['today']?.filters).toEqual([{ type: 'tag', value: '#read' }]);
+    await owner.saveViewState(settings);
+    expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+      recovery: { malformedViews: { listViewStates: { today: { tabs } } } },
+    });
+  });
+});

@@ -131,6 +131,15 @@ export function renameTagGroupPrefixes(tags: readonly string[], change: TagRenam
 }
 
 function renamedView(value: unknown, change: TagRenameChange): unknown {
+  if (record(value) && record(value['tabs']) && Array.isArray(value['tabs']['items'])) {
+    for (const tab of value['tabs']['items']) {
+      if (record(tab) && record(tab['state']))
+        tab['state'] = renamePreferences(tab['state'], change);
+    }
+  }
+  return renamePreferences(value, change);
+}
+function renamePreferences(value: unknown, change: TagRenameChange): unknown {
   if (!record(value)) return value;
   for (const view of [value, value['kanban'], value['timeline']]) {
     if (!record(view)) continue;

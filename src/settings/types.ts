@@ -176,7 +176,21 @@ export type PropertyFilter =
 export type TagPropertyFilter = Extract<PropertyFilter, { type: 'tag' | 'tag-exclude' }>;
 
 export type DependencyFilter = 'all' | 'blocked' | 'unblocked';
-export interface ListViewState {
+export interface TaskViewTab {
+  id: string;
+  name?: string;
+  icon?: string;
+  /** Present only while this tab is inactive. */
+  state?: ListViewPreferences;
+}
+export interface TaskViewTabs {
+  activeId: string;
+  items: TaskViewTab[];
+}
+export interface ListViewState extends ListViewPreferences {
+  tabs?: TaskViewTabs;
+}
+export interface ListViewPreferences {
   tagGroupPrefixes?: string[];
   dependencyFilter?: DependencyFilter;
   view?: 'list' | 'kanban' | 'timeline' | 'canvas';
