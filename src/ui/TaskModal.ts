@@ -168,6 +168,10 @@ export class TaskModal {
     this.interactionOwnership_abyssPrivate = ownership ?? noInteractionOwnership;
   }
 
+  refreshTagAppearance(): void {
+    this.innerPanel_abyssPrivate?.refreshTagAppearance();
+  }
+
   open(task: TaskSnapshot, context?: string, initialTarget?: TaskNodeRef): void {
     const selection =
       initialTarget === undefined ? [task] : taskSelectionRefPath(task, initialTarget);

@@ -3091,6 +3091,11 @@ export class CenterPanel {
     this.render_abyssPrivate();
   }
 
+  refreshSettings(): void {
+    this.taskModal_abyssPrivate?.refreshTagAppearance();
+    this.refresh();
+  }
+
   refreshLanguage(): void {
     const shell = this.taskShell_abyssPrivate;
     if (shell !== null) {

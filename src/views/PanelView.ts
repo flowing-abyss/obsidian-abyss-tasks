@@ -581,7 +581,7 @@ export class PanelView extends ItemView {
     const result = this.projectStore_abyssPrivate?.refreshSettings();
     this.right_abyssPrivate.refreshTagAppearance();
     this.left_abyssPrivate.refresh();
-    this.center_abyssPrivate.refresh();
+    this.center_abyssPrivate.refreshSettings();
     if (result === 'presentation') {
       if (this.state_abyssPrivate.get('mode') === 'projects') this.refreshProjectTableSettings();
     }

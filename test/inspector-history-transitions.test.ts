@@ -189,52 +189,67 @@ function tagSettings() {
   return settings;
 }
 
-it('refreshes open tag choices without overwriting a typed tag or losing the active path', async () => {
-  const h = await harness('panel', '- [ ] Root\n- [ ] Other #task/work\n', 'Root');
-  h.click('[aria-label="Add tag"]');
-  const input = expectDefined(h.el.querySelector<HTMLInputElement>('.abyss-tag-input'));
-  input.value = 'task/w';
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-  h.settings.tagGroups = tagSettings().tagGroups;
-  expectDefined(h.panelView).refreshProjectSettings();
-  const active = expectDefined(
-    h.el.querySelector<HTMLElement>('.abyss-tag-dropdown-opt.is-active'),
-  );
-  expect(active.textContent).toContain('Idea');
-  expect(active.textContent).toContain('#task/work');
-  expect(input.getAttribute('aria-activedescendant')).toBe(active.id);
-  expect(input.value).toBe('task/w');
-  expect(input.ownerDocument.activeElement).toBe(input);
-  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  await flushMicrotasks(100);
-  expect(h.node('Root').node.tags).toEqual(['#task/work']);
-});
+async function tagRefreshHarness(surface: 'panel' | 'modal', source: string) {
+  const { panelView, node, settings, el } = await harness('panel', source, 'Root');
+  const view = expectDefined(panelView);
+  if (surface === 'panel') return { view, node, settings, el };
+  const modal = expectDefined(view['center_abyssPrivate']['taskModal_abyssPrivate']);
+  modal.open(node('Root').root);
+  return {
+    view,
+    node,
+    settings,
+    el: expectDefined(activeDocument.querySelector<HTMLElement>('.abyss-modal-body')),
+  };
+}
 
-it('refreshes tag appearance in place while the inspector owns a title draft', async () => {
-  const h = await harness('panel', '- [ ] Root #task/idea\n', 'Root');
-  h.click('.abyss-right-title-view');
-  await flushMicrotasks(5);
-  const title = expectDefined(h.el.querySelector<HTMLTextAreaElement>('.abyss-right-title-edit'));
-  title.value = 'Draft';
-  title.dispatchEvent(new Event('input', { bubbles: true }));
-  const chip = expectDefined(
-    h.el.querySelector<HTMLElement>('.abyss-inspector-tags .abyss-chip-tag'),
-  );
-  h.settings.tagGroups = tagSettings().tagGroups;
-  const view = expectDefined(h.panelView);
-  view.refreshProjectSettings();
-  expect(chip.textContent).toContain('Idea');
-  expect(chip.title).toBe('#task/idea');
-  expect(chip.style.getPropertyValue('--abyss-chip-tag-color')).toBe('#abcdef');
-  h.settings.tagGroups = [];
-  view.refreshProjectSettings();
-  expect(chip.textContent).toContain('#task/idea');
-  expect(chip.hasAttribute('title')).toBe(false);
-  expect(chip.style.getPropertyValue('--abyss-chip-tag-color')).toBe('');
-  expect(h.el.querySelector('.abyss-right-title-edit')).toBe(title);
-  expect(title.value).toBe('Draft');
-  expect(title.ownerDocument.activeElement).toBe(title);
+describe.each(['panel', 'modal'] as const)('%s inspector settings', (surface) => {
+  it('refreshes open tag choices without overwriting a typed tag or losing the active path', async () => {
+    const h = await tagRefreshHarness(surface, '- [ ] Root\n- [ ] Other #task/work\n');
+    expectDefined(h.el.querySelector<HTMLButtonElement>('[aria-label="Add tag"]')).click();
+    const input = expectDefined(h.el.querySelector<HTMLInputElement>('.abyss-tag-input'));
+    input.value = 'task/w';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    h.settings.tagGroups = tagSettings().tagGroups;
+    h.view.refreshProjectSettings();
+    const active = expectDefined(
+      h.el.querySelector<HTMLElement>('.abyss-tag-dropdown-opt.is-active'),
+    );
+    expect(active.textContent).toContain('Idea');
+    expect(active.textContent).toContain('#task/work');
+    expect(input.getAttribute('aria-activedescendant')).toBe(active.id);
+    expect(input.value).toBe('task/w');
+    expect(input.ownerDocument.activeElement).toBe(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushMicrotasks(100);
+    expect(h.node('Root').node.tags).toEqual(['#task/work']);
+  });
+
+  it('refreshes tag appearance in place while the inspector owns a title draft', async () => {
+    const h = await tagRefreshHarness(surface, '- [ ] Root #task/idea\n');
+    expectDefined(h.el.querySelector<HTMLElement>('.abyss-right-title-view')).click();
+    await flushMicrotasks(5);
+    const title = expectDefined(h.el.querySelector<HTMLTextAreaElement>('.abyss-right-title-edit'));
+    title.value = 'Draft';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    const chip = expectDefined(
+      h.el.querySelector<HTMLElement>('.abyss-inspector-tags .abyss-chip-tag'),
+    );
+    h.settings.tagGroups = tagSettings().tagGroups;
+    h.view.refreshProjectSettings();
+    expect(chip.textContent).toContain('Idea');
+    expect(chip.title).toBe('#task/idea');
+    expect(chip.style.getPropertyValue('--abyss-chip-tag-color')).toBe('#abcdef');
+    h.settings.tagGroups = [];
+    h.view.refreshProjectSettings();
+    expect(chip.textContent).toContain('#task/idea');
+    expect(chip.hasAttribute('title')).toBe(false);
+    expect(chip.style.getPropertyValue('--abyss-chip-tag-color')).toBe('');
+    expect(h.el.querySelector('.abyss-right-title-edit')).toBe(title);
+    expect(title.value).toBe('Draft');
+    expect(title.ownerDocument.activeElement).toBe(title);
+  });
 });
 
 describe.each(['panel', 'modal'] as const)('%s saved dependency frames', (surface) => {
