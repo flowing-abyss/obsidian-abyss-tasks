@@ -1522,6 +1522,41 @@ describe('Nested tag appearance', () => {
     );
   });
 
+  it('keeps the path after an intervening sibling and indents only the new branch', () => {
+    const { el } = makePanel(
+      [
+        task({
+          tags: [
+            '#task/a/b',
+            '#task/a',
+            '#task/a-foo',
+            '#Task/A/B/c',
+            '#task/a/b/c/d',
+            '#task/a/b/c/d/e',
+            '#task/a/b/c/d/e/f',
+          ],
+        }),
+      ],
+      { tagGroups: [parent] },
+    );
+    expectDefined(el.querySelector<HTMLElement>('.abyss-group-arrow')).click();
+    const rows = [...el.querySelectorAll('.abyss-tag-child')];
+    expect(
+      rows.map((row) => [
+        row.querySelector('.abyss-left-label')?.textContent,
+        row.querySelectorAll('.abyss-tag-indent').length,
+      ]),
+    ).toEqual([
+      ['a', 0],
+      ['a-foo', 0],
+      ['a/b', 0],
+      ['c', 1],
+      ['d', 2],
+      ['e', 3],
+      ['e/f', 3],
+    ]);
+  });
+
   it('edits the display name alone, then resets its color to the nearest inherited preview', async () => {
     renderOpenedModalsInDocument();
     const items = captureMenu();

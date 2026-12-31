@@ -2,7 +2,7 @@ import { Menu, Notice, setIcon, type App } from 'obsidian';
 import type { AppState, ListSelection } from '../../app/AppState';
 import { resolveListViewStateKey } from '../../app/listViewState';
 import { uiFragment, uiText } from '../../languages/messages';
-import { sameTag, tagComparisonKey } from '../../markdown/tagSyntax';
+import { sameTag, tagComparisonKey, tagHasPrefix } from '../../markdown/tagSyntax';
 import type { CalendarSettings } from '../../settings/types';
 import { RenameTagModal } from '../../tags/RenameTagModal';
 import type { TagManager } from '../../tags/TagManager';
@@ -57,22 +57,21 @@ interface TagLabel {
   readonly fallbackName: string;
 }
 
-function relativeTagPath(
+function advanceTagBranch(
   tag: string,
   group: EffectiveTagGroup,
-  visible: ReadonlySet<string>,
+  branch: string[],
 ): { fallbackName: string; depth: number } {
   if (group.mode !== 'prefix' || group.prefix === undefined) return { fallbackName: tag, depth: 0 };
+  // Locale order can put a-foo between a and a/b. Only the current branch can supply a parent.
+  const divergence = branch.findIndex((parent) => !tagHasPrefix(tag, parent));
+  if (divergence >= 0) branch.splice(divergence);
+  const depth = branch.length;
+  const start = (branch[depth - 1] ?? group.prefix).split('/').length;
   const parts = tag.split('/');
-  let start = group.prefix.split('/').length;
-  let depth = 0;
-  // Elide only visible ancestors. Keep missing segments and the tail beyond the indent limit.
-  for (let end = start + 1; end < parts.length && depth < 3; end++) {
-    if (!visible.has(tagComparisonKey(parts.slice(0, end).join('/')))) continue;
-    start = end;
-    depth++;
-  }
-  return { fallbackName: start < parts.length ? parts.slice(start).join('/') : tag, depth };
+  if (start >= parts.length) return { fallbackName: tag, depth };
+  if (depth < 3) branch.push(tag);
+  return { fallbackName: parts.slice(start).join('/'), depth };
 }
 
 function appendTagMarker(
@@ -300,9 +299,9 @@ export class TagNavigation {
 
   #renderTagGroupChildren(container: HTMLElement, context: TagGroupRenderContext): void {
     const children = container.createDiv({ cls: 'abyss-tag-group-children' });
-    const visible = new Set(context.tags.map(tagComparisonKey));
+    const branch: string[] = [];
     for (const tag of context.tags) {
-      this.#renderTagGroupChild(children, context, tag, visible);
+      this.#renderTagGroupChild(children, context, tag, branch);
     }
   }
 
@@ -310,9 +309,9 @@ export class TagNavigation {
     parent: HTMLElement,
     { group, countNodes }: TagGroupRenderContext,
     tag: string,
-    visible: ReadonlySet<string>,
+    branch: string[],
   ): void {
-    const { fallbackName, depth } = relativeTagPath(tag, group, visible);
+    const { fallbackName, depth } = advanceTagBranch(tag, group, branch);
     const label = { tag, fallbackName };
     const selected = this.#state.get('selectedList');
     const isActive =
