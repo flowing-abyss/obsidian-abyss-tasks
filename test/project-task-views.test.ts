@@ -1215,6 +1215,10 @@ it('distinguishes copies, keeps the last tab and confirms removal without deleti
     };
     active().click();
     expect(menu().textContent).not.toContain('Delete view');
+    const first = menu();
+    expectDefined(h.root.querySelector<HTMLElement>('.abyss-task-header')).click();
+    expect(first.isConnected).toBe(false);
+    active().click();
     choose('Duplicate');
     expect(active().textContent).toContain('2');
     active().click();

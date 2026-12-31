@@ -247,6 +247,7 @@ export class TaskViewTabBar {
       preferred: 'below-start',
       cls: 'abyss-task-view-menu abyss-rule-picker',
       ownership: this.ownership,
+      dismissOnOutsideClick: true,
       attr: { role: 'dialog' },
       onClose: (restore) => {
         this.cleanup_abyssPrivate?.();

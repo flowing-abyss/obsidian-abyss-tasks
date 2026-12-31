@@ -27,6 +27,8 @@ export interface AnchoredPopoverOptions {
    * into must not have its letters read as panel navigation.
    */
   readonly ownership?: InteractionOwnershipPort | undefined;
+  /** Keyboard commands can activate a sibling control without pointerdown or a focus transfer. */
+  readonly dismissOnOutsideClick?: boolean;
   /** Called once, after the element has left the document. */
   readonly onClose: (restoreFocus: boolean) => void;
 }
@@ -180,6 +182,8 @@ function listen(state: PopoverState): () => void {
   const observer = typeof Observer === 'function' ? new Observer(reposition) : undefined;
   observer?.observe(state.options.boundary);
   ownerDocument.addEventListener('pointerdown', outside, true);
+  if (state.options.dismissOnOutsideClick === true)
+    ownerDocument.addEventListener('click', outside, true);
   ownerDocument.addEventListener('focusin', outside, true);
   ownerDocument.addEventListener('keydown', keydown, true);
   ownerDocument.addEventListener('scroll', reposition, true);
@@ -189,6 +193,7 @@ function listen(state: PopoverState): () => void {
   return () => {
     observer?.disconnect();
     ownerDocument.removeEventListener('pointerdown', outside, true);
+    ownerDocument.removeEventListener('click', outside, true);
     ownerDocument.removeEventListener('focusin', outside, true);
     ownerDocument.removeEventListener('keydown', keydown, true);
     ownerDocument.removeEventListener('scroll', reposition, true);
