@@ -116,7 +116,12 @@ export class PanelNavigator implements PanelNavigationActions {
   rebaseListIdentity(selection: ListSelection): void {
     this.state.batch(() => {
       const previous = this.lastTasksList;
-      if (this.state.get('mode') === 'tasks') this.storeListState(previous);
+      // The settings owner can already have moved the shared entry before this panel follows.
+      if (
+        this.state.get('mode') === 'tasks' &&
+        this.listViewStates()[listSelectionToKey(selection)]?.tabs === undefined
+      )
+        this.storeListState(previous);
       this.moveListStateIdentity(previous, selection);
       this.lastTasksList = selection;
       this.state.set('selectedList', selection);
@@ -132,6 +137,11 @@ export class PanelNavigator implements PanelNavigationActions {
     this.state.batch(() => {
       const selection = renameTagSelection(this.state.get('selectedList'), change, ids);
       this.state.set('selectedList', selection);
+      const saved = this.listState(selection);
+      if (saved.tabs !== undefined) {
+        this.state.set('centerListViewState', saved);
+        return;
+      }
       const current = this.state.get('centerListViewState');
       const filters = current.filters.map((filter) => {
         if (filter.type !== 'tag' && filter.type !== 'tag-exclude') return filter;
@@ -141,7 +151,7 @@ export class PanelNavigator implements PanelNavigationActions {
           : filter;
       });
       this.state.set('centerListViewState', {
-        ...this.listState(selection),
+        ...saved,
         filters: normalizeTagFilters(filters),
       });
     });

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { TaskRowSelection } from '../src/panels/task-list/taskRowSelection';
 import { DEFAULT_SETTINGS, getListViewDefaults } from '../src/settings/defaults';
-import { legacyTaskViews } from '../src/settings/legacyTaskViews';
+import { migrateTaskViewTabs } from '../src/settings/migrateTaskViewTabs';
 import { StatusRegistry } from '../src/status/StatusRegistry';
 import { defaultTaskKanbanSettings } from '../src/task-lists/taskKanbanSettings';
 import { defaultTaskTimelineSettings } from '../src/task-lists/taskTimelineSettings';
@@ -11,6 +11,31 @@ import { chooseTaskView } from './support/taskViewButtons';
 
 useRealMoment();
 afterEach(() => vi.restoreAllMocks());
+
+it('retires old column controls before a second Kanban finishes searching', async () => {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  settings.listViewStates = { inbox: { ...getListViewDefaults('inbox'), view: 'kanban' } };
+  const h = await mountCanonicalSearchUi({ 'tasks.md': '- [ ] one' }, settings, 'tasks');
+  try {
+    await h.completed();
+    const toggle = expectDefined(
+      h.root.querySelector<HTMLButtonElement>('.abyss-task-kanban-column-toggle'),
+    );
+    expectDefined(h.root.querySelector<HTMLButtonElement>('.abyss-task-view-add')).click();
+    expectDefined(
+      [...h.root.querySelectorAll<HTMLButtonElement>('.abyss-task-view-menu button')].find(
+        (item) => item.textContent === 'Kanban view',
+      ),
+    ).click();
+    expect(toggle.isConnected).toBe(false);
+    toggle.click();
+    expect(settings.listViewStates['inbox']?.kanban?.collapsedColumns ?? []).toEqual([]);
+    await h.completed();
+    expect(h.root.querySelector('.abyss-task-kanban-column-toggle')).not.toBeNull();
+  } finally {
+    h.dispose();
+  }
+});
 
 it('keeps compact search membership and exact descendant cards across layout changes', async () => {
   const settings = structuredClone(DEFAULT_SETTINGS);
@@ -209,7 +234,7 @@ function tagBoard() {
     },
   };
   const board = expectDefined(settings.listViewStates['inbox']);
-  board.tabs = expectDefined(legacyTaskViews(board));
+  board.tabs = expectDefined(migrateTaskViewTabs(board));
   return mountCanonicalSearchUi({ 'tasks.md': '- [ ] one #a #z\n- [ ] two #a' }, settings, 'tasks');
 }
 

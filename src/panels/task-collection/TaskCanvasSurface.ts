@@ -396,7 +396,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
   destroy(): void {
     if (this.#disposed) return;
     this.#disposed = true;
-    this.#flushCamera();
+    this.flushCamera();
     this.#cancelDraft?.();
     this.#cancel();
     this.#touch.dispose();
@@ -842,7 +842,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
       this.#draw(visible, view);
     }
   }
-  #flushCamera(): void {
+  flushCamera(): void {
     if (this.#cameraTimer !== undefined) this.#owner.clearTimeout(this.#cameraTimer);
     this.#cameraTimer = undefined;
     const pending = this.#pendingViewport;
@@ -859,7 +859,7 @@ export class TaskCanvasSurface<T> implements TaskCollectionSurface<T> {
     };
     if (this.#cameraTimer !== undefined) this.#owner.clearTimeout(this.#cameraTimer);
     this.#cameraTimer = this.#owner.setTimeout(() => {
-      this.#flushCamera();
+      this.flushCamera();
     }, 250);
   }
   #restoreCamera({ centerX, centerY, scale }: CanvasViewport): boolean {

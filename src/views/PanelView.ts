@@ -1228,6 +1228,8 @@ export class PanelView extends ItemView {
         dismissNativeBack: () => {
           const scope = this.rulesSurface_abyssPrivate?.popovers;
           if (scope !== undefined) return interactionRegistry.dismissLatest(scope);
+          if (this.contentEl.querySelector('.abyss-task-view-menu') !== null)
+            return interactionRegistry.dismissLatest();
           return (
             this.contentEl.querySelector('.abyss-canvas') !== null &&
             this.compactPaneAccess_abyssPrivate.dismissDetails(() =>

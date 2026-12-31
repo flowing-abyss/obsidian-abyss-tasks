@@ -108,6 +108,68 @@ describe('center inspector selection', () => {
 });
 
 describe('PanelNavigator', () => {
+  function leaf(config: CalendarSettings) {
+    const { state, navigator, save } = harness({ selection: 'inbox', settings: config });
+    const controls = new ListViewControls({
+      state,
+      settings: config,
+      saveViewState: save,
+      statusRegistry: makeStubStore([]).statusRegistry,
+      interactionOwnership: noInteractionOwnership,
+      host: { root: () => activeDocument.body, formatDate: (value) => value },
+    });
+    controls.initializeListViewState();
+    return { controls, navigator, state, save };
+  }
+
+  it('applies edits to the visible tab without losing newer tabs from a second panel', () => {
+    const config = settings();
+    const a = leaf(config);
+    const b = leaf(config);
+    a.controls.changeView({ type: 'add', view: 'list', newId: 'plan' });
+    b.controls.addPropertyFilter({ type: 'tag', value: '#work' });
+    const saved = () => expectDefined(config.listViewStates?.['inbox']);
+    expect(saved().tabs?.items.map((tab) => tab.id)).toEqual(['list', 'plan']);
+    a.controls.changeView({ type: 'duplicate', id: 'plan', newId: 'copy' });
+    expect(saved().filters).toEqual([]);
+    expect(saved().tabs?.items[0]?.state?.filters).toEqual([{ type: 'tag', value: '#work' }]);
+    a.controls.changeView({ type: 'delete', id: 'list' });
+    b.controls.addPropertyFilter({ type: 'tag', value: '#stale' });
+    expect(saved().filters).toEqual([]);
+    expect(saved().tabs?.items.map((tab) => tab.id)).toEqual(['plan', 'copy']);
+    expect(b.state.get('centerListViewState')).toBe(saved());
+  });
+
+  it('keeps the existing tab set at the new project key when a stale panel follows a rename', () => {
+    const after = 'Projects/After.md';
+    const before = 'Projects/Before.md';
+    const saved = { ...listState('tag'), tabs: { activeId: 'plan', items: [{ id: 'plan' }] } };
+    const config = settings({ listViewStates: { [`project:${after}`]: saved } });
+    const { state, navigator } = harness({
+      selection: { type: 'project', path: before },
+      settings: config,
+    });
+    navigator.followNoteRename(before, after);
+    expect(state.get('centerListViewState')).toBe(saved);
+    expect(config.listViewStates).not.toHaveProperty([`project:${before}`]);
+  });
+
+  it('keeps camera saves after tag rename and ignores a disposed camera after tab deletion', () => {
+    const { controls, navigator, save } = leaf(settings());
+    controls.changeView({ type: 'add', view: 'canvas', newId: 'canvas' });
+    navigator.followTagRename({ oldTag: '#before', newTag: '#after', scope: 'prefix' });
+    const camera = controls.canvasCamera();
+    const position = { centerX: 22, centerY: 40, scale: 1 };
+    camera.save(position);
+    controls.changeView({ type: 'select', id: 'list' });
+    controls.changeView({ type: 'select', id: 'canvas' });
+    expect(controls.canvasCamera().viewport).toEqual(position);
+    controls.changeView({ type: 'delete', id: 'canvas' });
+    save.mockClear();
+    camera.save(position);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('preserves a flushed Canvas camera when leaving a list and returning', () => {
     const config = settings();
     const { state, navigator, save } = harness({ selection: 'inbox', settings: config });

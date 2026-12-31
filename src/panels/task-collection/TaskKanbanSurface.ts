@@ -48,27 +48,31 @@ export interface TaskKanbanScrollPosition {
 }
 /** Each visible status column delegates geometry and mounts to the existing task list viewport. */
 export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
-  readonly #columns = new Map<string, Column<T>>();
-  readonly #owners = new Map<string, Column<T>>();
-  readonly #expanded = new Set<string>();
-  readonly #nativeObservers = new Set<NativeObserver>();
-  #model: TaskKanbanModel<T> = { rows: indexedRows([]), columns: [], groupStatuses: false };
-  #settings = defaultTaskKanbanSettings();
-  #owner: Window | null = null;
-  #resize: ResizeObserver | undefined;
-  #frame: number | undefined;
-  #suspended = false;
-  #destroyed = false;
-  #pendingScroll: TaskKanbanScrollPosition | undefined;
+  private readonly columns_abyssPrivate = new Map<string, Column<T>>();
+  private readonly owners_abyssPrivate = new Map<string, Column<T>>();
+  private readonly expanded_abyssPrivate = new Set<string>();
+  private readonly nativeObservers_abyssPrivate = new Set<NativeObserver>();
+  private model_abyssPrivate: TaskKanbanModel<T> = {
+    rows: indexedRows([]),
+    columns: [],
+    groupStatuses: false,
+  };
+  private settings_abyssPrivate = defaultTaskKanbanSettings();
+  private owner_abyssPrivate: Window | null = null;
+  private resize_abyssPrivate: ResizeObserver | undefined;
+  private frame_abyssPrivate: number | undefined;
+  private suspended_abyssPrivate = false;
+  private destroyed_abyssPrivate = false;
+  private pendingScroll_abyssPrivate: TaskKanbanScrollPosition | undefined;
   constructor(
     readonly options: TaskListSurfaceOptions<T>,
     readonly actions: KanbanActions,
   ) {
     options.host.addClass('abyss-task-kanban', 'abyss-task-kanban-scroll');
-    this.#bind();
+    this.bind_abyssPrivate();
   }
   get rows(): TaskListRows<T> {
-    return this.#model.rows;
+    return this.model_abyssPrivate.rows;
   }
   selectionSpan(target: EventTarget | null, fallback?: string): TaskOrderSpan | undefined {
     const element = isRealmHTMLElement(target)
@@ -76,9 +80,9 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
       : null;
     const key = element?.dataset['columnKey'];
     const column =
-      (key === undefined ? undefined : this.#columns.get(key)) ??
-      (fallback === undefined ? undefined : this.#owners.get(fallback)) ??
-      [...this.#columns.values()].find((candidate) => candidate.active);
+      (key === undefined ? undefined : this.columns_abyssPrivate.get(key)) ??
+      (fallback === undefined ? undefined : this.owners_abyssPrivate.get(fallback)) ??
+      [...this.columns_abyssPrivate.values()].find((candidate) => candidate.active);
     if (column === undefined) return undefined;
     const rows = column.model.rows;
     const first = rows.taskKeyAt(0),
@@ -91,78 +95,94 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     return {
       left: this.options.host.scrollLeft,
       columns: new Map(
-        [...this.#columns].map(([key, column]) => [key, column.viewport.captureScroll()]),
+        [...this.columns_abyssPrivate].map(([key, column]) => [
+          key,
+          column.viewport.captureScroll(),
+        ]),
       ),
     };
   }
   restoreScroll(position: TaskKanbanScrollPosition): void {
-    this.#pendingScroll = position;
+    this.pendingScroll_abyssPrivate = position;
   }
   setModel(model: TaskKanbanModel<T>, settings: TaskKanbanSettings): void {
-    this.#model = model;
-    this.#settings = settings;
+    this.model_abyssPrivate = model;
+    this.settings_abyssPrivate = settings;
   }
   update(
     _rows: TaskListRows<T>,
     presentation: TaskListPresentation<T>,
     failure: 'report' | 'throw' = 'report',
   ): void {
-    if (this.#destroyed) return;
-    this.#bind();
-    this.#removeMissingColumns();
-    this.#owners.clear();
-    this.options.host.dataset['descriptionLines'] = String(this.#settings.descriptionLines);
-    this.options.host.toggleClass('abyss-task-kanban--hide-metadata', !this.#settings.showMetadata);
-    this.options.host.toggleClass('abyss-task-kanban--grouped', this.#model.groupStatuses);
+    if (this.destroyed_abyssPrivate) return;
+    this.bind_abyssPrivate();
+    this.removeMissingColumns_abyssPrivate();
+    this.owners_abyssPrivate.clear();
+    this.options.host.dataset['descriptionLines'] = String(
+      this.settings_abyssPrivate.descriptionLines,
+    );
+    this.options.host.toggleClass(
+      'abyss-task-kanban--hide-metadata',
+      !this.settings_abyssPrivate.showMetadata,
+    );
+    this.options.host.toggleClass(
+      'abyss-task-kanban--grouped',
+      this.model_abyssPrivate.groupStatuses,
+    );
     let previous: HTMLElement | undefined;
-    for (const model of this.#model.columns) {
-      const column = this.#columns.get(model.key) ?? this.#createColumn(model);
-      this.#replaceModel(column, model);
-      this.#columns.set(model.key, column);
+    for (const model of this.model_abyssPrivate.columns) {
+      const column =
+        this.columns_abyssPrivate.get(model.key) ?? this.createColumn_abyssPrivate(model);
+      this.replaceModel_abyssPrivate(column, model);
+      this.columns_abyssPrivate.set(model.key, column);
       column.element.toggleClass('is-group-start', model.startsGroup);
-      this.#updateHeader(column);
+      this.updateHeader_abyssPrivate(column);
       const before =
         previous === undefined ? this.options.host.firstElementChild : previous.nextElementSibling;
       if (column.element !== before) this.options.host.insertBefore(column.element, before);
       previous = column.element;
-      this.#updateColumn(column, presentation, failure);
+      this.updateColumn_abyssPrivate(column, presentation, failure);
     }
-    if (this.#pendingScroll !== undefined) {
-      this.options.host.scrollLeft = this.#pendingScroll.left;
-      this.#pendingScroll = undefined;
-      this.#visibility();
+    if (this.pendingScroll_abyssPrivate !== undefined) {
+      this.options.host.scrollLeft = this.pendingScroll_abyssPrivate.left;
+      this.pendingScroll_abyssPrivate = undefined;
+      this.visibility_abyssPrivate();
     }
     this.options.mountedChanged();
   }
-  #replaceModel(column: Column<T>, model: TaskKanbanModel<T>['columns'][number]): void {
+  private replaceModel_abyssPrivate(
+    column: Column<T>,
+    model: TaskKanbanModel<T>['columns'][number],
+  ): void {
     if (column.model.rows.taskCount > 0 && model.rows.taskCount === 0)
-      this.#expanded.delete(model.key);
+      this.expanded_abyssPrivate.delete(model.key);
     column.model = model;
   }
-  #updateColumn(
+  private updateColumn_abyssPrivate(
     column: Column<T>,
     presentation: TaskListPresentation<T>,
     failure: 'report' | 'throw',
   ): void {
     const model = column.model;
-    const scroll = this.#pendingScroll?.columns.get(model.key);
+    const scroll = this.pendingScroll_abyssPrivate?.columns.get(model.key);
     if (scroll !== undefined) column.viewport.restoreScroll(scroll);
-    for (const row of model.rows.slice(0, model.rows.rowCount)) this.#owners.set(row.key, column);
-    const visible = this.#visible(column);
+    for (const row of model.rows.slice(0, model.rows.rowCount))
+      this.owners_abyssPrivate.set(row.key, column);
+    const visible = this.visible_abyssPrivate(column);
     if (!visible) column.viewport.suspend(true);
     column.viewport.update(model.rows, presentation, failure);
-    this.#activate(column, visible);
+    this.activate_abyssPrivate(column, visible);
   }
-  #removeMissingColumns(): void {
-    const keys = new Set(this.#model.columns.map((column) => column.key));
-    for (const [key, column] of this.#columns) {
+  private removeMissingColumns_abyssPrivate(): void {
+    const keys = new Set(this.model_abyssPrivate.columns.map((column) => column.key));
+    for (const [key, column] of this.columns_abyssPrivate) {
       if (keys.has(key)) continue;
-      this.#removeColumn(column);
-      this.#columns.delete(key);
-      this.#expanded.delete(key);
+      this.removeColumn_abyssPrivate(column);
+      this.columns_abyssPrivate.delete(key);
+      this.expanded_abyssPrivate.delete(key);
     }
   }
-  #createColumn(model: TaskKanbanColumn<T>): Column<T> {
+  private createColumn_abyssPrivate(model: TaskKanbanColumn<T>): Column<T> {
     const element = this.options.host.createDiv({ cls: 'abyss-task-kanban-column' });
     element.dataset['columnKey'] = model.key;
     const header = element.createDiv({ cls: 'abyss-task-kanban-column-header' });
@@ -215,7 +235,7 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
       active: false,
     };
     toggle.addEventListener('click', () => {
-      this.#toggle(column);
+      this.toggle_abyssPrivate(column);
     });
     create.addEventListener('pointerdown', (event) => {
       event.stopPropagation();
@@ -227,23 +247,25 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     create.addEventListener('click', (event) => {
       event.stopPropagation();
       if (column.model.status === undefined) return;
-      this.#expanded.add(column.model.key);
-      this.#updateHeader(column);
-      this.#visibility();
+      this.expanded_abyssPrivate.add(column.model.key);
+      this.updateHeader_abyssPrivate(column);
+      this.visibility_abyssPrivate();
       this.actions.createTask?.(column.model.status, column.capture, column.create);
     });
-    for (const token of this.#nativeObservers) this.#observeColumn(token, column);
+    for (const token of this.nativeObservers_abyssPrivate)
+      this.observeColumn_abyssPrivate(token, column);
     return column;
   }
-  #collapsed(column: Column<T>): boolean {
+  private collapsed_abyssPrivate(column: Column<T>): boolean {
     return (
       column.capture.childElementCount === 0 &&
-      !this.#expanded.has(column.model.key) &&
-      (this.#settings.collapsedColumns.includes(column.model.key) ||
-        (column.model.rows.taskCount === 0 && this.#settings.emptyColumns === 'compact'))
+      !this.expanded_abyssPrivate.has(column.model.key) &&
+      (this.settings_abyssPrivate.collapsedColumns.includes(column.model.key) ||
+        (column.model.rows.taskCount === 0 &&
+          this.settings_abyssPrivate.emptyColumns === 'compact'))
     );
   }
-  #updateHeader(column: Column<T>): void {
+  private updateHeader_abyssPrivate(column: Column<T>): void {
     const { model } = column;
     column.label.setText(model.label);
     column.count.setText(String(model.rows.physicalTaskCount));
@@ -252,7 +274,7 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     column.marker.empty();
     if (model.status !== undefined && model.status.icon.length > 0)
       setIcon(column.marker, model.status.icon);
-    const collapsed = this.#collapsed(column);
+    const collapsed = this.collapsed_abyssPrivate(column);
     column.element.toggleClass('is-collapsed', collapsed);
     column.toggle.setAttribute(
       'aria-label',
@@ -263,24 +285,28 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     column.create.hidden = model.status === undefined || this.actions.createTask === undefined;
     column.create.setAttribute('aria-label', uiText('addTaskInValue', { label: model.label }));
   }
-  #toggle(column: Column<T>): void {
+  private toggle_abyssPrivate(column: Column<T>): void {
+    if (this.destroyed_abyssPrivate) return;
     const key = column.model.key;
-    if (this.#expanded.delete(key) && this.#collapsed(column)) {
-      this.#updateHeader(column);
-      this.#visibility();
+    if (this.expanded_abyssPrivate.delete(key) && this.collapsed_abyssPrivate(column)) {
+      this.updateHeader_abyssPrivate(column);
+      this.visibility_abyssPrivate();
       return;
     }
-    if (this.#collapsed(column) && !this.#settings.collapsedColumns.includes(key)) {
-      this.#expanded.add(key);
-      this.#updateHeader(column);
-      this.#visibility();
+    if (
+      this.collapsed_abyssPrivate(column) &&
+      !this.settings_abyssPrivate.collapsedColumns.includes(key)
+    ) {
+      this.expanded_abyssPrivate.add(key);
+      this.updateHeader_abyssPrivate(column);
+      this.visibility_abyssPrivate();
       return;
     }
-    this.#expanded.delete(key);
+    this.expanded_abyssPrivate.delete(key);
     this.actions.toggleColumn(key);
   }
-  #visible(column: Column<T>): boolean {
-    if (this.#suspended || this.#collapsed(column)) return false;
+  private visible_abyssPrivate(column: Column<T>): boolean {
+    if (this.suspended_abyssPrivate || this.collapsed_abyssPrivate(column)) return false;
     if (column.pins > 0 || column.element.contains(this.options.host.ownerDocument.activeElement))
       return true;
     const host = this.options.host.getBoundingClientRect();
@@ -289,61 +315,67 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
       rect.width === 0 || host.width === 0 || (rect.right > host.left && rect.left < host.right)
     );
   }
-  #activate(column: Column<T>, active: boolean): void {
+  private activate_abyssPrivate(column: Column<T>, active: boolean): void {
     if (column.active === active) return;
     column.active = active;
     if (active) column.viewport.resume();
     else column.viewport.suspend(true);
   }
-  #visibility(): void {
-    if (this.#destroyed) return;
-    for (const column of this.#columns.values()) this.#activate(column, this.#visible(column));
+  private visibility_abyssPrivate(): void {
+    if (this.destroyed_abyssPrivate) return;
+    for (const column of this.columns_abyssPrivate.values())
+      this.activate_abyssPrivate(column, this.visible_abyssPrivate(column));
     this.options.mountedChanged();
   }
-  readonly #schedule = (): void => {
-    if (this.#destroyed || this.#suspended) return;
-    this.#bind();
-    const owner = this.#owner;
-    if (owner === null || this.#frame !== undefined) return;
-    this.#frame = owner.requestAnimationFrame(() => {
-      this.#frame = undefined;
-      if (this.#owner !== owner || this.options.host.ownerDocument !== owner.document) return;
-      this.#visibility();
+  private readonly schedule_abyssPrivate = (): void => {
+    if (this.destroyed_abyssPrivate || this.suspended_abyssPrivate) return;
+    this.bind_abyssPrivate();
+    const owner = this.owner_abyssPrivate;
+    if (owner === null || this.frame_abyssPrivate !== undefined) return;
+    this.frame_abyssPrivate = owner.requestAnimationFrame(() => {
+      this.frame_abyssPrivate = undefined;
+      if (this.owner_abyssPrivate !== owner || this.options.host.ownerDocument !== owner.document)
+        return;
+      this.visibility_abyssPrivate();
     });
   };
-  readonly #scroll = (): void => {
-    for (const token of this.#nativeObservers)
+  private readonly scroll_abyssPrivate = (): void => {
+    for (const token of this.nativeObservers_abyssPrivate)
       if (token.left !== this.options.host.scrollLeft) token.invalidated();
-    this.#schedule();
+    this.schedule_abyssPrivate();
   };
-  #bind(): void {
+  private bind_abyssPrivate(): void {
     const owner = this.options.host.ownerDocument.defaultView;
-    if (owner === this.#owner) return;
-    this.#unbind();
-    this.#owner = owner;
+    if (owner === this.owner_abyssPrivate) return;
+    this.unbind_abyssPrivate();
+    this.owner_abyssPrivate = owner;
     if (owner === null) return;
-    this.options.host.addEventListener('scroll', this.#scroll, { passive: true });
-    owner.addEventListener('resize', this.#schedule);
-    owner.document.addEventListener('visibilitychange', this.#schedule);
-    this.#resize = new owner.ResizeObserver(this.#schedule);
-    this.#resize.observe(this.options.host);
+    this.options.host.addEventListener('scroll', this.scroll_abyssPrivate, { passive: true });
+    owner.addEventListener('resize', this.schedule_abyssPrivate);
+    owner.document.addEventListener('visibilitychange', this.schedule_abyssPrivate);
+    this.resize_abyssPrivate = new owner.ResizeObserver(this.schedule_abyssPrivate);
+    this.resize_abyssPrivate.observe(this.options.host);
   }
-  #unbind(): void {
-    if (this.#frame !== undefined) this.#owner?.cancelAnimationFrame(this.#frame);
-    this.#frame = undefined;
-    this.#resize?.disconnect();
-    this.#resize = undefined;
-    this.options.host.removeEventListener('scroll', this.#scroll);
-    this.#owner?.removeEventListener('resize', this.#schedule);
-    this.#owner?.document.removeEventListener('visibilitychange', this.#schedule);
-    this.#owner = null;
+  private unbind_abyssPrivate(): void {
+    if (this.frame_abyssPrivate !== undefined)
+      this.owner_abyssPrivate?.cancelAnimationFrame(this.frame_abyssPrivate);
+    this.frame_abyssPrivate = undefined;
+    this.resize_abyssPrivate?.disconnect();
+    this.resize_abyssPrivate = undefined;
+    this.options.host.removeEventListener('scroll', this.scroll_abyssPrivate);
+    this.owner_abyssPrivate?.removeEventListener('resize', this.schedule_abyssPrivate);
+    this.owner_abyssPrivate?.document.removeEventListener(
+      'visibilitychange',
+      this.schedule_abyssPrivate,
+    );
+    this.owner_abyssPrivate = null;
   }
   element(key: string): HTMLElement | undefined {
-    return this.#owners.get(key)?.viewport.element(key);
+    return this.owners_abyssPrivate.get(key)?.viewport.element(key);
   }
   *cards(): Iterable<readonly [string, HTMLElement]> {
-    for (const model of this.#model.columns) {
-      const viewport = this.#columns.get(model.key)?.viewport;
+    for (const model of this.model_abyssPrivate.columns) {
+      const viewport = this.columns_abyssPrivate.get(model.key)?.viewport;
       if (viewport !== undefined) yield* viewport.cards();
     }
   }
@@ -351,10 +383,10 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     return [...this.cards()].map(([key]) => key);
   }
   refreshMeasurements(): void {
-    this.#bind();
-    for (const column of this.#columns.values())
+    this.bind_abyssPrivate();
+    for (const column of this.columns_abyssPrivate.values())
       if (column.active) column.viewport.refreshMeasurements();
-    this.#schedule();
+    this.schedule_abyssPrivate();
   }
   reveal(key: string): HTMLElement | undefined;
   reveal(
@@ -365,19 +397,19 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     key: string,
     options?: { readonly waitForReady: true },
   ): HTMLElement | 'pending' | undefined {
-    const column = this.#owners.get(key);
-    if (column === undefined || this.#destroyed) return undefined;
-    this.#expanded.add(column.model.key);
-    this.#updateHeader(column);
-    if (!this.#revealColumn(column)) return undefined;
-    this.#activate(column, true);
+    const column = this.owners_abyssPrivate.get(key);
+    if (column === undefined || this.destroyed_abyssPrivate) return undefined;
+    this.expanded_abyssPrivate.add(column.model.key);
+    this.updateHeader_abyssPrivate(column);
+    if (!this.revealColumn_abyssPrivate(column)) return undefined;
+    this.activate_abyssPrivate(column, true);
     return options === undefined
       ? column.viewport.reveal(key)
       : column.viewport.reveal(key, options);
   }
-  #revealColumn(column: Column<T>): boolean {
+  private revealColumn_abyssPrivate(column: Column<T>): boolean {
     const host = this.options.host;
-    for (const token of this.#nativeObservers) {
+    for (const token of this.nativeObservers_abyssPrivate) {
       if (token.left !== host.scrollLeft) {
         token.invalidated();
         return false;
@@ -388,14 +420,14 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     const target = column.element.getBoundingClientRect();
     if (target.left < viewport.left) host.scrollLeft += target.left - viewport.left;
     else if (target.right > viewport.right) host.scrollLeft += target.right - viewport.right;
-    for (const token of this.#nativeObservers) {
+    for (const token of this.nativeObservers_abyssPrivate) {
       token.left = host.scrollLeft;
       token.observer.afterWrite(this.options.scroll.scrollTop);
     }
     return true;
   }
   pin(key: string, invalidated?: () => void, observer?: TaskListNativeWriteObserver): () => void {
-    const column = this.#owners.get(key);
+    const column = this.owners_abyssPrivate.get(key);
     if (column === undefined) return () => {};
     column.pins++;
     const release = column.viewport.pin(key, invalidated, observer);
@@ -405,10 +437,10 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
       live = false;
       column.pins--;
       release();
-      this.#schedule();
+      this.schedule_abyssPrivate();
     };
   }
-  #observeColumn(token: NativeObserver, column: Column<T>): void {
+  private observeColumn_abyssPrivate(token: NativeObserver, column: Column<T>): void {
     let expected = column.body.scrollTop;
     const check = (): void => {
       if (column.body.scrollTop !== expected) token.invalidated();
@@ -442,26 +474,27 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
       releases: new Map(),
       left: this.options.host.scrollLeft,
     };
-    this.#nativeObservers.add(token);
-    for (const column of this.#columns.values()) this.#observeColumn(token, column);
+    this.nativeObservers_abyssPrivate.add(token);
+    for (const column of this.columns_abyssPrivate.values())
+      this.observeColumn_abyssPrivate(token, column);
     return () => {
-      this.#nativeObservers.delete(token);
+      this.nativeObservers_abyssPrivate.delete(token);
       for (const release of token.releases.values()) release();
       token.releases.clear();
     };
   }
   suspend(): void {
-    this.#suspended = true;
-    this.#unbind();
-    this.#visibility();
+    this.suspended_abyssPrivate = true;
+    this.unbind_abyssPrivate();
+    this.visibility_abyssPrivate();
   }
   resume(): void {
-    this.#suspended = false;
-    this.#bind();
-    this.#visibility();
+    this.suspended_abyssPrivate = false;
+    this.bind_abyssPrivate();
+    this.visibility_abyssPrivate();
   }
-  #removeColumn(column: Column<T>): void {
-    for (const token of this.#nativeObservers) {
+  private removeColumn_abyssPrivate(column: Column<T>): void {
+    for (const token of this.nativeObservers_abyssPrivate) {
       token.releases.get(column.model.key)?.();
       token.releases.delete(column.model.key);
     }
@@ -469,14 +502,14 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     column.element.remove();
   }
   destroy(): void {
-    if (this.#destroyed) return;
-    this.#destroyed = true;
-    this.#unbind();
-    for (const column of this.#columns.values()) this.#removeColumn(column);
-    for (const token of this.#nativeObservers) token.invalidated();
-    this.#nativeObservers.clear();
-    this.#columns.clear();
-    this.#owners.clear();
+    if (this.destroyed_abyssPrivate) return;
+    this.destroyed_abyssPrivate = true;
+    this.unbind_abyssPrivate();
+    for (const column of this.columns_abyssPrivate.values()) this.removeColumn_abyssPrivate(column);
+    for (const token of this.nativeObservers_abyssPrivate) token.invalidated();
+    this.nativeObservers_abyssPrivate.clear();
+    this.columns_abyssPrivate.clear();
+    this.owners_abyssPrivate.clear();
     this.options.host.removeClass(
       'abyss-task-kanban',
       'abyss-task-kanban-scroll',

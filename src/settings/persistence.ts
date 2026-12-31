@@ -30,12 +30,12 @@ import {
 } from '../task-lists/taskTimelineSettings';
 import type { TaskStatusType } from '../tasks/domain/types';
 import { getListViewDefaults } from './defaults';
-import { legacyTabSource, legacyTaskViews } from './legacyTaskViews';
 import {
   mcpPreferencesSchema,
   type McpPreferences,
   type McpPreferencesStore,
 } from './mcpPreferences';
+import { legacyTabSource, migrateTaskViewTabs } from './migrateTaskViewTabs';
 import { migrateSettings } from './migration';
 import { invalidTagGroupPrefixes, normalizeTagFilters, tagGroupPreference } from './tagFilters';
 import { prepareTagViewStateRename } from './tagViewState';
@@ -298,14 +298,14 @@ function readViewTabs(
 ): TaskViewTabs | undefined {
   if (entry['tabs'] !== undefined) return decodeTaskTabs(entry['tabs'], key);
   if (
-    view.view === undefined &&
+    (view.view === undefined || view.view === 'list') &&
     view.kanban === undefined &&
     view.timeline === undefined &&
     view.canvas === undefined &&
     view.canvasViewport === undefined
   )
     return undefined;
-  return legacyTaskViews(view);
+  return migrateTaskViewTabs(view);
 }
 
 function malformedView(entry: Record<string, unknown>, tabs: TaskViewTabs | undefined): boolean {
@@ -760,7 +760,7 @@ function mergeTaskTabs(
     for (const item of old['items'])
       if (isRecord(item) && typeof item['id'] === 'string') previous.set(item['id'], item);
   }
-  const last = old['activeId'] ?? base['view'] ?? 'list';
+  const last = old['activeId'] ?? (isTaskCollectionView(base['view']) ? base['view'] : 'list');
   function source(id: string): unknown {
     if (id === last) return base;
     const saved = previous.get(id);

@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { getListViewDefaults } from '../src/settings/defaults';
 import * as tabModel from '../src/settings/taskViewTabs';
 import type { ListViewState } from '../src/settings/types';
+import { taskCollectionListState } from '../src/task-lists/taskCollectionSettings';
 
 it('keeps duplicates detached and new lists at source defaults', () => {
   let state: ListViewState = {
@@ -52,6 +53,8 @@ it.each(['list', 'kanban', 'canvas', 'timeline'] as const)(
     };
     const added = tabModel.changeTaskView(state, 'today', { type: 'add', view, newId: 'second' });
     expect(added.view).toBe(view);
+    expect(taskCollectionListState(added).tabs).toBeUndefined();
+    expect(added.tabs?.items).toHaveLength(2);
     expect(added.filters).toEqual([]);
     expect(added.canvasViewport).toBeUndefined();
     const back = tabModel.changeTaskView(added, 'today', { type: 'select', id: 'canvas' });

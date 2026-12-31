@@ -308,7 +308,7 @@ store the ordered IDs, names and icons under `tabs`. The active tab owns the fla
 preferences at the original location. Each inactive tab carries its own preferences in
 `items[].state`. Switching exchanges those slots. The coordinator matches extensions by
 ID and moves filters and status references for every tab on rename or removal.
-[Legacy layouts](src/settings/legacyTaskViews.ts) get one tab per configured layout during
+[Legacy layouts](src/settings/migrateTaskViewTabs.ts) get one tab per configured layout during
 normal decoding, saved with the next view write. Schema 3 clients can still read the active
 layout. Back up `state.json` before downgrading since older versions cannot maintain inactive
 tabs. Remove the adapter only when direct upgrades from pre-tab files can be retired.

@@ -4,7 +4,10 @@ import { normalizeTaskKanbanSettings } from './taskKanbanSettings';
 import { normalizeTaskTimelineSettings } from './taskTimelineSettings';
 
 /** Layout organization is derived; switching never overwrites saved List preferences. */
-export function taskCollectionListState(view: ListViewState): ListViewState {
+export function taskCollectionListState(saved: ListViewState): ListViewState {
+  // Keep the search request and its serialized identity independent of inactive tabs.
+  const view = saved.tabs === undefined ? saved : { ...saved };
+  if (view !== saved) delete view.tabs;
   let presentation: Pick<
     ListViewState,
     'groupBy' | 'sortBy' | 'dependencyFilter' | 'tagGroupPrefixes'

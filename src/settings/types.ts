@@ -190,7 +190,7 @@ export interface TaskViewTabs {
 export interface ListViewState extends ListViewPreferences {
   tabs?: TaskViewTabs;
 }
-export interface ListViewPreferences {
+interface ListViewPreferences {
   tagGroupPrefixes?: string[];
   dependencyFilter?: DependencyFilter;
   view?: 'list' | 'kanban' | 'timeline' | 'canvas';

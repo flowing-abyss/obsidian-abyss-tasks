@@ -1269,6 +1269,13 @@ describe('PanelView compact details on a begun selection', () => {
       setGeometry(view.containerEl, rect(0, 0, 390, 480));
       setGeometry(view.contentEl, rect(0, 0, 390, 480));
       const { right, details } = compactLayout(panel);
+      expectDefined(
+        view.contentEl.querySelector<HTMLButtonElement>('.abyss-task-view-add'),
+      ).click();
+      expect(view.contentEl.querySelector('.abyss-task-view-menu')).not.toBeNull();
+      back();
+      expect(view.contentEl.querySelector('.abyss-task-view-menu')).toBeNull();
+      expect(hostBack).not.toHaveBeenCalled();
       panel.select('First');
       back();
       expect(hostBack).toHaveBeenCalledOnce();

@@ -126,6 +126,10 @@ const privateOwners = new Set([
   'TaskCaptureController',
   'CaptureSurface',
   'CaptureTargetResolver',
+  // Only the saved preferences cross the panel boundary. DOM, callbacks and column owners stay local.
+  'TaskViewTabBar',
+  'ListViewControls',
+  'TaskKanbanSurface',
   'TaskSearch',
   'TaskSearchService',
   'TaskSearchRuntime',

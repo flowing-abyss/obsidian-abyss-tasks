@@ -59,17 +59,17 @@ function moveFocus(event: KeyboardEvent, host: HTMLElement): void {
 
 /** Keep the active button and its opener mounted while cards and filter chips refresh. */
 export class TaskViewTabBar {
-  readonly #element: HTMLElement;
-  readonly #strip: HTMLElement;
-  readonly #add: HTMLButtonElement;
-  readonly #buttons = new Map<string, TabButton>();
-  #menu: AnchoredPopover | undefined;
-  #anchor: HTMLElement | undefined;
-  #cleanup: (() => void) | undefined;
-  #dragging: string | undefined;
-  #observer: ResizeObserver | undefined;
-  #active = '';
-  #order: string[] = [];
+  private readonly element_abyssPrivate: HTMLElement;
+  private readonly strip_abyssPrivate: HTMLElement;
+  private readonly add_abyssPrivate: HTMLButtonElement;
+  private readonly buttons_abyssPrivate = new Map<string, TabButton>();
+  private menu_abyssPrivate: AnchoredPopover | undefined;
+  private anchor_abyssPrivate: HTMLElement | undefined;
+  private cleanup_abyssPrivate: (() => void) | undefined;
+  private dragging_abyssPrivate: string | undefined;
+  private observer_abyssPrivate: ResizeObserver | undefined;
+  private active_abyssPrivate = '';
+  private order_abyssPrivate: string[] = [];
 
   constructor(
     host: HTMLElement,
@@ -77,50 +77,52 @@ export class TaskViewTabBar {
     private readonly ownership: InteractionOwnershipPort,
     private readonly change: (change: TaskViewChange) => void,
   ) {
-    this.#element = host.createDiv({
+    this.element_abyssPrivate = host.createDiv({
       cls: 'abyss-view-switcher abyss-task-collection-switcher',
       attr: { role: 'group' },
     });
-    this.#strip = this.#element.createDiv({ cls: 'abyss-view-tabs abyss-scroll-hidden' });
+    this.strip_abyssPrivate = this.element_abyssPrivate.createDiv({
+      cls: 'abyss-view-tabs abyss-scroll-hidden',
+    });
     this.watchSize();
-    this.#add = this.#element.createEl('button', {
+    this.add_abyssPrivate = this.element_abyssPrivate.createEl('button', {
       cls: 'abyss-view-mode abyss-task-view-add',
       attr: { type: 'button', 'aria-haspopup': 'dialog' },
     });
-    setIcon(this.#add, 'plus');
-    this.#add.onclick = () => {
-      this.#open(this.#add, uiText('addTaskView'), (popup) => {
+    setIcon(this.add_abyssPrivate, 'plus');
+    this.add_abyssPrivate.onclick = () => {
+      this.open_abyssPrivate(this.add_abyssPrivate, uiText('addTaskView'), (popup) => {
         for (const kind of Object.keys(layouts) as TaskViewKind[]) {
           const { key, icon } = layouts[kind];
           action(popup.element, uiText(key), icon, () => {
-            this.#commit({ type: 'add', view: kind, newId: this.#newId() });
+            this.commit_abyssPrivate({ type: 'add', view: kind, newId: this.newId_abyssPrivate() });
           });
         }
       });
     };
   }
 
-  #newId(): string {
-    return this.#element.win.crypto.randomUUID();
+  private newId_abyssPrivate(): string {
+    return this.element_abyssPrivate.win.crypto.randomUUID();
   }
 
   update(state: ListViewState): void {
     const { activeId, items } = taskViewTabs(state);
-    writeAttribute(this.#add, 'aria-label', uiText('addTaskView'));
-    writeAttribute(this.#element, 'aria-label', uiText('taskView'));
+    writeAttribute(this.add_abyssPrivate, 'aria-label', uiText('addTaskView'));
+    writeAttribute(this.element_abyssPrivate, 'aria-label', uiText('taskView'));
     const order = items.map((tab) => tab.id);
     const changed =
-      this.#active !== activeId ||
-      order.length !== this.#order.length ||
-      order.some((id, i) => id !== this.#order[i]);
-    if (changed) this.#close();
-    this.#active = activeId;
-    this.#order = order;
+      this.active_abyssPrivate !== activeId ||
+      order.length !== this.order_abyssPrivate.length ||
+      order.some((id, i) => id !== this.order_abyssPrivate[i]);
+    if (changed) this.close_abyssPrivate();
+    this.active_abyssPrivate = activeId;
+    this.order_abyssPrivate = order;
     const ids = new Set(order);
-    for (const [id, entry] of this.#buttons) {
+    for (const [id, entry] of this.buttons_abyssPrivate) {
       if (ids.has(id)) continue;
       entry.button.remove();
-      this.#buttons.delete(id);
+      this.buttons_abyssPrivate.delete(id);
     }
     const counts = new Map<string, number>();
     const icons = new Map<string, number>();
@@ -132,42 +134,47 @@ export class TaskViewTabBar {
       const icon = tab.icon ?? layouts[kind].icon;
       const ordinal = (icons.get(icon) ?? 0) + 1;
       icons.set(icon, ordinal);
-      const entry = this.#buttons.get(tab.id) ?? this.#makeButton(tab, kind);
+      const entry =
+        this.buttons_abyssPrivate.get(tab.id) ?? this.makeButton_abyssPrivate(tab, kind);
       writeText(entry.ordinal, ordinal === 1 ? '' : String(ordinal));
       entry.tab = tab;
       entry.kind = kind;
       entry.label = n === 1 ? name : `${name} ${String(n)}`;
-      this.#syncButton(entry, index);
+      this.syncButton_abyssPrivate(entry, index);
     });
-    if (changed) this.#reveal();
+    if (changed) this.reveal_abyssPrivate();
   }
 
-  #syncButton(entry: TabButton, index: number): void {
+  private syncButton_abyssPrivate(entry: TabButton, index: number): void {
     const { tab, button, caption, icon, kind, label } = entry;
-    const active = this.#active === tab.id;
+    const active = this.active_abyssPrivate === tab.id;
     writeAttribute(button, 'aria-label', label);
     writeAttribute(button, 'aria-pressed', String(active));
     writeOptionalAttribute(button, 'data-named', tab.name === undefined ? undefined : '');
     writeClass(button, 'is-active', active);
     writeIcon(icon, tab.icon ?? layouts[kind].icon);
     writeText(caption, tab.name === undefined ? '' : label);
-    const current = this.#strip.children.item(index);
-    if (current !== button) this.#strip.insertBefore(button, current);
+    const current = this.strip_abyssPrivate.children.item(index);
+    if (current !== button) this.strip_abyssPrivate.insertBefore(button, current);
   }
 
-  #reveal(): void {
-    if (!this.#strip.isConnected || this.#strip.scrollWidth <= this.#strip.clientWidth) return;
-    const button = this.#buttons.get(this.#active)?.button;
+  private reveal_abyssPrivate(): void {
+    if (
+      !this.strip_abyssPrivate.isConnected ||
+      this.strip_abyssPrivate.scrollWidth <= this.strip_abyssPrivate.clientWidth
+    )
+      return;
+    const button = this.buttons_abyssPrivate.get(this.active_abyssPrivate)?.button;
     if (button === undefined) return;
     const rect = button.getBoundingClientRect();
-    const strip = this.#strip.getBoundingClientRect();
-    if (rect.right > strip.right) this.#strip.scrollLeft += rect.right - strip.right;
-    else if (rect.left < strip.left) this.#strip.scrollLeft -= strip.left - rect.left;
+    const strip = this.strip_abyssPrivate.getBoundingClientRect();
+    if (rect.right > strip.right) this.strip_abyssPrivate.scrollLeft += rect.right - strip.right;
+    else if (rect.left < strip.left) this.strip_abyssPrivate.scrollLeft -= strip.left - rect.left;
   }
 
-  #makeButton(tab: TaskViewTab, kind: TaskViewKind): TabButton {
+  private makeButton_abyssPrivate(tab: TaskViewTab, kind: TaskViewKind): TabButton {
     const { id } = tab;
-    const button = this.#strip.createEl('button', {
+    const button = this.strip_abyssPrivate.createEl('button', {
       cls: 'abyss-view-mode abyss-task-collection-mode',
       attr: { type: 'button' },
     });
@@ -180,50 +187,58 @@ export class TaskViewTabBar {
       kind,
       label: '',
     };
-    this.#buttons.set(id, entry);
+    this.buttons_abyssPrivate.set(id, entry);
     button.onclick = () => {
-      if (this.#active === id) this.#manage(entry);
-      else this.#commit({ type: 'select', id });
+      if (this.active_abyssPrivate === id) this.manage_abyssPrivate(entry);
+      else this.commit_abyssPrivate({ type: 'select', id });
     };
     button.oncontextmenu = (event) => {
       event.preventDefault();
       event.stopPropagation();
-      this.#manage(entry);
+      this.manage_abyssPrivate(entry);
     };
-    if (!Platform.isMobile) this.#drag(button, id);
+    if (!Platform.isMobile) this.drag_abyssPrivate(button, id);
     return entry;
   }
 
-  #drag(button: HTMLButtonElement, id: string): void {
+  private drag_abyssPrivate(button: HTMLButtonElement, id: string): void {
     button.draggable = true;
     button.ondragstart = (event) => {
-      this.#close();
-      this.#dragging = id;
+      this.close_abyssPrivate();
+      this.dragging_abyssPrivate = id;
       if (event.dataTransfer !== null) event.dataTransfer.effectAllowed = 'move';
     };
     button.ondragend = () => {
-      this.#dragging = undefined;
+      this.dragging_abyssPrivate = undefined;
     };
     button.ondragover = (event) => {
-      if (this.#dragging !== undefined) event.preventDefault();
+      if (this.dragging_abyssPrivate !== undefined) event.preventDefault();
     };
     button.ondrop = (event) => {
-      const from = this.#dragging;
-      this.#dragging = undefined;
+      const from = this.dragging_abyssPrivate;
+      this.dragging_abyssPrivate = undefined;
       if (from === undefined) return;
       event.preventDefault();
       event.stopPropagation();
-      this.#commit({ type: 'move', id: from, index: this.#order.indexOf(id) });
+      this.commit_abyssPrivate({
+        type: 'move',
+        id: from,
+        index: this.order_abyssPrivate.indexOf(id),
+      });
     };
   }
 
-  #open(anchor: HTMLElement, label: string, render: (popup: AnchoredPopover) => void): void {
-    if (this.#anchor === anchor) {
-      this.#menu?.close(true);
+  private open_abyssPrivate(
+    anchor: HTMLElement,
+    label: string,
+    render: (popup: AnchoredPopover) => void,
+  ): void {
+    if (this.anchor_abyssPrivate === anchor) {
+      this.menu_abyssPrivate?.close(true);
       return;
     }
-    this.#close();
-    this.#anchor = anchor;
+    this.close_abyssPrivate();
+    this.anchor_abyssPrivate = anchor;
     anchor.setAttribute('aria-expanded', 'true');
     const popup = openAnchoredPopover({
       owner: this.root,
@@ -234,17 +249,22 @@ export class TaskViewTabBar {
       ownership: this.ownership,
       attr: { role: 'dialog' },
       onClose: (restore) => {
-        this.#cleanup?.();
-        this.#cleanup = undefined;
-        this.#anchor = undefined;
-        this.#menu = undefined;
+        this.cleanup_abyssPrivate?.();
+        this.cleanup_abyssPrivate = undefined;
+        this.anchor_abyssPrivate = undefined;
+        this.menu_abyssPrivate = undefined;
         anchor.removeAttribute('aria-expanded');
         if (restore && anchor.isConnected) anchor.focus({ preventScroll: true });
       },
     });
-    this.#menu = popup;
+    this.menu_abyssPrivate = popup;
     const host = popup.element;
-    createControlName(host, host).setText(label);
+    const name =
+      anchor === this.add_abyssPrivate
+        ? createControlName(host, host)
+        : host.createDiv({ cls: 'abyss-rule-hint' });
+    name.setText(label);
+    labelWithElement(host, name);
     host.onkeydown = (event) => {
       moveFocus(event, host);
     };
@@ -253,36 +273,36 @@ export class TaskViewTabBar {
     host.querySelector('button')?.focus({ preventScroll: true });
   }
 
-  #manage(entry: TabButton): void {
-    this.#open(entry.button, entry.label, (popup) => {
+  private manage_abyssPrivate(entry: TabButton): void {
+    this.open_abyssPrivate(entry.button, entry.label, (popup) => {
       const host = popup.element;
       const { id } = entry.tab;
-      const index = this.#order.indexOf(id);
+      const index = this.order_abyssPrivate.indexOf(id);
       action(host, uiText('editTaskViewName'), 'pencil', () => {
-        this.#rename(popup, entry);
+        this.rename_abyssPrivate(popup, entry);
       });
       action(host, uiText('editTaskViewIcon'), 'smile', () => {
-        this.#icons(popup, entry.tab);
+        this.icons_abyssPrivate(popup, entry.tab);
       });
       action(host, uiText('copyTaskView'), 'copy', () => {
-        this.#commit({ type: 'duplicate', id, newId: this.#newId() });
+        this.commit_abyssPrivate({ type: 'duplicate', id, newId: this.newId_abyssPrivate() });
       });
       if (index > 0)
         action(host, uiText('moveViewLeft'), 'arrow-left', () => {
-          this.#commit({ type: 'move', id, index: index - 1 });
+          this.commit_abyssPrivate({ type: 'move', id, index: index - 1 });
         });
-      if (index < this.#order.length - 1)
+      if (index < this.order_abyssPrivate.length - 1)
         action(host, uiText('moveViewRight'), 'arrow-right', () => {
-          this.#commit({ type: 'move', id, index: index + 1 });
+          this.commit_abyssPrivate({ type: 'move', id, index: index + 1 });
         });
-      if (this.#order.length > 1)
+      if (this.order_abyssPrivate.length > 1)
         action(host, uiText('removeTaskView'), 'trash-2', () => {
-          this.#confirm(popup, entry);
+          this.confirm_abyssPrivate(popup, entry);
         });
     });
   }
 
-  #rename(popup: AnchoredPopover, entry: TabButton): void {
+  private rename_abyssPrivate(popup: AnchoredPopover, entry: TabButton): void {
     const host = popup.element;
     host.empty();
     createControlName(host, host).setText(uiText('editTaskViewName'));
@@ -293,7 +313,7 @@ export class TaskViewTabBar {
     });
     input.value = entry.tab.name ?? '';
     const save = (): void => {
-      this.#commit({ type: 'edit', id: entry.tab.id, name: input.value });
+      this.commit_abyssPrivate({ type: 'edit', id: entry.tab.id, name: input.value });
     };
     input.onkeydown = (event) => {
       if (event.key === 'Enter' && !event.isComposing) {
@@ -308,19 +328,24 @@ export class TaskViewTabBar {
     input.select();
   }
 
-  #icons(popup: AnchoredPopover, tab: TaskViewTab): void {
+  private icons_abyssPrivate(popup: AnchoredPopover, tab: TaskViewTab): void {
     const host = popup.element;
     host.empty();
     host.addClass('abyss-rule-icon-picker');
     createControlName(host, host).setText(uiText('editTaskViewIcon'));
-    this.#cleanup = renderIconPicker(host, uiText('searchIcons'), tab.icon ?? '', (icon) => {
-      this.#commit({ type: 'edit', id: tab.id, icon });
-    });
+    this.cleanup_abyssPrivate = renderIconPicker(
+      host,
+      uiText('searchIcons'),
+      tab.icon ?? '',
+      (icon) => {
+        this.commit_abyssPrivate({ type: 'edit', id: tab.id, icon });
+      },
+    );
     popup.reposition();
     host.querySelector('input')?.focus({ preventScroll: true });
   }
 
-  #confirm(popup: AnchoredPopover, entry: TabButton): void {
+  private confirm_abyssPrivate(popup: AnchoredPopover, entry: TabButton): void {
     const host = popup.element;
     host.empty();
     const prompt = host.createDiv({
@@ -329,7 +354,7 @@ export class TaskViewTabBar {
     });
     labelWithElement(host, prompt);
     action(host, uiText('delete'), 'trash-2', () => {
-      this.#commit({ type: 'delete', id: entry.tab.id });
+      this.commit_abyssPrivate({ type: 'delete', id: entry.tab.id });
     });
     const cancel = action(host, uiText('cancel'), 'x', () => {
       popup.close(true);
@@ -338,30 +363,30 @@ export class TaskViewTabBar {
     cancel.focus({ preventScroll: true });
   }
 
-  #commit(change: TaskViewChange): void {
-    this.#menu?.close(true);
+  private commit_abyssPrivate(change: TaskViewChange): void {
+    this.menu_abyssPrivate?.close(true);
     this.change(change);
   }
 
-  #close(): void {
-    this.#menu?.close(false);
-    this.#dragging = undefined;
+  private close_abyssPrivate(): void {
+    this.menu_abyssPrivate?.close(false);
+    this.dragging_abyssPrivate = undefined;
   }
 
   /** The header can mount before it has a width, including after reloading a mobile workspace. */
   watchSize(): void {
     this.dispose();
-    const owner = this.#strip.ownerDocument.defaultView;
+    const owner = this.strip_abyssPrivate.ownerDocument.defaultView;
     if (typeof owner?.ResizeObserver !== 'function') return;
-    this.#observer = new owner.ResizeObserver(() => {
-      this.#reveal();
+    this.observer_abyssPrivate = new owner.ResizeObserver(() => {
+      this.reveal_abyssPrivate();
     });
-    this.#observer.observe(this.#strip);
+    this.observer_abyssPrivate.observe(this.strip_abyssPrivate);
   }
 
   dispose(): void {
-    this.#close();
-    this.#observer?.disconnect();
-    this.#observer = undefined;
+    this.close_abyssPrivate();
+    this.observer_abyssPrivate?.disconnect();
+    this.observer_abyssPrivate = undefined;
   }
 }

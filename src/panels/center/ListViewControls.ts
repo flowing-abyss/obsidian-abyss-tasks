@@ -82,33 +82,42 @@ interface ListViewControlsOptions {
 }
 
 export class ListViewControls {
-  readonly #options: ListViewControlsOptions;
-  readonly #chipKeys = new WeakMap<HTMLElement, string>();
-  #viewStatePopoverCleanup: ((restoreFocus?: boolean) => void) | null = null;
-  #popoverStatuses = '';
+  private readonly options_abyssPrivate: ListViewControlsOptions;
+  private readonly chipKeys_abyssPrivate = new WeakMap<HTMLElement, string>();
+  private viewStatePopoverCleanup_abyssPrivate: ((restoreFocus?: boolean) => void) | null = null;
+  private popoverStatuses_abyssPrivate = '';
 
   constructor(options: ListViewControlsOptions) {
-    this.#options = options;
+    this.options_abyssPrivate = options;
   }
 
   closeViewStatePopover(): void {
-    this.#viewStatePopoverCleanup?.();
+    this.viewStatePopoverCleanup_abyssPrivate?.();
   }
 
-  #read(): ListViewState {
-    return (
-      this.#options.statePort?.read() ??
-      this.#options.listContext?.()?.view ??
-      this.#options.state.get('centerListViewState')
-    );
+  private read_abyssPrivate(): ListViewState {
+    const direct =
+      this.options_abyssPrivate.statePort?.read() ??
+      this.options_abyssPrivate.listContext?.()?.view;
+    if (direct !== undefined) return direct;
+    const displayed = this.options_abyssPrivate.state.get('centerListViewState');
+    const key = this.savedStateKey_abyssPrivate();
+    const saved = this.options_abyssPrivate.settings.listViewStates?.[key];
+    if (saved?.tabs === undefined || displayed === saved) return displayed;
+    // Another panel can own the flat slot. Rebase this panel's edit on the latest tab set.
+    return changeTaskView(saved, key, { type: 'select', id: activeTaskViewId(displayed) });
   }
 
   initializeListViewState(): void {
-    if (this.#options.statePort !== undefined || this.#options.listContext?.() !== undefined)
+    if (
+      this.options_abyssPrivate.statePort !== undefined ||
+      this.options_abyssPrivate.listContext?.() !== undefined
+    )
       return;
-    const key = this.#savedStateKey();
-    const viewState = this.#options.settings.listViewStates?.[key] ?? getListViewDefaults(key);
-    this.#options.state.set('centerListViewState', viewState);
+    const key = this.savedStateKey_abyssPrivate();
+    const viewState =
+      this.options_abyssPrivate.settings.listViewStates?.[key] ?? getListViewDefaults(key);
+    this.options_abyssPrivate.state.set('centerListViewState', viewState);
   }
 
   /** Renders filters in source order, optionally before a toolbar anchor. */
@@ -119,23 +128,27 @@ export class ListViewControls {
     focusFallback?: HTMLElement,
   ): HTMLElement[] {
     if (
-      this.#viewStatePopoverCleanup !== null &&
-      this.#popoverStatuses !== JSON.stringify(this.#options.statusRegistry.all())
+      this.viewStatePopoverCleanup_abyssPrivate !== null &&
+      this.popoverStatuses_abyssPrivate !==
+        JSON.stringify(this.options_abyssPrivate.statusRegistry.all())
     )
       this.closeViewStatePopover();
-    const vs = this.#read();
+    const vs = this.read_abyssPrivate();
     const focused = previous.findIndex((chip) =>
       chip.contains(controls.ownerDocument.activeElement),
     );
     const chips = vs.filters.map((f, i) => {
-      const label = this.#filterChipLabel(f);
+      const label = this.filterChipLabel_abyssPrivate(f);
       const key = JSON.stringify([f, label]);
       const retained = previous[i];
-      if (retained?.parentElement === controls && this.#chipKeys.get(retained) === key) {
+      if (
+        retained?.parentElement === controls &&
+        this.chipKeys_abyssPrivate.get(retained) === key
+      ) {
         return retained;
       }
       const chip = controls.createSpan({ cls: 'abyss-filter-chip' });
-      this.#chipKeys.set(chip, key);
+      this.chipKeys_abyssPrivate.set(chip, key);
       if (retained?.parentElement === controls) retained.before(chip);
       else anchor?.before(chip);
       chip.createSpan({ cls: 'abyss-filter-chip-label', text: label });
@@ -143,15 +156,15 @@ export class ListViewControls {
       const idx = i;
       x.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.#removePropertyFilter(idx);
+        this.removePropertyFilter_abyssPrivate(idx);
       });
       return chip;
     });
-    this.#finishPropertyChips(previous, chips, focused, focusFallback ?? anchor);
+    this.finishPropertyChips_abyssPrivate(previous, chips, focused, focusFallback ?? anchor);
     return chips;
   }
 
-  #finishPropertyChips(
+  private finishPropertyChips_abyssPrivate(
     previous: readonly HTMLElement[],
     chips: readonly HTMLElement[],
     focused: number,
@@ -166,12 +179,12 @@ export class ListViewControls {
     (next ?? fallback)?.focus({ preventScroll: true });
   }
 
-  #filterChipLabel(f: PropertyFilter): string {
+  private filterChipLabel_abyssPrivate(f: PropertyFilter): string {
     if (f.type === 'file' || f.type === 'file-exclude') {
       const label = `📄 ${noteNameOfPath(f.filePath)}`;
       return f.type === 'file-exclude' ? `−${label}` : label;
     }
-    if (f.type !== 'priority') return this.#nonPriorityFilterLabel(f);
+    if (f.type !== 'priority') return this.nonPriorityFilterLabel_abyssPrivate(f);
     const level = PRIORITY_LEVELS.find((l) => l.value === f.value);
     if (level == null) return f.value;
     // D/None has no emoji and reads as "Normal" here (distinct from the
@@ -181,7 +194,7 @@ export class ListViewControls {
       : uiText('normal');
   }
 
-  #nonPriorityFilterLabel(
+  private nonPriorityFilterLabel_abyssPrivate(
     filter: Exclude<PropertyFilter, { type: 'file' | 'file-exclude' | 'priority' }>,
   ): string {
     if (filter.type === 'tag' || filter.type === 'tag-exclude') {
@@ -190,59 +203,72 @@ export class ListViewControls {
     }
     if (filter.type === 'time') return `⏰ ${filter.value}`;
     if (filter.type === 'status') {
-      return this.#options.statusRegistry.bySymbol(filter.value)?.name ?? filter.value;
+      return this.options_abyssPrivate.statusRegistry.bySymbol(filter.value)?.name ?? filter.value;
     }
-    return `📅 ${this.#options.host.formatDate(filter.value)}`;
+    return `📅 ${this.options_abyssPrivate.host.formatDate(filter.value)}`;
   }
 
   addPropertyFilter(filter: PropertyFilter): void {
-    const vs = this.#read();
+    const vs = this.read_abyssPrivate();
     if (filter.type === 'tag' || filter.type === 'tag-exclude') {
       const filters = upsertTagFilter(vs.filters, filter);
       if (JSON.stringify(filters) === JSON.stringify(vs.filters)) return;
-      this.#updateViewState({ ...vs, filters });
+      this.updateViewState_abyssPrivate({ ...vs, filters });
       return;
     }
-    const key = this.#propertyFilterKey(filter);
-    const slot = vs.filters.findIndex((existing) => this.#propertyFilterKey(existing) === key);
+    const key = this.propertyFilterKey_abyssPrivate(filter);
+    const slot = vs.filters.findIndex(
+      (existing) => this.propertyFilterKey_abyssPrivate(existing) === key,
+    );
     if (vs.filters[slot]?.type === filter.type) return;
     const filters = [...vs.filters];
     if (slot < 0) filters.push(filter);
     else filters[slot] = { ...filters[slot], ...filter };
-    this.#updateViewState({ ...vs, filters });
+    this.updateViewState_abyssPrivate({ ...vs, filters });
   }
 
-  #propertyFilterKey(filter: PropertyFilter): string {
+  private propertyFilterKey_abyssPrivate(filter: PropertyFilter): string {
     return filter.type === 'file' || filter.type === 'file-exclude'
       ? `file:${filter.filePath}`
       : `${filter.type}:${filter.value}`;
   }
 
-  #removePropertyFilter(idx: number): void {
-    const vs = this.#read();
+  private removePropertyFilter_abyssPrivate(idx: number): void {
+    const vs = this.read_abyssPrivate();
     const next: ListViewState = { ...vs, filters: vs.filters.filter((_, i) => i !== idx) };
-    this.#updateViewState(next);
+    this.updateViewState_abyssPrivate(next);
   }
 
-  #updateViewState(change: ListViewState): void {
-    if (this.#options.statePort !== undefined) {
-      this.#options.statePort.write(change);
+  private updateViewState_abyssPrivate(change: ListViewState, editingTabs = false): void {
+    if (this.options_abyssPrivate.statePort !== undefined) {
+      this.options_abyssPrivate.statePort.write(change);
       return;
     }
-    this.#options.settings.listViewStates ??= {};
-    const key = this.#savedStateKey();
-    this.#options.settings.listViewStates[key] = change;
-    runAsyncAction(this.#options.saveViewState(), uiText('couldNotSaveListViewState'));
-    const context = this.#options.listContext?.();
-    if (context === undefined) this.#options.state.set('centerListViewState', change);
+    this.options_abyssPrivate.settings.listViewStates ??= {};
+    const key = this.savedStateKey_abyssPrivate();
+    const context = this.options_abyssPrivate.listContext?.();
+    if (
+      !editingTabs &&
+      context === undefined &&
+      activeTaskViewId(change) !==
+        activeTaskViewId(this.options_abyssPrivate.state.get('centerListViewState'))
+    ) {
+      // The visible tab was deleted in another panel. Never apply its edit to the fallback.
+      this.closeViewStatePopover();
+      this.initializeListViewState();
+      return;
+    }
+    this.options_abyssPrivate.settings.listViewStates[key] = change;
+    runAsyncAction(this.options_abyssPrivate.saveViewState(), uiText('couldNotSaveListViewState'));
+    if (context === undefined) this.options_abyssPrivate.state.set('centerListViewState', change);
     else context.changed();
   }
 
   /** The surface can flush after another tab has mounted. Do not notify and repaint on a pan. */
   canvasCamera(): { viewport: CanvasViewport | undefined; save(position: CanvasViewport): void } {
-    const key = this.#savedStateKey();
-    const id = activeTaskViewId(this.#read());
-    const { settings, saveViewState } = this.#options;
+    const key = this.savedStateKey_abyssPrivate();
+    const id = activeTaskViewId(this.read_abyssPrivate());
+    const { settings, saveViewState } = this.options_abyssPrivate;
     const owner = (): ListViewState | undefined => {
       const saved = settings.listViewStates?.[key];
       if (saved === undefined) return undefined;
@@ -261,106 +287,124 @@ export class ListViewControls {
   }
 
   changeView(change: TaskViewChange): void {
-    const current = this.#read();
-    const next = changeTaskView(current, this.#savedStateKey(), change);
-    if (next === current) return;
+    const current = this.read_abyssPrivate();
+    const next = changeTaskView(current, this.savedStateKey_abyssPrivate(), change);
+    if (next === current) {
+      this.initializeListViewState();
+      return;
+    }
     this.closeViewStatePopover();
-    this.#updateViewState(next);
+    this.updateViewState_abyssPrivate(next, true);
   }
 
   updateKanban(patch: Partial<TaskKanbanSettings>): void {
-    const current = this.#read();
-    this.#updateViewState({
+    const current = this.read_abyssPrivate();
+    this.updateViewState_abyssPrivate({
       ...current,
       kanban: { ...normalizeTaskKanbanSettings(current.kanban), ...patch },
     });
   }
 
   updateTimeline(patch: Partial<TaskTimelineSettings>): void {
-    const current = this.#read();
-    this.#updateViewState({
+    const current = this.read_abyssPrivate();
+    this.updateViewState_abyssPrivate({
       ...current,
       timeline: { ...normalizeTaskTimelineSettings(current.timeline), ...patch },
     });
   }
 
   updateCanvas(patch: Partial<TaskCanvasSettings>): void {
-    const current = this.#read();
-    this.#updateViewState({
+    const current = this.read_abyssPrivate();
+    this.updateViewState_abyssPrivate({
       ...current,
       canvas: { ...normalizeTaskCanvasSettings(current.canvas), ...patch },
     });
   }
 
-  #organization(): ListViewState {
-    return taskCollectionListState(this.#read());
+  private organization_abyssPrivate(): ListViewState {
+    return taskCollectionListState(this.read_abyssPrivate());
   }
 
-  #setSort(sortBy: ListViewState['sortBy']): void {
-    const current = this.#read();
+  private setSort_abyssPrivate(sortBy: ListViewState['sortBy']): void {
+    const current = this.read_abyssPrivate();
     if (current.view === 'canvas') this.updateCanvas({ sortBy, branchOrder: false });
     else if (current.view === 'timeline') this.updateTimeline({ sortBy });
     else if (current.view === 'kanban') this.updateKanban({ sortBy });
-    else this.#updateViewState({ ...current, sortBy });
+    else this.updateViewState_abyssPrivate({ ...current, sortBy });
   }
 
-  #reset(): void {
-    const current = this.#read();
+  private reset_abyssPrivate(): void {
+    const current = this.read_abyssPrivate();
     if (current.view === 'canvas') {
-      this.#updateViewState({ ...current, filters: [], canvas: defaultTaskCanvasSettings() });
+      this.updateViewState_abyssPrivate({
+        ...current,
+        filters: [],
+        canvas: defaultTaskCanvasSettings(),
+      });
     } else if (current.view === 'timeline') {
-      this.#updateViewState({ ...current, filters: [], timeline: defaultTaskTimelineSettings() });
+      this.updateViewState_abyssPrivate({
+        ...current,
+        filters: [],
+        timeline: defaultTaskTimelineSettings(),
+      });
     } else if (current.view === 'kanban') {
-      this.#updateViewState({ ...current, filters: [], kanban: defaultTaskKanbanSettings() });
+      this.updateViewState_abyssPrivate({
+        ...current,
+        filters: [],
+        kanban: defaultTaskKanbanSettings(),
+      });
     } else {
-      this.#options.statePort?.setRelevance(true);
-      const defaults = this.#defaults();
+      this.options_abyssPrivate.statePort?.setRelevance(true);
+      const defaults = this.defaults_abyssPrivate();
       const next = { ...current, ...defaults };
       delete next.dependencyFilter;
       delete next.tagGroupPrefixes;
       if (defaults.statusGroups === undefined) delete next.statusGroups;
-      this.#updateViewState(next);
+      this.updateViewState_abyssPrivate(next);
     }
   }
 
   activeListKey(): string {
-    return listSelectionToKey(this.#selection());
+    return listSelectionToKey(this.selection_abyssPrivate());
   }
-  #selection(): ListSelection {
-    return this.#options.listContext?.()?.selection ?? this.#options.state.get('selectedList');
-  }
-
-  #savedStateKey(): string {
-    if (this.#options.statePort !== undefined) return 'all';
-    return resolveListViewStateKey(
-      this.#selection(),
-      this.#options.settings.listViewStates,
-      new Set(this.#options.settings.tagGroups.map((g) => g.id)),
+  private selection_abyssPrivate(): ListSelection {
+    return (
+      this.options_abyssPrivate.listContext?.()?.selection ??
+      this.options_abyssPrivate.state.get('selectedList')
     );
   }
 
-  #defaults(): ListViewState {
-    if (this.#options.statePort !== undefined)
-      return { groupBy: 'none', sortBy: { field: 'date', dir: 'asc' }, filters: [] };
-    return getListViewDefaults(this.#savedStateKey());
+  private savedStateKey_abyssPrivate(): string {
+    if (this.options_abyssPrivate.statePort !== undefined) return 'all';
+    return resolveListViewStateKey(
+      this.selection_abyssPrivate(),
+      this.options_abyssPrivate.settings.listViewStates,
+      new Set(this.options_abyssPrivate.settings.tagGroups.map((g) => g.id)),
+    );
   }
-  #customized(includeFilters: boolean): boolean {
-    const view = this.#read();
+
+  private defaults_abyssPrivate(): ListViewState {
+    if (this.options_abyssPrivate.statePort !== undefined)
+      return { groupBy: 'none', sortBy: { field: 'date', dir: 'asc' }, filters: [] };
+    return getListViewDefaults(this.savedStateKey_abyssPrivate());
+  }
+  private customized_abyssPrivate(includeFilters: boolean): boolean {
+    const view = this.read_abyssPrivate();
     const filters = includeFilters && view.filters.length > 0;
-    if (this.#options.statePort !== undefined)
+    if (this.options_abyssPrivate.statePort !== undefined)
       return (
         (view.dependencyFilter ?? 'all') !== 'all' ||
-        !this.#options.statePort.relevance() ||
+        !this.options_abyssPrivate.statePort.relevance() ||
         view.groupBy !== 'none' ||
         view.tagGroupPrefixes !== undefined ||
         normalizeStatusGroups(view.statusGroups) !== undefined ||
         filters
       );
-    return isListViewOptionsCustomized(view, this.#savedStateKey()) || filters;
+    return isListViewOptionsCustomized(view, this.savedStateKey_abyssPrivate()) || filters;
   }
 
   renderViewStateButton(container: HTMLElement): HTMLButtonElement {
-    const isNonDefault = this.#customized(false);
+    const isNonDefault = this.customized_abyssPrivate(false);
 
     const btn = container.createEl('button', {
       cls: `abyss-view-state-btn${isNonDefault ? ' abyss-view-state-btn--active' : ''}`,
@@ -368,28 +412,30 @@ export class ListViewControls {
     });
     setIcon(btn, 'arrow-up-down');
     btn.addEventListener('click', () => {
-      this.#showViewStatePopover(btn);
+      this.showViewStatePopover_abyssPrivate(btn);
     });
     return btn;
   }
 
-  #layoutDefaults(): ListViewState {
-    const view = this.#read().view;
-    const defaults = this.#defaults();
+  private layoutDefaults_abyssPrivate(): ListViewState {
+    const view = this.read_abyssPrivate().view;
+    const defaults = this.defaults_abyssPrivate();
     return view === undefined ? defaults : taskCollectionListState({ ...defaults, view });
   }
-  #optionRows(defaults: ListViewState): ViewOptionsRow[] {
-    const rows = this.#layoutRows(defaults);
-    if (this.#read().view !== 'canvas') rows.splice(3, 0, this.#dependencyRow());
+  private optionRows_abyssPrivate(defaults: ListViewState): ViewOptionsRow[] {
+    const rows = this.layoutRows_abyssPrivate(defaults);
+    if (this.read_abyssPrivate().view !== 'canvas')
+      rows.splice(3, 0, this.dependencyRow_abyssPrivate());
     return rows;
   }
-  #dependencyRow(): ViewOptionsSingleRow {
+  private dependencyRow_abyssPrivate(): ViewOptionsSingleRow {
     const labels = {
       all: uiText('allTasks'),
       blocked: uiText('blocked'),
       unblocked: uiText('unblocked'),
     };
-    const activeValue = (): keyof typeof labels => this.#organization().dependencyFilter ?? 'all';
+    const activeValue = (): keyof typeof labels =>
+      this.organization_abyssPrivate().dependencyFilter ?? 'all';
     return {
       kind: 'single',
       label: uiText('dependencies'),
@@ -404,33 +450,34 @@ export class ListViewControls {
       onSelect: (value) => {
         if (value !== 'blocked' && value !== 'unblocked' && value !== 'all') return;
         const patch = { dependencyFilter: value } as const;
-        const current = this.#read();
+        const current = this.read_abyssPrivate();
         if (current.view === 'kanban') this.updateKanban(patch);
         else if (current.view === 'timeline') this.updateTimeline(patch);
-        else this.#updateViewState({ ...current, ...patch });
+        else this.updateViewState_abyssPrivate({ ...current, ...patch });
       },
     };
   }
-  #layoutRows(defaults: ListViewState): ViewOptionsRow[] {
+  private layoutRows_abyssPrivate(defaults: ListViewState): ViewOptionsRow[] {
     const common = {
-      statuses: () => this.#options.statusRegistry.grouped().flatMap((group) => group.statuses),
-      sort: this.#sortByRowSpec(defaults),
+      statuses: () =>
+        this.options_abyssPrivate.statusRegistry.grouped().flatMap((group) => group.statuses),
+      sort: this.sortByRowSpec_abyssPrivate(defaults),
     };
-    const view = this.#read().view;
+    const view = this.read_abyssPrivate().view;
     if (view === 'canvas')
       return taskCanvasOptionsRows({
         ...common,
-        read: () => normalizeTaskCanvasSettings(this.#read().canvas),
+        read: () => normalizeTaskCanvasSettings(this.read_abyssPrivate().canvas),
         update: (patch) => {
           this.updateCanvas(patch);
         },
       });
-    const group = this.#groupByRowSpec(defaults);
+    const group = this.groupByRowSpec_abyssPrivate(defaults);
     if (view === 'kanban')
       return taskKanbanOptionsRows({
         ...common,
         group,
-        read: () => normalizeTaskKanbanSettings(this.#read().kanban),
+        read: () => normalizeTaskKanbanSettings(this.read_abyssPrivate().kanban),
         update: (patch) => {
           this.updateKanban(patch);
         },
@@ -439,43 +486,45 @@ export class ListViewControls {
       return taskTimelineOptionsRows({
         ...common,
         group,
-        read: () => normalizeTaskTimelineSettings(this.#read().timeline),
+        read: () => normalizeTaskTimelineSettings(this.read_abyssPrivate().timeline),
         update: (patch) => {
           this.updateTimeline(patch);
         },
       });
-    return [group, common.sort, this.#statusGroupsRowSpec()];
+    return [group, common.sort, this.statusGroupsRowSpec_abyssPrivate()];
   }
 
-  #showViewStatePopover(anchor: HTMLElement): void {
-    if (this.#viewStatePopoverCleanup != null) {
-      this.#viewStatePopoverCleanup(true);
+  private showViewStatePopover_abyssPrivate(anchor: HTMLElement): void {
+    if (this.viewStatePopoverCleanup_abyssPrivate != null) {
+      this.viewStatePopoverCleanup_abyssPrivate(true);
       return;
     }
 
-    const defaults = this.#layoutDefaults();
+    const defaults = this.layoutDefaults_abyssPrivate();
     const close = openViewOptionsPopover({
-      host: this.#options.host.root(),
+      host: this.options_abyssPrivate.host.root(),
       anchor,
-      rows: this.#optionRows(defaults),
-      showReset: () => this.#customized(true),
+      rows: this.optionRows_abyssPrivate(defaults),
+      showReset: () => this.customized_abyssPrivate(true),
       onReset: () => {
-        this.#reset();
+        this.reset_abyssPrivate();
       },
-      interactionOwnership: this.#options.interactionOwnership,
+      interactionOwnership: this.options_abyssPrivate.interactionOwnership,
       onClose: () => {
-        if (this.#viewStatePopoverCleanup === close) {
-          this.#viewStatePopoverCleanup = null;
-          this.#popoverStatuses = '';
+        if (this.viewStatePopoverCleanup_abyssPrivate === close) {
+          this.viewStatePopoverCleanup_abyssPrivate = null;
+          this.popoverStatuses_abyssPrivate = '';
         }
       },
     });
-    this.#viewStatePopoverCleanup = close;
-    this.#popoverStatuses = JSON.stringify(this.#options.statusRegistry.all());
+    this.viewStatePopoverCleanup_abyssPrivate = close;
+    this.popoverStatuses_abyssPrivate = JSON.stringify(
+      this.options_abyssPrivate.statusRegistry.all(),
+    );
   }
 
-  #setTagGroupPrefixes(prefixes: string[]): void {
-    const current = this.#read();
+  private setTagGroupPrefixes_abyssPrivate(prefixes: string[]): void {
+    const current = this.read_abyssPrivate();
     const set = <T extends { tagGroupPrefixes?: string[] }>(settings: T): T => {
       const next = { ...settings };
       if (prefixes.length === 0) delete next.tagGroupPrefixes;
@@ -483,19 +532,19 @@ export class ListViewControls {
       return next;
     };
     if (current.view === 'kanban')
-      this.#updateViewState({
+      this.updateViewState_abyssPrivate({
         ...current,
         kanban: set(normalizeTaskKanbanSettings(current.kanban)),
       });
     else if (current.view === 'timeline')
-      this.#updateViewState({
+      this.updateViewState_abyssPrivate({
         ...current,
         timeline: set(normalizeTaskTimelineSettings(current.timeline)),
       });
-    else this.#updateViewState(set(current));
+    else this.updateViewState_abyssPrivate(set(current));
   }
 
-  #groupByRowSpec(defaults: ListViewState): ViewOptionsSingleRow {
+  private groupByRowSpec_abyssPrivate(defaults: ListViewState): ViewOptionsSingleRow {
     const labels: Record<string, string> = {
       none: uiText('none'),
       date: uiText('date'),
@@ -510,12 +559,12 @@ export class ListViewControls {
       icon: 'layout-list',
       label: uiText('groupBy'),
       displayValue: () => {
-        const groupBy = this.#organization().groupBy;
+        const groupBy = this.organization_abyssPrivate().groupBy;
         return labels[groupBy] ?? groupBy;
       },
-      activeValue: () => this.#organization().groupBy,
+      activeValue: () => this.organization_abyssPrivate().groupBy,
       options: Object.entries(labels)
-        .filter(([value]) => this.#read().view !== 'kanban' || value !== 'status')
+        .filter(([value]) => this.read_abyssPrivate().view !== 'kanban' || value !== 'status')
         .map(([value, label]) => ({
           label,
           value,
@@ -523,33 +572,36 @@ export class ListViewControls {
           ...(value === 'tag' && {
             action: groupingTagsAction({
               observed: () => [
-                ...(this.#options.observedTags?.() ?? []),
-                ...configuredSidebarTags(this.#options.settings),
+                ...(this.options_abyssPrivate.observedTags?.() ?? []),
+                ...configuredSidebarTags(this.options_abyssPrivate.settings),
               ],
-              read: () => this.#organization().tagGroupPrefixes ?? [],
+              read: () => this.organization_abyssPrivate().tagGroupPrefixes ?? [],
               write: (prefixes) => {
-                this.#setTagGroupPrefixes(prefixes);
+                this.setTagGroupPrefixes_abyssPrivate(prefixes);
               },
             }),
           }),
-          ...this.#noteDescription(value),
+          ...this.noteDescription_abyssPrivate(value),
         })),
       onSelect: (value) => {
-        if (this.#read().view === 'timeline') {
+        if (this.read_abyssPrivate().view === 'timeline') {
           this.updateTimeline({ groupBy: value as TaskTimelineSettings['groupBy'] });
-        } else if (this.#read().view === 'kanban') {
+        } else if (this.read_abyssPrivate().view === 'kanban') {
           this.updateKanban({ groupBy: value as TaskKanbanSettings['groupBy'] });
         } else {
-          this.#updateViewState({ ...this.#read(), groupBy: value as ListViewState['groupBy'] });
+          this.updateViewState_abyssPrivate({
+            ...this.read_abyssPrivate(),
+            groupBy: value as ListViewState['groupBy'],
+          });
         }
       },
     };
   }
 
-  #sortByRowSpec(defaults: ListViewState): ViewOptionsSingleRow {
-    const canvas = this.#read().view === 'canvas';
+  private sortByRowSpec_abyssPrivate(defaults: ListViewState): ViewOptionsSingleRow {
+    const canvas = this.read_abyssPrivate().view === 'canvas';
     const branches = (): boolean =>
-      canvas && normalizeTaskCanvasSettings(this.#read().canvas).branchOrder === true;
+      canvas && normalizeTaskCanvasSettings(this.read_abyssPrivate().canvas).branchOrder === true;
     const fields: Array<ListViewState['sortBy']['field']> = [
       'date',
       'priority',
@@ -566,55 +618,55 @@ export class ListViewControls {
       label: uiText('sortBy'),
       displayValue: () => {
         if (branches()) return uiText('branches');
-        if (this.#options.statePort?.relevance() === true) return uiText('relevance');
-        const { sortBy } = this.#organization();
-        return `${this.#capitalize(sortBy.field)} ${sortBy.dir === 'asc' ? '↑' : '↓'}`;
+        if (this.options_abyssPrivate.statePort?.relevance() === true) return uiText('relevance');
+        const { sortBy } = this.organization_abyssPrivate();
+        return `${this.capitalize_abyssPrivate(sortBy.field)} ${sortBy.dir === 'asc' ? '↑' : '↓'}`;
       },
       activeValue: () => {
         if (branches()) return 'branches';
-        return this.#options.statePort?.relevance() === true
+        return this.options_abyssPrivate.statePort?.relevance() === true
           ? 'relevance'
-          : this.#organization().sortBy.field;
+          : this.organization_abyssPrivate().sortBy.field;
       },
       options: [
-        ...(this.#options.statePort?.canUseRelevance() === true
+        ...(this.options_abyssPrivate.statePort?.canUseRelevance() === true
           ? [{ label: uiText('relevance'), value: 'relevance' }]
           : []),
         ...(canvas ? [{ label: uiText('branches'), value: 'branches', isDefault: true }] : []),
         ...fields.map((field) => ({
           label: () => {
-            const { sortBy } = this.#organization();
+            const { sortBy } = this.organization_abyssPrivate();
             const arrow = sortBy.dir === 'asc' ? '↑' : '↓';
-            return `${this.#capitalize(field)} ${!branches() && sortBy.field === field ? arrow : ''}`.trim();
+            return `${this.capitalize_abyssPrivate(field)} ${!branches() && sortBy.field === field ? arrow : ''}`.trim();
           },
           value: field,
           isDefault: !canvas && field === defaults.sortBy.field,
-          ...this.#noteDescription(field),
+          ...this.noteDescription_abyssPrivate(field),
         })),
       ],
       onSelect: (value) => {
         if (value === 'relevance') {
-          this.#options.statePort?.setRelevance(true);
+          this.options_abyssPrivate.statePort?.setRelevance(true);
           return;
         }
-        this.#options.statePort?.setRelevance(false);
+        this.options_abyssPrivate.statePort?.setRelevance(false);
         if (canvas && value === 'branches') {
           this.updateCanvas({ branchOrder: true, sortBy: defaultTaskCanvasSettings().sortBy });
           return;
         }
-        const viewState = this.#organization();
+        const viewState = this.organization_abyssPrivate();
         const field = value as ListViewState['sortBy']['field'];
         // Tracked time is asked for to find where the time went, so it opens on the busiest task;
         // every other field opens ascending. Choosing the field again flips it either way.
         const opening = field === 'tracked' ? 'desc' : 'asc';
         const flipped = viewState.sortBy.dir === 'asc' ? 'desc' : 'asc';
         const dir = !branches() && viewState.sortBy.field === field ? flipped : opening;
-        this.#setSort({ field, dir });
+        this.setSort_abyssPrivate({ field, dir });
       },
     };
   }
 
-  #noteDescription(value: string): { description?: string } {
+  private noteDescription_abyssPrivate(value: string): { description?: string } {
     if (value === 'source-note')
       return { description: uiText('sourceNoteTheFileContainingTheTask') };
     if (value === 'outgoing-link')
@@ -624,27 +676,28 @@ export class ListViewControls {
     return {};
   }
 
-  #capitalize(value: ListViewState['sortBy']['field']): string {
+  private capitalize_abyssPrivate(value: ListViewState['sortBy']['field']): string {
     if (value === 'tag') return uiText('tagLabel');
     if (value === 'source-note') return uiText('sourceNote');
     if (value === 'outgoing-link') return uiText('outgoingLink');
     return uiText(value);
   }
 
-  #statusGroupsRowSpec(): ViewOptionsMultiRow {
+  private statusGroupsRowSpec_abyssPrivate(): ViewOptionsMultiRow {
     const apply = (groups: TaskStatusType[] | undefined): void => {
-      this.#applyStatusGroupsChange(groups);
+      this.applyStatusGroupsChange_abyssPrivate(groups);
     };
     return {
       kind: 'multi',
       icon: 'eye',
       label: uiText('show'),
-      displayValue: () => this.#statusGroupsLabel(this.#read().statusGroups),
-      selected: () => this.#read().statusGroups ?? ALL_STATUS_GROUPS,
+      displayValue: () =>
+        this.statusGroupsLabel_abyssPrivate(this.read_abyssPrivate().statusGroups),
+      selected: () => this.read_abyssPrivate().statusGroups ?? ALL_STATUS_GROUPS,
       options: ALL_STATUS_GROUPS.map((value) => ({ label: TYPE_LABELS[value], value })),
       onToggle: (rawValue) => {
         const value = rawValue as TaskStatusType;
-        const viewState = this.#read();
+        const viewState = this.read_abyssPrivate();
         const current = viewState.statusGroups ?? ALL_STATUS_GROUPS;
         const next = current.includes(value)
           ? current.filter((group) => group !== value)
@@ -657,31 +710,32 @@ export class ListViewControls {
           onSelect: () => {
             apply(ACTIVE_STATUS_GROUPS);
           },
-          active: () => statusGroupsEqual(this.#read().statusGroups, ACTIVE_STATUS_GROUPS),
+          active: () =>
+            statusGroupsEqual(this.read_abyssPrivate().statusGroups, ACTIVE_STATUS_GROUPS),
         },
         {
           label: uiText('all'),
           onSelect: () => {
             apply(undefined);
           },
-          active: () => normalizeStatusGroups(this.#read().statusGroups) === undefined,
+          active: () => normalizeStatusGroups(this.read_abyssPrivate().statusGroups) === undefined,
         },
       ],
     };
   }
 
-  #statusGroupsLabel(selected: TaskStatusType[] | undefined): string {
+  private statusGroupsLabel_abyssPrivate(selected: TaskStatusType[] | undefined): string {
     const effective = normalizeStatusGroups(selected) ?? ALL_STATUS_GROUPS;
     if (effective.length >= 4) return uiText('all');
     if (statusGroupsEqual(effective, ACTIVE_STATUS_GROUPS)) return uiText('active');
     return uiText('valueSelected', { value: effective.length });
   }
 
-  #applyStatusGroupsChange(groups: TaskStatusType[] | undefined): void {
-    const viewState = this.#read();
+  private applyStatusGroupsChange_abyssPrivate(groups: TaskStatusType[] | undefined): void {
+    const viewState = this.read_abyssPrivate();
     const withoutStatusGroups = { ...viewState };
     delete withoutStatusGroups.statusGroups;
-    this.#updateViewState(
+    this.updateViewState_abyssPrivate(
       groups === undefined ? withoutStatusGroups : { ...viewState, statusGroups: groups },
     );
   }

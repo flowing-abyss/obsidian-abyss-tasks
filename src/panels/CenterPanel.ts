@@ -3227,16 +3227,19 @@ export class CenterPanel {
     this.projectsPanel_abyssPrivate = null;
   }
 
+  private refreshTaskFilter_abyssPrivate(scroll: HTMLElement): boolean {
+    if (!this.hasCompactTasks_abyssPrivate()) return false;
+    // Retire controls belonging to the previous tab before awaiting a different query.
+    if (this.taskSurface_abyssPrivate !== null && !this.taskSurfaceMatchesView_abyssPrivate())
+      this.destroyTaskSurface_abyssPrivate();
+    return this.taskSearch_abyssPrivate.refreshFilter(this.el, scroll);
+  }
+
   /** Mounts the shared task collection in the dashboard, scoped to its note. */
   private renderProjectTasks_abyssPrivate(host: HTMLElement, path: string): void {
     const retain = this.canRetainTaskShell_abyssPrivate('projects');
     const previous = this.taskShell_abyssPrivate;
-    if (
-      retain &&
-      previous !== null &&
-      this.hasCompactTasks_abyssPrivate() &&
-      this.taskSearch_abyssPrivate.refreshFilter(this.el, previous.scroll)
-    ) {
+    if (retain && previous !== null && this.refreshTaskFilter_abyssPrivate(previous.scroll)) {
       this.taskSurface_abyssPrivate?.surface.refreshMeasurements();
       this.syncTaskHeader_abyssPrivate(previous);
       return;
@@ -3278,12 +3281,7 @@ export class CenterPanel {
     if (this.refreshMountedProjects_abyssPrivate(mode)) return;
     const retainTaskShell = this.canRetainTaskShell_abyssPrivate(mode);
     const shell = this.taskShell_abyssPrivate;
-    if (
-      retainTaskShell &&
-      shell !== null &&
-      this.hasCompactTasks_abyssPrivate() &&
-      this.taskSearch_abyssPrivate.refreshFilter(this.el, shell.scroll)
-    ) {
+    if (retainTaskShell && shell !== null && this.refreshTaskFilter_abyssPrivate(shell.scroll)) {
       this.syncTaskHeader_abyssPrivate(shell);
       return;
     }
@@ -3292,6 +3290,7 @@ export class CenterPanel {
     if (mode !== 'projects') this.destroyProjectsPanel_abyssPrivate();
     if (mode === 'calendar') {
       this.destroyTaskSurface_abyssPrivate();
+      this.clearTaskShell_abyssPrivate();
       this.el.removeClass('abyss-center--projects');
       this.el.addClass('abyss-center--calendar');
       this.calendar_abyssPrivate.render(this.el);
@@ -3532,6 +3531,9 @@ export class CenterPanel {
       (change) => {
         this.finishProjectTableEditorBefore(() => {
           if (this.taskShell_abyssPrivate?.header !== header || !header.isConnected) return;
+          const surface = this.taskSurface_abyssPrivate?.surface;
+          if (change.type === 'duplicate' && surface instanceof TaskCanvasSurface)
+            surface.flushCamera();
           if (this.taskCollectionView_abyssPrivate() !== 'timeline')
             this.resetTimelineFocus_abyssPrivate = true;
           this.listViewControls_abyssPrivate.changeView(change);

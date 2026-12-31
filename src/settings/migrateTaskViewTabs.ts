@@ -3,7 +3,7 @@ import type { ListViewState, TaskViewTab, TaskViewTabs } from './types';
 /** Pre-tab records stored one slot per layout and a single set of property filters.
  * No I/O. The next ordinary view save persists the descriptors and retires this path.
  */
-export function legacyTaskViews(view: ListViewState): TaskViewTabs | undefined {
+export function migrateTaskViewTabs(view: ListViewState): TaskViewTabs | undefined {
   const activeId = view.view ?? 'list';
   const layouts = { kanban: view.kanban, timeline: view.timeline, canvas: view.canvas };
   const { canvasViewport } = view;

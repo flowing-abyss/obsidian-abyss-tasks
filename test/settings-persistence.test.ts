@@ -4221,6 +4221,28 @@ it('roundtrips tag appearances in data.json without rewriting view state or exte
 });
 
 describe('saved task tabs', () => {
+  it('keeps an unknown layout and its extensions when adopting an older entry', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: {
+          inbox: {
+            view: 'future-layout',
+            future: { keep: true },
+            kanban: {},
+          },
+        },
+      }),
+    );
+    const owner = new SettingsPersistenceCoordinator(port);
+    const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+    await owner.saveViewState(settings);
+    expect(savedTagViews(port)['inbox']).toMatchObject({
+      view: 'future-layout',
+      future: { keep: true },
+    });
+  });
+
   it('keeps extension fields on the same ID through switching, reordering and a reload', async () => {
     const port = memoryPort(
       markedStatic(),
