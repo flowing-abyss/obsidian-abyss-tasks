@@ -6582,7 +6582,6 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   gap: var(--size-4-2);
   padding: 10px 14px;
   border: 0;
-  border-radius: 0;
   background: transparent;
   box-shadow: none;
   color: var(--text-normal);

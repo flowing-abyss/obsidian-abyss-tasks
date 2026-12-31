@@ -2,6 +2,7 @@ import { Platform, setIcon } from 'obsidian';
 import { uiText } from '../languages/messages';
 import { anchoredPlacement } from './anchoredPlacement';
 import { isRealmHTMLElement } from './domRealm';
+import { createControlName, labelWithElement } from './guardedDomWrites';
 import { isImeOwnedEvent } from './ime';
 import { noInteractionOwnership, type InteractionOwnershipPort } from './interactionOwnership';
 
@@ -422,7 +423,6 @@ function syncOptionAction(button: HTMLButtonElement, action: ViewOptionAction): 
     button.createSpan({ text: label });
     setIcon(button.createSpan({ cls: 'abyss-view-state-row-icon' }), 'chevron-right');
   } else button.firstElementChild.textContent = label;
-  button.setAttribute('aria-label', `${action.ariaLabel} · ${label}`);
   button.toggleClass('is-active', action.active?.() === true);
 }
 
@@ -435,8 +435,9 @@ function renderOptionAction(
   if (action === undefined) return undefined;
   const button = row.createEl('button', {
     cls: 'abyss-view-state-option-action',
-    attr: { type: 'button', 'aria-label': action.ariaLabel },
+    attr: { type: 'button' },
   });
+  button.setAttribute('page' in action ? 'aria-description' : 'aria-label', action.ariaLabel);
   button.disabled = option.disabled === true;
   button.addEventListener('click', (event) => {
     if ('page' in action) {
@@ -669,8 +670,9 @@ function viewOptionsPages(
       const page = popover.createDiv({ cls: 'abyss-options-page' });
       const back = page.createEl('button', {
         cls: 'abyss-view-state-row-main',
-        attr: { type: 'button', 'aria-label': uiText('back') },
+        attr: { type: 'button' },
       });
+      createControlName(back, page).setText(uiText('back'));
       setIcon(back.createSpan({ cls: 'abyss-view-state-row-icon' }), 'chevron-left');
       back.createSpan({ cls: 'abyss-view-state-row-label', text: spec.title });
       const summary = back.createSpan({ cls: 'abyss-view-state-row-value', text: spec.summary() });
@@ -699,12 +701,29 @@ function viewOptionsPages(
   };
 }
 
+/** Obsidian treats aria-label anywhere under the pointer as a tooltip. */
+function nameOpenMenu(dialog: HTMLElement, anchor: HTMLElement): () => void {
+  const name = createControlName(dialog, dialog);
+  name.setText(uiText('sortAndGroupOptions'));
+  const tooltip = anchor.getAttribute('aria-label');
+  anchor.setAttribute('aria-expanded', 'true');
+  const needsName = !anchor.hasAttribute('aria-labelledby');
+  if (needsName) labelWithElement(anchor, name);
+  anchor.removeAttribute('aria-label');
+  return () => {
+    anchor.setAttribute('aria-expanded', 'false');
+    if (needsName) anchor.removeAttribute('aria-labelledby');
+    if (tooltip !== null) anchor.setAttribute('aria-label', tooltip);
+  };
+}
+
 /** Opens the shared task/project sort and grouping surface and returns idempotent cleanup. */
 export function openViewOptionsPopover(options: OpenViewOptionsPopoverOptions): () => void {
   const popover = options.host.createDiv({
     cls: 'abyss-scroll-root abyss-view-state-popover abyss-popover abyss-popover-anchored',
-    attr: { role: 'dialog', 'aria-label': uiText('sortAndGroupOptions') },
+    attr: { role: 'dialog' },
   });
+  const restoreTooltip = nameOpenMenu(popover, options.anchor);
   const ownerDocument = popover.ownerDocument;
   const timerWindow = ownerDocument.defaultView ?? window;
   let timer: number | undefined;
@@ -722,6 +741,7 @@ export function openViewOptionsPopover(options: OpenViewOptionsPopoverOptions): 
     if (timer !== undefined) timerWindow.clearTimeout(timer);
     if (listening) ownerDocument.removeEventListener('click', dismiss, true);
     positioner.cleanup();
+    restoreTooltip();
     popover.remove();
     const childCleanups = [...ownedChildren.values()];
     ownedChildren.clear();

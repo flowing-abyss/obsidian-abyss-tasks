@@ -1274,13 +1274,19 @@ describe('CenterPanel sort and group popover keyboard ownership', () => {
       });
       scroll.scrollTop = 180;
       scroll.scrollLeft = 35;
-      expectDefined(container.querySelector<HTMLButtonElement>('.abyss-view-state-btn')).click();
+      const trigger = expectDefined(
+        container.querySelector<HTMLButtonElement>('.abyss-view-state-btn'),
+      );
+      expect(trigger.getAttribute('aria-label')).toBe('Sort & group options');
+      trigger.click();
       const popover = expectDefined(
         container.querySelector<HTMLElement>('.abyss-view-state-popover'),
       );
 
       panel.refresh();
 
+      expect(trigger.hasAttribute('aria-label')).toBe(false);
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
       expect(container.querySelector('.abyss-center-scroll')).toBe(scroll);
       expect(scroll.scrollTop).toBe(180);
       expect(scroll.scrollLeft).toBe(35);

@@ -88,6 +88,8 @@ it.each(['list', 'kanban', 'timeline'] as const)(
       await Promise.resolve();
       const chip = find('.abyss-view-state-option-action');
       expect(chip.hidden).toBe(false);
+      expect(chip.hasAttribute('aria-label')).toBe(false);
+      expect(chip.getAttribute('aria-description')).toBe('Grouping tags');
       expect(chip.textContent).toBe('All');
       expect(observedTags).not.toHaveBeenCalled();
       chip.click();
@@ -96,6 +98,19 @@ it.each(['list', 'kanban', 'timeline'] as const)(
         root.querySelector<HTMLInputElement>('.abyss-options-page input'),
       );
       expect(document.activeElement).toBe(input);
+      const page = expectDefined(root.querySelector('.abyss-options-page'));
+      expect(page.querySelector('[aria-label], [title]')).toBeNull();
+      const accessibleName = (control: Element) =>
+        document.getElementById(expectDefined(control.getAttribute('aria-labelledby')))
+          ?.textContent;
+      expect(accessibleName(input)).toBe('Search tags');
+      expect(accessibleName(find('.abyss-options-page .abyss-view-state-row-main'))).toBe('Back');
+      const disclosure = (name: string) =>
+        expectDefined(
+          [...page.querySelectorAll<HTMLButtonElement>('[aria-expanded]')].find(
+            (el) => accessibleName(el) === name,
+          ),
+        );
       expect(
         root.querySelector('.abyss-options-page .abyss-view-state-row-value')?.textContent,
       ).toBe('0 selected');
@@ -116,19 +131,19 @@ it.each(['list', 'kanban', 'timeline'] as const)(
       choice('#2026').click();
       expect(read().tagGroupPrefixes).toEqual(['#2026']);
       choice('All tags').click();
-      const expand = find('.abyss-options-page [aria-label="Expand #Project"]');
+      const expand = disclosure('Expand #Project');
       expand.click();
       const names = () =>
         [...root.querySelectorAll('.abyss-prefixes .abyss-view-state-option-label')].map(
           (el) => el.textContent,
         );
       expect(names().slice(-4)).toEqual(['#Project', '#Project/a', '#project/b', '#project-alt']);
-      find('.abyss-options-page [aria-label="Expand #Project/a"]').click();
+      disclosure('Expand #Project/a').click();
       choice('#Project/a/deep').click();
       expect(choice('#Project').getAttribute('aria-pressed')).toBe('mixed');
       choice('#Project').click();
       expect(choice('#Project/a/deep').disabled).toBe(true);
-      find('.abyss-options-page [aria-label="Collapse #Project"]').click();
+      disclosure('Collapse #Project').click();
       expect(names()).not.toContain('#Project/a/deep');
       expect(read().tagGroupPrefixes).toEqual(['#Project']);
       choice('#effort').click();

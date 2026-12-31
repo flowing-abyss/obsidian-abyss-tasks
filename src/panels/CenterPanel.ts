@@ -3563,10 +3563,13 @@ export class CenterPanel {
     const viewState = this.taskCollectionState_abyssPrivate();
     shell.viewSwitcher.update(viewState.view ?? 'list');
     shell.controls.toggleClass('is-canvas', viewState.view === 'canvas');
-    shell.viewButton.setAttribute(
-      'aria-label',
-      viewState.view === 'canvas' ? uiText('canvasOptions') : uiText('sortGroupOptions'),
-    );
+    // The open menu provides the accessible name without triggering an Obsidian tooltip.
+    if (shell.viewButton.getAttribute('aria-expanded') !== 'true') {
+      shell.viewButton.setAttribute(
+        'aria-label',
+        viewState.view === 'canvas' ? uiText('canvasOptions') : uiText('sortGroupOptions'),
+      );
+    }
     shell.viewButton.toggleClass(
       'abyss-view-state-btn--active',
       isListViewOptionsCustomized(viewState, this.listViewControls_abyssPrivate.activeListKey()),

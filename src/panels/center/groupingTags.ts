@@ -2,6 +2,7 @@ import { setIcon } from 'obsidian';
 import { uiText } from '../../languages/messages';
 import { matchesTagPath, sameTag, tagComparisonKey } from '../../markdown/tagSyntax';
 import { addGroupingPrefix } from '../../settings/tagFilters';
+import { createControlName } from '../../ui/guardedDomWrites';
 import { isImeOwnedEvent } from '../../ui/ime';
 import { createViewOptionButton, type ViewOptionAction } from '../../ui/ViewOptionsPopover';
 
@@ -140,7 +141,9 @@ function disclosure(
   const update = (): void => {
     const open = expanded.has(branch.key);
     button.setAttribute('aria-expanded', String(open));
-    button.setAttribute('aria-label', `${uiText(open ? 'collapse' : 'expand')} ${branch.tag}`);
+    createControlName(button, host).setText(
+      `${uiText(open ? 'collapse' : 'expand')} ${branch.tag}`,
+    );
     setIcon(button, open ? 'chevron-down' : 'chevron-right');
   };
   button.addEventListener('click', () => {
@@ -162,9 +165,9 @@ function mountGroupingTags(host: HTMLElement, options: TagOptions, sync: () => v
     attr: {
       type: 'text',
       placeholder: uiText('searchTagsLabel'),
-      'aria-label': uiText('searchTags'),
     },
   });
+  createControlName(search, host).setText(uiText('searchTags'));
   const all = createViewOptionButton(host, uiText('allTags'), false);
   host.createDiv({ cls: 'abyss-view-state-sublist-divider' });
   const list = host.createDiv({ cls: 'abyss-prefixes' });

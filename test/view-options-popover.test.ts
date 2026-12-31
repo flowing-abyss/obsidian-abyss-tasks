@@ -52,6 +52,27 @@ function rect(left: number, top: number, width: number, height: number): DOMRect
 }
 
 describe('openViewOptionsPopover', () => {
+  it('keeps the opener tooltip only while closed and names the dialog without a tooltip', () => {
+    const host = document.body.createDiv();
+    const anchor = host.createEl('button', { attr: { 'aria-label': 'Sort & group options' } });
+    const close = openViewOptionsPopover({ host, anchor, rows: [] });
+    try {
+      const dialog = expectDefined(host.querySelector<HTMLElement>('[role="dialog"]'));
+      for (const control of [dialog, anchor]) {
+        expect(control.hasAttribute('aria-label')).toBe(false);
+        const id = expectDefined(control.getAttribute('aria-labelledby'));
+        expect(document.getElementById(id)?.textContent).toBe('Sort and group options');
+      }
+      close();
+      expect(anchor.getAttribute('aria-label')).toBe('Sort & group options');
+      expect(anchor.hasAttribute('aria-labelledby')).toBe(false);
+      expect(anchor.getAttribute('aria-expanded')).toBe('false');
+    } finally {
+      close();
+      host.remove();
+    }
+  });
+
   it('restores a scrolled single choice on page back, then dismisses to the opener', () => {
     const host = document.body.createDiv();
     const anchor = host.createEl('button');
