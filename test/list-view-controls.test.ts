@@ -9,6 +9,109 @@ import { defaultTaskKanbanSettings } from '../src/task-lists/taskKanbanSettings'
 import { noInteractionOwnership } from '../src/ui/interactionOwnership';
 import { deferred, expectDefined, makeStubStore } from './helpers';
 
+it.each(['list', 'kanban', 'timeline'] as const)(
+  'chooses independent tag prefixes on the %s options page',
+  async (view) => {
+    const root = document.body.createDiv();
+    const state = new AppState();
+    state.set('selectedList', 'inbox');
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    const observedTags = vi.fn(() => [
+      '#Project/a/deep',
+      '#project/b',
+      '#project-alt',
+      '#effort/s',
+      '#context',
+    ]);
+    const controls = new ListViewControls({
+      state,
+      settings,
+      observedTags,
+      statusRegistry: makeStubStore([]).statusRegistry,
+      interactionOwnership: noInteractionOwnership,
+      saveViewState: async () => {},
+      host: { root: () => root, formatDate: (v) => v },
+    });
+    const read = () => taskCollectionListState(state.get('centerListViewState'));
+    const find = (selector: string) =>
+      expectDefined(root.querySelector<HTMLButtonElement>(selector));
+    const choice = (name: string) =>
+      expectDefined(
+        [...root.querySelectorAll<HTMLButtonElement>('.abyss-view-state-option')].find(
+          (btn) => btn.querySelector('.abyss-view-state-option-label')?.textContent === name,
+        ),
+      );
+    try {
+      controls.setView(view);
+      const anchor = controls.renderViewStateButton(root);
+      anchor.click();
+      find('.abyss-view-state-row-main').click();
+      choice('Tag').click();
+      await Promise.resolve();
+      const chip = find('.abyss-view-state-option-action');
+      expect(chip.hidden).toBe(false);
+      expect(chip.textContent).toContain('All tags');
+      expect(observedTags).not.toHaveBeenCalled();
+      chip.click();
+      expect(observedTags).toHaveBeenCalledTimes(1);
+      const input = expectDefined(
+        root.querySelector<HTMLInputElement>('.abyss-options-page input'),
+      );
+      expect(document.activeElement).toBe(input);
+      const expand = find('.abyss-options-page [aria-label="Expand #Project"]');
+      expand.click();
+      const names = () =>
+        [...root.querySelectorAll('.abyss-prefixes .abyss-view-state-option-label')].map(
+          (el) => el.textContent,
+        );
+      expect(names().slice(-4)).toEqual(['#Project', '#Project/a', '#project/b', '#project-alt']);
+      find('.abyss-options-page [aria-label="Expand #Project/a"]').click();
+      choice('#Project/a/deep').click();
+      expect(choice('#Project').getAttribute('aria-pressed')).toBe('mixed');
+      choice('#Project').click();
+      expect(choice('#Project/a/deep').disabled).toBe(true);
+      find('.abyss-options-page [aria-label="Collapse #Project"]').click();
+      expect(names()).not.toContain('#Project/a/deep');
+      expect(read().tagGroupPrefixes).toEqual(['#Project']);
+      choice('#effort').click();
+      expect(root.querySelector('.abyss-options-page')?.textContent).toContain('2 selected');
+      find('.abyss-options-page .abyss-view-state-row-main').click();
+      expect(document.activeElement).toBe(chip);
+      expect(chip.textContent).toContain('2 prefixes');
+      chip.click();
+      choice('All tags').click();
+      expect(read().tagGroupPrefixes).toBeUndefined();
+      const search = expectDefined(
+        root.querySelector<HTMLInputElement>('.abyss-options-page input'),
+      );
+      search.value = 'PROJECT/A';
+      search.dispatchEvent(new Event('input'));
+      choice('#Project/a').click();
+      expect(read().tagGroupPrefixes).toEqual(['#Project/a']);
+      expect(read().filters).toEqual([]);
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(chip.textContent).toContain('#Project/a');
+      choice('Date').click();
+      await Promise.resolve();
+      expect(chip.hidden).toBe(true);
+      choice('Tag').click();
+      await Promise.resolve();
+      expect(read().tagGroupPrefixes).toEqual(['#Project/a']);
+      const stored = state.get('centerListViewState');
+      for (const other of ['list', 'kanban', 'timeline', 'canvas'] as const)
+        if (other !== view)
+          expect(
+            taskCollectionListState({ ...stored, view: other }).tagGroupPrefixes,
+          ).toBeUndefined();
+      find('.abyss-view-state-reset-btn').click();
+      expect(read().tagGroupPrefixes).toBeUndefined();
+    } finally {
+      controls.closeViewStatePopover();
+      root.remove();
+    }
+  },
+);
+
 it.each(['kanban', 'timeline', 'canvas'] as const)(
   'retires stale %s options when the status catalog changes',
   (view) => {

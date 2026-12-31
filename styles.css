@@ -511,7 +511,10 @@ button.abyss-project-dashboard-title,
 .abyss-detached-draft-label,
 .abyss-tracked-day-name,
 .abyss-statistics .abyss-center-title,
-.abyss-command-note-path {
+.abyss-command-note-path,
+.abyss-view-state-option-action > span:first-child,
+.abyss-time-row-note,
+.abyss-time-tracking-empty {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -535,7 +538,12 @@ button.abyss-project-dashboard-title,
 .abyss-tracked-row-start,
 .abyss-tracked-row-parent,
 .abyss-calendar-weekday,
-.abyss-command-note-path {
+.abyss-command-note-path,
+.abyss-dep-search-context,
+.abyss-dep-search-reason,
+.abyss-dep-search-empty,
+.abyss-dep-search-create,
+.abyss-inspector-sessions .abyss-time-row-range {
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }
@@ -1278,7 +1286,13 @@ button.abyss-project-dashboard-title,
   flex: 1;
 }
 
-.abyss-tg-root--week .abyss-tg-deadline-title {
+.abyss-tg-root--week .abyss-tg-deadline-title,
+.abyss-breadcrumb-item > span:last-child,
+.abyss-tracked-row-title,
+.abyss-tracked-row-parent,
+.abyss-tracked-empty,
+.abyss-capture-chip-body :is(.abyss-task-tag, .abyss-task-source-note),
+.abyss-capture-chip-body .abyss-task-date > span:not(.abyss-date-icon) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3534,10 +3548,6 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   transition: background 0.1s;
 }
 
-:is(.abyss-cal-nav-month, .abyss-cal-nav-year, .abyss-cal-nav-btn):hover {
-  background: var(--background-modifier-hover);
-}
-
 .abyss-cal-nav-btn {
   padding: 0;
   color: var(--icon-color);
@@ -3768,7 +3778,14 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   box-shadow: none;
 }
 
-.abyss-inspector-back svg {
+.abyss-inspector-back svg,
+.abyss-left-section-chevron svg,
+.abyss-left-add svg,
+.abyss-group-arrow svg,
+.abyss-project-table-group-chevron svg,
+.abyss-project-table-column-icon svg,
+.abyss-settings-card-grip svg,
+.abyss-canvas-warning svg {
   width: 14px;
   height: 14px;
 }
@@ -4839,9 +4856,6 @@ body.is-mobile .abyss-comment-input {
 /* The fill `.abyss-chip:hover` gives every chip in the row, said again because the rest-state fill
    above is declared later and ties it. The accent outline comes from that same chip rule, which
    nothing here touches. */
-.abyss-time-badge:hover {
-  background: var(--background-modifier-hover);
-}
 
 .abyss-dep-lock {
   display: inline-flex;
@@ -4952,10 +4966,6 @@ body.is-mobile .abyss-comment-input {
   opacity: 1;
 }
 
-:is(.abyss-subtask-remove, .abyss-dep-remove, .abyss-time-row-remove):hover {
-  background: var(--background-modifier-hover);
-}
-
 @media (pointer: coarse) {
   .abyss-dep-remove {
     opacity: 1;
@@ -5063,18 +5073,6 @@ body.is-mobile .abyss-comment-input {
 
 .abyss-dep-search .abyss-dep-search-create[hidden] {
   display: none;
-}
-
-.abyss-dep-search-option:is(.is-active, :hover) {
-  background: var(--background-modifier-hover);
-}
-
-.abyss-dep-search-context,
-.abyss-dep-search-reason,
-.abyss-dep-search-empty,
-.abyss-dep-search-create {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
 }
 
 .abyss-dep-search-directions {
@@ -6284,13 +6282,6 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   overflow: hidden;
 }
 
-.abyss-breadcrumb-item > span:last-child {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .abyss-right .abyss-breadcrumb :is(button, .abyss-breadcrumb-item > span:first-child),
 .abyss-inspector-fold button > span:first-child,
 .abyss-inspector-tracked-label > span:first-child {
@@ -6553,6 +6544,36 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   max-height: min(460px, var(--abyss-view-state-max-height));
 }
 
+.abyss-view-state-popover:has(> .abyss-options-page) {
+  overflow: clip;
+}
+
+.abyss-view-state-popover:has(> .abyss-options-page) > :not(.abyss-options-page) {
+  visibility: hidden;
+}
+
+.abyss-options-page {
+  position: absolute;
+  inset: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.abyss-options-page > :not(.abyss-prefixes) {
+  flex: none;
+}
+
+.abyss-prefixes {
+  overflow: auto;
+  min-height: 2rem;
+  overscroll-behavior: contain;
+}
+
+.abyss-prefixes .is-child {
+  margin-inline-start: var(--size-4-3);
+}
+
 .abyss-view-state-row {
   border-bottom: 1px solid var(--background-modifier-border-hover);
 }
@@ -6582,7 +6603,23 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 .abyss-context-item:hover,
 .abyss-view-state-popover button.abyss-view-state-row-main:hover,
 button.abyss-view-state-option[aria-pressed]:hover,
-.abyss-project-value-picker-option:is(:hover, .is-active) {
+.abyss-project-value-picker-option:is(:hover, .is-active),
+:is(.abyss-cal-nav-month, .abyss-cal-nav-year, .abyss-cal-nav-btn):hover,
+.abyss-time-badge:hover,
+:is(.abyss-subtask-remove, .abyss-dep-remove, .abyss-time-row-remove):hover,
+.abyss-dep-search-option:is(.is-active, :hover),
+.abyss-right .abyss-inspector-sessions .abyss-time-row-note button.abyss-inspector-note:hover,
+.abyss-project-table-row:hover td,
+.abyss-project-timeline-row:is(:hover, .is-selected),
+.abyss-view-state-popover button.abyss-view-state-option-move:hover,
+:is(.abyss-project-dashboard-title, .abyss-project-dashboard-date):hover,
+.abyss-project-dashboard-property:hover,
+.abyss-status-icon-field button.abyss-status-icon-result:hover,
+.abyss-rail-tracking :is(.abyss-rail-tracking-toggle, .abyss-rail-tracking-task):hover,
+.abyss-time-tracking-popover--tasks .abyss-tracked-day-header:hover,
+.abyss-tracked-row:hover,
+.abyss-command-note-title:hover,
+.abyss-popover button.abyss-command-history-select:is(:hover, [aria-current='true']) {
   background: var(--background-modifier-hover);
 }
 
@@ -6653,7 +6690,13 @@ button.abyss-view-state-option[aria-pressed] {
   color: var(--color-accent, var(--interactive-accent));
 }
 
-.abyss-view-state-option-check svg {
+.abyss-view-state-option-check svg,
+.abyss-project-value-picker-action-icon svg,
+.abyss-view-state-option-action svg,
+.abyss-project-column-required svg,
+.abyss-status-symbol-lock svg,
+.abyss-status-icon-lock svg,
+.abyss-time-badge > .abyss-time-badge-toggle svg {
   width: 12px;
   height: 12px;
 }
@@ -6664,13 +6707,7 @@ button.abyss-view-state-option[aria-pressed] {
   overflow-wrap: anywhere;
 }
 
-.abyss-view-state-option-default {
-  font-size: 10px;
-  color: var(--text-faint);
-  margin-left: auto;
-  padding-left: var(--size-4-2);
-}
-
+.abyss-view-state-option-default,
 .abyss-view-state-option-required {
   margin-left: auto;
   padding-left: var(--size-4-2);
@@ -6779,11 +6816,6 @@ button.abyss-view-state-option[aria-pressed] {
   color: var(--text-faint);
 }
 
-.abyss-left-section-chevron svg {
-  width: 14px;
-  height: 14px;
-}
-
 .abyss-left-section-title {
   flex: 1;
 }
@@ -6800,11 +6832,6 @@ button.abyss-view-state-option[aria-pressed] {
   opacity: 1;
 }
 
-.abyss-left-add svg {
-  width: 14px;
-  height: 14px;
-}
-
 .abyss-left-add-input {
   width: 100%;
   margin: var(--size-4-1) 0;
@@ -6819,11 +6846,6 @@ button.abyss-view-state-option[aria-pressed] {
 
 .abyss-left-showmore:hover {
   color: var(--text-normal);
-}
-
-.abyss-group-arrow svg {
-  width: 14px;
-  height: 14px;
 }
 
 /* Progress bar (shared) */
@@ -7130,10 +7152,6 @@ table.abyss-project-table {
   z-index: 5;
 }
 
-.abyss-project-table-row:hover td {
-  background: var(--background-modifier-hover);
-}
-
 .abyss-project-table-row:hover .abyss-project-table-name-cell {
   background: color-mix(in srgb, var(--background-primary) 82%, var(--text-normal) 18%);
 }
@@ -7347,11 +7365,6 @@ table.abyss-project-table {
   color: var(--text-faint);
 }
 
-.abyss-project-table-group-chevron svg {
-  width: 14px;
-  height: 14px;
-}
-
 .abyss-projects-group-label {
   min-width: 0;
 }
@@ -7508,11 +7521,6 @@ button.abyss-project-table-status-pill {
   align-items: center;
   justify-content: center;
   color: var(--text-faint);
-}
-
-.abyss-project-table-column-icon svg {
-  width: 14px;
-  height: 14px;
 }
 
 .abyss-project-table-progress {
@@ -7932,11 +7940,6 @@ button.abyss-project-table-status-pill {
 .abyss-project-value-picker-action-icon {
   display: inline-flex;
   flex: 0 0 auto;
-}
-
-.abyss-project-value-picker-action-icon svg {
-  width: 12px;
-  height: 12px;
 }
 
 .abyss-project-value-picker-action-label {
@@ -9004,11 +9007,23 @@ body.is-mobile
   font-size: var(--font-ui-smaller);
 }
 
+.abyss-view-state-option-action:has(svg) {
+  gap: var(--size-4-1);
+  max-width: 56%;
+  margin-inline-end: var(--size-4-2);
+}
+
+.abyss-view-state-popover button.abyss-view-state-option-action.is-active {
+  background: var(--background-modifier-active-hover);
+  color: var(--text-accent);
+}
+
 .abyss-view-state-popover button.abyss-view-state-option-action:hover {
   background: var(--interactive-hover);
   color: var(--text-normal);
 }
 
+.abyss-view-state-option-action[hidden],
 .abyss-view-state-option-move[hidden] {
   display: none;
 }
@@ -9154,11 +9169,6 @@ body.is-mobile
   .abyss-project-value-left-panel-label {
     grid-column: 3 / -1;
   }
-}
-
-.abyss-project-column-required svg {
-  width: 12px;
-  height: 12px;
 }
 
 .abyss-project-column-source-badge {
@@ -9459,19 +9469,6 @@ button.abyss-project-dashboard-date {
   border: 0;
 }
 
-.abyss-project-timeline-row:is(:hover, .is-selected),
-.abyss-view-state-popover button.abyss-view-state-option-move:hover,
-:is(.abyss-project-dashboard-title, .abyss-project-dashboard-date):hover,
-.abyss-project-dashboard-property:hover,
-.abyss-status-icon-field button.abyss-status-icon-result:hover,
-.abyss-rail-tracking :is(.abyss-rail-tracking-toggle, .abyss-rail-tracking-task):hover,
-.abyss-time-tracking-popover--tasks .abyss-tracked-day-header:hover,
-.abyss-tracked-row:hover,
-.abyss-command-note-title:hover,
-.abyss-popover button.abyss-command-history-select:is(:hover, [aria-current='true']) {
-  background: var(--background-modifier-hover);
-}
-
 .abyss-project-dashboard-dates:empty {
   display: none;
 }
@@ -9684,11 +9681,6 @@ button.abyss-project-dashboard-property-label {
   cursor: grab;
 }
 
-.abyss-settings-card-grip svg {
-  width: 14px;
-  height: 14px;
-}
-
 .abyss-settings-card-title {
   flex: 1;
   font-weight: var(--font-semibold);
@@ -9803,12 +9795,6 @@ button.abyss-project-dashboard-property-label {
 .abyss-status-symbol-locked {
   opacity: 0.6;
   cursor: not-allowed;
-}
-
-.abyss-status-symbol-lock svg,
-.abyss-status-icon-lock svg {
-  width: 12px;
-  height: 12px;
 }
 
 .abyss-status-icon-locked-preview {
@@ -10189,17 +10175,8 @@ body.is-phone .abyss-layout > .abyss-right.abyss-inspector {
   display: none;
 }
 
-.abyss-right .abyss-inspector-sessions .abyss-time-row-note button.abyss-inspector-note:hover {
-  background: var(--background-modifier-hover);
-}
-
 .abyss-inspector-sessions .abyss-time-row + .abyss-time-row {
   border-top: 1px solid var(--background-modifier-border);
-}
-
-.abyss-inspector-sessions .abyss-time-row-range {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
 }
 
 .abyss-inspector-sessions .abyss-time-day-label {
@@ -10514,11 +10491,6 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
   color: var(--text-muted);
 }
 
-.abyss-time-badge > .abyss-time-badge-toggle svg {
-  width: 12px;
-  height: 12px;
-}
-
 /*
  * A play or a pause is a shape rather than a drawing, and the Lucide outline of one reads hollow
  * beside the rest of the plugin. Filling it with the colour it already carries is the whole fix.
@@ -10620,12 +10592,6 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
 }
 
 /* Every single-line text in this list gives up its end rather than its row. */
-.abyss-time-row-note,
-.abyss-time-tracking-empty {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 
 .abyss-time-row-note,
 .abyss-time-row-range {
@@ -10937,15 +10903,6 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
 
 .abyss-tracked-row-parent {
   flex: 0 1 auto;
-}
-
-.abyss-tracked-row-title,
-.abyss-tracked-row-parent,
-.abyss-tracked-empty {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .abyss-tracked-empty {
@@ -11584,14 +11541,6 @@ button.abyss-statistics-row-button:focus-visible {
   background: transparent;
   box-shadow: none;
   outline: none;
-}
-
-.abyss-capture-chip-body :is(.abyss-task-tag, .abyss-task-source-note),
-.abyss-capture-chip-body .abyss-task-date > span:not(.abyss-date-icon) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .abyss-capture-chip-body .abyss-task-tag {
@@ -13048,11 +12997,6 @@ button.abyss-rule-issue-button {
 
 .abyss-canvas-node.has-warning .abyss-task-card {
   padding-right: 30px;
-}
-
-.abyss-canvas-warning svg {
-  width: 14px;
-  height: 14px;
 }
 
 .is-orphan .abyss-canvas-warning {

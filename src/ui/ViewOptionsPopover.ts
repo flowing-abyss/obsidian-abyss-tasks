@@ -1,18 +1,28 @@
-import { setIcon } from 'obsidian';
+import { Platform, setIcon } from 'obsidian';
 import { uiText } from '../languages/messages';
 import { anchoredPlacement } from './anchoredPlacement';
 import { isRealmHTMLElement } from './domRealm';
+import { isImeOwnedEvent } from './ime';
 import { noInteractionOwnership, type InteractionOwnershipPort } from './interactionOwnership';
 
-export interface ViewOptionAction {
+interface ViewOptionsPage {
+  readonly title: string;
+  readonly summary: () => string;
+  readonly render: (host: HTMLElement, sync: () => void) => HTMLElement;
+}
+export type ViewOptionAction = {
   readonly label: string | (() => string);
   readonly ariaLabel: string;
-  readonly onSelect: (
-    event: MouseEvent,
-    run: (action: () => void | Promise<void>) => void,
-    ownChild: (element: HTMLElement, close: () => void) => () => void,
-  ) => void | Promise<void>;
-}
+} & (
+  | { readonly page: ViewOptionsPage; readonly active?: () => boolean }
+  | {
+      readonly onSelect: (
+        event: MouseEvent,
+        run: (action: () => void | Promise<void>) => void,
+        ownChild: (element: HTMLElement, close: () => void) => () => void,
+      ) => void | Promise<void>;
+    }
+);
 
 export interface ViewOption {
   readonly label: string | (() => string);
@@ -120,6 +130,7 @@ interface RenderedMultiOption {
 }
 
 interface RenderedSingleOption {
+  readonly actionButton: HTMLButtonElement | undefined;
   readonly option: ViewOption;
   readonly button: HTMLButtonElement;
   readonly check: HTMLElement;
@@ -128,12 +139,8 @@ interface RenderedSingleOption {
 
 type OwnChild = (element: HTMLElement, close: () => void) => () => void;
 
-interface MultiOptionRuntime {
-  readonly sync: () => void;
-  readonly ownChild: OwnChild;
-}
-
 interface ViewOptionsRuntime {
+  readonly openPage: (trigger: HTMLButtonElement, page: ViewOptionsPage) => void;
   readonly ownChild: OwnChild;
   readonly syncRows: Array<() => void>;
   readonly syncAll: () => void;
@@ -306,7 +313,7 @@ function syncMultiOption(rendered: RenderedMultiOption, active: boolean): void {
     );
   }
   if (rendered.actionButton !== undefined && rendered.option.action !== undefined) {
-    rendered.actionButton.setText(currentActionLabel(rendered.option.action));
+    syncOptionAction(rendered.actionButton, rendered.option.action);
   }
 }
 
@@ -404,27 +411,44 @@ function renderMultiPresets(
   }
 }
 
+function syncOptionAction(button: HTMLButtonElement, action: ViewOptionAction): void {
+  const label = currentActionLabel(action);
+  if (!('page' in action)) {
+    button.setText(label);
+    return;
+  }
+  if (button.firstElementChild === null) {
+    button.createSpan({ text: label });
+    setIcon(button.createSpan({ cls: 'abyss-view-state-row-icon' }), 'chevron-right');
+  } else button.firstElementChild.textContent = label;
+  button.setAttribute('aria-label', `${action.ariaLabel} · ${label}`);
+  button.toggleClass('is-active', action.active?.() === true);
+}
+
 function renderOptionAction(
   row: HTMLElement,
   option: ViewOption,
-  sync: () => void,
-  ownChild: OwnChild,
+  runtime: ViewOptionsRuntime,
 ): HTMLButtonElement | undefined {
-  if (option.action === undefined) return undefined;
   const action = option.action;
+  if (action === undefined) return undefined;
   const button = row.createEl('button', {
     cls: 'abyss-view-state-option-action',
-    text: currentActionLabel(action),
     attr: { type: 'button', 'aria-label': action.ariaLabel },
   });
+  button.disabled = option.disabled === true;
   button.addEventListener('click', (event) => {
+    if ('page' in action) {
+      runtime.openPage(button, action.page);
+      return;
+    }
     runOptionAction(() =>
       action.onSelect(
         event,
         (callback) => {
-          runOptionAction(callback, sync);
+          runOptionAction(callback, runtime.syncAll);
         },
-        ownChild,
+        runtime.ownChild,
       ),
     );
   });
@@ -462,7 +486,7 @@ function renderMultiOption(
   host: HTMLElement,
   option: ViewOption,
   spec: ViewOptionsMultiRow,
-  runtime: MultiOptionRuntime,
+  runtime: ViewOptionsRuntime,
 ): RenderedMultiOption {
   const row = host.createDiv({ cls: 'abyss-view-state-option-row' });
   const button = createViewOptionButton(row, currentOptionLabel(option), false);
@@ -475,16 +499,16 @@ function renderMultiOption(
   if (check === null) throw new Error('View option check marker was not rendered.');
   if (label === null) throw new Error('View option label was not rendered.');
   button.addEventListener('click', () => {
-    runOptionAction(() => spec.onToggle(option.value), runtime.sync);
+    runOptionAction(() => spec.onToggle(option.value), runtime.syncAll);
   });
-  const actionButton = renderOptionAction(row, option, runtime.sync, runtime.ownChild);
+  const actionButton = renderOptionAction(row, option, runtime);
   return {
     option,
     row,
     button,
     check,
     label,
-    moveButtons: renderMoveButtons(row, option, spec, runtime.sync),
+    moveButtons: renderMoveButtons(row, option, spec, runtime.syncAll),
     ...(actionButton === undefined ? {} : { actionButton }),
   };
 }
@@ -503,12 +527,7 @@ function renderMultiOptions(
   };
   runtime.syncRows.push(sync);
   for (const option of spec.options) {
-    renderedRows.push(
-      renderMultiOption(optionsHost, option, spec, {
-        sync: runtime.syncAll,
-        ownChild: runtime.ownChild,
-      }),
-    );
+    renderedRows.push(renderMultiOption(optionsHost, option, spec, runtime));
   }
   sync();
 }
@@ -529,12 +548,20 @@ function renderSingleOptions(
       item.check.empty();
       item.label.setText(currentOptionLabel(item.option));
       if (active) setIcon(item.check, 'check');
+      if (item.actionButton !== undefined && item.option.action !== undefined) {
+        item.actionButton.hidden = !active;
+        if (active) syncOptionAction(item.actionButton, item.option.action);
+      }
     }
   };
   runtime.syncRows.push(sync);
   for (const option of spec.options) {
+    const row =
+      option.action === undefined
+        ? sublist
+        : sublist.createDiv({ cls: 'abyss-view-state-option-row' });
     const button = createViewOptionButton(
-      sublist,
+      row,
       currentOptionLabel(option),
       option.value === currentActiveValue(spec),
     );
@@ -546,7 +573,8 @@ function renderSingleOptions(
     const check = button.querySelector<HTMLElement>('.abyss-view-state-option-check');
     const label = button.querySelector<HTMLElement>('.abyss-view-state-option-label');
     if (check === null || label === null) throw new Error('View option content was not rendered.');
-    rendered.push({ option, button, check, label });
+    const actionButton = renderOptionAction(row, option, runtime);
+    rendered.push({ option, button, check, label, actionButton });
     button.addEventListener('click', () => {
       runOptionAction(() => spec.onSelect(option.value), runtime.syncAll);
     });
@@ -626,6 +654,48 @@ function resetControlSync(
   };
 }
 
+/** Keep the expanded menu in layout, so the anchor and its bounds stay fixed. */
+function viewOptionsPages(
+  popover: HTMLElement,
+  syncAll: () => void,
+): { open: ViewOptionsRuntime['openPage']; back: () => boolean } {
+  let restore: (() => void) | undefined;
+  return {
+    open: (trigger, spec) => {
+      if (restore !== undefined || !trigger.isConnected) return;
+      const scrollTop = popover.scrollTop;
+      const page = popover.createDiv({ cls: 'abyss-options-page' });
+      const back = page.createEl('button', {
+        cls: 'abyss-view-state-row-main',
+        attr: { type: 'button', 'aria-label': uiText('back') },
+      });
+      setIcon(back.createSpan({ cls: 'abyss-view-state-row-icon' }), 'chevron-left');
+      back.createSpan({ cls: 'abyss-view-state-row-label', text: spec.title });
+      const summary = back.createSpan({ cls: 'abyss-view-state-row-value', text: spec.summary() });
+      const sync = (): void => {
+        if (!page.isConnected) return;
+        summary.setText(spec.summary());
+        syncAll();
+      };
+      popover.scrollTop = 0;
+      restore = () => {
+        restore = undefined;
+        page.remove();
+        popover.scrollTop = scrollTop;
+        trigger.focus({ preventScroll: true });
+      };
+      back.addEventListener('click', () => restore?.());
+      const target = spec.render(page, sync);
+      (Platform.isMobile ? back : target).focus({ preventScroll: true });
+    },
+    back: () => {
+      if (restore === undefined) return false;
+      restore();
+      return true;
+    },
+  };
+}
+
 /** Opens the shared task/project sort and grouping surface and returns idempotent cleanup. */
 export function openViewOptionsPopover(options: OpenViewOptionsPopoverOptions): () => void {
   const popover = options.host.createDiv({
@@ -634,9 +704,6 @@ export function openViewOptionsPopover(options: OpenViewOptionsPopoverOptions): 
   });
   const ownerDocument = popover.ownerDocument;
   const timerWindow = ownerDocument.defaultView ?? window;
-  const ownership = (options.interactionOwnership ?? noInteractionOwnership).acquire({
-    blocksShortcuts: true,
-  });
   let timer: number | undefined;
   let listening = false;
   let closed = false;
@@ -674,12 +741,20 @@ export function openViewOptionsPopover(options: OpenViewOptionsPopoverOptions): 
       if (ownedChildren.get(element) === closeChild) ownedChildren.delete(element);
     };
   };
-  const runtime: ViewOptionsRuntime = { ownChild, syncRows, syncAll };
+  const pages = viewOptionsPages(popover, syncAll);
+  const back = (): void => {
+    if (!pages.back()) close(true);
+  };
+  const ownership = (options.interactionOwnership ?? noInteractionOwnership).acquire({
+    blocksShortcuts: true,
+    dismiss: { element: popover, close: back },
+  });
+  const runtime: ViewOptionsRuntime = { ownChild, syncRows, syncAll, openPage: pages.open };
   popover.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || isImeOwnedEvent(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    close(true);
+    back();
   });
   for (const row of options.rows) renderRow(popover, row, runtime);
   if (options.showReset !== undefined) {

@@ -1175,6 +1175,7 @@ export class CenterPanel {
 
   private createSearchControls_abyssPrivate(): ListViewControls {
     return new ListViewControls({
+      observedTags: () => this.queries_abyssPrivate.observedTags(),
       state: this.state_abyssPrivate,
       settings: this.settings_abyssPrivate,
       statusRegistry: this.statusRegistry_abyssPrivate,
@@ -1215,6 +1216,7 @@ export class CenterPanel {
       'abyss-view-state-btn--active',
       this.searchView_abyssPrivate.list.filters.length > 0 ||
         this.searchView_abyssPrivate.list.groupBy !== 'none' ||
+        this.searchView_abyssPrivate.list.tagGroupPrefixes !== undefined ||
         !this.searchView_abyssPrivate.relevance,
     );
   }
@@ -1974,6 +1976,7 @@ export class CenterPanel {
 
   private createListViewControls_abyssPrivate(): ListViewControls {
     return new ListViewControls({
+      observedTags: () => this.queries_abyssPrivate.observedTags(),
       state: this.state_abyssPrivate,
       listContext: () =>
         this.dashboardTaskPath_abyssPrivate() === undefined

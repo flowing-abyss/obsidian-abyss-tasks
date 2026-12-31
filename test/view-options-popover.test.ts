@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InteractionRegistry } from '../src/ui/interactionOwnership';
 import { openViewOptionsPopover } from '../src/ui/ViewOptionsPopover';
 import {
   cssDeclarationValue,
@@ -51,6 +52,70 @@ function rect(left: number, top: number, width: number, height: number): DOMRect
 }
 
 describe('openViewOptionsPopover', () => {
+  it('restores a scrolled single choice on page back, then dismisses to the opener', () => {
+    const host = document.body.createDiv();
+    const anchor = host.createEl('button');
+    const ownership = new InteractionRegistry();
+    const close = openViewOptionsPopover({
+      host,
+      anchor,
+      interactionOwnership: ownership,
+      rows: [
+        {
+          kind: 'single',
+          label: 'Group by',
+          icon: 'tag',
+          displayValue: 'Tag',
+          activeValue: 'tag',
+          initiallyOpen: true,
+          options: [
+            {
+              value: 'tag',
+              label: 'Tag',
+              action: {
+                label: 'All tags',
+                ariaLabel: 'Grouping tags',
+                page: {
+                  title: 'Grouping tags',
+                  summary: () => '',
+                  render: (el) => el.createEl('input'),
+                },
+              },
+            },
+          ],
+          onSelect: () => {},
+        },
+      ],
+    });
+    try {
+      const popover = expectDefined(host.querySelector<HTMLElement>('.abyss-view-state-popover'));
+      const trigger = expectDefined(
+        popover.querySelector<HTMLButtonElement>('.abyss-view-state-option-action'),
+      );
+      popover.scrollTop = 42;
+      trigger.click();
+      expect(document.activeElement).toBe(popover.querySelector('input'));
+      expect(ownership.dismissLatest()).toBe(true);
+      expect(popover.querySelector('input')).toBeNull();
+      expect(popover.scrollTop).toBe(42);
+      expect(document.activeElement).toBe(trigger);
+      expect(
+        popover.querySelector('.abyss-view-state-row-main')?.getAttribute('aria-expanded'),
+      ).toBe('true');
+      trigger.click();
+      expectDefined(popover.querySelector('input')).dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+      expect(document.activeElement).toBe(trigger);
+      trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(document.activeElement).toBe(anchor);
+      expect(ownership.dismissLatest()).toBe(false);
+    } finally {
+      close();
+      host.remove();
+    }
+  });
+
   it('anchors the menu end to its trigger through the actual bordered and scrolled offset parent', () => {
     const host = freshContainer();
     const controls = host.createDiv({ cls: 'abyss-center-controls' });

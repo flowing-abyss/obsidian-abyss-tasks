@@ -46,6 +46,8 @@ import { taskCanvasOptionsRows } from '../task-collection/TaskCanvasOptions';
 import { taskKanbanOptionsRows } from '../task-collection/TaskKanbanOptions';
 import { taskTimelineOptionsRows } from '../task-collection/TaskTimelineOptions';
 
+import { groupingTagsAction } from './groupingTags';
+
 interface ListViewControlsHost {
   root(): HTMLElement;
   formatDate(value: string): string;
@@ -60,6 +62,7 @@ export interface ListViewControlsStatePort {
 }
 
 interface ListViewControlsOptions {
+  readonly observedTags?: () => readonly string[];
   readonly state: AppState;
   readonly statePort?: ListViewControlsStatePort;
   readonly listContext?: () =>
@@ -307,6 +310,7 @@ export class ListViewControls {
       const defaults = this.#defaults();
       const next = { ...current, ...defaults };
       delete next.dependencyFilter;
+      delete next.tagGroupPrefixes;
       if (defaults.statusGroups === undefined) delete next.statusGroups;
       this.#updateViewState(next);
     }
@@ -335,18 +339,17 @@ export class ListViewControls {
   }
   #customized(includeFilters: boolean): boolean {
     const view = this.#read();
+    const filters = includeFilters && view.filters.length > 0;
     if (this.#options.statePort !== undefined)
       return (
         (view.dependencyFilter ?? 'all') !== 'all' ||
         !this.#options.statePort.relevance() ||
         view.groupBy !== 'none' ||
+        view.tagGroupPrefixes !== undefined ||
         normalizeStatusGroups(view.statusGroups) !== undefined ||
-        (includeFilters && view.filters.length > 0)
+        filters
       );
-    return (
-      isListViewOptionsCustomized(view, this.#savedStateKey()) ||
-      (includeFilters && view.filters.length > 0)
-    );
+    return isListViewOptionsCustomized(view, this.#savedStateKey()) || filters;
   }
 
   renderViewStateButton(container: HTMLElement): HTMLButtonElement {
@@ -464,6 +467,27 @@ export class ListViewControls {
     this.#popoverStatuses = JSON.stringify(this.#options.statusRegistry.all());
   }
 
+  #setTagGroupPrefixes(prefixes: string[]): void {
+    const current = this.#read();
+    const set = <T extends { tagGroupPrefixes?: string[] }>(settings: T): T => {
+      const next = { ...settings };
+      if (prefixes.length === 0) delete next.tagGroupPrefixes;
+      else next.tagGroupPrefixes = prefixes;
+      return next;
+    };
+    if (current.view === 'kanban')
+      this.#updateViewState({
+        ...current,
+        kanban: set(normalizeTaskKanbanSettings(current.kanban)),
+      });
+    else if (current.view === 'timeline')
+      this.#updateViewState({
+        ...current,
+        timeline: set(normalizeTaskTimelineSettings(current.timeline)),
+      });
+    else this.#updateViewState(set(current));
+  }
+
   #groupByRowSpec(defaults: ListViewState): ViewOptionsSingleRow {
     const labels: Record<string, string> = {
       none: uiText('none'),
@@ -489,6 +513,15 @@ export class ListViewControls {
           label,
           value,
           isDefault: value === defaults.groupBy,
+          ...(value === 'tag' && {
+            action: groupingTagsAction({
+              observed: () => this.#options.observedTags?.() ?? [],
+              read: () => this.#organization().tagGroupPrefixes ?? [],
+              write: (prefixes) => {
+                this.#setTagGroupPrefixes(prefixes);
+              },
+            }),
+          }),
           ...this.#noteDescription(value),
         })),
       onSelect: (value) => {
