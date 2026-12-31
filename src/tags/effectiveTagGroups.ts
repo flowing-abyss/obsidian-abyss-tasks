@@ -93,6 +93,28 @@ export function isTagNavigationArchived(settings: CatalogSettings, tag: string):
   );
 }
 
+/** The sidebar flattens a manual group with one tag into a standalone row. */
+export function singleNavigationTag(group: TagMatchGroup): string | undefined {
+  return group.mode === 'manual' && group.tags?.length === 1 ? group.tags[0] : undefined;
+}
+
+/** Observed tags already cover discovery. Include sidebar entries even before their first task. */
+export function configuredSidebarTags(
+  settings: CatalogSettings & Pick<CalendarSettings, 'pinnedTags'>,
+): string[] {
+  const tags: string[] = [];
+  for (const pin of settings.pinnedTags) {
+    const tag = oneTag(pin);
+    if (tag !== undefined && !isTagNavigationArchived(settings, tag)) tags.push(tag);
+  }
+  for (const group of drainCollectionSteps(configuredGroups(settings, false))) {
+    const tag = singleNavigationTag(group);
+    if (tag === undefined || group.archived) continue;
+    if (!settings.archivedTags.some((candidate) => sameTag(candidate, tag))) tags.push(tag);
+  }
+  return tags;
+}
+
 export function effectiveGroupCaptureTag(
   group: Pick<TagGroup, 'mode' | 'prefix' | 'tags'>,
 ): string | undefined {

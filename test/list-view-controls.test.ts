@@ -37,13 +37,22 @@ it('renders large tag catalogs in batches and searches the entire catalog', () =
 });
 
 it.each(['list', 'kanban', 'timeline'] as const)(
-  'chooses independent tag prefixes on the %s options page',
+  'chooses standalone tags and branches independently on the %s options page',
   async (view) => {
     const root = document.body.createDiv();
     const state = new AppState();
     state.set('selectedList', 'inbox');
     const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.tagGroups = [
+      { id: 'block', name: 'Blocked', mode: 'manual', tags: ['#block'] },
+      { id: 'next', name: 'Next', mode: 'manual', tags: ['#NEXT'] },
+      { id: 'hidden', name: 'Hidden', mode: 'manual', tags: ['#hidden'], archived: true },
+      { id: 'old', name: 'Old', mode: 'manual', tags: ['#old'] },
+    ];
+    settings.archivedTags = ['#old'];
+    settings.pinnedTags = ['#pinned', '#next'];
     const observedTags = vi.fn(() => [
+      '#next',
       '#2026/work',
       '#archive/Project/a',
       '#Project/a/deep',
@@ -90,6 +99,19 @@ it.each(['list', 'kanban', 'timeline'] as const)(
       expect(
         root.querySelector('.abyss-options-page .abyss-view-state-row-value')?.textContent,
       ).toBe('0 selected');
+      const offered = [
+        ...root.querySelectorAll('.abyss-prefixes .abyss-view-state-option-label'),
+      ].map((el) => el.textContent);
+      expect(offered).toContain('#pinned');
+      expect(offered).not.toContain('#hidden');
+      expect(offered).not.toContain('#old');
+      expect(offered.filter((tag) => tag.toLowerCase() === '#next')).toEqual(['#next']);
+      expect(offered.filter((tag) => tag === '#block')).toEqual(['#block']);
+      choice('#block').click();
+      choice('#next').click();
+      expect(read().tagGroupPrefixes).toEqual(['#block', '#next']);
+      expect(chip.textContent).toContain('2 tags');
+      choice('All tags').click();
       choice('#2026').click();
       expect(read().tagGroupPrefixes).toEqual(['#2026']);
       choice('All tags').click();
@@ -112,7 +134,7 @@ it.each(['list', 'kanban', 'timeline'] as const)(
       expect(root.querySelector('.abyss-options-page')?.textContent).toContain('2 selected');
       find('.abyss-options-page .abyss-view-state-row-main').click();
       expect(document.activeElement).toBe(chip);
-      expect(chip.textContent).toContain('2 prefixes');
+      expect(chip.textContent).toContain('2 tags');
       chip.click();
       choice('All tags').click();
       expect(read().tagGroupPrefixes).toBeUndefined();

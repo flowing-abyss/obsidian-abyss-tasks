@@ -9,6 +9,7 @@ import type { TagManager } from '../../tags/TagManager';
 import {
   isTagNavigationArchived,
   resolveEffectiveTagGroups,
+  singleNavigationTag,
   tagNavigationGroupTags,
   type EffectiveTagGroup,
 } from '../../tags/effectiveTagGroups';
@@ -233,7 +234,7 @@ export class TagNavigation {
     group: EffectiveTagGroup,
     countNodes: NodeCounter,
   ): boolean {
-    const soleTag = group.mode === 'manual' && group.tags?.length === 1 ? group.tags[0] : undefined;
+    const soleTag = singleNavigationTag(group);
     if (soleTag === undefined) return false;
     if (!this.#settings.archivedTags.some((candidate) => sameTag(candidate, soleTag))) {
       this.#renderTagLeaf(parent, group, soleTag, countNodes);

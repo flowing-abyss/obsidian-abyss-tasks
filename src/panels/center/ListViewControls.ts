@@ -16,6 +16,7 @@ import { upsertTagFilter } from '../../settings/tagFilters';
 import type { CalendarSettings, ListViewState, PropertyFilter } from '../../settings/types';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import { ACTIVE_STATUS_GROUPS, ALL_STATUS_GROUPS, TYPE_LABELS } from '../../status/statusConstants';
+import { configuredSidebarTags } from '../../tags/effectiveTagGroups';
 import {
   defaultTaskCanvasSettings,
   normalizeTaskCanvasSettings,
@@ -515,7 +516,10 @@ export class ListViewControls {
           isDefault: value === defaults.groupBy,
           ...(value === 'tag' && {
             action: groupingTagsAction({
-              observed: () => this.#options.observedTags?.() ?? [],
+              observed: () => [
+                ...(this.#options.observedTags?.() ?? []),
+                ...configuredSidebarTags(this.#options.settings),
+              ],
               read: () => this.#organization().tagGroupPrefixes ?? [],
               write: (prefixes) => {
                 this.#setTagGroupPrefixes(prefixes);

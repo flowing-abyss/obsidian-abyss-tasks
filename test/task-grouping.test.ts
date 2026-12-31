@@ -91,6 +91,19 @@ describe('groupTasksByPriority', () => {
 });
 
 describe('groupTasksByTag', () => {
+  it('groups a standalone tag and keeps matching it if it later becomes a branch', () => {
+    const next = task({ tags: ['#Next', '#idea'] });
+    const blocked = task({ tags: ['#block'] });
+    const selection = ['#next'];
+    expect(groupTasksByTag([next, blocked], undefined, selection)).toEqual([
+      { key: '#next', label: '#Next', tasks: [next] },
+      { key: 'No tag', label: 'Ungrouped', tasks: [blocked] },
+    ]);
+    const later = task({ tags: ['#next/later'] });
+    const groups = groupTasksByTag([next, blocked, later], undefined, selection);
+    expect(groups.map((group) => group.key)).toEqual(['#next', '#next/later', 'No tag']);
+  });
+
   it('uses exact and slash prefixes for groups without filtering tasks or replacing their tags', () => {
     const mixed = task({ tags: ['#project/a', '#Effort/m', '#project/A', '#other'] });
     const direct = task({ tags: ['#Project', '#project/b/deep'] });

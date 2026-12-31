@@ -238,7 +238,7 @@ export function groupingTagsAction(options: TagOptions): ViewOptionAction {
       if (tags.length === 0) return uiText('allTags');
       return tags.length === 1
         ? (tags[0] ?? '')
-        : uiText('groupingPrefixCount', { value: tags.length });
+        : uiText('groupingTagCount', { value: tags.length });
     },
     active: () => count() > 0,
     page: {

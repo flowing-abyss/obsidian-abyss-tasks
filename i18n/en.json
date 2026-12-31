@@ -144,7 +144,7 @@
     "date": "Date",
     "allTags": "All tags",
     "groupingTags": "Grouping tags",
-    "groupingPrefixCount": "{value} prefixes",
+    "groupingTagCount": "{value} tags",
     "tagLabel": "Tag",
     "status": "Status",
     "sourceNote": "Source note",
