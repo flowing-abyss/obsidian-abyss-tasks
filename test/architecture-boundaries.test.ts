@@ -320,6 +320,7 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
   TaskHierarchyPreparationApi: ['src/integrations/taskContentApi.ts'],
   hierarchyWouldCycle: ['src/ui/taskHierarchyActions.ts'],
   taskPrefixForSubtask: ['src/panels/RightPanel.ts'],
+  taskTagsAfterPatch: ['src/ui/ownedTaskSelection.ts'],
   isTaskInboxMember: ['src/task-lists/taskNodeMembership.ts'],
   matchesInboxPolicy: ['src/integrations/taskSearchApi.ts'],
   resolveInboxCreationPolicy: ['src/ui/taskCapture/CaptureTargetResolver.ts'],
