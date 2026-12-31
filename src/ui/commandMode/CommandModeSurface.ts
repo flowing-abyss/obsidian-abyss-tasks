@@ -20,6 +20,8 @@ import type {
   CaptureExtensionHost,
   CaptureTaskTarget,
 } from '../taskCapture/CaptureSurface';
+import { updateTaskTagContent } from '../taskMetadataContent';
+import { decorateTaskTextDifference } from '../taskTextDifference';
 import { createToolbarButton, setToolbarAction } from '../toolbarButton';
 import { CommandChangeViewport } from './CommandChangeViewport';
 import { dependencyContent } from './commandDependencyDisplay';
@@ -233,6 +235,22 @@ export class CommandModeSurface implements CaptureExtension {
       throw error;
     }
   }
+  refreshTagAppearance(): void {
+    const lookup = this.options_abyssPrivate.getTagAppearance;
+    if (lookup === undefined) return;
+    const chips = this.content_abyssPrivate.querySelectorAll<HTMLElement>(
+      '.abyss-task-meta-right > .abyss-task-tag[data-tag]',
+    );
+    for (const chip of chips) {
+      const tag = chip.dataset['tag'];
+      if (tag === undefined) continue;
+      const previous = chip.textContent;
+      updateTaskTagContent(chip, tag, lookup(tag));
+      if (previous !== chip.textContent && chip.dataset['change'] === 'changed')
+        decorateTaskTextDifference(chip, '');
+    }
+  }
+
   private refreshLanguage_abyssPrivate(): void {
     if (!this.live) return;
     this.menu?.hide();

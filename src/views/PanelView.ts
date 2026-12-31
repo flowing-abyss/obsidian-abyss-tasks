@@ -580,6 +580,7 @@ export class PanelView extends ItemView {
   refreshProjectSettings(): void {
     const result = this.projectStore_abyssPrivate?.refreshSettings();
     this.right_abyssPrivate.refreshTagAppearance();
+    this.quickCapture_abyssPrivate?.refreshTagAppearance();
     this.left_abyssPrivate.refresh();
     this.center_abyssPrivate.refreshSettings();
     if (result === 'presentation') {

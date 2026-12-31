@@ -89,6 +89,10 @@ export class GlobalQuickCapture {
     this.captures.get(doc)?.destroy();
   }
 
+  refreshTagAppearance(): void {
+    for (const capture of this.captures.values()) capture.refreshTagAppearance();
+  }
+
   destroy(): void {
     this.disposed = true;
     for (const capture of this.captures.values()) capture.destroy();

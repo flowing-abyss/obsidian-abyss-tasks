@@ -186,19 +186,23 @@ export class CaptureMetadataRow {
         const represented = metadata.destination?.representedInboxTag;
         if (represented !== undefined && sameTag(tag, represented)) continue;
         const chip = this.use(keys, disabled, `tag:${tag.toLowerCase()}`, { removable: true });
-        const appearance = this.options.getTagAppearance?.(tag);
-        this.content(
-          chip,
-          JSON.stringify([tag, appearance?.color, appearance?.displayName]),
-          () => {
-            renderTaskTagContent(chip.body, tag, appearance);
-          },
-        );
+        this.renderTag(chip, tag);
         chip.body.setAttribute('aria-label', uiText('removeValue', { displayed: tag }));
         chip.body.setAttribute('title', uiText('removeValue', { displayed: tag }));
         chip.dismiss = { type: 'remove-tag', tag };
       }
     }
+  }
+  refreshTagAppearance(): void {
+    for (const chip of this.chips.values()) {
+      if (chip.dismiss?.type === 'remove-tag') this.renderTag(chip, chip.dismiss.tag);
+    }
+  }
+  private renderTag(chip: Chip, tag: string): void {
+    const appearance = this.options.getTagAppearance?.(tag);
+    this.content(chip, JSON.stringify([tag, appearance?.color, appearance?.displayName]), () => {
+      renderTaskTagContent(chip.body, tag, appearance);
+    });
   }
   private renderPlanning(
     keys: Set<string>,

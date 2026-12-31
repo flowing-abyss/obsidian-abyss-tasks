@@ -232,7 +232,7 @@ export default class TaskCalendarPlugin extends Plugin {
   providerModels!: ProviderModelCatalog;
   commandResearch!: CommandResearchPort;
   commandTranscription!: CommandTranscriptionPort;
-  private globalCapture: GlobalQuickCapture | undefined;
+  private globalCapture: GlobalQuickCapture | undefined = undefined;
   private readonly commandSurfaceMemory: CommandSurfaceMemory = {
     active: false,
     selectionStart: 0,
@@ -1271,6 +1271,7 @@ export default class TaskCalendarPlugin extends Plugin {
 
   /** Brings every open panel's project settings in line with the settings in memory. */
   refreshProjectSettings(): void {
+    this.globalCapture?.refreshTagAppearance();
     for (const leaf of this.app.workspace.getLeavesOfType(PANEL_VIEW_TYPE)) {
       if (leaf.view instanceof PanelView) leaf.view.refreshProjectSettings();
     }

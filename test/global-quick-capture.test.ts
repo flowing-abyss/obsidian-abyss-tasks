@@ -46,9 +46,9 @@ async function openDuePicker(field: HTMLElement) {
   return { surface, due, picker };
 }
 
-async function setup() {
+async function setup(initialInbox = '') {
   const app = appWithFiles({
-    [inbox]: '',
+    [inbox]: initialInbox,
     [project]: '---\nstatus: wip\n---\n## Tasks\n',
     [origin]: 'Check\nthe dates',
   });
@@ -79,6 +79,18 @@ async function setup() {
     await flushMicrotasks();
     return input();
   };
+  const openPopout = async () => {
+    const doc = expectDefined(document.body.createEl('iframe').contentDocument);
+    // Adopt a body with Obsidian's DOM extensions into the popout document.
+    doc.body.replaceWith(document.createElement('body'));
+    const original = activeDocument;
+    vi.stubGlobal('activeDocument', doc);
+    try {
+      return await open();
+    } finally {
+      vi.stubGlobal('activeDocument', original);
+    }
+  };
   const editor = async () => {
     const leaf = app.workspace.getLeaf('tab');
     await leaf.openFile(note(origin), { active: true });
@@ -103,7 +115,7 @@ async function setup() {
       };
     return { leaf, view, navigation, center };
   };
-  return { app, plugin, invoke, input, open, editor, panel, read };
+  return { app, plugin, invoke, input, open, openPopout, editor, panel, read };
 }
 
 function selectMode(mode: string, navigation: PanelNavigator, center: CenterPanel): void {
@@ -126,6 +138,79 @@ function selectMode(mode: string, navigation: PanelNavigator, center: CenterPane
 }
 
 describe('global Quick capture', () => {
+  it.each(['local', 'global', 'command'])(
+    'refreshes tags in an open %s draft without changing the selection or saving a task',
+    async (mode) => {
+      const initial = '- [ ] Review #normal/Idea';
+      const h = await setup(initial);
+      const owner = await h.plugin.getCommandSessionOwner();
+      if (mode === 'command') {
+        vi.spyOn(h.plugin.providerConnections, 'availability').mockReturnValue({
+          agent: true,
+          voice: false,
+        });
+        const api = h.plugin.getApi(1, { consumerId: 'capture-test' });
+        if (!api.ok) throw new Error(api.error.message);
+        const result = await api.value.tasks.list({ path: inbox });
+        if (!result.ok) throw new Error(result.error.message);
+        expect(await owner.startTaskSession(result.value.items)).toBe(true);
+      }
+      let field: HTMLTextAreaElement;
+      if (mode === 'local') {
+        const { view, navigation } = await h.panel();
+        navigation.openQuickCapture();
+        await flushMicrotasks();
+        field = expectDefined(
+          view.containerEl.querySelector<HTMLTextAreaElement>('.abyss-quick-capture-input'),
+        );
+      } else field = await h.openPopout();
+      if (mode === 'command') {
+        expectDefined(
+          field.ownerDocument.querySelector<HTMLButtonElement>(
+            '.abyss-global-quick-capture [aria-label="CommandMode"]',
+          ),
+        ).click();
+        await flushMicrotasks();
+      }
+      const draft = mode === 'command' ? 'Unsent instruction' : 'Review #normal/Idea';
+      edit(field, draft);
+      await flushMicrotasks(50);
+      field.setSelectionRange(2, 5);
+      const session = owner.snapshot();
+      const scope = mode === 'command' ? '.abyss-command-tree' : '.abyss-capture-metadata';
+      const chip = () =>
+        expectDefined(
+          field.ownerDocument.querySelector<HTMLElement>(
+            `${scope} .abyss-task-tag[data-tag="#normal/Idea"]`,
+          ),
+        );
+      expect(chip().textContent).toBe('#normal/Idea');
+      h.plugin.settings.tagGroups = [
+        {
+          id: 'normal',
+          name: 'Normal',
+          mode: 'prefix',
+          prefix: 'normal',
+          tagOverrides: { '#normal/idea': { displayName: 'Idea', color: '#41ae81' } },
+        },
+      ];
+      await h.plugin.saveSettings();
+      expect(chip().textContent).toBe('Idea');
+      expect(chip().style.getPropertyValue('--abyss-tag-color')).toBe('#41ae81');
+      h.plugin.settings.tagGroups = [];
+      await h.plugin.saveSettings();
+      expect(chip().textContent).toBe('#normal/Idea');
+      expect(chip().style.getPropertyValue('--abyss-tag-color')).toBe('');
+      expect(field.isConnected).toBe(true);
+      expect(field.ownerDocument.activeElement).toBe(field);
+      expect(field.value).toBe(draft);
+      expect([field.selectionStart, field.selectionEnd]).toEqual([2, 5]);
+      expect(owner.snapshot()).toEqual(session);
+      expect(await h.read()).toBe(initial);
+      key(field, 'Escape');
+    },
+  );
+
   it('creates in the real Inbox with no panel and returns to the opener after a series', async () => {
     const h = await setup();
     const opener = document.body.createEl('button');

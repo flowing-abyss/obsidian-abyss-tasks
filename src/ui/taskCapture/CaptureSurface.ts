@@ -16,6 +16,7 @@ export type CapturePresentation = 'default' | 'inline';
 
 export interface CaptureExtension {
   addTasks?(tasks: readonly CaptureTaskTarget[]): void;
+  refreshTagAppearance?(): void;
   active(): boolean;
   input(text: string): void;
   edited?(): void;
@@ -505,6 +506,11 @@ export class CaptureSurface {
     if (feedbackHost?.childElementCount === 0) {
       feedbackHost.classList.remove('abyss-capture-feedback-layer');
     }
+  }
+
+  refreshTagAppearance(): void {
+    this.metadataRow_abyssPrivate?.refreshTagAppearance();
+    this.extension_abyssPrivate?.refreshTagAppearance?.();
   }
 
   private renderMetadata_abyssPrivate(snapshot: CaptureSnapshot): void {

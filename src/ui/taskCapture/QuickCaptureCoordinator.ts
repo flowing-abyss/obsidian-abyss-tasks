@@ -87,6 +87,10 @@ export class QuickCaptureCoordinator {
     return this.currentPhase;
   }
 
+  refreshTagAppearance(): void {
+    this.surface?.refreshTagAppearance();
+  }
+
   get isSubmitting(): boolean {
     return this.currentPhase === 'open' && this.controller?.snapshot().phase === 'submitting';
   }
