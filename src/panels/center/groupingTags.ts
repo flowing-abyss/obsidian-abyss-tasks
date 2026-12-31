@@ -235,10 +235,8 @@ export function groupingTagsAction(options: TagOptions): ViewOptionAction {
     ariaLabel: title,
     label: () => {
       const tags = options.read();
-      if (tags.length === 0) return uiText('allTags');
-      return tags.length === 1
-        ? (tags[0] ?? '')
-        : uiText('groupingTagCount', { value: tags.length });
+      if (tags.length === 0) return uiText('all');
+      return tags.length === 1 ? (tags[0] ?? '') : uiText('valueSelected', { value: tags.length });
     },
     active: () => count() > 0,
     page: {

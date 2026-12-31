@@ -144,7 +144,6 @@
     "date": "Дата",
     "allTags": "Все теги",
     "groupingTags": "Теги группировки",
-    "groupingTagCount": "Теги · {value}",
     "tagLabel": "Тег",
     "status": "Статус",
     "sourceNote": "Исходная заметка",

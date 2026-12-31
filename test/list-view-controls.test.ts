@@ -88,7 +88,7 @@ it.each(['list', 'kanban', 'timeline'] as const)(
       await Promise.resolve();
       const chip = find('.abyss-view-state-option-action');
       expect(chip.hidden).toBe(false);
-      expect(chip.textContent).toContain('All tags');
+      expect(chip.textContent).toBe('All');
       expect(observedTags).not.toHaveBeenCalled();
       chip.click();
       expect(observedTags).toHaveBeenCalledTimes(1);
@@ -108,9 +108,10 @@ it.each(['list', 'kanban', 'timeline'] as const)(
       expect(offered.filter((tag) => tag.toLowerCase() === '#next')).toEqual(['#next']);
       expect(offered.filter((tag) => tag === '#block')).toEqual(['#block']);
       choice('#block').click();
+      expect(chip.textContent).toBe('#block');
       choice('#next').click();
       expect(read().tagGroupPrefixes).toEqual(['#block', '#next']);
-      expect(chip.textContent).toContain('2 tags');
+      expect(chip.textContent).toBe('2 selected');
       choice('All tags').click();
       choice('#2026').click();
       expect(read().tagGroupPrefixes).toEqual(['#2026']);
@@ -134,7 +135,7 @@ it.each(['list', 'kanban', 'timeline'] as const)(
       expect(root.querySelector('.abyss-options-page')?.textContent).toContain('2 selected');
       find('.abyss-options-page .abyss-view-state-row-main').click();
       expect(document.activeElement).toBe(chip);
-      expect(chip.textContent).toContain('2 tags');
+      expect(chip.textContent).toBe('2 selected');
       chip.click();
       choice('All tags').click();
       expect(read().tagGroupPrefixes).toBeUndefined();
