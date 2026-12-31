@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AppState } from '../src/app/AppState';
+import { groupingTagsAction } from '../src/panels/center/groupingTags';
 import { ListViewControls } from '../src/panels/center/ListViewControls';
 import { taskStatusOptionsRow } from '../src/panels/task-collection/TaskKanbanOptions';
 import { DEFAULT_SETTINGS, getListViewDefaults } from '../src/settings/defaults';
@@ -9,6 +10,32 @@ import { defaultTaskKanbanSettings } from '../src/task-lists/taskKanbanSettings'
 import { noInteractionOwnership } from '../src/ui/interactionOwnership';
 import { deferred, expectDefined, makeStubStore } from './helpers';
 
+it('renders large tag catalogs in batches and searches the entire catalog', () => {
+  const host = document.body.createDiv();
+  const action = groupingTagsAction({
+    observed: () => Array.from({ length: 1_000 }, (_, i) => `#tag${String(i).padStart(3, '0')}`),
+    read: () => ['#tag998'],
+    write: vi.fn(),
+  });
+  if (!('page' in action)) throw new Error('Missing tag page');
+  try {
+    const input = action.page.render(host, () => {});
+    const list = expectDefined(host.querySelector<HTMLElement>('.abyss-prefixes'));
+    const count = list.childElementCount;
+    expect(count).toBeGreaterThan(10);
+    expect(count).toBeLessThan(1_000);
+    list.dispatchEvent(new Event('scroll'));
+    expect(list.childElementCount).toBeGreaterThan(count);
+    if (!(input instanceof HTMLInputElement)) throw new Error('Missing search');
+    input.value = '998';
+    input.dispatchEvent(new Event('input'));
+    expect(list.childElementCount).toBe(1);
+    expect(list.querySelector('[aria-pressed=true]')?.textContent).toBe('#tag998');
+  } finally {
+    host.remove();
+  }
+});
+
 it.each(['list', 'kanban', 'timeline'] as const)(
   'chooses independent tag prefixes on the %s options page',
   async (view) => {
@@ -17,6 +44,8 @@ it.each(['list', 'kanban', 'timeline'] as const)(
     state.set('selectedList', 'inbox');
     const settings = structuredClone(DEFAULT_SETTINGS);
     const observedTags = vi.fn(() => [
+      '#2026/work',
+      '#archive/Project/a',
       '#Project/a/deep',
       '#project/b',
       '#project-alt',
@@ -58,6 +87,12 @@ it.each(['list', 'kanban', 'timeline'] as const)(
         root.querySelector<HTMLInputElement>('.abyss-options-page input'),
       );
       expect(document.activeElement).toBe(input);
+      expect(
+        root.querySelector('.abyss-options-page .abyss-view-state-row-value')?.textContent,
+      ).toBe('0 selected');
+      choice('#2026').click();
+      expect(read().tagGroupPrefixes).toEqual(['#2026']);
+      choice('All tags').click();
       const expand = find('.abyss-options-page [aria-label="Expand #Project"]');
       expand.click();
       const names = () =>
@@ -86,7 +121,7 @@ it.each(['list', 'kanban', 'timeline'] as const)(
       );
       search.value = 'PROJECT/A';
       search.dispatchEvent(new Event('input'));
-      choice('#Project/a').click();
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       expect(read().tagGroupPrefixes).toEqual(['#Project/a']);
       expect(read().filters).toEqual([]);
       search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

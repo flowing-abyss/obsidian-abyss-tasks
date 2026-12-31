@@ -1,7 +1,7 @@
 import { drainCollectionSteps, stableSortSteps, type CollectionSteps } from '../collectionSteps';
 import { uiText } from '../languages/messages';
 import { noteNameOfPath, withoutMarkdownExtension } from '../markdown/noteName';
-import { tagComparisonKey } from '../markdown/tagSyntax';
+import { matchesTagPath, tagComparisonKey } from '../markdown/tagSyntax';
 import type { StatusRegistry } from '../status/StatusRegistry';
 import type { TaskLinkValue, TaskLinkValues } from '../task-lists/taskLinkValues';
 import { taskListDate } from '../task-lists/todayTaskCategory';
@@ -246,14 +246,6 @@ function groupingTags(selectedTag?: string, prefixes?: readonly string[]): TagGr
     missing: 'noTag',
     accepts: (key: string) => key !== '',
   };
-}
-
-function matchesTagPath(key: string, allowed: ReadonlySet<string>): boolean {
-  if (allowed.has(key)) return true;
-  for (let i = key.indexOf('/'); i > 0; i = key.indexOf('/', i + 1)) {
-    if (allowed.has(key.slice(0, i))) return true;
-  }
-  return false;
 }
 
 function* admitTaskTags<T extends TaskGroupValue>(

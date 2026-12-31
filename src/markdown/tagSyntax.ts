@@ -14,9 +14,13 @@ export function prefixedTag(value: string): string {
   const trimmed = value.trim();
   return trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
 }
+/** A numeric ancestor such as #2026 in #2026/work is a path, even if not a standalone tag. */
+export function isTagPath(value: string): boolean {
+  return VALID_TAG.test(value);
+}
 export function normalizeTag(value: string): string | null {
   const tag = prefixedTag(value);
-  return VALID_TAG.test(tag) && !/^\p{N}+$/u.test(tag.slice(1).replace(/\//gu, '')) ? tag : null;
+  return isTagPath(tag) && !/^\p{N}+$/u.test(tag.slice(1).replace(/\//gu, '')) ? tag : null;
 }
 export function tagComparisonKey(tag: string): string {
   return tag.toLowerCase();
@@ -26,4 +30,13 @@ export function sameTag(a: string, b: string): boolean {
 }
 export function tagHasPrefix(tag: string, prefix: string): boolean {
   return sameTag(tag, prefix) || tagComparisonKey(tag).startsWith(`${tagComparisonKey(prefix)}/`);
+}
+
+/** Match case-folded keys at complete path boundaries. */
+export function matchesTagPath(key: string, allowed: ReadonlySet<string>): boolean {
+  if (allowed.has(key)) return true;
+  for (let i = key.indexOf('/'); i > 0; i = key.indexOf('/', i + 1)) {
+    if (allowed.has(key.slice(0, i))) return true;
+  }
+  return false;
 }

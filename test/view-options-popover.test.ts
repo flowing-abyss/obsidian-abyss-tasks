@@ -92,11 +92,14 @@ describe('openViewOptionsPopover', () => {
       const trigger = expectDefined(
         popover.querySelector<HTMLButtonElement>('.abyss-view-state-option-action'),
       );
+      expect(trigger.hasClass('is-page-link')).toBe(true);
       popover.scrollTop = 42;
       trigger.click();
+      expect(popover.hasClass('has-page')).toBe(true);
       expect(document.activeElement).toBe(popover.querySelector('input'));
       expect(ownership.dismissLatest()).toBe(true);
       expect(popover.querySelector('input')).toBeNull();
+      expect(popover.hasClass('has-page')).toBe(false);
       expect(popover.scrollTop).toBe(42);
       expect(document.activeElement).toBe(trigger);
       expect(

@@ -3548,6 +3548,10 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   transition: background 0.1s;
 }
 
+:is(.abyss-cal-nav-month, .abyss-cal-nav-year, .abyss-cal-nav-btn):hover {
+  background: var(--background-modifier-hover);
+}
+
 .abyss-cal-nav-btn {
   padding: 0;
   color: var(--icon-color);
@@ -5075,6 +5079,10 @@ body.is-mobile .abyss-comment-input {
   display: none;
 }
 
+.abyss-dep-search-option:is(.is-active, :hover) {
+  background: var(--background-modifier-hover);
+}
+
 .abyss-dep-search-directions {
   margin-block-start: var(--size-4-2);
   display: flex;
@@ -6544,11 +6552,11 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   max-height: min(460px, var(--abyss-view-state-max-height));
 }
 
-.abyss-view-state-popover:has(> .abyss-options-page) {
+.abyss-view-state-popover.has-page {
   overflow: clip;
 }
 
-.abyss-view-state-popover:has(> .abyss-options-page) > :not(.abyss-options-page) {
+.abyss-view-state-popover.has-page > :not(.abyss-options-page) {
   visibility: hidden;
 }
 
@@ -6558,6 +6566,11 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   display: flex;
   flex-direction: column;
   overflow: auto;
+}
+
+.abyss-options-page input {
+  width: auto;
+  margin: var(--size-4-1) var(--size-2-3);
 }
 
 .abyss-options-page > :not(.abyss-prefixes) {
@@ -6604,10 +6617,8 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 .abyss-view-state-popover button.abyss-view-state-row-main:hover,
 button.abyss-view-state-option[aria-pressed]:hover,
 .abyss-project-value-picker-option:is(:hover, .is-active),
-:is(.abyss-cal-nav-month, .abyss-cal-nav-year, .abyss-cal-nav-btn):hover,
 .abyss-time-badge:hover,
 :is(.abyss-subtask-remove, .abyss-dep-remove, .abyss-time-row-remove):hover,
-.abyss-dep-search-option:is(.is-active, :hover),
 .abyss-right .abyss-inspector-sessions .abyss-time-row-note button.abyss-inspector-note:hover,
 .abyss-project-table-row:hover td,
 .abyss-project-timeline-row:is(:hover, .is-selected),
@@ -9007,7 +9018,7 @@ body.is-mobile
   font-size: var(--font-ui-smaller);
 }
 
-.abyss-view-state-option-action:has(svg) {
+.abyss-view-state-option-action.is-page-link {
   gap: var(--size-4-1);
   max-width: 56%;
   margin-inline-end: var(--size-4-2);

@@ -418,6 +418,7 @@ function syncOptionAction(button: HTMLButtonElement, action: ViewOptionAction): 
     return;
   }
   if (button.firstElementChild === null) {
+    button.addClass('is-page-link');
     button.createSpan({ text: label });
     setIcon(button.createSpan({ cls: 'abyss-view-state-row-icon' }), 'chevron-right');
   } else button.firstElementChild.textContent = label;
@@ -664,6 +665,7 @@ function viewOptionsPages(
     open: (trigger, spec) => {
       if (restore !== undefined || !trigger.isConnected) return;
       const scrollTop = popover.scrollTop;
+      popover.addClass('has-page');
       const page = popover.createDiv({ cls: 'abyss-options-page' });
       const back = page.createEl('button', {
         cls: 'abyss-view-state-row-main',
@@ -681,6 +683,7 @@ function viewOptionsPages(
       restore = () => {
         restore = undefined;
         page.remove();
+        popover.removeClass('has-page');
         popover.scrollTop = scrollTop;
         trigger.focus({ preventScroll: true });
       };

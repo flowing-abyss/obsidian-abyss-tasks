@@ -4021,9 +4021,9 @@ it('round trips, renames and clears independent grouping prefixes without touchi
   const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
   const today = expectDefined(settings.listViewStates?.['today']);
   expect(today.tagGroupPrefixes).toBeUndefined();
-  today.tagGroupPrefixes = ['#Project'];
-  expectDefined(today.kanban).tagGroupPrefixes = ['#project/dev'];
-  expectDefined(today.timeline).tagGroupPrefixes = ['#effort'];
+  today.tagGroupPrefixes = ['#Project', '#2026'];
+  expectDefined(today.kanban).tagGroupPrefixes = ['#project/dev', '#2026'];
+  expectDefined(today.timeline).tagGroupPrefixes = ['#effort', '#2026'];
   const initial = port.stateText;
   await owner.saveSettings(settings);
   expect(port.stateText).toBe(initial);
@@ -4032,9 +4032,9 @@ it('round trips, renames and clears independent grouping prefixes without touchi
   const reader = new SettingsPersistenceCoordinator(port);
   const loaded = await reader.loadSettings(DEFAULT_SETTINGS);
   expect(loaded.settings.listViewStates?.['today']).toMatchObject({
-    tagGroupPrefixes: ['#Project'],
-    kanban: { tagGroupPrefixes: ['#project/dev'] },
-    timeline: { tagGroupPrefixes: ['#effort'] },
+    tagGroupPrefixes: ['#Project', '#2026'],
+    kanban: { tagGroupPrefixes: ['#project/dev', '#2026'] },
+    timeline: { tagGroupPrefixes: ['#effort', '#2026'] },
   });
   await reader.renameTagViewState(loaded.settings, {
     oldTag: '#project',
@@ -4042,8 +4042,8 @@ it('round trips, renames and clears independent grouping prefixes without touchi
     scope: 'prefix',
   });
   const renamed = expectDefined(loaded.settings.listViewStates?.['today']);
-  expect(renamed.tagGroupPrefixes).toEqual(['#work']);
-  expect(renamed.kanban?.tagGroupPrefixes).toEqual(['#work/dev']);
+  expect(renamed.tagGroupPrefixes).toEqual(['#work', '#2026']);
+  expect(renamed.kanban?.tagGroupPrefixes).toEqual(['#work/dev', '#2026']);
   delete renamed.tagGroupPrefixes;
   delete expectDefined(renamed.kanban).tagGroupPrefixes;
   delete expectDefined(renamed.timeline).tagGroupPrefixes;

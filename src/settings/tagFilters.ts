@@ -1,10 +1,9 @@
-import { normalizeTag, tagComparisonKey, tagHasPrefix } from '../markdown/tagSyntax';
+import { isTagPath, tagComparisonKey, tagHasPrefix } from '../markdown/tagSyntax';
 import type { PropertyFilter, TagPropertyFilter } from './types';
 
 function isTagList(value: unknown): value is string[] {
   return (
-    Array.isArray(value) &&
-    value.every((tag: unknown) => typeof tag === 'string' && normalizeTag(tag) === tag)
+    Array.isArray(value) && value.every((tag: unknown) => typeof tag === 'string' && isTagPath(tag))
   );
 }
 export function invalidTagGroupPrefixes(value: unknown): boolean {
