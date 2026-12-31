@@ -1009,6 +1009,7 @@
     "calendarMonth": "Календарь на месяц",
     "invalidArchivePath": "Некорректный путь к архиву.",
     "valueFileValue": "{count} {value2}",
+    "tagAppearanceConflict": "Выберите другой тег. При переименовании заменится сохранённое название или цвет тега.",
     "chooseAnotherTagSavedViewPreferencesWould": "Выберите другой тег, чтобы избежать конфликта с сохранёнными настройками представления.",
     "savedViewStateIsUnavailableTagRename": "Сохранённое состояние представления недоступно. Переименование тега не началось.",
     "chooseADifferentTag": "Выберите другой тег.",

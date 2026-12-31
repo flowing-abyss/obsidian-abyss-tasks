@@ -1,6 +1,11 @@
 // src/tags/TagManager.ts
 import type { App, TFile } from 'obsidian';
-import { sameTag, tagHasPrefix, type TagRenameChange } from '../markdown/tagSyntax';
+import {
+  sameTag,
+  tagComparisonKey,
+  tagHasPrefix,
+  type TagRenameChange,
+} from '../markdown/tagSyntax';
 import { beginSettingsSave, latestSettingsSaveRevision } from '../settings/settingsSaveRevision';
 import type { CalendarSettings, TagGroup } from '../settings/types';
 import { normalizeTaskTagInput } from '../tasks';
@@ -10,6 +15,14 @@ import {
   type EffectiveTagGroup,
 } from './effectiveTagGroups';
 import { normalizeTag, transformMarkdownTags, type TagRenameScope } from './markdownTagRename';
+import {
+  editTagAppearance,
+  moveTagAppearances,
+  planAppearanceMoves,
+  tagGroupFromEffective,
+  type AppearanceMove,
+  type TagAppearanceChange,
+} from './tagAppearanceSettings';
 
 export type VaultTagRenameResult =
   | {
@@ -29,7 +42,11 @@ export type VaultTagRenameResult =
   | {
       readonly type: 'invalid';
       readonly reason:
-        'invalid-tag' | 'same-tag' | 'view-state-conflict' | 'view-state-unavailable';
+        | 'invalid-tag'
+        | 'same-tag'
+        | 'view-state-conflict'
+        | 'view-state-unavailable'
+        | 'tag-appearance-conflict';
     };
 
 function replaceSettingTag(
@@ -158,17 +175,6 @@ interface TagGroupSnapshot {
   readonly tags: string[] | undefined;
 }
 
-function tagGroupFromEffective(group: EffectiveTagGroup): TagGroup {
-  return {
-    id: group.id,
-    name: group.name,
-    mode: group.mode,
-    ...(group.color === undefined ? {} : { color: group.color }),
-    ...(group.prefix === undefined ? {} : { prefix: group.prefix }),
-    ...(group.tags === undefined ? {} : { tags: [...group.tags] }),
-  };
-}
-
 function snapshotTagGroup(group: TagGroup): TagGroupSnapshot {
   return {
     name: group.name,
@@ -262,9 +268,8 @@ function updatePrefixTagGroup(
 
 function updateTagSettings(
   settings: CalendarSettings,
-  oldTag: string,
-  newTag: string,
-  scope: TagRenameScope,
+  { oldTag, newTag, scope }: TagRenameChange,
+  moves: readonly AppearanceMove[],
 ): SettingsRenameUpdate {
   const replaceReference = (value: string): string =>
     replaceConfiguredTag(value, oldTag, newTag, scope);
@@ -303,6 +308,15 @@ function updateTagSettings(
     rollbacks,
   });
   updateTagGroups({ settings, replace: replaceReference, replacePrefix, scope }, rollbacks);
+
+  const previousGroups = settings.tagGroups;
+  const renamed = moveTagAppearances(settings, moves);
+  if (renamed !== previousGroups) {
+    settings.tagGroups = renamed;
+    rollbacks.push(() => {
+      if (settings.tagGroups === renamed) settings.tagGroups = previousGroups;
+    });
+  }
 
   const previousInboxTag = settings.inbox.tag;
   const nextInboxTag = replaceReference(previousInboxTag);
@@ -533,6 +547,22 @@ export class TagManager {
     });
   }
 
+  async updateTagAppearance(
+    group: EffectiveTagGroup,
+    tag: string,
+    change: TagAppearanceChange,
+  ): Promise<void> {
+    const normalized = normalizeTag(tag);
+    if (normalized === null) throw new TagGroupValidationError();
+    const previous = this.settings.tagGroups;
+    const next = editTagAppearance(previous, group, tagComparisonKey(normalized), change);
+    if (next === previous) return;
+    this.settings.tagGroups = next;
+    await this.persistMutation(() => {
+      if (this.settings.tagGroups === next) this.settings.tagGroups = previous;
+    });
+  }
+
   async reorderGroups(
     draggedId: string,
     targetId: string,
@@ -548,24 +578,19 @@ export class TagManager {
     if (dragged === undefined) return;
     desired.splice(to, 0, dragged);
 
-    const configuredIds = new Set(previous.map((group) => group.id));
+    const configured = new Map(previous.map((group) => [group.id, group]));
     let persistedEnd = desired.findIndex((group) => group.id === draggedId);
     for (let index = 0; index < desired.length; index++) {
       const group = desired[index];
-      if (group !== undefined && configuredIds.has(group.id)) {
+      if (group !== undefined && configured.has(group.id)) {
         persistedEnd = Math.max(persistedEnd, index);
       }
     }
     const persistedIds = new Set(desired.slice(0, persistedEnd + 1).map((group) => group.id));
     const next = [
-      ...desired.slice(0, persistedEnd + 1).map((group) => ({
-        id: group.id,
-        name: group.name,
-        mode: group.mode,
-        ...(group.color === undefined ? {} : { color: group.color }),
-        ...(group.prefix === undefined ? {} : { prefix: group.prefix }),
-        ...(group.tags === undefined ? {} : { tags: [...group.tags] }),
-      })),
+      ...desired
+        .slice(0, persistedEnd + 1)
+        .map((group) => configured.get(group.id) ?? tagGroupFromEffective(group)),
       ...previous.filter((group) => !persistedIds.has(group.id)),
     ];
     this.settings.tagGroups = next;
@@ -668,6 +693,15 @@ export class TagManager {
     }
   }
 
+  private checkRename(change: TagRenameChange): VaultTagRenameResult | undefined {
+    const check = this.tagViewState.check(change);
+    if (check === 'ready') return undefined;
+    return {
+      type: 'invalid',
+      reason: check === 'conflict' ? 'view-state-conflict' : 'view-state-unavailable',
+    };
+  }
+
   private async renameAcrossVault(
     oldValue: string,
     newValue: string,
@@ -679,17 +713,21 @@ export class TagManager {
     if (oldTag === newTag) return { type: 'invalid', reason: 'same-tag' };
 
     const change = { oldTag, newTag, scope };
-    const check = this.tagViewState.check(change);
-    if (check !== 'ready')
-      return {
-        type: 'invalid',
-        reason: check === 'conflict' ? 'view-state-conflict' : 'view-state-unavailable',
-      };
+    const blocked = this.checkRename(change);
+    if (blocked !== undefined) return blocked;
     const preparation = await this.prepareVaultRenames(oldTag, newTag, scope);
     const { failedFiles } = preparation;
+    const planMoves = (): AppearanceMove[] | undefined =>
+      planAppearanceMoves(this.settings.tagGroups, (key) =>
+        replaceSettingTag(key, oldTag, newTag, scope),
+      );
+    if (planMoves() === undefined) return { type: 'invalid', reason: 'tag-appearance-conflict' };
     const changedFiles = await this.applyVaultRenames(preparation.prepared, failedFiles);
 
-    const settingsUpdate = updateTagSettings(this.settings, oldTag, newTag, scope);
+    // Re-read settings in case a user edited an appearance while vault writes were pending.
+    const moves = planMoves();
+    if (moves === undefined) return { type: 'settings-error', changedFiles, failedFiles };
+    const settingsUpdate = updateTagSettings(this.settings, change, moves);
     const settingsError = await this.persistRenameSettings(settingsUpdate, {
       changedFiles,
       failedFiles,

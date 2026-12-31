@@ -65,6 +65,14 @@ document and uses temporary defaults. Static settings can still be saved. Test b
 independently, including migration and write failure.
 [Persistence tests](test/settings-persistence.test.ts) · [Status tests](test/settings-tab-statuses.test.ts)
 
+[TagManager](src/tags/TagManager.ts) stores optional `tagGroups[].tagOverrides` in
+`data.json`. Each lowercase full tag path, including `#`, holds only its explicit display
+name and color. [Tag appearance](src/tags/tagColor.ts) inherits the nearest color at slash
+boundaries. Names apply to one path and leave Markdown unchanged. A vault rename checks for
+conflicting destinations before writing notes, then moves the affected entries alongside
+other tag settings. Existing groups need no migration. Back up `data.json` before downgrading
+because older builds can drop these entries when reordering groups.
+
 ## Task changes
 
 ### Edit a task after the note has changed

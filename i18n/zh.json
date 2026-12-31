@@ -1009,6 +1009,7 @@
     "calendarMonth": "日历 · 月",
     "invalidArchivePath": "归档路径无效。",
     "valueFileValue": "{count} 个{value2}",
+    "tagAppearanceConflict": "请选择其他标签。此次重命名会覆盖已保存的标签名称或颜色。",
     "chooseAnotherTagSavedViewPreferencesWould": "此标签会与已保存的视图偏好设置冲突。请选择其他标签。",
     "savedViewStateIsUnavailableTagRename": "无法读取已保存的视图状态，尚未开始重命名标签。",
     "chooseADifferentTag": "请选择其他标签。",

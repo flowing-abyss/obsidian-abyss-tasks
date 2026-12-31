@@ -1779,7 +1779,7 @@ it('resolves stable Q tag colors from live configured groups without observed-ca
       '#free',
     ]);
     expect(tags().map((tag) => tag.style.getPropertyValue('--abyss-tag-color'))).toEqual([
-      '#112233',
+      '#abcdef',
       '#445566',
       '',
       '',
@@ -1799,7 +1799,7 @@ it('resolves stable Q tag colors from live configured groups without observed-ca
       '#free',
     ]);
     expect(observed).not.toHaveBeenCalled();
-    expectDefined(h.settings.tagGroups[0]).color = '#aabbcc';
+    expectDefined(h.settings.tagGroups[1]).color = '#aabbcc';
     const beforeColorEdit = recognize.mock.calls.length;
     input.value = 'Call once more #work/deep/client #manual #plain #free';
     input.dispatchEvent(new Event('input', { bubbles: true }));

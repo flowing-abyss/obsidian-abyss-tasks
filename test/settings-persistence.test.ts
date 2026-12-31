@@ -13,7 +13,6 @@ import { buildDefaultProjectKanbanSettings } from '../src/projects/projectKanban
 import * as historicalTable from '../src/projects/projectTableSettings';
 import * as historicalTimeline from '../src/projects/projectTimelineSettings';
 import { buildDefaultProjectTimelineSettings } from '../src/projects/projectTimelineSettings';
-import { ViewStatePathOwner } from '../src/settings/ViewStatePathOwner';
 import * as historicalDefaults from '../src/settings/defaults';
 import { DEFAULT_SETTINGS, getListViewDefaults } from '../src/settings/defaults';
 import * as historicalMigration from '../src/settings/migration';
@@ -34,9 +33,11 @@ import {
 import * as historicalTagFilters from '../src/settings/tagFilters';
 import * as historicalTagViews from '../src/settings/tagViewState';
 import * as historicalReminderSettings from '../src/settings/timeTrackingReminderSettings';
+import { ViewStatePathOwner } from '../src/settings/ViewStatePathOwner';
 import * as historicalViewPaths from '../src/settings/viewStatePaths';
 import { rebaseSavedNotePath } from '../src/settings/viewStatePaths';
 import * as historicalStatuses from '../src/status/statusConstants';
+import { resolveEffectiveTagGroups } from '../src/tags/effectiveTagGroups';
 import { TagManager } from '../src/tags/TagManager';
 import * as historicalTaskKanban from '../src/task-lists/taskKanbanSettings';
 import { defaultTaskKanbanSettings } from '../src/task-lists/taskKanbanSettings';
@@ -4074,4 +4075,47 @@ it('normalizes duplicate language choices and ignores unknown persisted ids', as
   );
   expect(settings.interfaceLanguage).toBe('auto');
   expect(settings.recognitionLanguages).toEqual(['en', 'ru', 'zh']);
+});
+
+it('roundtrips tag appearances in data.json without rewriting view state or extensions', async () => {
+  const port = memoryPort(
+    markedStatic({
+      tagGroups: [
+        { id: 'tasks', name: 'Tasks', mode: 'prefix', prefix: 'task', extension: 'kept' },
+      ],
+    }),
+    stateEnvelope({ futureView: { keep: true } }),
+  );
+  const coordinator = new SettingsPersistenceCoordinator(port);
+  const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+  const before = port.stateText;
+  const manager = new TagManager(
+    null as never,
+    settings,
+    () => coordinator.saveSettings(settings),
+    {
+      check: () => 'ready',
+      apply: async (_change, applyLive) => {
+        applyLive();
+      },
+    },
+  );
+  const parent = expectDefined(resolveEffectiveTagGroups(settings, ['#task/Idea'])[0]);
+  await manager.updateTagAppearance(parent, '#task/Idea', {
+    displayName: 'Idea',
+    color: '#eabf45',
+  });
+  expect(port.writes).toEqual(['data.json']);
+  expect(port.stateText).toBe(before);
+  const reload = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+  expect(reload.settings.tagGroups).toEqual([
+    {
+      id: 'tasks',
+      name: 'Tasks',
+      mode: 'prefix',
+      prefix: 'task',
+      extension: 'kept',
+      tagOverrides: { '#task/idea': { displayName: 'Idea', color: '#eabf45' } },
+    },
+  ]);
 });

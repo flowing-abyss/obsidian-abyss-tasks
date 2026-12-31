@@ -1009,6 +1009,7 @@
     "calendarMonth": "Calendar: month",
     "invalidArchivePath": "Invalid archive path.",
     "valueFileValue": "{count} {value2}",
+    "tagAppearanceConflict": "Choose another tag. This rename would overwrite a saved tag name or color.",
     "chooseAnotherTagSavedViewPreferencesWould": "Choose another tag; saved view preferences would conflict.",
     "savedViewStateIsUnavailableTagRename": "Saved view state is unavailable; tag rename was not started.",
     "chooseADifferentTag": "Choose a different tag.",

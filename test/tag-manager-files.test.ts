@@ -10,6 +10,7 @@ import {
   resolveEffectiveTagGroups,
 } from '../src/tags/effectiveTagGroups';
 import { transformMarkdownTags } from '../src/tags/markdownTagRename';
+import { tagAppearanceFor } from '../src/tags/tagColor';
 import { TagManager } from '../src/tags/TagManager';
 import { createAppWithFiles, expectDefined } from './helpers';
 import { cpuMilliseconds } from './support/cpuTime';
@@ -1157,5 +1158,125 @@ describe('TagManager exact and prefix vault rename', () => {
     expect(await read(app, 'a.md')).toBe('- [ ] #focus\n');
     expect(await read(app, 'b.md')).toBe('- [ ] #work\n');
     expect(await read(app, 'c.md')).toBe('- [ ] #focus\n');
+  });
+});
+
+describe('TagManager global rename of saved tag appearances', () => {
+  const parent = { id: 'tasks', name: 'Tasks', mode: 'prefix' as const, prefix: 'task' };
+  const work = { id: 'work', name: 'Work', mode: 'prefix' as const, prefix: 'work' };
+  const entries = {
+    '#task/idea': { displayName: 'Idea', extension: 42 },
+    '#task/idea/deep': { color: '#41ae81' },
+    '#task/ideas': { displayName: 'Other' },
+  };
+
+  it('moves only the exact key to the matching destination while preserving unknown fields', async () => {
+    const { tm, settings } = await makeManager();
+    settings.tagGroups = [{ ...parent, tagOverrides: entries }, work];
+    expect(await tm.renameTagExact('#Task/Idea', 'work/Next')).toMatchObject({ type: 'ok' });
+    expect(settings.tagGroups[0]?.tagOverrides).toEqual({
+      '#task/idea/deep': { color: '#41ae81' },
+      '#task/ideas': { displayName: 'Other' },
+    });
+    expect(settings.tagGroups[1]?.tagOverrides).toEqual({
+      '#work/next': { displayName: 'Idea', extension: 42 },
+    });
+  });
+
+  it('moves descendants to a new owner and follows subsequent whole-group renames', async () => {
+    const { tm, settings } = await makeManager();
+    settings.tagGroups = [{ ...parent, tagOverrides: entries }];
+    expect(await tm.renameTagPrefix('#Task/Idea', 'Work/Next')).toMatchObject({ type: 'ok' });
+    expect(settings.tagGroups[0]?.tagOverrides).toEqual({
+      '#task/ideas': { displayName: 'Other' },
+    });
+    expect(settings.tagGroups[1]).toMatchObject({
+      mode: 'prefix',
+      prefix: 'Work',
+      tagOverrides: {
+        '#work/next': { displayName: 'Idea', extension: 42 },
+        '#work/next/deep': { color: '#41ae81' },
+      },
+    });
+    await tm.renameTagPrefix('work', 'Focus');
+    expect(settings.tagGroups).toHaveLength(2);
+    expect(settings.tagGroups[1]).toMatchObject({
+      prefix: 'Focus',
+      tagOverrides: {
+        '#focus/next': { displayName: 'Idea' },
+        '#focus/next/deep': { color: '#41ae81' },
+      },
+    });
+  });
+
+  it('retains the appearance when moving a child to an unclaimed standalone tag', async () => {
+    const { tm, settings } = await makeManager();
+    settings.tagGroups = [{ ...parent, tagOverrides: entries }];
+    await tm.renameTagExact('#task/idea', '#Later');
+    expect(settings.tagGroups[1]).toMatchObject({ mode: 'manual', tags: ['#Later'] });
+    expect(tagAppearanceFor('#later', settings.tagGroups).displayName).toBe('Idea');
+    const standalone = expectDefined(resolveEffectiveTagGroups(settings, ['#Later'])[1]);
+    await tm.updateTagAppearance(standalone, '#Later', {
+      displayName: 'Tomorrow',
+      color: '#eabf45',
+    });
+    expect(tagAppearanceFor('#later', settings.tagGroups)).toEqual({
+      displayName: 'Tomorrow',
+      color: '#eabf45',
+      ownColor: '#eabf45',
+    });
+    await tm.updateTagAppearance(standalone, '#Later', { displayName: null, color: null });
+    expect(tagAppearanceFor('#later', settings.tagGroups)).toEqual({});
+    expect(settings.tagGroups[1]).toMatchObject({
+      name: 'Later',
+      tags: ['#Later'],
+      tagOverrides: { '#later': { extension: 42 } },
+    });
+  });
+
+  it('keeps a valid destination whose numeric root cannot serve as a prefix group', async () => {
+    const { tm, settings } = await makeManager();
+    settings.tagGroups = [{ ...parent, tagOverrides: entries }];
+    await tm.renameTagExact('#task/idea', '#2026/Idea');
+    expect(tagAppearanceFor('#2026/idea', settings.tagGroups).displayName).toBe('Idea');
+    expect(settings.tagGroups[0]?.tagOverrides?.['#task/idea']).toBeUndefined();
+  });
+
+  it.each(['exact', 'prefix'])(
+    'refuses a conflicting %s destination before vault or settings changes',
+    async (scope) => {
+      const { tm, app, settings, save } = await makeManager({
+        'tasks.md': '- [ ] #task/Idea #task/idea/deep',
+      });
+      const occupied = scope === 'exact' ? '#work/next' : '#work/next/deep';
+      settings.tagGroups = [
+        { ...parent, tagOverrides: entries },
+        { ...work, tagOverrides: { [occupied]: { displayName: 'Existing' } } },
+      ];
+      const before = structuredClone(settings.tagGroups);
+      const process = vi.spyOn(app.vault, 'process');
+      const result =
+        scope === 'exact'
+          ? await tm.renameTagExact('task/idea', '#Work/next')
+          : await tm.renameTagPrefix('task/Idea', '#Work/next');
+      expect(result).toEqual({ type: 'invalid', reason: 'tag-appearance-conflict' });
+      expect(process).not.toHaveBeenCalled();
+      expect(await read(app, 'tasks.md')).toBe('- [ ] #task/Idea #task/idea/deep');
+      expect(settings.tagGroups).toEqual(before);
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rolls back moved keys and a newly created owner when settings fail after a vault change', async () => {
+    const { tm, settings, save } = await makeManager({ 'tasks.md': '- [ ] #task/idea/deep' });
+    settings.tagGroups = [{ ...parent, tagOverrides: entries }];
+    const before = structuredClone(settings.tagGroups);
+    save.mockRejectedValueOnce(new Error('save failed'));
+    expect(await tm.renameTagPrefix('task/idea', 'work/next')).toEqual({
+      type: 'settings-error',
+      changedFiles: ['tasks.md'],
+      failedFiles: [],
+    });
+    expect(settings.tagGroups).toEqual(before);
   });
 });

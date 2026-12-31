@@ -339,3 +339,112 @@ describe('ordinary manual input compatibility', () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('TagManager.updateTagAppearance', () => {
+  const parentGroup = {
+    id: 'tasks',
+    name: 'Tasks',
+    mode: 'prefix' as const,
+    prefix: 'task',
+    color: '#5487e8',
+  };
+
+  it('promotes only on change and prunes the last explicit field on reset', async () => {
+    const { tm, settings, save } = makeManager({ tagGroups: [] });
+    const parent = expectDefined(resolveEffectiveTagGroups(settings, ['#task/Idea'])[0]);
+    await tm.updateTagAppearance(parent, '#task/Idea', { displayName: '  ', color: null });
+    expect(settings.tagGroups).toEqual([]);
+    await tm.updateTagAppearance(parent, '#task/Idea', { displayName: 'Idea' });
+    expect(settings.tagGroups[0]?.tagOverrides).toEqual({ '#task/idea': { displayName: 'Idea' } });
+    expect(settings.tagGroups[0]?.id).toBe(parent.id);
+    await tm.updateTagAppearance(parent, '#TASK/idea', { displayName: ' Idea ' });
+    expect(save).toHaveBeenCalledOnce();
+    await tm.updateTagAppearance(parent, '#TASK/idea', { color: '#eabf45' });
+    await tm.updateTagAppearance(parent, '#task/idea', { displayName: '  ' });
+    expect(settings.tagGroups[0]?.tagOverrides).toEqual({ '#task/idea': { color: '#eabf45' } });
+    await tm.updateTagAppearance(parent, '#task/idea', { color: null });
+    expect(settings.tagGroups[0]?.tagOverrides).toBeUndefined();
+  });
+
+  it('updates the active owner and stores new entries under the nearest configured prefix', async () => {
+    const { tm, settings } = makeManager({
+      tagGroups: [
+        { ...parentGroup, tagOverrides: { '#task/work/idea': { displayName: 'Idea' } } },
+        { ...parentGroup, id: 'work', prefix: 'task/work' },
+      ],
+    });
+    const [root, work] = resolveEffectiveTagGroups(settings, []);
+    await tm.updateTagAppearance(expectDefined(work), '#Task/work/idea', { color: '#eabf45' });
+    await tm.updateTagAppearance(expectDefined(root), 'task/work/later', {
+      displayName: '  Later ',
+    });
+    expect(settings.tagGroups[0]?.tagOverrides).toEqual({
+      '#task/work/idea': { displayName: 'Idea', color: '#eabf45' },
+    });
+    expect(settings.tagGroups[1]?.tagOverrides).toEqual({
+      '#task/work/later': { displayName: 'Later' },
+    });
+  });
+
+  it('keeps extensions and dormant entries across archive, disappearance, edit and reorder', async () => {
+    const stored = {
+      ...parentGroup,
+      future: 'keep',
+      tagOverrides: {
+        '#task/idea': { displayName: 'Idea', extension: 42 },
+        '#else': { displayName: 'Else' },
+      },
+    };
+    const { tm, settings } = makeManager({ tagGroups: [stored] });
+    const parent = expectDefined(resolveEffectiveTagGroups(settings, ['#task/idea'])[0]);
+    await tm.archiveTag('#task/idea');
+    await tm.archiveGroup(parent);
+    await tm.updateTagAppearance(parent, '#task/idea', { displayName: null });
+    const effective = resolveEffectiveTagGroups(settings, ['#other']);
+    await tm.reorderGroups(parent.id, expectDefined(effective[1]).id, effective);
+    expect(settings.tagGroups[1]).toEqual({
+      ...parentGroup,
+      archived: true,
+      future: 'keep',
+      tagOverrides: { '#task/idea': { extension: 42 }, '#else': { displayName: 'Else' } },
+    });
+  });
+
+  it('does not re-create a stale group after its selector changes', async () => {
+    const { tm, settings } = makeManager({
+      tagGroups: [{ ...parentGroup, tagOverrides: { '#task/old': { displayName: 'Old' } } }],
+    });
+    const parent = expectDefined(resolveEffectiveTagGroups(settings, ['#task/idea'])[0]);
+    await tm.updateGroup(parent, { prefix: 'work' });
+    await tm.updateTagAppearance(parent, '#task/idea', { displayName: 'Idea' });
+    expect(settings.tagGroups).toEqual([
+      { ...parentGroup, prefix: 'work', tagOverrides: { '#task/old': { displayName: 'Old' } } },
+    ]);
+  });
+
+  it('rolls back failed promotion and preserves a newer successful edit after an older rejection', async () => {
+    const { tm, settings, save } = makeManager({ tagGroups: [] });
+    const parent = expectDefined(resolveEffectiveTagGroups(settings, ['#task/idea'])[0]);
+    save.mockRejectedValueOnce(new Error('failed'));
+    await expect(
+      tm.updateTagAppearance(parent, '#task/idea', { displayName: 'Old' }),
+    ).rejects.toThrow('failed');
+    expect(settings.tagGroups).toEqual([]);
+    let rejectSave!: (error: Error) => void;
+    save.mockReturnValueOnce(
+      new Promise<void>((_resolve, reject) => {
+        rejectSave = reject;
+      }),
+    );
+    const first = tm.updateTagAppearance(parent, '#task/idea', { displayName: 'Old' });
+    await tm.updateTagAppearance(parent, '#task/idea', { displayName: 'New' });
+    rejectSave(new Error('older failed'));
+    await expect(first).rejects.toThrow('older failed');
+    expect(settings.tagGroups[0]?.tagOverrides).toEqual({ '#task/idea': { displayName: 'New' } });
+    save.mockRejectedValueOnce(new Error('latest failed'));
+    await expect(
+      tm.updateTagAppearance(parent, '#task/idea', { displayName: null }),
+    ).rejects.toThrow('latest failed');
+    expect(settings.tagGroups[0]?.tagOverrides).toEqual({ '#task/idea': { displayName: 'New' } });
+  });
+});

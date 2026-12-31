@@ -1,15 +1,115 @@
-import type { TagGroup } from '../settings/types';
-import { tagMatchesGroup, type EffectiveTagGroup } from './effectiveTagGroups';
+import { tagComparisonKey, tagHasPrefix } from '../markdown/tagSyntax';
+import type { TagAppearanceOverride, TagGroup } from '../settings/types';
+import { normalizeTagPrefix, tagMatchesGroup, type EffectiveTagGroup } from './effectiveTagGroups';
 
-/**
- * The color for an already-extracted tag string (e.g. "#work" or "work"), matching it
- * against the plugin's configured tag groups.
- */
-export function colorForTag(tag: string, tagGroups: TagGroup[]): string | undefined {
-  for (const group of tagGroups) {
-    if (tagMatchesGroup(tag.startsWith('#') ? tag : `#${tag}`, group)) return group.color;
+interface TagAppearance extends TagAppearanceOverride {
+  ownColor?: string;
+  inheritedColor?: string;
+}
+
+interface Match {
+  group: TagGroup;
+  path: string;
+}
+
+function matchingPath(key: string, group: TagGroup): string | undefined {
+  if (group.mode === 'manual') return tagMatchesGroup(key, group) ? key : undefined;
+  const prefix = normalizeTagPrefix(group.prefix ?? '');
+  if (prefix === undefined) return undefined;
+  const path = tagComparisonKey(`#${prefix}`);
+  return tagHasPrefix(key, path) ? path : undefined;
+}
+
+function matchesFor(key: string, groups: readonly TagGroup[]): Match[] {
+  const matches: Match[] = [];
+  let manual = false;
+  for (const group of groups) {
+    if (manual && group.mode === 'manual') continue;
+    const path = matchingPath(key, group);
+    if (path === undefined) continue;
+    if (group.mode === 'manual') manual = true;
+    matches.push({ group, path });
+  }
+  return matches;
+}
+
+function overrideOwner(key: string, matches: readonly Match[]): TagGroup | undefined {
+  return matches.find(({ group }) => group.tagOverrides?.[key] != null)?.group;
+}
+
+export function tagAppearanceOwner(key: string, groups: readonly TagGroup[]): TagGroup | undefined {
+  const matches = matchesFor(key, groups);
+  const existing = overrideOwner(key, matches);
+  if (existing !== undefined) return existing;
+  let nearest: Match | undefined;
+  for (const match of matches) {
+    if (match.group.mode === 'prefix' && match.path.length > (nearest?.path.length ?? 0))
+      nearest = match;
+  }
+  return nearest?.group ?? matches[0]?.group;
+}
+
+function validColor(value: unknown): string | undefined {
+  return typeof value === 'string' && /^#(?:[\da-f]{3}){1,2}$/iu.test(value) ? value : undefined;
+}
+
+// A manual match has the full key as its path, so it only contributes at that path.
+function colorAt(path: string, matches: readonly Match[], ancestor: boolean): string | undefined {
+  let color: string | undefined;
+  for (const match of matches) {
+    if (match.path.length > path.length) continue;
+    if (ancestor) {
+      const override = validColor(match.group.tagOverrides?.[path]?.color);
+      if (override !== undefined) return override;
+    }
+    if (match.path === path) color ??= validColor(match.group.color);
+  }
+  return color;
+}
+
+function resetColor(key: string, matches: readonly Match[]): string | undefined {
+  let path = key;
+  while (path.length > 0) {
+    const color = colorAt(path, matches, path !== key);
+    if (color !== undefined) return color;
+    const slash = path.lastIndexOf('/');
+    if (slash < 0) break;
+    path = path.slice(0, slash);
   }
   return undefined;
+}
+
+function resolveAppearance(
+  entry: TagAppearanceOverride | undefined,
+  inherited: string | undefined,
+): TagAppearance {
+  const appearance: TagAppearance = {};
+  const name = entry?.displayName;
+  if (typeof name === 'string' && name.trim() !== '') appearance.displayName = name.trim();
+  const own = validColor(entry?.color);
+  if (inherited !== undefined) {
+    appearance.inheritedColor = inherited;
+    appearance.color = inherited;
+  }
+  if (own !== undefined) {
+    appearance.ownColor = own;
+    appearance.color = own;
+  }
+  return appearance;
+}
+
+/** Only an explicit color on this tag is cleared by resetting its appearance. */
+export function tagAppearanceFor(tag: string, groups: readonly TagGroup[]): TagAppearance {
+  if (groups.length === 0) return {};
+  const key = tagComparisonKey(tag.startsWith('#') ? tag : `#${tag}`);
+  const matches = matchesFor(key, groups);
+  if (matches.length === 0) return {};
+  const entry = overrideOwner(key, matches)?.tagOverrides?.[key];
+  return resolveAppearance(entry, resetColor(key, matches));
+}
+
+export function colorForTag(tag: string, tagGroups: TagGroup[]): string | undefined {
+  return tagAppearanceFor(tag, tagGroups).color;
 }
 
 /** The color for a task's first canonical tag, or undefined if no tag/no matching group. */
@@ -18,12 +118,12 @@ export function tagColorFor(
   tagGroups: TagGroup[],
 ): string | undefined {
   const first = tags?.[0];
-  return first !== undefined && first.length > 0 ? colorForTag(first, tagGroups) : undefined;
+  return first === undefined ? undefined : colorForTag(first, tagGroups);
 }
 
 export function tagColorForGroups(
   tag: string,
   groups: readonly EffectiveTagGroup[],
 ): string | undefined {
-  return groups.find((group) => tagMatchesGroup(tag, group))?.color;
+  return tagAppearanceFor(tag, groups).color;
 }

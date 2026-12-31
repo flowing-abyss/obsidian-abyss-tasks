@@ -24,6 +24,7 @@ function fileLabel(count: number): string {
 function presentResult(result: VaultTagRenameResult): boolean {
   if (result.type === 'invalid') {
     const messages = {
+      'tag-appearance-conflict': uiText('tagAppearanceConflict'),
       'view-state-conflict': uiText('chooseAnotherTagSavedViewPreferencesWould'),
       'view-state-unavailable': uiText('savedViewStateIsUnavailableTagRename'),
       'same-tag': uiText('chooseADifferentTag'),

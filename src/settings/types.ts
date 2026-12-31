@@ -26,7 +26,13 @@ export interface ResolvedConfig {
   startPosition: string;
 }
 
+export interface TagAppearanceOverride {
+  displayName?: string;
+  color?: string;
+}
+
 export interface TagGroup {
+  tagOverrides?: Record<string, TagAppearanceOverride>;
   id: string;
   name: string;
   color?: string;
