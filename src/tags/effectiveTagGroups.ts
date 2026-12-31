@@ -76,16 +76,17 @@ function* manualGroupMatch(
   return false;
 }
 
-export function isTagNavigationArchived(settings: CatalogSettings, tag: string): boolean {
+function archivedTagPath(settings: CatalogSettings, tag: string, standalone = false): boolean {
   if (settings.archivedTags.some((candidate) => sameTag(candidate, tag))) return true;
-  if (
-    settings.archivedTagPrefixes.some((input) => {
-      const prefix = normalizeTagPrefix(input);
-      return prefix !== undefined && tagHasPrefix(tag, `#${prefix}`);
-    })
-  ) {
-    return true;
-  }
+  if (standalone) return false;
+  return settings.archivedTagPrefixes.some((input) => {
+    const prefix = normalizeTagPrefix(input);
+    return prefix !== undefined && tagHasPrefix(tag, `#${prefix}`);
+  });
+}
+
+export function isTagNavigationArchived(settings: CatalogSettings, tag: string): boolean {
+  if (archivedTagPath(settings, tag)) return true;
   const matching = settings.tagGroups.filter((group) => tagMatchesGroup(tag, group));
   return (
     matching.some((group) => group.archived === true) &&
@@ -102,15 +103,16 @@ export function singleNavigationTag(group: TagMatchGroup): string | undefined {
 export function configuredSidebarTags(
   settings: CatalogSettings & Pick<CalendarSettings, 'pinnedTags'>,
 ): string[] {
-  const tags: string[] = [];
-  for (const pin of settings.pinnedTags) {
-    const tag = oneTag(pin);
-    if (tag !== undefined && !isTagNavigationArchived(settings, tag)) tags.push(tag);
-  }
+  const tags = settings.pinnedTags
+    .map(oneTag)
+    .filter((tag): tag is string => tag !== undefined && !isTagNavigationArchived(settings, tag));
   for (const group of drainCollectionSteps(configuredGroups(settings, false))) {
-    const tag = singleNavigationTag(group);
-    if (tag === undefined || group.archived) continue;
-    if (!settings.archivedTags.some((candidate) => sameTag(candidate, tag))) tags.push(tag);
+    if (group.archived || group.mode !== 'manual') continue;
+    // Membership in this active group already rules out an archived-only group.
+    const standalone = singleNavigationTag(group) !== undefined;
+    for (const tag of group.tags ?? []) {
+      if (!archivedTagPath(settings, tag, standalone)) tags.push(tag);
+    }
   }
   return tags;
 }

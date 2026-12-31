@@ -615,6 +615,7 @@ export class PanelView extends ItemView {
       this.tagManager_abyssPrivate.registerSelectedListState({
         applyTagRename: (change) => {
           this.panelNavigation_abyssPrivate.followTagRename(change);
+          this.center_abyssPrivate.followSearchTagRename(change);
         },
       });
   }

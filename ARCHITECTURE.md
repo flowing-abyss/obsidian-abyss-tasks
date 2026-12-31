@@ -314,7 +314,8 @@ List, Kanban and Timeline each keep optional `tagGroupPrefixes` beside `groupBy`
 `state.json`. An absent or empty selection keeps the original tag grouping. Each selected
 path includes itself and its slash descendants. Matching full tags are separate groups.
 Tasks without a match stay in Ungrouped. The same rule applies before resolving child
-visibility in search. Tag renames update saved paths. Older clients show all tags.
+visibility in search. Tag renames update saved paths and the current search session.
+Older clients show all tags.
 
 List, Kanban and Timeline save their dependency filters independently. They use the active
 blocker count from the full task index, including prerequisites outside the current list.

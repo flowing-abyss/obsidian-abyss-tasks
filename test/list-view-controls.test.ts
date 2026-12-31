@@ -46,10 +46,12 @@ it.each(['list', 'kanban', 'timeline'] as const)(
     settings.tagGroups = [
       { id: 'block', name: 'Blocked', mode: 'manual', tags: ['#block'] },
       { id: 'next', name: 'Next', mode: 'manual', tags: ['#NEXT'] },
+      { id: 'manual', name: 'Manual', mode: 'manual', tags: ['#later', '#idea', '#skip/me'] },
       { id: 'hidden', name: 'Hidden', mode: 'manual', tags: ['#hidden'], archived: true },
       { id: 'old', name: 'Old', mode: 'manual', tags: ['#old'] },
     ];
     settings.archivedTags = ['#old'];
+    settings.archivedTagPrefixes = ['#skip'];
     settings.pinnedTags = ['#pinned', '#next'];
     const observedTags = vi.fn(() => [
       '#next',
@@ -117,7 +119,8 @@ it.each(['list', 'kanban', 'timeline'] as const)(
       const offered = [
         ...root.querySelectorAll('.abyss-prefixes .abyss-view-state-option-label'),
       ].map((el) => el.textContent);
-      expect(offered).toContain('#pinned');
+      expect(offered).toEqual(expect.arrayContaining(['#pinned', '#later', '#idea']));
+      expect(offered).not.toContain('#skip');
       expect(offered).not.toContain('#hidden');
       expect(offered).not.toContain('#old');
       expect(offered.filter((tag) => tag.toLowerCase() === '#next')).toEqual(['#next']);
@@ -146,6 +149,12 @@ it.each(['list', 'kanban', 'timeline'] as const)(
       disclosure('Collapse #Project').click();
       expect(names()).not.toContain('#Project/a/deep');
       expect(read().tagGroupPrefixes).toEqual(['#Project']);
+      input.value = 'project/a';
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      expect(read().tagGroupPrefixes).toEqual(['#Project']);
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
       choice('#effort').click();
       expect(root.querySelector('.abyss-options-page')?.textContent).toContain('2 selected');
       find('.abyss-options-page .abyss-view-state-row-main').click();

@@ -8341,7 +8341,8 @@ button.abyss-project-table-status-pill {
   outline-offset: 1px;
 }
 
-.abyss-project-kanban-cell.abyss-project-table-cell {
+.abyss-project-kanban-cell.abyss-project-table-cell,
+.abyss-project-timeline-cell.abyss-project-table-cell {
   min-width: 0;
   max-width: 100%;
   white-space: normal;
@@ -8686,12 +8687,6 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
     var(--background-modifier-hover),
     var(--background-modifier-hover)
   );
-}
-
-.abyss-project-timeline-cell.abyss-project-table-cell {
-  min-width: 0;
-  max-width: 100%;
-  white-space: normal;
 }
 
 .abyss-project-timeline-row.is-cell-editing {
@@ -10356,6 +10351,10 @@ body.is-tablet .abyss-view-state-popover button.abyss-view-state-row-main {
   padding: 10px 14px;
 }
 
+body.is-tablet .abyss-options-page > button:first-child {
+  padding-inline: var(--size-4-2);
+}
+
 body.is-tablet button.abyss-view-state-option[aria-pressed] {
   padding: 7px var(--size-4-3);
 }
@@ -10918,10 +10917,7 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
   color: var(--text-muted);
 }
 
-.abyss-tracked-row.is-tracking {
-  color: var(--text-accent);
-}
-
+.abyss-tracked-row.is-tracking,
 .abyss-tracked-row.is-tracking :is(.abyss-tracked-row-toggle, .abyss-tracked-row-clock) {
   color: var(--text-accent);
 }

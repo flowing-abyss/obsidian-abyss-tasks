@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { type AppState, type ListSelection } from '../src/app/AppState';
 import type { CenterPanel } from '../src/panels/CenterPanel';
 import type { RightPanel } from '../src/panels/RightPanel';
+import type { SearchViewState } from '../src/panels/center/SearchViewState';
 import { TaskListSurface } from '../src/panels/task-list/TaskListSurface';
 import { ProjectManager } from '../src/projects/ProjectManager';
 import type { ProjectStore } from '../src/projects/ProjectStore';
@@ -3558,6 +3559,15 @@ describe('PanelView', () => {
       expect(labels).toContain('Inbox');
       expect(labels).toContain('Today');
       expect(labels).toContain('Upcoming');
+    });
+
+    it('updates grouping in the current search session when a tag is renamed', async () => {
+      const { center_abyssPrivate: center } = view as unknown as {
+        center_abyssPrivate: { searchView_abyssPrivate: SearchViewState };
+      };
+      center.searchView_abyssPrivate.list.tagGroupPrefixes = ['#work', '#focus'];
+      await tagManager.renameTagExact('#work', '#focus');
+      expect(center.searchView_abyssPrivate.list.tagGroupPrefixes).toEqual(['#focus']);
     });
 
     it('shares semantic navigation across Rail, Left, and tag identity bridges', async () => {

@@ -225,7 +225,8 @@ function mountGroupingTags(host: HTMLElement, options: TagOptions, sync: () => v
   search.addEventListener('keydown', (event) => {
     if (isImeOwnedEvent(event) || event.key !== 'Enter') return;
     event.preventDefault();
-    list.querySelector<HTMLButtonElement>('.abyss-view-state-option:not(:disabled)')?.click();
+    // A disabled first match already belongs to a selected branch.
+    list.querySelector<HTMLButtonElement>('.abyss-view-state-option')?.click();
   });
   refresh();
   return search;

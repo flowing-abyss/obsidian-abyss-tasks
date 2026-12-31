@@ -125,16 +125,18 @@ function renameMapping(
   }
   return mapped;
 }
+
+export function renameTagGroupPrefixes(tags: readonly string[], change: TagRenameChange): string[] {
+  return tags.reduce<string[]>((next, tag) => addGroupingPrefix(next, changedTag(tag, change)), []);
+}
+
 function renamedView(value: unknown, change: TagRenameChange): unknown {
   if (!record(value)) return value;
   for (const view of [value, value['kanban'], value['timeline']]) {
     if (!record(view)) continue;
     const { tagGroupPrefixes } = tagGroupPreference(view['tagGroupPrefixes']);
     if (tagGroupPrefixes !== undefined)
-      view['tagGroupPrefixes'] = tagGroupPrefixes.reduce<string[]>(
-        (next, tag) => addGroupingPrefix(next, changedTag(tag, change)),
-        [],
-      );
+      view['tagGroupPrefixes'] = renameTagGroupPrefixes(tagGroupPrefixes, change);
   }
   if (!Array.isArray(value['filters'])) return value;
   return {

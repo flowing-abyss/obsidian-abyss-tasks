@@ -242,6 +242,10 @@ const TABLET_PADDING_ROWS: ReadonlyArray<readonly [declared: string, raised: str
     'body.is-tablet .abyss-view-state-popover button.abyss-view-state-row-main',
   ],
   [
+    '.abyss-options-page > button:first-child',
+    'body.is-tablet .abyss-options-page > button:first-child',
+  ],
+  [
     'button.abyss-view-state-option[aria-pressed]',
     'body.is-tablet button.abyss-view-state-option[aria-pressed]',
   ],

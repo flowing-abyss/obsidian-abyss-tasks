@@ -3,10 +3,12 @@ import type { AppState, ListSelection } from '../app/AppState';
 import { isListViewOptionsCustomized, listSelectionToKey } from '../app/listViewState';
 import { createBrowserTaskScheduler } from '../browserTaskScheduler';
 import { countWord, uiText } from '../languages/messages';
+import type { TagRenameChange } from '../markdown/tagSyntax';
 import { moment } from '../obsidianMoment';
 import type { ProjectManager } from '../projects/ProjectManager';
 import type { ProjectStore } from '../projects/ProjectStore';
 import { getListViewDefaults } from '../settings/defaults';
+import { renameTagGroupPrefixes } from '../settings/tagViewState';
 import type { CalendarSettings, ListViewState, TaskStatusDef } from '../settings/types';
 import type { StatusRegistry } from '../status/StatusRegistry';
 import {
@@ -1186,13 +1188,27 @@ export class CenterPanel {
     });
   }
 
+  followSearchTagRename(change: TagRenameChange): void {
+    const { list } = this.searchView_abyssPrivate;
+    const tags = list.tagGroupPrefixes;
+    if (tags === undefined) return;
+    const renamed = renameTagGroupPrefixes(tags, change);
+    if (tags.length === renamed.length && tags.every((tag, i) => tag === renamed[i])) return;
+    this.searchControls_abyssPrivate.closeViewStatePopover();
+    this.setSearchList_abyssPrivate({ ...list, tagGroupPrefixes: renamed });
+  }
+
+  private setSearchList_abyssPrivate(list: ListViewState): void {
+    this.searchView_abyssPrivate = { ...this.searchView_abyssPrivate, list };
+    this.syncSearchHeader_abyssPrivate();
+    if (this.state_abyssPrivate.get('mode') === 'search') this.taskSearch_abyssPrivate.refresh();
+  }
+
   private createSearchStatePort_abyssPrivate(): ListViewControlsStatePort {
     return {
       read: () => this.searchView_abyssPrivate.list,
       write: (list) => {
-        this.searchView_abyssPrivate = { ...this.searchView_abyssPrivate, list };
-        this.syncSearchHeader_abyssPrivate();
-        this.taskSearch_abyssPrivate.refresh();
+        this.setSearchList_abyssPrivate(list);
       },
       relevance: () => this.searchView_abyssPrivate.relevance,
       setRelevance: (relevance) => {
