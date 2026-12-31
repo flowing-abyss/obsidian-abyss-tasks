@@ -590,7 +590,7 @@ export default defineConfig(
       'src/projects/ProjectMutationSession.ts',
       'src/settings/viewStatePaths.ts',
       'src/settings/taskViewTabs.ts',
-      'src/settings/legacyTaskViews.ts',
+      'src/settings/migrateTaskViewTabs.ts',
       'src/settings/tagViewState.ts',
       'src/settings/tagFilters.ts',
       'src/markdown/tagSyntax.ts',

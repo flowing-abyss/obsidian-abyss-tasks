@@ -246,7 +246,7 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     });
     create.addEventListener('click', (event) => {
       event.stopPropagation();
-      if (column.model.status === undefined) return;
+      if (this.destroyed_abyssPrivate || column.model.status === undefined) return;
       this.expanded_abyssPrivate.add(column.model.key);
       this.updateHeader_abyssPrivate(column);
       this.visibility_abyssPrivate();

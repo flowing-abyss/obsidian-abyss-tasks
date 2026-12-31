@@ -4241,6 +4241,44 @@ describe('saved task tabs', () => {
       view: 'future-layout',
       future: { keep: true },
     });
+    const states = expectDefined(settings.listViewStates);
+    states['inbox'] = changeTaskView(expectDefined(states['inbox']), 'inbox', {
+      type: 'select',
+      id: 'kanban',
+    });
+    await owner.saveViewState(settings);
+    const next = new SettingsPersistenceCoordinator(port);
+    const reloaded = await next.loadSettings(DEFAULT_SETTINGS);
+    const restored = expectDefined(reloaded.settings.listViewStates);
+    expect(restored['inbox']?.tabs?.items.map((t) => t.id)).toEqual(['list', 'kanban']);
+    restored['inbox'] = changeTaskView(expectDefined(restored['inbox']), 'inbox', {
+      type: 'select',
+      id: 'list',
+    });
+    await next.saveViewState(reloaded.settings);
+    expect(savedTagViews(port)['inbox']).toMatchObject({
+      view: 'future-layout',
+      future: { keep: true },
+    });
+  });
+
+  it('renames a migrated grouping prefix once before the first reload', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({ listViewStates: { inbox: { kanban: { tagGroupPrefixes: ['#work'] } } } }),
+    );
+    const owner = new SettingsPersistenceCoordinator(port);
+    const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+    await owner.renameTagViewState(settings, {
+      oldTag: '#work',
+      newTag: '#work/team',
+      scope: 'prefix',
+    });
+    const board = changeTaskView(expectDefined(settings.listViewStates?.['inbox']), 'inbox', {
+      type: 'select',
+      id: 'kanban',
+    });
+    expect(board.kanban?.tagGroupPrefixes).toEqual(['#work/team']);
   });
 
   it('keeps extension fields on the same ID through switching, reordering and a reload', async () => {

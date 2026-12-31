@@ -9,7 +9,7 @@ import type { ProjectManager } from '../projects/ProjectManager';
 import type { ProjectStore } from '../projects/ProjectStore';
 import { getListViewDefaults } from '../settings/defaults';
 import { renameTagGroupPrefixes } from '../settings/tagViewState';
-import { activeTaskViewId } from '../settings/taskViewTabs';
+import { activeTaskViewId, onlyTaskTabsChanged } from '../settings/taskViewTabs';
 import type { CalendarSettings, ListViewState, TaskStatusDef } from '../settings/types';
 import type { StatusRegistry } from '../status/StatusRegistry';
 import {
@@ -357,7 +357,7 @@ export class CenterPanel {
   private readonly rowSelection_abyssPrivate = new TaskRowSelection();
   private selectionRows_abyssPrivate: TaskListRows<SurfaceTask> = NO_TASK_LIST_ROWS;
   private selectionGeneration_abyssPrivate: number | undefined;
-  private selectionView_abyssPrivate: TaskCollectionView = 'list';
+  private selectionView_abyssPrivate = 'list';
   private readonly taskCommands_abyssPrivate: TaskCommands;
   private readonly taskMenus_abyssPrivate: TaskMenus;
   private lastAnnouncedSelectionCount_abyssPrivate = 0;
@@ -386,6 +386,7 @@ export class CenterPanel {
     readonly controls: HTMLElement;
     filterChips: HTMLElement[];
     readonly viewSwitcher: TaskViewTabBar;
+    displayed?: ListViewState;
     readonly viewButton: HTMLButtonElement;
     readonly filterInput: HTMLInputElement;
     readonly filterChipsHost: HTMLElement;
@@ -1189,7 +1190,8 @@ export class CenterPanel {
     });
   }
 
-  followSearchTagRename(change: TagRenameChange): void {
+  followTagRename(change: TagRenameChange): void {
+    this.listViewControls_abyssPrivate.followSourceRename(change);
     const { list } = this.searchView_abyssPrivate;
     const tags = list.tagGroupPrefixes;
     if (tags === undefined) return;
@@ -1603,14 +1605,7 @@ export class CenterPanel {
         this.captureSessions_abyssPrivate.openKanbanCapture(status, trigger);
       },
       toggleColumn: (key) => {
-        const current = normalizeTaskKanbanSettings(
-          this.taskCollectionState_abyssPrivate().kanban,
-        ).collapsedColumns;
-        this.listViewControls_abyssPrivate.updateKanban({
-          collapsedColumns: current.includes(key)
-            ? current.filter((value) => value !== key)
-            : [...current, key],
-        });
+        this.listViewControls_abyssPrivate.toggleColumn(key);
       },
     });
     if (saved?.type === 'kanban') surface.restoreScroll(saved.value);
@@ -2004,9 +1999,11 @@ export class CenterPanel {
           ? undefined
           : {
               selection: this.taskCollectionSelection_abyssPrivate(),
-              view: this.taskCollectionState_abyssPrivate(),
-              changed: () => {
-                this.taskCollectionChanged_abyssPrivate();
+              view:
+                this.taskShell_abyssPrivate?.displayed ?? this.taskCollectionState_abyssPrivate(),
+              changed: (next) => {
+                if (!this.refreshTabMetadata_abyssPrivate(next))
+                  this.taskCollectionChanged_abyssPrivate();
               },
             },
       settings: this.settings_abyssPrivate,
@@ -2024,7 +2021,7 @@ export class CenterPanel {
     return new CaptureSessions({
       collection: {
         selection: () => this.taskCollectionSelection_abyssPrivate(),
-        kanban: () => this.isTaskKanban_abyssPrivate(),
+        view: () => this.taskCollectionState_abyssPrivate(),
         active: () => this.isTaskCollection_abyssPrivate(),
       },
       app: this.app_abyssPrivate,
@@ -2758,7 +2755,22 @@ export class CenterPanel {
     return revealCommitted;
   }
 
+  private refreshTabMetadata_abyssPrivate(next: ListViewState): boolean {
+    const shell = this.taskShell_abyssPrivate;
+    if (shell?.displayed === undefined || !onlyTaskTabsChanged(shell.displayed, next)) return false;
+    shell.displayed = next;
+    shell.viewSwitcher.update(next);
+    return true;
+  }
+
   private handleStateCommit_abyssPrivate(changed: ReadonlySet<string>): void {
+    if (
+      changed.size === 1 &&
+      changed.has('centerListViewState') &&
+      this.state_abyssPrivate.get('mode') === 'tasks' &&
+      this.refreshTabMetadata_abyssPrivate(this.taskCollectionState_abyssPrivate())
+    )
+      return;
     const hadReveal = this.canvasRevealTarget_abyssPrivate !== undefined;
     const revealCommitted = this.commitReveal_abyssPrivate(changed);
     if (
@@ -3071,7 +3083,9 @@ export class CenterPanel {
       this.abandonTaskDateFocus_abyssPrivate();
   }
 
-  followStatisticsNote(oldPath: string, newPath?: string): void {
+  followNote(oldPath: string, newPath?: string): void {
+    if (newPath !== undefined)
+      this.listViewControls_abyssPrivate.followSourceRename({ oldPath, path: newPath });
     this.statistics_abyssPrivate?.followNote(oldPath, newPath);
   }
 
@@ -3528,16 +3542,21 @@ export class CenterPanel {
       controls,
       this.el,
       this.interactionOwnership_abyssPrivate,
-      (change) => {
-        this.finishProjectTableEditorBefore(() => {
-          if (this.taskShell_abyssPrivate?.header !== header || !header.isConnected) return;
-          const surface = this.taskSurface_abyssPrivate?.surface;
-          if (change.type === 'duplicate' && surface instanceof TaskCanvasSurface)
-            surface.flushCamera();
-          if (this.taskCollectionView_abyssPrivate() !== 'timeline')
-            this.resetTimelineFocus_abyssPrivate = true;
-          this.listViewControls_abyssPrivate.changeView(change);
-        });
+      {
+        beforeOpen: () => {
+          this.listViewControls_abyssPrivate.closeViewStatePopover();
+        },
+        change: (change) => {
+          this.finishProjectTableEditorBefore(() => {
+            if (this.taskShell_abyssPrivate?.header !== header || !header.isConnected) return;
+            const surface = this.taskSurface_abyssPrivate?.surface;
+            if (change.type === 'duplicate' && surface instanceof TaskCanvasSurface)
+              surface.flushCamera();
+            if (this.taskCollectionView_abyssPrivate() !== 'timeline')
+              this.resetTimelineFocus_abyssPrivate = true;
+            this.listViewControls_abyssPrivate.changeView(change);
+          });
+        },
       },
     );
     const viewButton = this.listViewControls_abyssPrivate.renderViewStateButton(controls);
@@ -3565,6 +3584,8 @@ export class CenterPanel {
   private syncTaskHeader_abyssPrivate(
     shell: NonNullable<CenterPanel['taskShell_abyssPrivate']>,
   ): void {
+    const viewState = this.taskCollectionState_abyssPrivate();
+    shell.displayed = viewState;
     shell.title.setText(this.getTitle_abyssPrivate());
     shell.filterChips = this.listViewControls_abyssPrivate.renderPropertyChips(
       shell.filterChipsHost,
@@ -3572,7 +3593,6 @@ export class CenterPanel {
       shell.filterChips,
       shell.viewButton,
     );
-    const viewState = this.taskCollectionState_abyssPrivate();
     shell.viewSwitcher.update(viewState);
     shell.controls.toggleClass('is-canvas', viewState.view === 'canvas');
     // The open menu provides the accessible name without triggering an Obsidian tooltip.
@@ -3850,7 +3870,7 @@ export class CenterPanel {
     rows: TaskListRows<SurfaceTask>,
     physicalKeys: ReadonlyMap<string, string>,
   ): void {
-    const view = this.taskCollectionView_abyssPrivate();
+    const view = activeTaskViewId(this.taskCollectionState_abyssPrivate());
     this.rowSelection_abyssPrivate.bind(rows, {
       physicalKeys,
       regroup: this.selectionView_abyssPrivate !== view,

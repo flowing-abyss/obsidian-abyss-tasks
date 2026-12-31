@@ -1,6 +1,11 @@
 import { Platform, setIcon } from 'obsidian';
-import { uiText } from '../../languages/messages';
-import { taskViewTabs, type TaskViewChange, type TaskViewKind } from '../../settings/taskViewTabs';
+import { messagesVersion, uiText } from '../../languages/messages';
+import {
+  activeTaskViewId,
+  taskViewTabs,
+  type TaskViewChange,
+  type TaskViewKind,
+} from '../../settings/taskViewTabs';
 import type { ListViewState, TaskViewTab } from '../../settings/types';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
 import {
@@ -13,6 +18,7 @@ import {
   writeText,
 } from '../../ui/guardedDomWrites';
 import { renderIconPicker } from '../../ui/iconPicker';
+import { isImeOwnedEvent } from '../../ui/ime';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { createViewOptionButton } from '../../ui/ViewOptionsPopover';
 
@@ -33,6 +39,12 @@ interface TabButton {
   label: string;
 }
 
+function occurrence(counts: Map<string, number>, key: string): number {
+  const count = (counts.get(key) ?? 0) + 1;
+  counts.set(key, count);
+  return count;
+}
+
 function action(
   host: HTMLElement,
   label: string,
@@ -48,6 +60,7 @@ function action(
 
 function moveFocus(event: KeyboardEvent, host: HTMLElement): void {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  if (isImeOwnedEvent(event)) return;
   const buttons = [...host.querySelectorAll('button')].filter((button) => !button.disabled);
   const index = buttons.findIndex((button) => button === event.target);
   if (index < 0) return;
@@ -70,12 +83,14 @@ export class TaskViewTabBar {
   private observer_abyssPrivate: ResizeObserver | undefined;
   private active_abyssPrivate = '';
   private order_abyssPrivate: string[] = [];
+  private tabs_abyssPrivate: ListViewState['tabs'];
+  private language_abyssPrivate = -1;
 
   constructor(
     host: HTMLElement,
     private readonly root: HTMLElement,
     private readonly ownership: InteractionOwnershipPort,
-    private readonly change: (change: TaskViewChange) => void,
+    private readonly actions: { beforeOpen(): void; change(change: TaskViewChange): void },
   ) {
     this.element_abyssPrivate = host.createDiv({
       cls: 'abyss-view-switcher abyss-task-collection-switcher',
@@ -107,6 +122,19 @@ export class TaskViewTabBar {
   }
 
   update(state: ListViewState): void {
+    const language = messagesVersion();
+    if (
+      this.language_abyssPrivate === language &&
+      this.tabs_abyssPrivate === state.tabs &&
+      this.active_abyssPrivate === activeTaskViewId(state)
+    )
+      return;
+    this.language_abyssPrivate = language;
+    this.tabs_abyssPrivate = state.tabs;
+    this.reconcile_abyssPrivate(state);
+  }
+
+  private reconcile_abyssPrivate(state: ListViewState): void {
     const { activeId, items } = taskViewTabs(state);
     writeAttribute(this.add_abyssPrivate, 'aria-label', uiText('addTaskView'));
     writeAttribute(this.element_abyssPrivate, 'aria-label', uiText('taskView'));
@@ -115,34 +143,53 @@ export class TaskViewTabBar {
       this.active_abyssPrivate !== activeId ||
       order.length !== this.order_abyssPrivate.length ||
       order.some((id, i) => id !== this.order_abyssPrivate[i]);
-    if (changed) this.close_abyssPrivate();
-    this.active_abyssPrivate = activeId;
-    this.order_abyssPrivate = order;
-    const ids = new Set(order);
+    const focused = changed ? this.focused_abyssPrivate() : undefined;
+    if (changed) {
+      this.close_abyssPrivate();
+      this.active_abyssPrivate = activeId;
+      this.order_abyssPrivate = order;
+      this.prune_abyssPrivate(new Set(order));
+    }
+    this.syncButtons_abyssPrivate(state, items);
+    this.reveal_abyssPrivate();
+    if (focused !== undefined) {
+      const target =
+        this.buttons_abyssPrivate.get(focused) ?? this.buttons_abyssPrivate.get(activeId);
+      target?.button.focus({ preventScroll: true });
+    }
+  }
+
+  private focused_abyssPrivate(): string | undefined {
+    const focused = this.strip_abyssPrivate.ownerDocument.activeElement;
+    for (const [id, entry] of this.buttons_abyssPrivate) if (entry.button === focused) return id;
+    return undefined;
+  }
+
+  private prune_abyssPrivate(ids: ReadonlySet<string>): void {
     for (const [id, entry] of this.buttons_abyssPrivate) {
       if (ids.has(id)) continue;
       entry.button.remove();
       this.buttons_abyssPrivate.delete(id);
     }
+  }
+
+  private syncButtons_abyssPrivate(state: ListViewState, items: readonly TaskViewTab[]): void {
     const counts = new Map<string, number>();
     const icons = new Map<string, number>();
     items.forEach((tab, index) => {
       const kind = (tab.state ?? state).view ?? 'list';
       const name = tab.name ?? uiText(layouts[kind].key);
-      const n = (counts.get(name) ?? 0) + 1;
-      counts.set(name, n);
-      const icon = tab.icon ?? layouts[kind].icon;
-      const ordinal = (icons.get(icon) ?? 0) + 1;
-      icons.set(icon, ordinal);
+      const n = occurrence(counts, name);
+      const ordinal = occurrence(icons, tab.icon ?? layouts[kind].icon);
       const entry =
         this.buttons_abyssPrivate.get(tab.id) ?? this.makeButton_abyssPrivate(tab, kind);
       writeText(entry.ordinal, ordinal === 1 ? '' : String(ordinal));
+      writeOptionalAttribute(entry.button, 'data-copy', n === 1 ? undefined : String(n));
       entry.tab = tab;
       entry.kind = kind;
       entry.label = n === 1 ? name : `${name} ${String(n)}`;
       this.syncButton_abyssPrivate(entry, index);
     });
-    if (changed) this.reveal_abyssPrivate();
   }
 
   private syncButton_abyssPrivate(entry: TabButton, index: number): void {
@@ -153,7 +200,7 @@ export class TaskViewTabBar {
     writeOptionalAttribute(button, 'data-named', tab.name === undefined ? undefined : '');
     writeClass(button, 'is-active', active);
     writeIcon(icon, tab.icon ?? layouts[kind].icon);
-    writeText(caption, tab.name === undefined ? '' : label);
+    writeText(caption, tab.name ?? '');
     const current = this.strip_abyssPrivate.children.item(index);
     if (current !== button) this.strip_abyssPrivate.insertBefore(button, current);
   }
@@ -238,6 +285,7 @@ export class TaskViewTabBar {
       return;
     }
     this.close_abyssPrivate();
+    this.actions.beforeOpen();
     this.anchor_abyssPrivate = anchor;
     anchor.setAttribute('aria-expanded', 'true');
     const popup = openAnchoredPopover({
@@ -282,7 +330,7 @@ export class TaskViewTabBar {
       action(host, uiText('editTaskViewName'), 'pencil', () => {
         this.rename_abyssPrivate(popup, entry);
       });
-      action(host, uiText('editTaskViewIcon'), 'smile', () => {
+      action(host, uiText('editTaskViewIcon'), 'shapes', () => {
         this.icons_abyssPrivate(popup, entry.tab);
       });
       action(host, uiText('copyTaskView'), 'copy', () => {
@@ -317,7 +365,7 @@ export class TaskViewTabBar {
       this.commit_abyssPrivate({ type: 'edit', id: entry.tab.id, name: input.value });
     };
     input.onkeydown = (event) => {
-      if (event.key === 'Enter' && !event.isComposing) {
+      if (event.key === 'Enter' && !isImeOwnedEvent(event)) {
         event.preventDefault();
         event.stopPropagation();
         save();
@@ -366,7 +414,7 @@ export class TaskViewTabBar {
 
   private commit_abyssPrivate(change: TaskViewChange): void {
     this.menu_abyssPrivate?.close(true);
-    this.change(change);
+    this.actions.change(change);
   }
 
   private close_abyssPrivate(): void {

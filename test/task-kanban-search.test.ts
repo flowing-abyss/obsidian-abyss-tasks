@@ -12,6 +12,22 @@ import { chooseTaskView } from './support/taskViewButtons';
 useRealMoment();
 afterEach(() => vi.restoreAllMocks());
 
+it('retains the selection when switching between Lists with different groups', async () => {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  settings.listViewStates = { inbox: { ...getListViewDefaults('inbox'), groupBy: 'priority' } };
+  const h = await mountCanonicalSearchUi({ 'tasks.md': '- [ ] one\n- [ ] two' }, settings, 'tasks');
+  try {
+    for (const card of h.root.querySelectorAll('.abyss-task-card'))
+      card.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+    expect(selectedRows(h).size).toBe(2);
+    expectDefined(h.root.querySelector<HTMLButtonElement>('.abyss-task-view-add')).click();
+    expectDefined(h.root.querySelector<HTMLButtonElement>('.abyss-task-view-menu button')).click();
+    expect(selectedRows(h).size).toBe(2);
+  } finally {
+    h.dispose();
+  }
+});
+
 it('retires old column controls before a second Kanban finishes searching', async () => {
   const settings = structuredClone(DEFAULT_SETTINGS);
   settings.listViewStates = { inbox: { ...getListViewDefaults('inbox'), view: 'kanban' } };

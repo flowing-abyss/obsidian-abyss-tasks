@@ -750,6 +750,20 @@ it('temporarily includes an excluded completed target without changing saved fil
     expect(h.root.querySelectorAll('.abyss-task-card')).toHaveLength(1);
     expect(h.root.textContent).toContain('Revealed task');
     expect(h.settings.listViewStates?.['inbox']).toEqual(before);
+    const card = h.root.querySelector('.abyss-task-card');
+    const receipt = h.receipt();
+    expectDefined(
+      h.root.querySelector<HTMLButtonElement>('.abyss-task-collection-mode.is-active'),
+    ).click();
+    expectDefined(h.root.querySelector<HTMLButtonElement>('.abyss-task-view-menu button')).click();
+    const input = expectDefined(
+      h.root.querySelector<HTMLInputElement>('.abyss-task-view-menu input'),
+    );
+    input.value = 'Focus';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(h.receipt()).toBe(receipt);
+    expect(h.root.querySelector('.abyss-task-card')).toBe(card);
+    expect(h.root.querySelector('.abyss-task-collection-mode')?.ariaLabel).toBe('Focus');
     expect(h.list).not.toHaveBeenCalled();
     expect(h.nodes).not.toHaveBeenCalled();
   } finally {

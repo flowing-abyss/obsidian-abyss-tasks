@@ -2,7 +2,8 @@ import type { App } from 'obsidian';
 import type { AppState, ListSelection } from '../../app/AppState';
 import { listSelectionToKey } from '../../app/listViewState';
 import { uiFragment, uiText } from '../../languages/messages';
-import type { CalendarSettings, TaskStatusDef } from '../../settings/types';
+import { activeTaskViewId } from '../../settings/taskViewTabs';
+import type { CalendarSettings, ListViewState, TaskStatusDef } from '../../settings/types';
 import type {
   LocalDate,
   TaskApplicationApi,
@@ -50,6 +51,7 @@ export type PanelCapturePlacement =
   | CalendarCapturePlacement
   | {
       readonly type: 'kanban';
+      readonly tabId: string;
       readonly selectionKey: string;
       readonly status: Pick<TaskStatusDef, 'id' | 'symbol' | 'type'>;
     };
@@ -74,7 +76,7 @@ interface PanelCaptureSession {
 interface CaptureSessionsOptions {
   readonly collection?: {
     selection(): ListSelection;
-    kanban(): boolean;
+    view(): ListViewState;
     active(): boolean;
   };
   readonly app?: App;
@@ -205,6 +207,7 @@ export class CaptureSessions {
     this.openCapture(
       {
         type: 'kanban',
+        tabId: activeTaskViewId(this.view_abyssPrivate()),
         selectionKey: listSelectionToKey(selection),
         status: { id: status.id, symbol: status.symbol, type: status.type },
       },
@@ -593,12 +596,15 @@ export class CaptureSessions {
     }
   }
 
-  private captureLayoutCurrent_abyssPrivate(placement: PanelCapturePlacement): boolean {
+  private view_abyssPrivate(): ListViewState {
     return (
-      placement.type !== 'kanban' ||
-      (this.collection_abyssPrivate?.kanban() ??
-        this.state_abyssPrivate.get('centerListViewState').view === 'kanban')
+      this.collection_abyssPrivate?.view() ?? this.state_abyssPrivate.get('centerListViewState')
     );
+  }
+  private captureLayoutCurrent_abyssPrivate(placement: PanelCapturePlacement): boolean {
+    if (placement.type !== 'kanban') return true;
+    const view = this.view_abyssPrivate();
+    return view.view === 'kanban' && placement.tabId === activeTaskViewId(view);
   }
   private selection_abyssPrivate(): ListSelection {
     return this.collection_abyssPrivate?.selection() ?? this.state_abyssPrivate.get('selectedList');

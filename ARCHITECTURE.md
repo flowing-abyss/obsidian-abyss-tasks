@@ -308,6 +308,9 @@ store the ordered IDs, names and icons under `tabs`. The active tab owns the fla
 preferences at the original location. Each inactive tab carries its own preferences in
 `items[].state`. Switching exchanges those slots. The coordinator matches extensions by
 ID and moves filters and status references for every tab on rename or removal.
+[TaskViewSession](src/panels/center/TaskViewSession.ts) applies edits to the tab displayed
+in each panel using the latest shared settings. Changing only a tab's name, icon or order
+updates the strip without restarting the task search.
 [Legacy layouts](src/settings/migrateTaskViewTabs.ts) get one tab per configured layout during
 normal decoding, saved with the next view write. Schema 3 clients can still read the active
 layout. Back up `state.json` before downgrading since older versions cannot maintain inactive
@@ -364,7 +367,7 @@ either task turns that arrow green. A card can still be blocked by another prere
 The card and the focus command use the aggregate blocker count from the projection.
 
 Each Canvas tab saves the graph coordinates at the center of the pane and
-the zoom level in `canvasViewport` in `state.json`. [ListViewControls](src/panels/center/ListViewControls.ts)
+the zoom level in `canvasViewport` in `state.json`. [TaskViewSession](src/panels/center/TaskViewSession.ts)
 binds each save to the source key and tab ID that opened the surface. The surface flushes pending camera
 changes on disposal. If the saved area contains no cards, Canvas tries the last opened
 task before fitting the graph. Row hints, detached cards and link history stay local.

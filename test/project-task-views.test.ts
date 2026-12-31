@@ -13,10 +13,13 @@ import { searchUiCompleted } from './support/taskSearchUiHarness';
 import { chooseTaskView } from './support/taskViewButtons';
 useRealMoment();
 afterEach(() => vi.restoreAllMocks());
-async function mount(projectHeader = '', configure?: (settings: CalendarSettings) => void) {
-  const settings = structuredClone(DEFAULT_SETTINGS);
+async function mount(
+  projectHeader = '',
+  configure?: (settings: CalendarSettings) => void,
+  settings = structuredClone(DEFAULT_SETTINGS),
+) {
   configure?.(settings);
-  settings.listViewStates = { inbox: { ...getListViewDefaults('inbox'), groupBy: 'priority' } };
+  settings.listViewStates ??= { inbox: { ...getListViewDefaults('inbox'), groupBy: 'priority' } };
   const h = await createCanonicalSearchHarness(
     {
       'Projects/A.md': `${projectHeader}- [ ] Alpha 🛫 2026-10-24 📅 2026-10-28\n  - [ ] Child\n- [/] Beta\n- [x] Completed`,
@@ -1199,20 +1202,108 @@ it('opens one List and lets a project own two lists without leaking filters betw
   }
 });
 
+it('binds dashboard filters to the displayed tab even when another panel switches or deletes it', async () => {
+  const a = await mount();
+  const b = await mount('', undefined, a.settings);
+  try {
+    const path = 'Projects/A.md';
+    a.open(path);
+    b.open(path);
+    const view = () => expectDefined(a.settings.listViewStates?.['project:Projects/A.md']);
+    const first = () =>
+      expectDefined(a.root.querySelector<HTMLButtonElement>('.abyss-task-collection-mode'));
+    const date = () => {
+      expectDefined(b.root.querySelector<HTMLElement>('.abyss-task-date-part')).click();
+    };
+    expectDefined(a.root.querySelector<HTMLButtonElement>('.abyss-task-view-add')).click();
+    expectDefined(a.root.querySelector<HTMLButtonElement>('.abyss-task-view-menu button')).click();
+    const id = view().tabs?.activeId;
+    date();
+    expect(view().tabs?.activeId).toBe('list');
+    expect(view().filters).toHaveLength(1);
+    expect(view().tabs?.items.find((t) => t.id === id)?.state?.filters).toEqual([]);
+    first().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+    for (const label of ['Delete view', 'Delete']) {
+      expectDefined(
+        [...a.root.querySelectorAll<HTMLButtonElement>('.abyss-task-view-menu button')].find(
+          (x) => x.textContent === label,
+        ),
+      ).click();
+    }
+    date();
+    expect(view().tabs?.activeId).toBe(id);
+    expect(view().filters).toEqual([]);
+    expect(b.root.querySelectorAll('.abyss-task-collection-mode')).toHaveLength(1);
+  } finally {
+    b.dispose();
+    a.dispose();
+  }
+});
+
+it('closes sort options on tab contextmenu and leaves IME input to the editor', async () => {
+  const h = await mount();
+  try {
+    h.open('Projects/A.md');
+    const get = (sel: string) => expectDefined(h.root.querySelector<HTMLButtonElement>(sel));
+    get('.abyss-view-state-btn').click();
+    expect(get('.abyss-view-state-btn').ariaExpanded).toBe('true');
+    get('.abyss-task-collection-mode').dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true }),
+    );
+    expect(get('.abyss-view-state-btn').ariaExpanded).not.toBe('true');
+    get('.abyss-task-view-menu button').click();
+    const input = get('.abyss-task-view-menu input');
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
+    );
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
+    Object.defineProperty(enter, 'keyCode', { value: 229 });
+    input.dispatchEvent(enter);
+    expect(input.isConnected).toBe(true);
+  } finally {
+    h.dispose();
+  }
+});
+
+function tabActions(root: HTMLElement) {
+  const active = () =>
+    expectDefined(root.querySelector<HTMLButtonElement>('.abyss-task-collection-mode.is-active'));
+  const menu = () => expectDefined(root.querySelector<HTMLElement>('.abyss-task-view-menu'));
+  const choose = (label: string) => {
+    expectDefined(
+      [...menu().querySelectorAll('button')].find((item) => item.textContent === label),
+    ).click();
+  };
+  return { active, menu, choose };
+}
+
+it('keeps the number of a named copy outside its truncated caption', async () => {
+  const h = await mount();
+  try {
+    h.open('Projects/A.md');
+    const { active, choose } = tabActions(h.root);
+    active().click();
+    choose('Rename view');
+    const name = expectDefined(
+      h.root.querySelector<HTMLInputElement>('.abyss-task-view-menu input'),
+    );
+    name.value = 'Quarterly deliverables';
+    choose('Save');
+    active().click();
+    choose('Duplicate');
+    expect(active().ariaLabel).toBe('Quarterly deliverables 2');
+    expect(active().querySelector('.abyss-tab-name')?.textContent).toBe('Quarterly deliverables');
+    expect(active().querySelector('small')?.textContent).toBe('2');
+  } finally {
+    h.dispose();
+  }
+});
+
 it('distinguishes copies, keeps the last tab and confirms removal without deleting tasks', async () => {
   const h = await mount();
   try {
     h.open('Projects/A.md');
-    const active = () =>
-      expectDefined(
-        h.root.querySelector<HTMLButtonElement>('.abyss-task-collection-mode.is-active'),
-      );
-    const menu = () => expectDefined(h.root.querySelector<HTMLElement>('.abyss-task-view-menu'));
-    const choose = (label: string) => {
-      expectDefined(
-        [...menu().querySelectorAll('button')].find((item) => item.textContent === label),
-      ).click();
-    };
+    const { active, menu, choose } = tabActions(h.root);
     active().click();
     expect(menu().textContent).not.toContain('Delete view');
     const first = menu();
@@ -1230,6 +1321,7 @@ it('distinguishes copies, keeps the last tab and confirms removal without deleti
     active().click();
     choose('Move left');
     expect(active().previousElementSibling).toBeNull();
+    expect(document.activeElement).toBe(active());
     active().click();
     choose('Delete view');
     expect(menu().querySelector('[id]')?.id).toBe(menu().getAttribute('aria-labelledby'));
@@ -1238,6 +1330,7 @@ it('distinguishes copies, keeps the last tab and confirms removal without deleti
     active().click();
     choose('Delete view');
     choose('Delete');
+    expect(document.activeElement).toBe(active());
     expect(h.root.querySelectorAll('.abyss-task-collection-mode')).toHaveLength(1);
     expect(h.root.querySelector('.abyss-project-tasks')?.textContent).toContain('Alpha');
   } finally {

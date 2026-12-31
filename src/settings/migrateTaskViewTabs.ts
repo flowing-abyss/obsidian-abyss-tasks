@@ -29,7 +29,7 @@ export function migrateTaskViewTabs(view: ListViewState): TaskViewTabs | undefin
       sortBy: { field: 'date', dir: 'asc' },
       filters: structuredClone(view.filters),
       view: id,
-      [id]: layouts[id],
+      [id]: structuredClone(layouts[id]),
       ...camera(id, view),
     };
 

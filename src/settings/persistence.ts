@@ -269,8 +269,7 @@ function decodeTab(
   if (
     !isRecord(state) ||
     isMalformedListViewState(state) ||
-    malformedTaskCollectionPreferences(state) ||
-    (state['view'] !== undefined && !isTaskCollectionView(state['view']))
+    malformedTaskCollectionPreferences(state)
   )
     return undefined;
   return { ...tab, state: normalizeListViewState(state, key) };
@@ -1047,96 +1046,117 @@ export function isViewStateWritesSuspended(error: unknown): error is ViewStateWr
 
 /** Owns the two settings documents and serializes every durable write. */
 export class SettingsPersistenceCoordinator implements McpPreferencesStore {
-  private queue: Promise<void> = Promise.resolve();
-  private lastStaticSerialized: string | undefined;
-  private lastStateSerialized: string | undefined;
-  private stateWriteUnconfirmed = false;
-  private mcpRollback: { attempted: string; previous: string } | undefined;
-  private rawStateEnvelope: Record<string, unknown> | undefined;
-  private stateRecovery: SavedViewStateRecovery | undefined;
-  private guardedLegacyStatic: Record<string, unknown> | undefined;
-  private stateWritesSuspended = false;
+  private queue_abyssPrivate: Promise<void> = Promise.resolve();
+  private lastStaticSerialized_abyssPrivate: string | undefined;
+  private lastStateSerialized_abyssPrivate: string | undefined;
+  private stateWriteUnconfirmed_abyssPrivate = false;
+  private mcpRollback_abyssPrivate: { attempted: string; previous: string } | undefined;
+  private rawStateEnvelope_abyssPrivate: Record<string, unknown> | undefined;
+  private stateRecovery_abyssPrivate: SavedViewStateRecovery | undefined;
+  private guardedLegacyStatic_abyssPrivate: Record<string, unknown> | undefined;
+  private stateWritesSuspended_abyssPrivate = false;
 
-  constructor(private readonly port: SettingsPersistencePort) {}
+  constructor(private readonly port_abyssPrivate: SettingsPersistencePort) {}
 
   async loadSettings(defaults: CalendarSettings): Promise<SettingsLoadResult> {
     let rawStatic: Record<string, unknown>;
     try {
-      rawStatic = staticRecord(await this.port.loadStatic());
+      rawStatic = staticRecord(await this.port_abyssPrivate.loadStatic());
     } catch (cause) {
       throw errorWithCause('Could not read static plugin settings.', cause);
     }
     const marked = isRecognizedViewSchema(rawStatic[STATIC_SAVED_VIEW_STATE_MARKER]);
-    const state = await this.loadState(defaults, marked);
+    const state = await this.loadState_abyssPrivate(defaults, marked);
     if (state.kind === 'valid')
-      return this.installRecognizedState(rawStatic, state.loaded, defaults);
-    if (state.kind === 'missing' && !marked) return this.migrateLegacyState(rawStatic, defaults);
+      return this.installRecognizedState_abyssPrivate(rawStatic, state.loaded, defaults);
+    if (state.kind === 'missing' && !marked)
+      return this.migrateLegacyState_abyssPrivate(rawStatic, defaults);
 
-    if (state.kind === 'unavailable') this.stateWritesSuspended = true;
+    if (state.kind === 'unavailable') this.stateWritesSuspended_abyssPrivate = true;
     // Keep legacy fields until replacement state has been written and verified.
-    this.guardedLegacyStatic = detached(rawStatic);
+    this.guardedLegacyStatic_abyssPrivate = detached(rawStatic);
     const composed = composeSettings(rawStatic, decodeViews({}, defaults), defaults);
     composed.settings.projects.table = buildDefaultConfiguredProjectTableSettings(
       composed.settings.projects,
     );
-    this.lastStaticSerialized = serialize(this.staticDocument(composed.settings));
+    this.lastStaticSerialized_abyssPrivate = serialize(
+      this.staticDocument_abyssPrivate(composed.settings),
+    );
     return { ...composed, issues: state.kind === 'unavailable' ? [state.issue] : [] };
   }
 
   saveSettings(settings: CalendarSettings): Promise<void> {
     const snapshot = detached(settings);
-    return this.enqueue(async () => {
+    return this.enqueue_abyssPrivate(async () => {
       // A preceding view upgrade may have released the legacy guard while this snapshot waited.
-      const payload = this.staticDocument(snapshot);
+      const payload = this.staticDocument_abyssPrivate(snapshot);
       const serialized = serialize(payload);
-      if (serialized === this.lastStaticSerialized) return;
-      await this.port.saveStatic(payload);
-      this.lastStaticSerialized = serialized;
+      if (serialized === this.lastStaticSerialized_abyssPrivate) return;
+      await this.port_abyssPrivate.saveStatic(payload);
+      this.lastStaticSerialized_abyssPrivate = serialized;
     });
   }
 
   saveViewState(settings: CalendarSettings): Promise<void> {
-    if (this.stateWritesSuspended) return Promise.reject(new ViewStateWritesSuspendedError());
-    const payload = createStateEnvelope(settings, this.rawStateEnvelope, this.stateRecovery);
+    if (this.stateWritesSuspended_abyssPrivate)
+      return Promise.reject(new ViewStateWritesSuspendedError());
+    const payload = createStateEnvelope(
+      settings,
+      this.rawStateEnvelope_abyssPrivate,
+      this.stateRecovery_abyssPrivate,
+    );
     // Later snapshots merge against the latest queued intent, including deletions. Completion
     // must never replace newer staged extensions; a failed write remains retryable from this draft.
-    this.rawStateEnvelope = payload;
+    this.rawStateEnvelope_abyssPrivate = payload;
     const upgradeStatic =
-      this.guardedLegacyStatic === undefined ? undefined : createStaticDocument(settings);
-    return this.enqueue(async () => {
-      await this.writeViews(payload, upgradeStatic !== undefined);
+      this.guardedLegacyStatic_abyssPrivate === undefined
+        ? undefined
+        : createStaticDocument(settings);
+    return this.enqueue_abyssPrivate(async () => {
+      await this.writeViews_abyssPrivate(payload, upgradeStatic !== undefined);
       if (upgradeStatic !== undefined) {
-        await this.port.saveStatic(upgradeStatic);
-        this.lastStaticSerialized = serialize(upgradeStatic);
-        this.guardedLegacyStatic = undefined;
+        await this.port_abyssPrivate.saveStatic(upgradeStatic);
+        this.lastStaticSerialized_abyssPrivate = serialize(upgradeStatic);
+        this.guardedLegacyStatic_abyssPrivate = undefined;
       }
     });
   }
 
-  private async currentState(): Promise<string | undefined> {
-    const { state } = this.port;
-    if (this.lastStateSerialized === undefined && !(await state.exists(state.path))) {
-      this.mcpRollback = undefined;
+  private async currentState_abyssPrivate(): Promise<string | undefined> {
+    const { state } = this.port_abyssPrivate;
+    if (this.lastStateSerialized_abyssPrivate === undefined && !(await state.exists(state.path))) {
+      this.mcpRollback_abyssPrivate = undefined;
       return undefined;
     }
     const text = await state.read(state.path);
     // Keep an uncertain policy out of later view saves, even if the first
     // rollback read also failed. Never restore over different bytes from sync.
-    const rollback = this.mcpRollback;
+    const rollback = this.mcpRollback_abyssPrivate;
     if (rollback?.attempted === text) {
-      await this.writeState(rollback.previous, 'restored MCP preferences in state.json');
-      this.mcpRollback = undefined;
+      await this.writeState_abyssPrivate(
+        rollback.previous,
+        'restored MCP preferences in state.json',
+      );
+      this.mcpRollback_abyssPrivate = undefined;
       return rollback.previous;
     }
-    this.mcpRollback = undefined;
-    if (text !== this.lastStateSerialized) this.stateWriteUnconfirmed = true;
+    this.mcpRollback_abyssPrivate = undefined;
+    if (text !== this.lastStateSerialized_abyssPrivate)
+      this.stateWriteUnconfirmed_abyssPrivate = true;
     return text;
   }
 
-  private async writeViews(payload: Record<string, unknown>, upgrade: boolean): Promise<void> {
+  private async writeViews_abyssPrivate(
+    payload: Record<string, unknown>,
+    upgrade: boolean,
+  ): Promise<void> {
     let serialized = serialize(payload);
-    if (!this.stateWriteUnconfirmed && serialized === this.lastStateSerialized) return;
-    const current = await this.currentState();
+    if (
+      !this.stateWriteUnconfirmed_abyssPrivate &&
+      serialized === this.lastStateSerialized_abyssPrivate
+    )
+      return;
+    const current = await this.currentState_abyssPrivate();
     // Sync and previous queued MCP jobs may have replaced the policy. Only the
     // view fields belong to this save. Don't revive a removed desktop record.
     if (current !== undefined) {
@@ -1148,34 +1168,44 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
         recovery: payload['recovery'] ?? envelope['recovery'],
       });
     }
-    await this.writeState(serialized, upgrade ? 'saved view state upgrade' : undefined);
+    await this.writeState_abyssPrivate(
+      serialized,
+      upgrade ? 'saved view state upgrade' : undefined,
+    );
   }
 
-  private async writeState(serialized: string, verify?: string): Promise<void> {
-    if (!this.stateWriteUnconfirmed && serialized === this.lastStateSerialized) return;
+  private async writeState_abyssPrivate(serialized: string, verify?: string): Promise<void> {
+    if (
+      !this.stateWriteUnconfirmed_abyssPrivate &&
+      serialized === this.lastStateSerialized_abyssPrivate
+    )
+      return;
     // A failed write or readback may still have changed the file. The next queued save
     // must write even if its desired bytes match the last confirmed state.
-    this.stateWriteUnconfirmed = true;
-    await this.port.state.write(this.port.state.path, serialized);
-    if (verify !== undefined && (await this.port.state.read(this.port.state.path)) !== serialized)
+    this.stateWriteUnconfirmed_abyssPrivate = true;
+    await this.port_abyssPrivate.state.write(this.port_abyssPrivate.state.path, serialized);
+    if (
+      verify !== undefined &&
+      (await this.port_abyssPrivate.state.read(this.port_abyssPrivate.state.path)) !== serialized
+    )
       throw new Error(`Could not verify ${verify}.`);
-    this.lastStateSerialized = serialized;
-    this.stateWriteUnconfirmed = false;
+    this.lastStateSerialized_abyssPrivate = serialized;
+    this.stateWriteUnconfirmed_abyssPrivate = false;
   }
 
   readDesktopMcp(): McpPreferences | undefined {
-    if (this.stateWritesSuspended) throw new ViewStateWritesSuspendedError();
-    return desktopPreferences(this.rawStateEnvelope?.['mcp']);
+    if (this.stateWritesSuspended_abyssPrivate) throw new ViewStateWritesSuspendedError();
+    return desktopPreferences(this.rawStateEnvelope_abyssPrivate?.['mcp']);
   }
 
   async saveDesktopMcp(value: McpPreferences): Promise<void> {
     this.readDesktopMcp();
     const snapshot = mcpPreferencesSchema.parse(value);
-    await this.enqueue(async () => {
+    await this.enqueue_abyssPrivate(async () => {
       // A view change may be staged, failed or awaiting a schema upgrade. Patch only the
       // last committed document, preserving its schema, extensions and recovery data.
       const previous =
-        (await this.currentState()) ??
+        (await this.currentState_abyssPrivate()) ??
         serialize({ schemaVersion: SAVED_VIEW_STATE_SCHEMA_VERSION, views: {} });
       const envelope = parseEnvelope(previous);
       if (
@@ -1191,24 +1221,24 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
       envelope['mcp'] = mcp;
       const attempted = serialize(envelope);
       try {
-        await this.writeState(attempted, 'desktop MCP preferences in state.json');
+        await this.writeState_abyssPrivate(attempted, 'desktop MCP preferences in state.json');
       } catch (cause) {
-        this.mcpRollback = { attempted, previous };
-        await this.currentState();
+        this.mcpRollback_abyssPrivate = { attempted, previous };
+        await this.currentState_abyssPrivate();
         throw cause;
       }
-      this.rawStateEnvelope ??= envelope;
-      this.rawStateEnvelope['mcp'] = mcp;
+      this.rawStateEnvelope_abyssPrivate ??= envelope;
+      this.rawStateEnvelope_abyssPrivate['mcp'] = mcp;
     });
   }
 
   rebaseNotePath(settings: CalendarSettings, change: NotePathChange): boolean {
     const changed = rebaseSavedNotePath(settings, change);
-    const raw = detached(this.rawStateEnvelope);
+    const raw = detached(this.rawStateEnvelope_abyssPrivate);
     const views = raw?.['views'];
     const states = isRecord(views) ? views['listViewStates'] : undefined;
     if (!isRecord(states) || !rebaseProjectListKey(states, change)) return changed;
-    this.rawStateEnvelope = raw;
+    this.rawStateEnvelope_abyssPrivate = raw;
     return true;
   }
 
@@ -1216,21 +1246,24 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
     settings: CalendarSettings,
     change: TagRenameChange,
   ): 'ready' | 'conflict' | 'unavailable' {
-    if (this.stateWritesSuspended) return 'unavailable';
-    return prepareTagViewStateRename(settings, this.rawStateEnvelope, change).type;
+    if (this.stateWritesSuspended_abyssPrivate) return 'unavailable';
+    return prepareTagViewStateRename(settings, this.rawStateEnvelope_abyssPrivate, change).type;
   }
 
   renameTagViewState(settings: CalendarSettings, change: TagRenameChange): Promise<void> {
-    if (this.stateWritesSuspended) throw new ViewStateWritesSuspendedError();
-    const staged = prepareTagViewStateRename(settings, this.rawStateEnvelope, change);
+    if (this.stateWritesSuspended_abyssPrivate) throw new ViewStateWritesSuspendedError();
+    const staged = prepareTagViewStateRename(settings, this.rawStateEnvelope_abyssPrivate, change);
     if (staged.type === 'conflict') throw new Error('Saved tag view preferences conflict.');
     settings.listViewStates = staged.states ?? {};
-    this.rawStateEnvelope = staged.rawEnvelope;
+    this.rawStateEnvelope_abyssPrivate = staged.rawEnvelope;
     return this.saveViewState(settings);
   }
 
-  private async loadState(defaults: CalendarSettings, marked: boolean): Promise<StateLoadOutcome> {
-    const { state } = this.port;
+  private async loadState_abyssPrivate(
+    defaults: CalendarSettings,
+    marked: boolean,
+  ): Promise<StateLoadOutcome> {
+    const { state } = this.port_abyssPrivate;
     let text: string;
     try {
       // Only unmarked settings can trigger migration. For an existing installation,
@@ -1264,46 +1297,51 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
     }
   }
 
-  private staticDocument(settings: CalendarSettings): Record<string, unknown> {
+  private staticDocument_abyssPrivate(settings: CalendarSettings): Record<string, unknown> {
     const data = createStaticDocument(settings);
-    return this.guardedLegacyStatic === undefined
+    return this.guardedLegacyStatic_abyssPrivate === undefined
       ? data
-      : restoreLegacyViewFields(data, this.guardedLegacyStatic);
+      : restoreLegacyViewFields(data, this.guardedLegacyStatic_abyssPrivate);
   }
 
-  private async installRecognizedState(
+  private async installRecognizedState_abyssPrivate(
     rawStatic: Record<string, unknown>,
     loaded: LoadedState,
     defaults: CalendarSettings,
   ): Promise<SettingsLoadResult> {
     const composed = composeSettings(rawStatic, loaded.decoded, defaults);
-    this.stateRecovery = mergeRecovery(loaded.envelope['recovery'], loaded.decoded.recovery);
-    this.rawStateEnvelope = createStateEnvelope(
+    this.stateRecovery_abyssPrivate = mergeRecovery(
+      loaded.envelope['recovery'],
+      loaded.decoded.recovery,
+    );
+    this.rawStateEnvelope_abyssPrivate = createStateEnvelope(
       composed.settings,
       loaded.envelope,
-      this.stateRecovery,
+      this.stateRecovery_abyssPrivate,
     );
-    this.lastStateSerialized = serialize(loaded.envelope);
+    this.lastStateSerialized_abyssPrivate = serialize(loaded.envelope);
     if (loaded.envelope['schemaVersion'] !== SAVED_VIEW_STATE_SCHEMA_VERSION) {
       // Retain the previous marker and legacy fields until the upgraded envelope is verified.
-      this.guardedLegacyStatic = detached(rawStatic);
-      this.lastStaticSerialized = serialize(this.staticDocument(composed.settings));
+      this.guardedLegacyStatic_abyssPrivate = detached(rawStatic);
+      this.lastStaticSerialized_abyssPrivate = serialize(
+        this.staticDocument_abyssPrivate(composed.settings),
+      );
       if (hasMovedFields(rawStatic)) await this.saveViewState(composed.settings);
     } else {
       const staticPayload = createStaticDocument(composed.settings);
-      this.lastStaticSerialized = serialize(staticPayload);
+      this.lastStaticSerialized_abyssPrivate = serialize(staticPayload);
       if (
         rawStatic[STATIC_SAVED_VIEW_STATE_MARKER] !== SAVED_VIEW_STATE_SCHEMA_VERSION ||
         hasMovedFields(rawStatic)
       ) {
-        this.lastStaticSerialized = undefined;
+        this.lastStaticSerialized_abyssPrivate = undefined;
         await this.saveSettings(composed.settings);
       }
     }
     return { ...composed, issues: [] };
   }
 
-  private async migrateLegacyState(
+  private async migrateLegacyState_abyssPrivate(
     rawStatic: Record<string, unknown>,
     defaults: CalendarSettings,
   ): Promise<SettingsLoadResult> {
@@ -1311,28 +1349,30 @@ export class SettingsPersistenceCoordinator implements McpPreferencesStore {
     const legacyViews = movedViewSource(originalRawData);
     const decoded = decodeViews(legacyViews, defaults);
     const composed = composeSettings(rawStatic, decoded, defaults);
-    this.stateRecovery = mergeRecovery(decoded.recovery, { preSplitData: originalRawData });
+    this.stateRecovery_abyssPrivate = mergeRecovery(decoded.recovery, {
+      preSplitData: originalRawData,
+    });
     const statePayload = createStateEnvelope(
       composed.settings,
       { schemaVersion: SAVED_VIEW_STATE_SCHEMA_VERSION, views: legacyViews },
-      this.stateRecovery,
+      this.stateRecovery_abyssPrivate,
     );
     const stateSerialized = serialize(statePayload);
-    await this.port.state.write(this.port.state.path, stateSerialized);
-    const verified = await this.port.state.read(this.port.state.path);
+    await this.port_abyssPrivate.state.write(this.port_abyssPrivate.state.path, stateSerialized);
+    const verified = await this.port_abyssPrivate.state.read(this.port_abyssPrivate.state.path);
     if (verified !== stateSerialized)
       throw new Error('Could not verify initial saved view state write.');
-    this.rawStateEnvelope = statePayload;
-    this.lastStateSerialized = stateSerialized;
+    this.rawStateEnvelope_abyssPrivate = statePayload;
+    this.lastStateSerialized_abyssPrivate = stateSerialized;
     const staticPayload = createStaticDocument(composed.settings);
-    await this.port.saveStatic(staticPayload);
-    this.lastStaticSerialized = serialize(staticPayload);
+    await this.port_abyssPrivate.saveStatic(staticPayload);
+    this.lastStaticSerialized_abyssPrivate = serialize(staticPayload);
     return { ...composed, issues: [] };
   }
 
-  private enqueue(operation: () => Promise<void>): Promise<void> {
-    const result = this.queue.then(operation, operation);
-    this.queue = result.then(
+  private enqueue_abyssPrivate(operation: () => Promise<void>): Promise<void> {
+    const result = this.queue_abyssPrivate.then(operation, operation);
+    this.queue_abyssPrivate = result.then(
       () => undefined,
       () => undefined,
     );

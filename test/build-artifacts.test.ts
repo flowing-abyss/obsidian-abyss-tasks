@@ -128,6 +128,10 @@ const privateOwners = new Set([
   'CaptureTargetResolver',
   // Only the saved preferences cross the panel boundary. DOM, callbacks and column owners stay local.
   'TaskViewTabBar',
+  'TaskViewSession',
+  // Navigation and persistence expose methods. Internal state, ports and write queues stay local.
+  'PanelNavigator',
+  'SettingsPersistenceCoordinator',
   'ListViewControls',
   'TaskKanbanSurface',
   'TaskSearch',

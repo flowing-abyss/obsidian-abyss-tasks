@@ -5,6 +5,7 @@ import type { CalViewType } from '../panels/calendar/calendarViewType';
 import { getListViewDefaults } from '../settings/defaults';
 import { normalizeTagFilters } from '../settings/tagFilters';
 import { renameTagSelection } from '../settings/tagViewState';
+import { displayedTaskView } from '../settings/taskViewTabs';
 import type { CalendarSettings, ListViewState } from '../settings/types';
 import { renameFileFilters } from '../settings/viewStatePaths';
 
@@ -40,19 +41,19 @@ export interface PanelNavigationCenterPort {
 }
 
 export class PanelNavigator implements PanelNavigationActions {
-  private lastTasksList: ListSelection;
+  private lastTasksList_abyssPrivate: ListSelection;
 
   constructor(
-    private readonly state: AppState,
-    private readonly settings: CalendarSettings,
-    private readonly center: PanelNavigationCenterPort,
-    private readonly onSaveViewState: () => Promise<void> = async () => {},
+    private readonly state_abyssPrivate: AppState,
+    private readonly settings_abyssPrivate: CalendarSettings,
+    private readonly center_abyssPrivate: PanelNavigationCenterPort,
+    private readonly onSaveViewState_abyssPrivate: () => Promise<void> = async () => {},
   ) {
-    this.lastTasksList = state.get('selectedList');
+    this.lastTasksList_abyssPrivate = this.state_abyssPrivate.get('selectedList');
   }
 
   openTasks(): void {
-    this.openList(this.lastTasksList);
+    this.openList(this.lastTasksList_abyssPrivate);
   }
 
   openList(
@@ -62,87 +63,107 @@ export class PanelNavigator implements PanelNavigationActions {
   ): void {
     const change = (): void => {
       if (transition?.canCommit() === false) return;
-      this.state.batch(() => {
-        if (transition === undefined) this.center.clearTaskSearchReveal?.();
-        if (this.state.get('mode') === 'tasks') this.persistListState(this.lastTasksList);
-        this.lastTasksList = selection;
-        const next = this.listState(selection);
+      this.state_abyssPrivate.batch(() => {
+        if (transition === undefined) this.center_abyssPrivate.clearTaskSearchReveal?.();
+        if (this.state_abyssPrivate.get('mode') === 'tasks')
+          this.persistListState_abyssPrivate(this.lastTasksList_abyssPrivate);
+        this.lastTasksList_abyssPrivate = selection;
+        const next = this.listState_abyssPrivate(selection);
         transition?.commit();
-        this.state.set('selectedList', selection);
-        this.state.set('centerListViewState', next);
-        this.state.set('centerFilter', '');
-        this.state.set('mode', 'tasks');
+        this.state_abyssPrivate.set('selectedList', selection);
+        this.state_abyssPrivate.set('centerListViewState', next);
+        this.state_abyssPrivate.set('centerFilter', '');
+        this.state_abyssPrivate.set('mode', 'tasks');
       });
       transition?.afterCommit?.();
       onCommitted?.();
     };
-    if (transition !== undefined && this.center.finishProjectTableEditorBefore !== undefined)
-      this.center.finishProjectTableEditorBefore(change);
-    else this.beforeModeChange(change);
+    if (
+      transition !== undefined &&
+      this.center_abyssPrivate.finishProjectTableEditorBefore !== undefined
+    )
+      this.center_abyssPrivate.finishProjectTableEditorBefore(change);
+    else this.beforeModeChange_abyssPrivate(change);
   }
 
   openCalendar(): void {
-    this.openCalendarView(this.center.calendarView());
+    this.openCalendarView(this.center_abyssPrivate.calendarView());
   }
 
   openCalendarView(view: CalViewType): void {
-    this.openMode('calendar', () => {
-      this.center.setCalendarView(view);
+    this.openMode_abyssPrivate('calendar', () => {
+      this.center_abyssPrivate.setCalendarView(view);
     });
   }
 
   openRules(): void {
-    this.openMode('rules');
+    this.openMode_abyssPrivate('rules');
   }
 
   openStatistics(): void {
-    this.openMode('statistics');
+    this.openMode_abyssPrivate('statistics');
   }
 
   openProjects(path?: string): void {
-    this.openMode('projects', () => {
-      if (path !== undefined) this.state.set('projectsPanel', { view: 'dashboard', path });
+    this.openMode_abyssPrivate('projects', () => {
+      if (path !== undefined)
+        this.state_abyssPrivate.set('projectsPanel', { view: 'dashboard', path });
     });
   }
 
   openSearch(): void {
-    this.openMode('search');
+    this.openMode_abyssPrivate('search');
   }
 
   openQuickCapture(): void {
-    this.center.openQuickCapture();
+    this.center_abyssPrivate.openQuickCapture();
   }
 
   rebaseListIdentity(selection: ListSelection): void {
-    this.state.batch(() => {
-      const previous = this.lastTasksList;
+    this.state_abyssPrivate.batch(() => {
+      const previous = this.lastTasksList_abyssPrivate;
       // The settings owner can already have moved the shared entry before this panel follows.
       if (
-        this.state.get('mode') === 'tasks' &&
-        this.listViewStates()[listSelectionToKey(selection)]?.tabs === undefined
+        this.state_abyssPrivate.get('mode') === 'tasks' &&
+        (typeof previous !== 'object' ||
+          this.listViewStates_abyssPrivate()[listSelectionToKey(selection)] === undefined)
       )
-        this.storeListState(previous);
-      this.moveListStateIdentity(previous, selection);
-      this.lastTasksList = selection;
-      this.state.set('selectedList', selection);
-      this.state.set('centerListViewState', this.listState(selection));
-      this.state.set('centerFilter', '');
-      this.saveViewState();
+        this.storeListState_abyssPrivate(previous);
+      this.moveListStateIdentity_abyssPrivate(previous, selection);
+      this.lastTasksList_abyssPrivate = selection;
+      this.state_abyssPrivate.set('selectedList', selection);
+      this.state_abyssPrivate.set(
+        'centerListViewState',
+        displayedTaskView(
+          this.listState_abyssPrivate(selection),
+          this.state_abyssPrivate.get('centerListViewState'),
+        ),
+      );
+      this.state_abyssPrivate.set('centerFilter', '');
+      this.saveViewState_abyssPrivate();
     });
   }
 
   followTagRename(change: TagRenameChange): void {
-    const ids = new Set(this.settings.tagGroups.map((g) => g.id));
-    this.lastTasksList = renameTagSelection(this.lastTasksList, change, ids);
-    this.state.batch(() => {
-      const selection = renameTagSelection(this.state.get('selectedList'), change, ids);
-      this.state.set('selectedList', selection);
-      const saved = this.listState(selection);
+    const ids = new Set(this.settings_abyssPrivate.tagGroups.map((g) => g.id));
+    this.lastTasksList_abyssPrivate = renameTagSelection(
+      this.lastTasksList_abyssPrivate,
+      change,
+      ids,
+    );
+    this.state_abyssPrivate.batch(() => {
+      const selection = renameTagSelection(
+        this.state_abyssPrivate.get('selectedList'),
+        change,
+        ids,
+      );
+      this.state_abyssPrivate.set('selectedList', selection);
+      const saved = this.listState_abyssPrivate(selection);
+      const current = this.state_abyssPrivate.get('centerListViewState');
       if (saved.tabs !== undefined) {
-        this.state.set('centerListViewState', saved);
+        this.state_abyssPrivate.set('centerListViewState', displayedTaskView(saved, current));
         return;
       }
-      const current = this.state.get('centerListViewState');
       const filters = current.filters.map((filter) => {
         if (filter.type !== 'tag' && filter.type !== 'tag-exclude') return filter;
         const renamed = renameTagSelection({ type: 'tag', tag: filter.value }, change, ids);
@@ -150,7 +171,7 @@ export class PanelNavigator implements PanelNavigationActions {
           ? { ...filter, value: renamed.tag }
           : filter;
       });
-      this.state.set('centerListViewState', {
+      this.state_abyssPrivate.set('centerListViewState', {
         ...saved,
         filters: normalizeTagFilters(filters),
       });
@@ -159,102 +180,104 @@ export class PanelNavigator implements PanelNavigationActions {
 
   /** Leaves a deleted project list for Today without storing its state under the deleted key. */
   followNoteDelete(path: string): void {
-    if (!this.isSelectedProject(path)) return;
-    this.state.batch(() => {
-      this.lastTasksList = 'today';
-      this.state.set('selectedList', 'today');
-      this.state.set('centerListViewState', this.listState('today'));
-      this.state.set('centerFilter', '');
-      this.saveViewState();
+    if (!this.isSelectedProject_abyssPrivate(path)) return;
+    this.state_abyssPrivate.batch(() => {
+      this.lastTasksList_abyssPrivate = 'today';
+      this.state_abyssPrivate.set('selectedList', 'today');
+      this.state_abyssPrivate.set('centerListViewState', this.listState_abyssPrivate('today'));
+      this.state_abyssPrivate.set('centerFilter', '');
+      this.saveViewState_abyssPrivate();
     });
   }
 
   /** The list on screen follows a rename: its `file` filters, and a renamed project's selection. */
   followNoteRename(oldPath: string, newPath: string): void {
-    const renamed = renameFileFilters(this.state.get('centerListViewState'), oldPath, newPath);
-    const selected = this.isSelectedProject(oldPath);
+    const renamed = renameFileFilters(
+      this.state_abyssPrivate.get('centerListViewState'),
+      oldPath,
+      newPath,
+    );
+    const selected = this.isSelectedProject_abyssPrivate(oldPath);
     if (renamed === undefined && !selected) return;
-    this.state.batch(() => {
-      if (renamed !== undefined) this.state.set('centerListViewState', renamed);
+    this.state_abyssPrivate.batch(() => {
+      if (renamed !== undefined) this.state_abyssPrivate.set('centerListViewState', renamed);
       if (selected) this.rebaseListIdentity({ type: 'project', path: newPath });
     });
   }
 
-  private isSelectedProject(path: string): boolean {
-    const selected = this.state.get('selectedList');
+  private isSelectedProject_abyssPrivate(path: string): boolean {
+    const selected = this.state_abyssPrivate.get('selectedList');
     return typeof selected === 'object' && selected.type === 'project' && selected.path === path;
   }
 
-  private openMode(mode: ViewMode, prepare: () => void = () => {}): void {
-    this.beforeModeChange(() => {
-      this.state.batch(() => {
-        if (this.state.get('mode') === 'tasks') this.persistListState(this.lastTasksList);
+  private openMode_abyssPrivate(mode: ViewMode, prepare: () => void = () => {}): void {
+    this.beforeModeChange_abyssPrivate(() => {
+      this.state_abyssPrivate.batch(() => {
+        if (this.state_abyssPrivate.get('mode') === 'tasks')
+          this.persistListState_abyssPrivate(this.lastTasksList_abyssPrivate);
         prepare();
-        this.state.set('mode', mode);
+        this.state_abyssPrivate.set('mode', mode);
       });
     });
   }
 
-  private beforeModeChange(change: () => void): void {
-    if (this.state.get('mode') !== 'projects') {
+  private beforeModeChange_abyssPrivate(change: () => void): void {
+    if (this.state_abyssPrivate.get('mode') !== 'projects') {
       change();
       return;
     }
-    if (this.center.finishProjectTableEditorBefore === undefined) change();
-    else this.center.finishProjectTableEditorBefore(change);
+    if (this.center_abyssPrivate.finishProjectTableEditorBefore === undefined) change();
+    else this.center_abyssPrivate.finishProjectTableEditorBefore(change);
   }
 
-  private persistListState(selection: ListSelection): void {
-    this.storeListState(selection);
-    this.saveViewState();
+  private persistListState_abyssPrivate(selection: ListSelection): void {
+    if (this.storeListState_abyssPrivate(selection)) this.saveViewState_abyssPrivate();
   }
 
-  private saveViewState(): void {
-    this.onSaveViewState().catch((error: unknown) => {
+  private saveViewState_abyssPrivate(): void {
+    this.onSaveViewState_abyssPrivate().catch((error: unknown) => {
       console.error('[abyss-tasks] failed to persist list view settings', error);
     });
   }
 
-  private storeListState(selection: ListSelection): void {
+  private storeListState_abyssPrivate(selection: ListSelection): boolean {
     const key = resolveListViewStateKey(
       selection,
-      this.settings.listViewStates,
-      new Set(this.settings.tagGroups.map((g) => g.id)),
+      this.settings_abyssPrivate.listViewStates,
+      new Set(this.settings_abyssPrivate.tagGroups.map((g) => g.id)),
     );
-    const current = this.state.get('centerListViewState');
+    const current = this.state_abyssPrivate.get('centerListViewState');
     // Tab edits already publish to settings. An older panel must never replace a newer tab set.
-    const states = this.listViewStates();
-    if (states[key]?.tabs === undefined) states[key] = current;
+    const states = this.listViewStates_abyssPrivate();
+    if (states[key] !== undefined) return false;
+    states[key] = current;
+    return true;
   }
 
-  private moveListStateIdentity(previous: ListSelection, next: ListSelection): void {
+  private moveListStateIdentity_abyssPrivate(previous: ListSelection, next: ListSelection): void {
     if (typeof previous !== 'object' || typeof next !== 'object' || previous.type !== next.type) {
       return;
     }
     const previousKey = listSelectionToKey(previous);
     const nextKey = listSelectionToKey(next);
     if (previousKey === nextKey) return;
-    const states = this.listViewStates();
+    const states = this.listViewStates_abyssPrivate();
     const previousState = states[previousKey];
     if (previousState != null) states[nextKey] = previousState;
     delete states[previousKey];
   }
 
-  private listState(selection: ListSelection): ListViewState {
+  private listState_abyssPrivate(selection: ListSelection): ListViewState {
     const key = resolveListViewStateKey(
       selection,
-      this.settings.listViewStates,
-      new Set(this.settings.tagGroups.map((g) => g.id)),
+      this.settings_abyssPrivate.listViewStates,
+      new Set(this.settings_abyssPrivate.tagGroups.map((g) => g.id)),
     );
-    const saved = this.settings.listViewStates?.[key];
-    if (saved != null) return saved;
-    const defaults = getListViewDefaults(key);
-    this.listViewStates()[key] = defaults;
-    return defaults;
+    return this.settings_abyssPrivate.listViewStates?.[key] ?? getListViewDefaults(key);
   }
 
-  private listViewStates(): Record<string, ListViewState> {
-    this.settings.listViewStates ??= {};
-    return this.settings.listViewStates;
+  private listViewStates_abyssPrivate(): Record<string, ListViewState> {
+    this.settings_abyssPrivate.listViewStates ??= {};
+    return this.settings_abyssPrivate.listViewStates;
   }
 }

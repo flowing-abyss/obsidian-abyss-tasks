@@ -137,6 +137,50 @@ describe('capture session cancellation', () => {
 });
 
 describe('Kanban capture', () => {
+  it('cancels a pending capture when switching to another board for the same source', async () => {
+    const state = new AppState();
+    const board = (activeId: string) => {
+      state.set('centerListViewState', {
+        ...state.get('centerListViewState'),
+        view: 'kanban',
+        tabs: { activeId, items: [{ id: activeId }] },
+      });
+    };
+    board('first');
+    const pending = deferred<TaskCreateSession>();
+    const root = activeDocument.body.createDiv();
+    const column = root.createDiv({ cls: 'abyss-task-kanban-column' });
+    column.dataset['columnKey'] = 'status:doing';
+    const host = column.createDiv({ cls: 'abyss-task-kanban-capture' });
+    const captures = new CaptureSessions({
+      state,
+      settings: DEFAULT_SETTINGS,
+      application: { queries: taskQueryApi(), execute: vi.fn(), planCreate: () => pending.promise },
+      listNodes: () => [],
+      onCreationResult: () => {},
+      root: () => root,
+    });
+    try {
+      captures.openKanbanCapture(
+        { id: 'doing', symbol: '/', name: 'Doing', type: 'in-progress', icon: '', core: false },
+        column.createEl('button'),
+      );
+      board('second');
+      captures.cancelStaleListCapture();
+      pending.resolve({
+        type: 'ready',
+        destination: { filePath: 'tasks.md', insertion: { type: 'append' } },
+        preview: () => ({ type: 'unavailable', cause: 'preview-capability' }),
+        execute: vi.fn(),
+      });
+      await flushMicrotasks();
+      expect(host.querySelector('.abyss-capture-input')).toBeNull();
+    } finally {
+      captures.cancelActiveCapture();
+      root.remove();
+    }
+  });
+
   it('creates in the chosen column through the existing capture session and preserves a failed draft', async () => {
     const state = new AppState();
     state.set('mode', 'tasks');

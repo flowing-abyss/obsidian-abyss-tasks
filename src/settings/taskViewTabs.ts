@@ -19,6 +19,22 @@ export function activeTaskViewId(state: ListViewState): string {
   return state.tabs?.activeId ?? state.view ?? 'list';
 }
 
+// A second panel may have activated a different tab or removed the one on screen.
+export function displayedTaskView(saved: ListViewState, displayed: ListViewState): ListViewState {
+  const id = activeTaskViewId(displayed);
+  if (saved.tabs === undefined || saved.tabs.activeId === id) return saved;
+  const target = saved.tabs.items.find((item) => item.id === id);
+  return target === undefined ? saved : activate(saved, saved.tabs.items, target);
+}
+
+// Metadata commands retain all active preferences by reference. Filters and layout edits replace them.
+export function onlyTaskTabsChanged(before: ListViewState, after: ListViewState): boolean {
+  if (before.tabs === after.tabs || activeTaskViewId(before) !== activeTaskViewId(after))
+    return false;
+  const keys = Object.keys({ ...before, ...after }) as Array<keyof ListViewState>;
+  return keys.every((key) => key === 'tabs' || before[key] === after[key]);
+}
+
 function snapshot(state: ListViewState): ListViewState {
   const result = { ...state };
   delete result.tabs;
@@ -52,19 +68,18 @@ function editTab(tab: TaskViewTab, change: Extract<TaskViewChange, { type: 'edit
     if (value === '') delete updated[field];
     else if (value !== undefined) updated[field] = value;
   }
-  return updated;
+  return updated.name === tab.name && updated.icon === tab.icon ? tab : updated;
 }
 
 function arrange(
   state: ListViewState,
   index: number,
   tab: TaskViewTab,
-  change: Exclude<TaskViewChange, { type: 'add' | 'duplicate' | 'select' }>,
+  change: Extract<TaskViewChange, { type: 'move' | 'delete' }>,
 ): ListViewState {
   const activeId = activeTaskViewId(state);
   const next = [...taskViewTabs(state).items];
-  if (change.type === 'edit') next[index] = editTab(tab, change);
-  else if (change.type === 'move') {
+  if (change.type === 'move') {
     if (index === change.index || change.index < 0 || change.index >= next.length) return state;
     next.splice(index, 1);
     next.splice(change.index, 0, tab);
@@ -84,30 +99,35 @@ export function changeTaskView(
   change: TaskViewChange,
 ): ListViewState {
   const { items } = taskViewTabs(state);
-  const next = [...items];
   if (change.type === 'add') {
     const tab = { id: change.newId, state: { ...getListViewDefaults(key), view: change.view } };
-    next.push(tab);
-    return activate(state, next, tab);
+    return activate(state, [...items, tab], tab);
   }
   const index = items.findIndex((tab) => tab.id === change.id);
   const tab = items[index];
   if (tab === undefined) return state;
   switch (change.type) {
     case 'select':
-      return activate(state, next, tab);
+      return activate(state, items, tab);
     case 'duplicate': {
       const copy = {
         ...tab,
         id: change.newId,
         state: structuredClone(tab.state ?? snapshot(state)),
       };
+      const next = [...items];
       next.splice(index + 1, 0, copy);
       return activate(state, next, copy);
     }
+    case 'edit': {
+      const updated = editTab(tab, change);
+      if (updated === tab) return state;
+      const next = [...items];
+      next[index] = updated;
+      return { ...state, tabs: { activeId: activeTaskViewId(state), items: next } };
+    }
     case 'move':
     case 'delete':
-    case 'edit':
       return arrange(state, index, tab, change);
   }
 }

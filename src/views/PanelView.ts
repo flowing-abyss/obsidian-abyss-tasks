@@ -614,8 +614,8 @@ export class PanelView extends ItemView {
     this.selectedListRenameUnsub_abyssPrivate =
       this.tagManager_abyssPrivate.registerSelectedListState({
         applyTagRename: (change) => {
+          this.center_abyssPrivate.followTagRename(change);
           this.panelNavigation_abyssPrivate.followTagRename(change);
-          this.center_abyssPrivate.followSearchTagRename(change);
         },
       });
   }
@@ -1018,7 +1018,7 @@ export class PanelView extends ItemView {
 
   private followNoteChange_abyssPrivate(change: NotePathChange): void {
     if (change.type === 'renamed') {
-      this.center_abyssPrivate.followStatisticsNote(change.oldPath, change.path);
+      this.center_abyssPrivate.followNote(change.oldPath, change.path);
       this.panelNavigation_abyssPrivate.followNoteRename(change.oldPath, change.path);
       const panel = this.state_abyssPrivate.get('projectsPanel');
       if (panel.view === 'dashboard' && panel.path === change.oldPath) {
@@ -1026,7 +1026,7 @@ export class PanelView extends ItemView {
       }
       return;
     }
-    this.center_abyssPrivate.followStatisticsNote(change.path);
+    this.center_abyssPrivate.followNote(change.path);
     this.panelNavigation_abyssPrivate.followNoteDelete(change.path);
     const panel = this.state_abyssPrivate.get('projectsPanel');
     if (panel.view === 'dashboard' && panel.path === change.path) {

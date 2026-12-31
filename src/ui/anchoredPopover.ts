@@ -1,4 +1,5 @@
 import { anchoredPlacement, type AnchoredPlacementInput } from './anchoredPlacement';
+import { isImeOwnedEvent } from './ime';
 import { noInteractionOwnership, type InteractionOwnershipPort } from './interactionOwnership';
 
 export interface AnchoredPopoverOptions {
@@ -173,7 +174,8 @@ function listen(state: PopoverState): () => void {
     dismiss(state, false);
   };
   const keydown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || state.options.handleEscape === false) return;
+    if (event.key !== 'Escape' || state.options.handleEscape === false || isImeOwnedEvent(event))
+      return;
     event.preventDefault();
     event.stopPropagation();
     dismiss(state, true);

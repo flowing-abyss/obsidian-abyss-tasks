@@ -341,9 +341,6 @@ body.has-native-chrome .abyss-global-quick-capture {
 
   .abyss-task-header .abyss-center-controls {
     flex: 1 1 auto;
-    flex-wrap: wrap;
-    min-inline-size: 0;
-    justify-content: flex-end;
   }
 
   .abyss-task-header .abyss-center-search {
@@ -3661,6 +3658,10 @@ body.is-phone .abyss-task-collection-switcher {
 }
 
 @container abyss-task-list (width > 38rem) {
+  .abyss-view-tabs [data-named][data-copy]::after {
+    content: attr(data-copy);
+  }
+
   .abyss-view-tabs [data-named] small {
     display: none;
   }
@@ -6534,7 +6535,7 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 .abyss-project-kanban-hover-card,
 .abyss-project-kanban-card,
 .abyss-statistics-details {
-  border: var(--abyss-line);
+  border: 1px solid var(--background-modifier-border);
   background: var(--background-primary);
 }
 
@@ -6827,7 +6828,7 @@ button.abyss-view-state-option[aria-pressed] {
 
 /* ── View-state popover reset row ───────────────────────────── */
 .abyss-view-state-reset {
-  border-top: 1px solid var(--background-modifier-border);
+  border-top: var(--abyss-line);
   padding: var(--size-4-2) 14px;
   display: flex;
   justify-content: center;

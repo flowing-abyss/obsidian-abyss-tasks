@@ -122,6 +122,59 @@ describe('PanelNavigator', () => {
     return { controls, navigator, state, save };
   }
 
+  it('keeps edits on the initial List when a second panel adds a tab or leaves', () => {
+    const config = settings();
+    const a = leaf(config),
+      b = leaf(config),
+      c = leaf(config);
+    const filter = { type: 'tag' as const, value: '#one' };
+    a.controls.addPropertyFilter(filter);
+    b.navigator.openList('today');
+    expect(config.listViewStates?.['inbox']?.filters).toEqual([filter]);
+    expect(b.save).not.toHaveBeenCalled();
+    c.controls.changeView({ type: 'add', view: 'list', newId: 'plan' });
+    expect(config.listViewStates?.['inbox']?.tabs?.items[0]?.state?.filters).toEqual([filter]);
+    a.navigator.followTagRename({ oldTag: '#other', newTag: '#renamed', scope: 'prefix' });
+    expect(a.state.get('centerListViewState').tabs?.activeId).toBe('list');
+  });
+
+  it('shows only filters applied to the displayed panel when another panel edits the same list', () => {
+    const config = settings();
+    const a = leaf(config),
+      b = leaf(config);
+    a.controls.addPropertyFilter({ type: 'tag', value: '#red' });
+    const chips = () => b.controls.renderPropertyChips(document.createElement('div'));
+    expect(b.state.get('centerListViewState').filters).toEqual([]);
+    expect(chips()).toHaveLength(0);
+    b.controls.addPropertyFilter({ type: 'tag', value: '#blue' });
+    expect(chips()).toHaveLength(2);
+  });
+
+  it('never removes a different filter when the same chip was removed in another panel', () => {
+    const config = settings();
+    const a = leaf(config);
+    a.controls.changeView({ type: 'add', view: 'list', newId: 'plan' });
+    for (const value of ['#one', '#two']) a.controls.addPropertyFilter({ type: 'tag', value });
+    const b = leaf(config);
+    for (const node of [a, b].map(
+      ({ controls }) => controls.renderPropertyChips(document.createElement('div'))[0],
+    )) {
+      expectDefined(node?.querySelector('button')).click();
+    }
+    expect(config.listViewStates?.['inbox']?.filters).toEqual([{ type: 'tag', value: '#two' }]);
+    expect(b.state.get('centerListViewState').filters).toEqual([{ type: 'tag', value: '#two' }]);
+    expect(b.save).not.toHaveBeenCalled();
+  });
+
+  it('does not save or publish metadata when an unchanged name is submitted', () => {
+    const a = leaf(settings());
+    const commits = vi.fn();
+    a.state.onCommit(commits);
+    a.controls.changeView({ type: 'edit', id: 'list', name: ' ' });
+    expect(a.save).not.toHaveBeenCalled();
+    expect(commits).not.toHaveBeenCalled();
+  });
+
   it('applies edits to the visible tab without losing newer tabs from a second panel', () => {
     const config = settings();
     const a = leaf(config);
@@ -154,11 +207,47 @@ describe('PanelNavigator', () => {
     expect(config.listViewStates).not.toHaveProperty([`project:${before}`]);
   });
 
-  it('keeps camera saves after tag rename and ignores a disposed camera after tab deletion', () => {
-    const { controls, navigator, save } = leaf(settings());
-    controls.changeView({ type: 'add', view: 'canvas', newId: 'canvas' });
-    navigator.followTagRename({ oldTag: '#before', newTag: '#after', scope: 'prefix' });
+  it('ignores a remounted camera from a tab deleted in another panel', () => {
+    const config = settings();
+    const a = leaf(config);
+    a.controls.changeView({ type: 'add', view: 'canvas', newId: 'first' });
+    const b = leaf(config);
+    a.controls.changeView({ type: 'add', view: 'canvas', newId: 'second' });
+    a.controls.changeView({ type: 'delete', id: 'first' });
+    b.controls.canvasCamera().save({ centerX: 22, centerY: 40, scale: 1 });
+    expect(a.controls.canvasCamera().viewport).toBeUndefined();
+    expect(b.save).not.toHaveBeenCalled();
+  });
+
+  it('routes a pending camera to its renamed source before the surface unmounts', () => {
+    const config = settings();
+    const { controls, navigator } = leaf(config);
+    navigator.openList({ type: 'project', path: 'Projects/A.md' });
+    controls.changeView({ type: 'add', view: 'canvas', newId: 'board' });
     const camera = controls.canvasCamera();
+    const states = expectDefined(config.listViewStates);
+    states['project:Projects/B.md'] = expectDefined(states['project:Projects/A.md']);
+    delete states['project:Projects/A.md'];
+    controls.followSourceRename({ oldPath: 'Projects/A.md', path: 'Projects/B.md' });
+    navigator.followNoteRename('Projects/A.md', 'Projects/B.md');
+    const position = { centerX: 22, centerY: 40, scale: 1 };
+    camera.save(position);
+    expect(states['project:Projects/B.md'].canvasViewport).toEqual(position);
+    expect(states['project:Projects/A.md']).toBeUndefined();
+  });
+
+  it('keeps camera saves after tag rename and ignores a disposed camera after tab deletion', () => {
+    const config = settings();
+    const { controls, navigator, save } = leaf(config);
+    navigator.openList({ type: 'tag', tag: '#before' });
+    controls.changeView({ type: 'add', view: 'canvas', newId: 'canvas' });
+    const camera = controls.canvasCamera();
+    const change = { oldTag: '#before', newTag: '#after', scope: 'prefix' as const };
+    const states = expectDefined(config.listViewStates);
+    states['tag:#after'] = expectDefined(states['tag:#before']);
+    delete states['tag:#before'];
+    controls.followSourceRename(change);
+    navigator.followTagRename(change);
     const position = { centerX: 22, centerY: 40, scale: 1 };
     camera.save(position);
     controls.changeView({ type: 'select', id: 'list' });
