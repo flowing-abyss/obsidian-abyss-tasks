@@ -2056,7 +2056,7 @@ describe('CenterPanel tag chip replace on drop', () => {
     });
   });
 
-  it('dragging a chip onto itself is a no-op', () => {
+  it.each(['#work', '#Work'])('ignores a drag of %s onto the same tag chip', (dragging) => {
     const t = task({
       status: 'open',
       tags: ['#work'],
@@ -2066,10 +2066,10 @@ describe('CenterPanel tag chip replace on drop', () => {
       inbox: { mode: 'tag', tag: '#work', removeTagOnAssign: true },
     });
 
-    state.set('draggingTag', '#work');
+    state.set('draggingTag', dragging);
     const chip = el.querySelector('.abyss-task-tag') as HTMLElement;
     chip.dispatchEvent(new MouseEvent('dragover', { bubbles: true }));
-    expect(chip.classList.contains('abyss-drop-target')).toBe(false);
+    expect.soft(chip.classList.contains('abyss-drop-target')).toBe(false);
 
     chip.dispatchEvent(new MouseEvent('drop', { bubbles: true }));
     expect(execute).not.toHaveBeenCalled();

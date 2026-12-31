@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expectDefined } from './helpers';
+import { deferred, expectDefined } from './helpers';
 // test/tag-manager-settings.test.ts
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
@@ -367,6 +367,45 @@ describe('TagManager.updateTagAppearance', () => {
     expect(settings.tagGroups[0]?.tagOverrides).toBeUndefined();
   });
 
+  it.each([
+    { tagOverrides: 'invalid' },
+    { tagOverrides: ['invalid'] },
+    { tagOverrides: { '#task/idea': 'invalid' } },
+    { tagOverrides: { '#task/idea': ['invalid'] } },
+  ])(
+    'replaces malformed overrides without copying numeric keys ($tagOverrides)',
+    async ({ tagOverrides }) => {
+      const { tm, settings } = makeManager({
+        tagGroups: [{ ...parentGroup, tagOverrides: tagOverrides as never }],
+      });
+      const parent = expectDefined(resolveEffectiveTagGroups(settings, [])[0]);
+      await tm.updateTagAppearance(parent, '#task/idea', { displayName: 'Idea' });
+      expect(settings.tagGroups[0]?.tagOverrides).toEqual({
+        '#task/idea': { displayName: 'Idea' },
+      });
+    },
+  );
+
+  it('ignores a malformed entry ahead of the actual owner when displaying and editing', async () => {
+    const { tm, settings } = makeManager({
+      tagGroups: [
+        { ...parentGroup, tagOverrides: { '#task/work/idea': 'invalid' as never } },
+        {
+          ...parentGroup,
+          id: 'work',
+          prefix: 'task/work',
+          tagOverrides: { '#task/work/idea': { displayName: 'Idea' } },
+        },
+      ],
+    });
+    const root = expectDefined(resolveEffectiveTagGroups(settings, [])[0]);
+    expect(tagAppearanceFor('#task/work/idea', settings.tagGroups).displayName).toBe('Idea');
+    await tm.updateTagAppearance(root, '#task/work/idea', { color: '#41ae81' });
+    expect(settings.tagGroups[1]?.tagOverrides).toEqual({
+      '#task/work/idea': { displayName: 'Idea', color: '#41ae81' },
+    });
+  });
+
   it('updates the active owner and stores new entries under the nearest configured prefix', async () => {
     const { tm, settings } = makeManager({
       tagGroups: [
@@ -462,6 +501,26 @@ describe('TagManager.updateTagAppearance', () => {
     expect(settings.tagGroups).toEqual([
       { ...parentGroup, prefix: 'work', tagOverrides: { '#task/old': { displayName: 'Old' } } },
     ]);
+  });
+
+  it('restores a failed promotion when the later edit rejects first', async () => {
+    const { tm, settings, save } = makeManager({ tagGroups: [] });
+    const parent = expectDefined(resolveEffectiveTagGroups(settings, ['#task/idea'])[0]);
+    const older = deferred<void>();
+    save
+      .mockImplementationOnce(async () => {
+        await older.promise;
+        throw new Error('older failed');
+      })
+      .mockRejectedValueOnce(new Error('later failed'));
+    const first = tm.updateTagAppearance(parent, '#task/idea', { displayName: 'Idea' });
+    await expect(
+      tm.updateTagAppearance(parent, '#task/idea', { color: '#41ae81' }),
+    ).rejects.toThrow('later failed');
+    expect(settings.tagGroups[0]?.tagOverrides).toEqual({ '#task/idea': { displayName: 'Idea' } });
+    older.resolve();
+    await expect(first).rejects.toThrow('older failed');
+    expect(settings.tagGroups).toEqual([]);
   });
 
   it('rolls back failed promotion and preserves a newer successful edit after an older rejection', async () => {

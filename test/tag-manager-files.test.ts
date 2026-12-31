@@ -1183,6 +1183,25 @@ describe('TagManager global rename of saved tag appearances', () => {
     });
   });
 
+  it.each([
+    { tagOverrides: 'invalid' },
+    { tagOverrides: ['invalid'] },
+    { tagOverrides: { '#work/next': null } },
+  ])(
+    'ignores malformed destination overrides on rename ($tagOverrides)',
+    async ({ tagOverrides }) => {
+      const { tm, settings } = await makeManager();
+      settings.tagGroups = [
+        { ...parent, tagOverrides: entries },
+        { ...work, tagOverrides: tagOverrides as never },
+      ];
+      expect(await tm.renameTagExact('#task/idea', '#work/next')).toMatchObject({ type: 'ok' });
+      expect(settings.tagGroups[1]?.tagOverrides).toEqual({
+        '#work/next': { displayName: 'Idea', extension: 42 },
+      });
+    },
+  );
+
   it('moves descendants to a new owner and follows subsequent whole-group renames', async () => {
     const { tm, settings } = await makeManager();
     settings.tagGroups = [{ ...parent, tagOverrides: entries }];

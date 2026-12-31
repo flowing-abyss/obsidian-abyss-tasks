@@ -274,7 +274,9 @@ function* addObservedPrefixes(
 ): CollectionSteps<boolean> {
   for (const tag of tags) {
     const slash = tag.indexOf('/');
-    if (slash > 1) addPrefix(branches, tag.slice(1, slash));
+    // A numeric root such as #2026 in #2026/idea cannot claim a branch on its own.
+    const prefix = slash > 1 ? normalizeTagPrefix(tag.slice(0, slash)) : undefined;
+    if (prefix !== undefined) addPrefix(branches, prefix);
     if (cooperative) yield 'atom';
   }
   return true;

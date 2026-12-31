@@ -4077,6 +4077,40 @@ it('normalizes duplicate language choices and ignores unknown persisted ids', as
   expect(settings.recognitionLanguages).toEqual(['en', 'ru', 'zh']);
 });
 
+it('restores both badges when overlapping appearance saves from two panels fail', async () => {
+  const tagOverrides = {
+    '#task/idea': { displayName: 'Idea' },
+    '#task/work': { color: '#41ae81' },
+  };
+  const tagGroups = [{ id: 'tasks', name: 'Tasks', mode: 'prefix', prefix: 'task', tagOverrides }];
+  const port = memoryPort(markedStatic({ tagGroups }), stateEnvelope());
+  const coordinator = new SettingsPersistenceCoordinator(port);
+  const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+  const manager = new TagManager(
+    null as never,
+    settings,
+    () => coordinator.saveSettings(settings),
+    {
+      check: () => 'ready',
+      apply: async (_change, applyLive) => {
+        applyLive();
+      },
+    },
+  );
+  const parent = expectDefined(resolveEffectiveTagGroups(settings, [])[0]);
+  const failed = new Error('storage unavailable');
+  vi.mocked(port.saveStatic).mockRejectedValueOnce(failed).mockRejectedValueOnce(failed);
+  const results = await Promise.allSettled([
+    manager.updateTagAppearance(parent, '#task/idea', { displayName: null }),
+    manager.updateTagAppearance(parent, '#task/work', { color: null }),
+  ]);
+  expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected']);
+  expect(settings.tagGroups).toEqual(tagGroups);
+  settings.interfaceLanguage = 'zh';
+  await coordinator.saveSettings(settings);
+  expect(port.staticData).toMatchObject({ tagGroups });
+});
+
 it('roundtrips tag appearances in data.json without rewriting view state or extensions', async () => {
   const port = memoryPort(
     markedStatic({

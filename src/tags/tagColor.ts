@@ -41,9 +41,14 @@ function matchesFor(key: string, groups: readonly TagGroup[]): Match[] {
   return matches;
 }
 
+export function isTagAppearanceRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function overrideOwner(key: string, matches: readonly Match[]): TagGroup | undefined {
   return matches.find(
-    ({ group, path }) => path.length <= key.length && group.tagOverrides?.[key] != null,
+    ({ group, path }) =>
+      path.length <= key.length && isTagAppearanceRecord(group.tagOverrides?.[key]),
   )?.group;
 }
 

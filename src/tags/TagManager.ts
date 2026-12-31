@@ -101,6 +101,13 @@ interface SettingsRenameUpdate {
   readonly rollback: () => void;
 }
 
+interface AppearanceSave {
+  readonly previous: TagGroup[];
+  readonly previousRevision: number;
+  revision: number;
+  failed: boolean;
+}
+
 export interface SelectedListState {
   applyTagRename(change: TagRenameChange): void;
 }
@@ -362,6 +369,7 @@ function updateTagSettings(
 export class TagManager {
   private renameQueue: Promise<void> = Promise.resolve();
   private readonly selectedListStates = new Set<SelectedListState>();
+  private readonly appearanceSaves = new WeakMap<TagGroup[], AppearanceSave>();
 
   constructor(
     private readonly app: App,
@@ -573,9 +581,34 @@ export class TagManager {
     const next = editTagAppearance(previous, group, tagComparisonKey(normalized), change);
     if (next === previous) return;
     this.settings.tagGroups = next;
-    await this.persistMutation(() => {
-      if (this.settings.tagGroups === next) this.settings.tagGroups = previous;
-    });
+    const previousRevision = latestSettingsSaveRevision(this.settings);
+    const save = { previous, previousRevision, revision: previousRevision, failed: false };
+    this.appearanceSaves.set(next, save);
+    try {
+      const pending = this.persistSettings();
+      save.revision = latestSettingsSaveRevision(this.settings);
+      await pending;
+      this.appearanceSaves.delete(next);
+    } catch (error) {
+      save.failed = true;
+      this.rollbackAppearanceSaves();
+      throw error;
+    }
+  }
+
+  // Each save snapshots all prior edits. Unwind consecutive failures up to a confirmed
+  // snapshot or an unrelated save. An older pending edit can still settle either way.
+  private rollbackAppearanceSaves(): void {
+    const revision = latestSettingsSaveRevision(this.settings);
+    let save = this.appearanceSaves.get(this.settings.tagGroups);
+    if (save?.revision !== revision) return;
+    while (save.failed) {
+      this.settings.tagGroups = save.previous;
+      const older = this.appearanceSaves.get(save.previous);
+      if (older?.revision !== save.previousRevision) return;
+      older.revision = revision;
+      save = older;
+    }
   }
 
   async reorderGroups(

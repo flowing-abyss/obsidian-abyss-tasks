@@ -27,6 +27,18 @@ function summary(group: ReturnType<typeof resolveEffectiveTagGroups>[number]) {
 }
 
 describe('resolveEffectiveTagGroups', () => {
+  it('discovers a nested tag as a standalone leaf when its numeric root is not a tag', () => {
+    const groups = resolveEffectiveTagGroups(settings(), ['#2026/Idea', '#2026/idea']);
+    expect(groups).toEqual([
+      expect.objectContaining({
+        id: discoveredTagGroupId('#2026/idea'),
+        mode: 'manual',
+        tags: ['#2026/Idea'],
+      }),
+    ]);
+    expect(tagMatchesGroup('#2026/idea', expectDefined(groups[0]))).toBe(true);
+  });
+
   it('discovers standalone tags and one stable top-prefix group independent of tag order', () => {
     const configured = settings();
     const first = resolveEffectiveTagGroups(configured, [

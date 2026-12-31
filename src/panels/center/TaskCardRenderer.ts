@@ -10,6 +10,7 @@ import type { TaskOccurrencePresentation } from '../../task-lists/taskOccurrence
 import { todayTaskCategory } from '../../task-lists/todayTaskCategory';
 import {
   rootTaskNodeSnapshot,
+  sameTag,
   subtreeTotal,
   taskNodeAddress,
   taskNodeSourceLine,
@@ -1522,7 +1523,7 @@ export class TaskCardRenderer {
         return;
       }
       const dragging = this.#state.get('draggingTag');
-      if (dragging === null || dragging === '' || dragging === tag) return;
+      if (dragging === null || dragging === '' || sameTag(dragging, tag)) return;
       event.preventDefault();
       event.stopPropagation();
       element.classList.add('abyss-drop-target');
@@ -1550,7 +1551,7 @@ export class TaskCardRenderer {
     event.stopPropagation();
     element.classList.remove('abyss-drop-target');
     const dragging = this.#state.get('draggingTag');
-    if (dragging === null || dragging === '' || dragging === replacedTag) return;
+    if (dragging === null || dragging === '' || sameTag(dragging, replacedTag)) return;
     runAsyncAction(this.#commands.patchTaskTags(task, [dragging], [replacedTag]));
   }
 

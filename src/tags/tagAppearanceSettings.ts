@@ -6,9 +6,17 @@ import {
   tagMatchesGroup,
   type EffectiveTagGroup,
 } from './effectiveTagGroups';
-import { tagAppearanceOwner } from './tagColor';
+import { isTagAppearanceRecord, tagAppearanceOwner } from './tagColor';
 
 type Overrides = Record<string, TagAppearanceOverride>;
+
+function overrides(group: TagGroup): Overrides {
+  return isTagAppearanceRecord(group.tagOverrides) ? group.tagOverrides : {};
+}
+
+function overrideEntries(group: TagGroup): Array<[string, TagAppearanceOverride]> {
+  return Object.entries(overrides(group)).filter(([, entry]) => isTagAppearanceRecord(entry));
+}
 
 export interface TagAppearanceChange {
   displayName?: string | null;
@@ -63,9 +71,11 @@ export function editTagAppearance(
   const owner = tagAppearanceOwner(key, groups);
   if (owner === undefined && !canPromote(selected, groups, key)) return groups;
   const group = owner ?? tagGroupFromEffective(selected);
-  const updated = editFields(group.tagOverrides?.[key], change);
+  const existing = overrides(group);
+  const entry = existing[key];
+  const updated = editFields(isTagAppearanceRecord(entry) ? entry : undefined, change);
   if (updated === undefined) return groups;
-  const next = { ...group.tagOverrides };
+  const next = { ...existing };
   if (Object.keys(updated).length === 0) delete next[key];
   else next[key] = updated;
   const replacement = withOverrides(group, next);
@@ -90,7 +100,7 @@ export function planAppearanceMoves(
   const targets = new Set<string>();
   const moves: AppearanceMove[] = [];
   for (const group of groups) {
-    for (const [from, entry] of Object.entries(group.tagOverrides ?? {})) {
+    for (const [from, entry] of overrideEntries(group)) {
       occupied.add(tagComparisonKey(from));
       const to = replace(from);
       const key = tagComparisonKey(to);
@@ -132,7 +142,7 @@ export function moveTagAppearances(
   const groups = [...settings.tagGroups, ...discovered];
   const drafts = new Map<TagGroup, Overrides>();
   function draft(group: TagGroup): Overrides {
-    const next = drafts.get(group) ?? { ...group.tagOverrides };
+    const next = drafts.get(group) ?? { ...overrides(group) };
     drafts.set(group, next);
     return next;
   }
