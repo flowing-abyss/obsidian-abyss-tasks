@@ -18,20 +18,18 @@ const chartsRequire = createRequire(chartsEntry);
 const arrayRequire = createRequire(chartsRequire.resolve('d3-array'));
 const aiEntry = fileURLToPath(import.meta.resolve('ai'));
 const gatewayEntry = createRequire(aiEntry).resolve('@ai-sdk/gateway');
-const sdkRequire = createRequire(fileURLToPath(import.meta.resolve('@ai-sdk/openai')));
+const openaiEntry = fileURLToPath(import.meta.resolve('@ai-sdk/openai'));
+const sdkRequire = createRequire(openaiEntry);
 const cerebrasRequire = createRequire(fileURLToPath(import.meta.resolve('@ai-sdk/cerebras')));
 const providerUtilsEntry = sdkRequire.resolve('@ai-sdk/provider-utils');
 const providerUtilsRequire = createRequire(providerUtilsEntry);
 // Zod re-exports its namespace as `z`. esbuild retains every locale when providers
 // import that aggregate. Direct namespace imports let it follow each static member use.
 const providerEntries = new Set([
-  ...[
-    '@ai-sdk/openai',
-    '@ai-sdk/anthropic',
-    '@ai-sdk/groq',
-    '@ai-sdk/cerebras',
-    '@openrouter/ai-sdk-provider',
-  ].map((name) => fileURLToPath(import.meta.resolve(name))),
+  openaiEntry,
+  ...['@ai-sdk/anthropic', '@ai-sdk/groq', '@ai-sdk/cerebras', '@openrouter/ai-sdk-provider'].map(
+    (name) => fileURLToPath(import.meta.resolve(name)),
+  ),
   cerebrasRequire.resolve('@ai-sdk/openai-compatible'),
 ]);
 const thirdPartyNotices = combineNotices([
@@ -53,11 +51,7 @@ const thirdPartyNotices = combineNotices([
   dependencyNotice('ai', aiEntry, 'LICENSE'),
   dependencyNotice('@ai-sdk/gateway', gatewayEntry, 'LICENSE'),
   dependencyNotice('@vercel/oidc', createRequire(gatewayEntry).resolve('@vercel/oidc'), 'LICENSE'),
-  dependencyNotice(
-    '@ai-sdk/openai',
-    fileURLToPath(import.meta.resolve('@ai-sdk/openai')),
-    'LICENSE',
-  ),
+  dependencyNotice('@ai-sdk/openai', openaiEntry, 'LICENSE'),
   dependencyNotice(
     '@ai-sdk/anthropic',
     fileURLToPath(import.meta.resolve('@ai-sdk/anthropic')),
@@ -204,6 +198,18 @@ function explicitModelProviders(file) {
   return { contents, loader: 'js' };
 }
 
+// The plugin uses chat, responses, tools and transcription. Registering the
+// experimental clients would keep their implementations in every bundle.
+function omitExperimentalOpenAIClients(source) {
+  const { pkg } = installedPackage('@ai-sdk/openai', openaiEntry);
+  const batch = /^\tconst createBatch = \(\) => new OpenAIBatch\(\{\n(?:\t\t.+\n)+\t\}\);$/m;
+  const registrations =
+    /^\tprovider\.experimental_batch = createBatch;\n\tprovider\.experimental_realtime = createOpenAIRealtimeFactory\(\{\n(?:\t\t.+\n)+\t\}\);$/m;
+  if (pkg.version !== '4.0.140' || !batch.test(source) || !registrations.test(source))
+    throw new Error('Review the experimental OpenAI clients after upgrading the SDK.');
+  return source.replace(batch, '').replace(registrations, '');
+}
+
 const providerImports = {
   name: 'provider-imports',
   setup(build) {
@@ -212,10 +218,11 @@ const providerImports = {
     });
     build.onLoad({ filter: /[/\\]dist[/\\]index\.js$/ }, ({ path: file }) => {
       if (!providerEntries.has(file)) return;
-      const contents = readFileSync(file, 'utf8').replace(
+      const source = readFileSync(file, 'utf8').replace(
         /^import \{ z(?: as (z\d+))? \} from "zod\/v4";$/gm,
         (_, binding = 'z') => `import * as ${binding} from "zod/v4";`,
       );
+      const contents = file === openaiEntry ? omitExperimentalOpenAIClients(source) : source;
       return { contents, loader: 'js' };
     });
   },
@@ -296,7 +303,9 @@ function dependencyNotice(name, entry, licenseFile) {
       ? '\nModified by Abyss Tasks: Zod 3 conversion uses the AI SDK peer. Legacy multiline regex flag expansion explicitly rejects unsupported lookbehind. See the pinned pnpm patch.'
       : name === '@ai-sdk/gateway'
         ? '\nModified by Abyss Tasks: implicit gateway registration removed, unused schema and tool factories marked pure.'
-        : '';
+        : name === '@ai-sdk/openai'
+          ? '\nModified by Abyss Tasks: unused experimental batch and realtime clients removed.'
+          : '';
   return {
     attribution: `Package: ${name}@${pkg.version}\nLicense: ${pkg.license}${zodImportNotice}${modification}`,
     license: installedLicense(directory, licenseFile),

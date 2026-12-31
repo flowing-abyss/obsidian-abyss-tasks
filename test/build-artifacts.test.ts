@@ -365,6 +365,20 @@ describe('production JavaScript artifact', () => {
     expect(code).toContain('implicit gateway registration removed');
     expect(code).not.toContain('https://ai-gateway.vercel.sh/v1');
   });
+  it('omits experimental OpenAI clients while retaining chat, web search and transcription', () => {
+    expect(
+      code.includes(
+        'Package: @ai-sdk/openai@4.0.140\nLicense: Apache-2.0\nModified by Abyss Tasks: the bundle uses direct Zod namespace imports.\nModified by Abyss Tasks: unused experimental batch and realtime clients removed.',
+      ),
+    ).toBe(true);
+    // Anthropic still uses /messages/batches.
+    expect(code).not.toContain('"/batches"');
+    expect(code).not.toContain('/realtime/client_secrets');
+    expect(code).toContain('/chat/completions');
+    expect(code).toContain('/responses');
+    expect(code).toContain('openai.web_search');
+    expect(code).toContain('/audio/transcriptions');
+  });
   it('ships one legacy schema converter for the AI SDK and OpenRouter', () => {
     expect(code.split('Let zodToJsonSchema decide on which parser to use')).toHaveLength(2);
     expect(code).toContain('Zod 3 conversion uses the AI SDK peer.');
