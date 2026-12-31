@@ -5003,28 +5003,6 @@ body.is-mobile .abyss-comment-input {
   justify-content: flex-start;
 }
 
-.abyss-repeat-chip:focus-visible,
-.abyss-recurrence-editor :is(button, input, select):focus-visible,
-:is(.abyss-undo-row, .abyss-dep-search, .abyss-time-tracking-popover, .abyss-rail-tracking)
-  button:focus-visible,
-.abyss-time-badge > button:focus-visible,
-:is(
-  .abyss-subtask-remove,
-  .abyss-dep-remove,
-  .abyss-dep-add,
-  .abyss-time-row-remove
-):focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
-}
-
-/* A badge holds its two segments 4px apart in one pill, so a ring outside a segment would cross
-   its neighbour's glyph. Inside, it follows the pill. This ties the rule above, so it stays after
-   it. */
-.abyss-time-badge > button:focus-visible {
-  outline-offset: -2px;
-}
-
 /* The anchored list popovers share one size and flow; only their contents differ. */
 .abyss-dep-search,
 .abyss-time-tracking-popover {
@@ -6552,11 +6530,11 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   max-height: min(460px, var(--abyss-view-state-max-height));
 }
 
-.abyss-view-state-popover.has-page {
+.abyss-options-open {
   overflow: clip;
 }
 
-.abyss-view-state-popover.has-page > :not(.abyss-options-page) {
+.abyss-options-open > :not(.abyss-options-page) {
   visibility: hidden;
 }
 
@@ -6611,6 +6589,14 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
   cursor: pointer;
   text-align: left;
   white-space: normal;
+}
+
+.abyss-options-page > button:first-child {
+  padding-inline: var(--size-4-2);
+}
+
+.abyss-options-page .abyss-view-state-row-value {
+  min-width: 6.5em;
 }
 
 .abyss-context-item:hover,
@@ -6969,6 +6955,12 @@ button.abyss-view-state-option[aria-pressed] {
   padding: 0;
 }
 
+.abyss-repeat-chip:focus-visible,
+.abyss-recurrence-editor :is(button, input, select):focus-visible,
+:is(.abyss-undo-row, .abyss-dep-search, .abyss-time-tracking-popover, .abyss-rail-tracking)
+  button:focus-visible,
+.abyss-time-badge > button:focus-visible,
+:is(.abyss-subtask-remove, .abyss-dep-remove, .abyss-dep-add, .abyss-time-row-remove):focus-visible,
 button.abyss-compact-pane-button:focus-visible,
 .abyss-project-table-controls :is(.abyss-view-state-btn, .abyss-view-mode):focus-visible,
 .abyss-rule-body [aria-keyshortcuts]:focus-visible,
@@ -6977,6 +6969,13 @@ button.abyss-compact-pane-button:focus-visible,
 .abyss-status-icon-field button.abyss-status-icon-result:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
+}
+
+/* A badge holds its two segments 4px apart in one pill, so a ring outside a segment would cross
+   its neighbour's glyph. Inside, it follows the pill. This ties the rule above, so it stays after
+   it. */
+.abyss-time-badge > button:focus-visible {
+  outline-offset: -2px;
 }
 
 .abyss-project-table-feedback {
@@ -9018,7 +9017,7 @@ body.is-mobile
   font-size: var(--font-ui-smaller);
 }
 
-.abyss-view-state-option-action.is-page-link {
+.abyss-page-link {
   gap: var(--size-4-1);
   max-width: 56%;
   margin-inline-end: var(--size-4-2);
