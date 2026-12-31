@@ -2444,7 +2444,7 @@ export class CenterPanel {
         },
         applyBulkTaskTags: (card, tasks, add, remove) => {
           this.runBulkMenuAction_abyssPrivate(card, (onResult) =>
-            this.taskCommands_abyssPrivate.applyBulkTaskTags(tasks, add, remove, onResult),
+            this.taskCommands_abyssPrivate.applyBulkTaskTags(tasks, add, remove, { onResult }),
           );
         },
         openDatePicker: (anchor, selectedTasks, targets) => {

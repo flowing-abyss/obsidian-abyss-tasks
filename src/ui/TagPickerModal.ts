@@ -36,6 +36,7 @@ function tagNavigationDirection(event: KeyboardEvent): -1 | 1 | undefined {
 }
 
 export class TagPickerModal extends Modal {
+  private readonly bulk_abyssPrivate: boolean;
   private readonly getTagAppearance_abyssPrivate: TagAppearanceLookup;
   private readonly currentTags_abyssPrivate: Set<string>;
   private readonly partialTags_abyssPrivate: Set<string>;
@@ -60,10 +61,21 @@ export class TagPickerModal extends Modal {
       readonly string[],
       (toAdd: string[], toRemove: string[]) => void,
       InteractionOwnershipPort?,
+      boolean?,
     ]
   ) {
-    const [app, getTagAppearance, currentTags, partialTags, candidates, onCommit, ownership] = args;
+    const [
+      app,
+      getTagAppearance,
+      currentTags,
+      partialTags,
+      candidates,
+      onCommit,
+      ownership,
+      bulk = false,
+    ] = args;
     super(app);
+    this.bulk_abyssPrivate = bulk;
     this.getTagAppearance_abyssPrivate = getTagAppearance;
     this.currentTags_abyssPrivate = currentTags;
     this.partialTags_abyssPrivate = partialTags;
@@ -217,7 +229,10 @@ export class TagPickerModal extends Modal {
 
   private toggleCurrentTag_abyssPrivate(tag: string, state: TagState): void {
     if (state === 'checked') this.pending_abyssPrivate.set(tag, false);
-    else this.pending_abyssPrivate.delete(tag);
+    else {
+      this.pending_abyssPrivate.delete(tag);
+      if (this.bulk_abyssPrivate) this.pending_abyssPrivate.set(tag, true);
+    }
   }
 
   private togglePartialTag_abyssPrivate(tag: string, state: TagState): void {
@@ -355,6 +370,7 @@ export class TagPickerModal extends Modal {
     ownershipToken?.release();
     const toAdd = [...this.pending_abyssPrivate.entries()].filter(([, v]) => v).map(([k]) => k);
     const toRemove = [...this.pending_abyssPrivate.entries()].filter(([, v]) => !v).map(([k]) => k);
+    this.pending_abyssPrivate.clear();
     if (toAdd.length > 0 || toRemove.length > 0) this.onCommit_abyssPrivate(toAdd, toRemove);
     this.contentEl.empty();
   }

@@ -158,7 +158,7 @@ function uniqueInOrder(values: readonly string[]): string[] {
   });
 }
 
-function normalizeTagValues(values: readonly string[]): readonly string[] | undefined {
+function normalizeTagValues(values: readonly string[] = []): readonly string[] | undefined {
   const normalized: string[] = [];
   for (const value of values) {
     const tags = normalizeTaskTagInput(value);
@@ -190,9 +190,10 @@ function normalizeTagChange(
   tags: NonNullable<TaskPatch['tags']>,
   settings: TaskBehaviorSettings,
 ): TaskPatch['tags'] | undefined {
-  const add = normalizeTagValues(tags.add ?? []);
-  const explicitRemove = normalizeTagValues(tags.remove ?? []);
-  if (add === undefined || explicitRemove === undefined) return undefined;
+  const add = normalizeTagValues(tags.add);
+  const explicitRemove = normalizeTagValues(tags.remove);
+  const first = normalizeTagValues(tags.first);
+  if (add === undefined || explicitRemove === undefined || first === undefined) return undefined;
   const remove = uniqueInOrder([
     ...explicitRemove,
     ...automaticInboxRemoval(tags.add !== undefined, add, explicitRemove, settings),
@@ -203,6 +204,7 @@ function normalizeTagChange(
       add: add.filter((tag) => !removed.has(tagComparisonKey(tag))),
     }),
     ...((tags.remove !== undefined || remove.length > 0) && { remove }),
+    ...(first.length > 0 && { first }),
   };
 }
 
@@ -293,7 +295,6 @@ const COMMUTATIVE_COMMAND_TYPES = new Set<TaskEditCommand['type']>([
   'add-time-entry',
 ]);
 const FIELD_COMPARE_COMMAND_TYPES = new Set<TaskEditCommand['type']>([
-  'patch',
   'set-status',
   'reschedule',
   'shift-schedule',
@@ -427,18 +428,19 @@ function prepareBlockCommand(
   return { command: { ...command, text: text.trim().length > 0 ? text : null } };
 }
 
+function patchRetryPolicy(patch: TaskPatch): RetryPolicy {
+  if (patch.tags?.first !== undefined) return 'never';
+  if (patch.tags !== undefined && Object.keys(patch).length === 1) return 'commutative';
+  return 'field-compare';
+}
+
 function retryPolicy(command: TaskEditCommand): RetryPolicy {
+  if (command.type === 'patch') return patchRetryPolicy(command.patch);
   if (command.type === 'restore-subtask') return 'exact-target';
   if (command.type === 'delete') return 'relocation-only';
   if (['reorder-subtask', 'reorder-tags', 'update-time-entry-note'].includes(command.type))
     return 'never';
-  const tagOnlyPatch =
-    command.type === 'patch' &&
-    command.patch.tags !== undefined &&
-    Object.keys(command.patch).every((field) => field === 'tags');
-  if (COMMUTATIVE_COMMAND_TYPES.has(command.type) || tagOnlyPatch) {
-    return 'commutative';
-  }
+  if (COMMUTATIVE_COMMAND_TYPES.has(command.type)) return 'commutative';
   return FIELD_COMPARE_COMMAND_TYPES.has(command.type) ? 'field-compare' : 'exact-target';
 }
 

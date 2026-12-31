@@ -48,7 +48,7 @@ import { taskRowKey } from '../task-list/taskListRows';
 import type { TaskOccurrenceRange } from '../task-list/taskOccurrenceSelection';
 import type { TaskRowSelection } from '../task-list/taskRowSelection';
 
-import { rootTaskNodeSnapshot, sameTaskNodeRef, taskNodeSourceLine } from '../../tasks';
+import { rootTaskNodeSnapshot, sameTag, sameTaskNodeRef, taskNodeSourceLine } from '../../tasks';
 import { proveOwnedTaskSelection } from '../../ui/ownedTaskSelection';
 import { executeTaskHierarchy } from '../../ui/taskHierarchyActions';
 import {
@@ -423,16 +423,30 @@ export class TaskCommands {
     tasks: readonly T[],
     add: readonly string[],
     remove: readonly string[],
-    onResult?: (task: T, result: TaskCommandResult) => void,
+    options: {
+      readonly selectedFirst?: boolean;
+      readonly onResult?: (task: T, result: TaskCommandResult) => void;
+    } = {},
   ): Promise<void> {
+    const first = options.selectedFirst === true && add.length > 0 ? add : undefined;
     await this.#batch(
       tasks,
       'patch',
-      (task) =>
-        commandPatch(task, {
-          tags: { ...(add.length > 0 && { add }), ...(remove.length > 0 && { remove }) },
-        }),
-      { onResult },
+      (task) => {
+        // Only a new assignment can trigger automatic Inbox removal.
+        const additions =
+          first === undefined
+            ? add
+            : first.filter((tag) => !task.node.tags.some((t) => sameTag(t, tag)));
+        return commandPatch(task, {
+          tags: {
+            ...(additions.length > 0 && { add: additions }),
+            ...(remove.length > 0 && { remove }),
+            ...(first !== undefined && { first }),
+          },
+        });
+      },
+      options,
     );
   }
 

@@ -1,10 +1,10 @@
 import { parseLinks } from '../markdown/links';
-import { sameTag } from '../markdown/tagSyntax';
 import {
   dependencySubtaskChild,
   normalizeCommentText,
   sameTaskNodeRef,
   sameTaskTreeWithOwnedChanges,
+  taskTagsAfterPatch,
   type SubtaskSnapshot,
   type TaskCommand,
   type TaskCommentSnapshot,
@@ -92,18 +92,7 @@ function matchesTagPatch(
   after: TaskSelectionNode,
   tags: TaskPatch['tags'],
 ): boolean {
-  const normalize = (tag: string): string => (tag.startsWith('#') ? tag : `#${tag}`);
-  const remove = new Set((tags?.remove ?? []).map(normalize));
-  const remaining = before.tags.filter(
-    (tag) => ![...remove].some((candidate) => sameTag(candidate, tag)),
-  );
-  const add = (tags?.add ?? [])
-    .map(normalize)
-    .filter((tag, index, all) => all.findIndex((candidate) => sameTag(candidate, tag)) === index);
-  const expected = [
-    ...remaining,
-    ...add.filter((tag) => !remaining.some((candidate) => sameTag(candidate, tag))),
-  ];
+  const expected = taskTagsAfterPatch(before.tags, tags ?? {});
   return (
     expected.length === after.tags.length &&
     expected.every((tag, index) => tag === after.tags[index])

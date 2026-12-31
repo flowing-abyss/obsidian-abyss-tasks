@@ -1,4 +1,4 @@
-import { sameTag, tagComparisonKey } from '../../markdown/tagSyntax';
+import { prefixedTag, sameTag, tagComparisonKey } from '../../markdown/tagSyntax';
 import { isCanonicalTaskTag, parseTaskLineSourceModel } from './taskLineSourceModel';
 
 // Application policy shares the domain's tag identity without crossing outward.
@@ -144,6 +144,25 @@ export function taskPrefixForSubtask(
 export interface TaskTagChange {
   readonly add?: readonly string[];
   readonly remove?: readonly string[];
+  readonly first?: readonly string[];
+}
+
+/** Project a tag patch without changing the spelling or dropping repeated source tokens. */
+export function taskTagsAfterPatch(
+  before: readonly string[],
+  patch: TaskTagChange,
+): readonly string[] {
+  const remove = new Set((patch.remove ?? []).map(prefixedTag).map(tagComparisonKey));
+  const remaining = before.filter((tag) => !remove.has(tagComparisonKey(tag)));
+  for (const tag of (patch.add ?? []).map(prefixedTag)) {
+    if (!remaining.some((candidate) => sameTag(candidate, tag))) remaining.push(tag);
+  }
+  const first: string[] = [];
+  for (const tag of (patch.first ?? []).map(prefixedTag)) {
+    const index = remaining.findIndex((candidate) => sameTag(candidate, tag));
+    if (index >= 0) first.push(...remaining.splice(index, 1));
+  }
+  return [...first, ...remaining];
 }
 
 export interface TaskCreationTagPolicyResult {

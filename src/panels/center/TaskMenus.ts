@@ -1,6 +1,6 @@
 import { Menu, type App } from 'obsidian';
 import { priorityLabel, uiText } from '../../languages/messages';
-import { sameTag } from '../../markdown/tagSyntax';
+import { sameTag, tagComparisonKey } from '../../markdown/tagSyntax';
 import { moment } from '../../obsidianMoment';
 import { PRIORITY_LEVELS } from '../../priority';
 import type { CalendarSettings, PropertyFilter, TagAppearanceOverride } from '../../settings/types';
@@ -9,6 +9,7 @@ import { collectTaskTags } from '../../tags/taskTagCatalog';
 import type { TaskSearchMenuSummary } from '../../task-lists/taskSearchOrganization';
 import {
   localDate,
+  observedTaskTags,
   shiftLocalDate,
   taskNodeSourceLine,
   TaskSearchError,
@@ -249,12 +250,15 @@ export class TaskMenus {
   }
 
   #openBulkTagPicker(targets: TaskMenuTargets): void {
-    const tagSets = targets.summaries.map((t) => new Set(t.tags));
-    const allTags = new Set(tagSets.flatMap((s) => [...s]));
-    const hasAll = (tag: string): boolean =>
-      tagSets.every((s) => [...s].some((candidate) => sameTag(candidate, tag)));
-    const currentTags = new Set([...allTags].filter(hasAll));
-    const partialTags = new Set([...allTags].filter((tag) => !hasAll(tag)));
+    const bulk = targets.summaries.length > 1;
+    const allTags = observedTaskTags(targets.summaries.flatMap(({ tags }) => tags));
+    const selected = new Set(allTags.map(tagComparisonKey));
+    const currentTags = new Set<string>();
+    const partialTags = new Set<string>();
+    for (const tag of allTags) {
+      const common = targets.summaries.every(({ tags }) => tags.some((t) => sameTag(t, tag)));
+      (common ? currentTags : partialTags).add(tag);
+    }
     const { host, settings } = this.#options;
     const handleBulkCommit = (toAdd: string[], toRemove: string[]): void => {
       this.#runTargets(targets, (tasks) =>
@@ -262,6 +266,7 @@ export class TaskMenus {
           tasks.map((entry) => entry.task),
           toAdd,
           toRemove,
+          { selectedFirst: bulk },
         ),
       );
     };
@@ -270,9 +275,12 @@ export class TaskMenus {
       (tag) => host.getTagAppearance(tag),
       currentTags,
       partialTags,
-      collectTaskTags(host.observedTags(), settings, [...currentTags, ...partialTags]),
+      collectTaskTags(host.observedTags(), settings).filter(
+        (tag) => !selected.has(tagComparisonKey(tag)),
+      ),
       handleBulkCommit,
       this.#options.interactionOwnership,
+      bulk,
     ).open();
   }
 

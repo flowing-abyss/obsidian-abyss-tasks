@@ -4,6 +4,7 @@ import type {
   TaskHierarchyOutcome,
   TaskHierarchyRecovery,
 } from './taskHierarchy';
+import type { TaskTagChange } from './taskTags';
 import type {
   CommentRef,
   DurationMinutes,
@@ -36,10 +37,7 @@ export interface TaskPatch {
   readonly duration?: FieldUpdate<DurationMinutes>;
   readonly recurrence?: FieldUpdate<string>;
   readonly onCompletion?: FieldUpdate<OnCompletion>;
-  readonly tags?: {
-    readonly add?: readonly string[];
-    readonly remove?: readonly string[];
-  };
+  readonly tags?: TaskTagChange;
 }
 
 export type SubtaskPatch = TaskPatch;

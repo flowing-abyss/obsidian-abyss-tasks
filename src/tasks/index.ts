@@ -75,6 +75,7 @@ export {
   resolveInboxCreationPolicy,
   sameTag,
   taskPrefixForSubtask,
+  taskTagsAfterPatch,
 } from './domain/taskTags';
 export { sameTaskTreeWithOwnedChanges } from './domain/taskTreeChangeProof';
 export type { OffsetAt } from './domain/timeEntry';

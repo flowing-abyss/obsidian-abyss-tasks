@@ -1958,6 +1958,7 @@ describe('CenterPanel task date context menus', () => {
       const button = expectDefined(
         modal.contentEl.querySelector<HTMLButtonElement>('[data-tag="#Work"]'),
       );
+      expect(modal.contentEl.querySelectorAll('[data-tag="#work" i]')).toHaveLength(1);
       expect(button.getAttribute('aria-pressed')).toBe('true');
       button.click();
       modal.onClose();
@@ -2262,6 +2263,72 @@ describe('repeated outgoing rows command boundary', () => {
       h.el.remove();
     },
   );
+});
+
+it.each([
+  {
+    name: 'rechecked tags keep their spelling, Markdown slots and repeated tokens',
+    before: '- [ ] One #A `#fake` #B #other #A #inbox\n- [ ] Two #b #a #else #inbox',
+    clicks: ['#A', '#B', '#B', '#A'],
+    after: '- [ ] One #B `#fake` #A #other #A #inbox\n- [ ] Two #b #a #else #inbox',
+  },
+  {
+    name: 'the last positive click wins and a cancelled mixed tag stays put',
+    before: '- [ ] One #keep #Some #left #old #inbox\n- [ ] Two #second #old #inbox',
+    clicks: ['#C', '#D', '#C', '#Some', '#C', '#old', '#left', '#left', '#left'],
+    after: '- [ ] One #D #Some #C #keep #left\n- [ ] Two #D #Some #C #second',
+  },
+  {
+    name: 'checking a mixed tag removes Inbox only where the tag is new',
+    before: '- [ ] One #first #Some #inbox\n- [ ] Two #second #inbox',
+    clicks: ['#Some'],
+    after: '- [ ] One #Some #first #inbox\n- [ ] Two #Some #second',
+  },
+])('bulk Set tag applies one command per task ($name)', async ({ before, clicks, after }) => {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  settings.inbox = { mode: 'tag', tag: '#inbox', removeTagOnAssign: true };
+  settings.tagGroups = [
+    {
+      id: 'choices',
+      name: 'Choices',
+      mode: 'manual',
+      tags: ['#C', '#D'],
+      tagOverrides: { '#c': { displayName: 'Alias' }, '#d': { displayName: 'Alias' } },
+    },
+  ];
+  const h = await mountCanonicalSearchUi({ 'a.md': before }, settings, 'tasks');
+  const opened: TagPickerModal[] = [];
+  try {
+    h.state.set('selectedList', { type: 'project', path: 'a.md' });
+    const items = captureMenu();
+    const card = expectDefined(h.root.querySelector<HTMLElement>('.abyss-task-card'));
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true }));
+    const execute = vi.spyOn(h.tasks, 'execute');
+    vi.spyOn(TagPickerModal.prototype, 'open').mockImplementation(function (this: TagPickerModal) {
+      opened.push(this);
+      this.onOpen();
+    });
+    openMenu(card);
+    expectDefined(items.find((item) => item.title__ === 'Set tag…')?.onClick__)(
+      new MouseEvent('click'),
+    );
+    const modal = expectDefined(opened[0]);
+    for (const tag of clicks)
+      expectDefined(
+        modal.contentEl.querySelector<HTMLButtonElement>(`[data-tag="${tag}"]`),
+      ).click();
+    modal.onClose();
+    const file = expectDefined(h.app.vault.getFileByPath('a.md'));
+    await vi.waitFor(async () => {
+      expect(await h.app.vault.read(file)).toBe(after);
+      expect(execute).toHaveBeenCalledTimes(2);
+    });
+    h.panel.refresh();
+    expect(h.panel['rowSelection_abyssPrivate'].size).toBe(2);
+  } finally {
+    opened[0]?.containerEl.remove();
+    h.dispose();
+  }
 });
 
 it('opens the full compact selection menu without hydration and resolves one command per physical root on choice', async () => {

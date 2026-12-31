@@ -221,6 +221,33 @@ describe('TaskApplicationService planning commands', () => {
     expect(edit).toHaveBeenCalledTimes(2);
   });
 
+  it('does not replay an ordered tag patch after a concurrent reorder', async () => {
+    const previous = { ...snapshot(), tags: ['#a', '#b'] };
+    const current = { ...previous, ref: { ...ref, revision: 'external' }, tags: ['#b', '#a'] };
+    const edit = vi
+      .fn<TaskRepository['edit']>()
+      .mockResolvedValueOnce({
+        type: 'rebased',
+        previous,
+        current,
+        evidence: 'authority-transition',
+      })
+      .mockResolvedValueOnce({
+        type: 'committed',
+        outcome: { type: 'task', task: current },
+        changed: true,
+      });
+    const application = service({ edit }, exactQueries(previous));
+    await expect(
+      application.execute({
+        type: 'patch',
+        target: { type: 'task', ref },
+        patch: { tags: { add: ['#new'], first: ['#new', '#a'] } },
+      }),
+    ).resolves.toEqual({ type: 'conflict', current });
+    expect(edit).toHaveBeenCalledOnce();
+  });
+
   it('does not write when a prepared-patch observer fails', async () => {
     const edit = vi.fn<TaskRepository['edit']>();
     const application = service({ edit }, exactQueries(snapshot()));

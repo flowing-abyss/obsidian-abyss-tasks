@@ -1,6 +1,7 @@
 import type { TaskEditCommand } from '../../application/TaskRepository';
 import type { FieldUpdate, TaskPatch } from '../../domain/commands';
 import { shiftLocalDate } from '../../domain/localDateMath';
+import { taskTagsAfterPatch } from '../../domain/taskTags';
 import {
   invalidTaskSyntax,
   invalidTaskTarget,
@@ -106,10 +107,15 @@ function timeAndDurationEdits(patch: TaskPatch): LineEdit[] {
   return edits;
 }
 
-function tagEdits(patch: TaskPatch): LineEdit[] {
-  return patch.tags == null
-    ? []
-    : [{ type: 'change-tags', add: patch.tags.add ?? [], remove: patch.tags.remove ?? [] }];
+function tagEdits(parsed: ParsedTaskLine, patch: TaskPatch): LineEdit[] {
+  const { tags } = patch;
+  if (tags === undefined) return [];
+  const edits: LineEdit[] = [];
+  if (tags.add !== undefined || tags.remove !== undefined)
+    edits.push({ type: 'change-tags', add: tags.add ?? [], remove: tags.remove ?? [] });
+  if (tags.first !== undefined)
+    edits.push({ type: 'reorder-tags', tags: taskTagsAfterPatch(parsed.tags, tags) });
+  return edits;
 }
 
 function orderedPatchEdits(parsed: ParsedTaskLine, patch: TaskPatch): readonly LineEdit[] {
@@ -118,7 +124,7 @@ function orderedPatchEdits(parsed: ParsedTaskLine, patch: TaskPatch): readonly L
     ...scheduledPatchEdits(parsed, patch),
     ...timeAndDurationEdits(patch),
     ...recurrenceEdits(patch),
-    ...tagEdits(patch),
+    ...tagEdits(parsed, patch),
   ];
 }
 
