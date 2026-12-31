@@ -25,27 +25,6 @@
   /* Preview outlines mix toward the theme's text color. Pale tags need a stronger text share on
      light backgrounds, while dark tags need more of their own hue to stay recognizable in dark. */
   --abyss-preview-border-tag-strength: 35%;
-  --abyss-calendar-surface: color-mix(
-    in srgb,
-    var(--abyss-tag-color, var(--interactive-accent)) var(--abyss-event-fill-strength),
-    var(--background-primary)
-  );
-  --abyss-calendar-surface-forecast: color-mix(
-    in srgb,
-    var(--abyss-tag-color, var(--interactive-accent)) var(--abyss-calendar-forecast-fill-strength),
-    var(--background-primary)
-  );
-  --abyss-calendar-border: color-mix(
-    in srgb,
-    var(--abyss-tag-color, var(--interactive-accent)) var(--abyss-event-outline-strength),
-    var(--background-primary)
-  );
-  --abyss-calendar-border-forecast: color-mix(
-    in srgb,
-    var(--abyss-tag-color, var(--interactive-accent)) 45%,
-    var(--background-modifier-border)
-  );
-  --abyss-calendar-foreground: var(--abyss-tag-text-color, var(--text-normal));
   --abyss-calendar-now: var(--text-error);
 
   /* Task 40 (Round 4): fixed contrast anchors consumed by --abyss-tag-text-color (set per-element,
@@ -510,6 +489,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 .abyss-left-label,
+.abyss-tag-pill .multi-select-pill-content,
 .abyss-task-desc,
 .abyss-task-tag,
 .abyss-capture-destination,
@@ -613,7 +593,8 @@ button.abyss-project-dashboard-title,
    doesn't line up with the row below" misalignment reported. Reserving the same never-used strip
    here keeps every day-column's actual available width identical to .abyss-tg-grid-row's, so nothing
    can drift again regardless of how many columns are rendered (Day's 1 vs Week's 7). */
-.abyss-tg-header-row {
+.abyss-tg-header-row,
+.abyss-tg-allday-row {
   display: flex;
   border-bottom: 1px solid var(--background-modifier-border);
   flex-shrink: 0;
@@ -671,18 +652,9 @@ button.abyss-project-dashboard-title,
   font-weight: 700;
 }
 
-/* Task 47: see .abyss-tg-header-row's comment just above for why `overflow-y: auto` +
-   `scrollbar-gutter: stable` are applied here despite this row never actually scrolling — this
-   row's day cells must reserve the identical scrollbar-width strip .abyss-tg-grid-row's own
-   day-columns reserve, or the two rows' flex-computed column widths diverge. */
 .abyss-tg-allday-row {
-  display: flex;
-  border-bottom: 1px solid var(--background-modifier-border);
-  flex-shrink: 0;
   min-block-size: 0;
   max-block-size: 40%;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
 }
 
 .abyss-tg-allday-gutter {
@@ -938,6 +910,7 @@ button.abyss-project-dashboard-title,
 /* Rebase tag-dependent tokens on the task root itself. Custom properties declared only on the
    panel resolve against panel values; declaring these here lets each item's own `--abyss-tag-color`
    and contrast-selected `--abyss-tag-text-color` participate in the semantic surface. */
+.abyss-panel-view,
 .abyss-calendar-item {
   --abyss-calendar-surface: color-mix(
     in srgb,
@@ -1000,20 +973,15 @@ button.abyss-project-dashboard-title,
   gap: 0.35em;
 }
 
-.abyss-tg-block {
-  --abyss-tg-now-surface: var(--abyss-calendar-surface);
-
+.abyss-tg-block,
+.abyss-tg-block-continuation {
   position: absolute;
 
   /* Explicit, deliberate stacking (not DOM-order accident): above the hour-grid lines
      and the now-line track, so task content remains legible. */
   z-index: 2;
   pointer-events: auto;
-  border-radius: var(--abyss-calendar-item-radius);
-  padding: var(--size-2-1) var(--abyss-calendar-item-pad-inline);
-  font-size: var(--abyss-calendar-item-font-size);
   overflow: hidden;
-  cursor: grab;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -1029,6 +997,12 @@ button.abyss-project-dashboard-title,
      comment) — the two are kept in sync by cross-referencing comments on both sides, not by
      sharing a single value at build time. */
   min-height: calc(1.6em + 4px);
+}
+
+.abyss-tg-block {
+  --abyss-tg-now-surface: var(--abyss-calendar-surface);
+
+  cursor: grab;
 }
 
 .abyss-tg-block[data-occurrence-state='forecast'] {
@@ -1100,20 +1074,21 @@ button.abyss-project-dashboard-title,
   flex-shrink: 0;
 }
 
-.abyss-tg-block-title {
-  font-weight: 600;
+/* Calendar titles share the same truncation and the text color chosen by tagFillContrast.ts. */
+.abyss-tg-block-title,
+.abyss-tg-body-title,
+.abyss-mg-item-title {
   line-height: 1.4;
-
-  /* Task 40 (Round 4): --abyss-tag-text-color is set per-block in JS (tagFillContrast.ts) from the
-     ACTUAL contrast-winning variant against this block's own tag-colored fill — falls back to
-     the pre-existing var(--text-normal) when the block has no tag color at all (nothing was set)
-     or the tag/background didn't parse. See tagFillContrast.ts's own doc comment for why a single
-     fixed color here lost contrast against a bright/pale or very dark/desaturated tag color. */
   color: var(--abyss-tag-text-color, var(--text-normal));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+.abyss-tg-block-title,
+.abyss-tg-body-title {
+  font-weight: 600;
 }
 
 /* Terminal task titles share the sidebar strikethrough convention — a
@@ -1289,9 +1264,6 @@ button.abyss-project-dashboard-title,
 .abyss-tg-body {
   box-sizing: border-box;
   min-block-size: 0;
-  border-radius: var(--abyss-calendar-item-radius);
-  padding: var(--size-2-1) var(--abyss-calendar-item-pad-inline);
-  font-size: var(--abyss-calendar-item-font-size);
   line-height: 1.4;
   cursor: grab;
   position: relative;
@@ -1301,29 +1273,9 @@ button.abyss-project-dashboard-title,
   min-width: 0;
 }
 
-.abyss-tg-body-title {
+.abyss-tg-body-title,
+.abyss-mg-item-title {
   flex: 1;
-  min-width: 0;
-
-  /* Task 44: matches .abyss-tg-block-title's overflow/text-overflow/white-space treatment exactly
-     (asserted in test/timegrid-allday.test.ts) so a long all-day title truncates/ellipsizes
-     identically to a timed block's, instead of the two rows following visually different rules. */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-
-  /* Task 44: bold weight to match .abyss-tg-block-title — previously unset here (inheriting
-     normal weight from .abyss-tg-body), so an all-day item's title read visibly lighter/thinner
-     than a timed block's title directly below it in the same day column. */
-  font-weight: 600;
-  line-height: 1.4;
-
-  /* Task 40 (Round 4): all-day span/plain items share the same tag-colored fill (renderAllDay.ts's
-     renderDraggableBody), so their title needs the same contrast-driven override — previously
-     this had no explicit color at all and simply inherited Obsidian's own body text color, which
-     has the identical fixed-color contrast risk against a bright/pale or very dark tag fill. See
-     tagFillContrast.ts's own doc comment. */
-  color: var(--abyss-tag-text-color, var(--text-normal));
 }
 
 .abyss-tg-root--week .abyss-tg-deadline-title {
@@ -1450,36 +1402,29 @@ button.abyss-project-dashboard-title,
   z-index: 4;
 }
 
+.abyss-tg-block,
+.abyss-tg-body,
+.abyss-tg-block-continuation,
+.abyss-calendar-preview[data-density='regular'] > .abyss-calendar-preview-shell,
+.abyss-mg-plain,
+.abyss-mg-block-dot,
+.abyss-mg-span-segment,
+.abyss-mg-deadline-marker {
+  border-radius: var(--abyss-calendar-item-radius);
+  padding: var(--size-2-1) var(--abyss-calendar-item-pad-inline);
+  font-size: var(--abyss-calendar-item-font-size);
+}
+
 /* A pre-due timed continuation keeps the common .abyss-tg-block root and full-opacity text. Its
    dashed rail communicates continuity without making the segment look disabled; interaction,
    focus, identity, and resize behavior remain identical to the terminal root. */
 .abyss-tg-block-continuation {
   box-sizing: border-box;
-  position: absolute;
-  z-index: 2;
   left: 4px;
   right: 4px;
-  pointer-events: auto;
-  border-radius: var(--abyss-calendar-item-radius);
   border-inline-start: var(--abyss-calendar-ghost-rail) dashed
     var(--abyss-tag-color, var(--interactive-accent));
-  padding: var(--size-2-1) var(--abyss-calendar-item-pad-inline);
-  font-size: var(--abyss-calendar-item-font-size);
-  overflow: hidden;
   background: var(--abyss-calendar-surface);
-
-  /* Task 36: same flex-column layout as `.abyss-tg-block` (see its own comment) so this segment's
-     two in-flow rows — `.abyss-tg-block-toprow` (subtitle+badges) and the title below — can
-     participate in the same "collapse the subtitle first" shrink behavior at a short min-height,
-     via `.abyss-tg-block-continuation-title`'s `flex-shrink: 0` below. */
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-
-  /* Same derivation as `.abyss-tg-block`'s min-height, minus the marker (this segment has none):
-     2*2px padding plus one legible line of the title's
-     own font-size (this rule's `font-size: 0.8em`) at a generous 1.4 line-height. */
-  min-height: calc(1.6em + 4px);
 }
 
 .abyss-tg-drag-preview,
@@ -1520,9 +1465,6 @@ button.abyss-project-dashboard-title,
   display: flex;
   flex-direction: column;
   gap: 1px;
-  border-radius: var(--abyss-calendar-item-radius);
-  padding: var(--size-2-1) var(--abyss-calendar-item-pad-inline);
-  font-size: var(--abyss-calendar-item-font-size);
   background: color-mix(
     in srgb,
     var(--abyss-tag-color, var(--interactive-accent)) var(--abyss-event-fill-strength),
@@ -1906,15 +1848,12 @@ button.abyss-project-dashboard-title,
    `display: grid`, making it a block-level box despite being a `<span>`, so without a
    flex parent the title after it always wrapped onto a new line. Text truncation moves
    from this container (which can no longer usefully own text-overflow once it's a flex
-   row of several children) onto .abyss-mg-item-title specifically, below. */
+   row of several children) onto .abyss-mg-item-title. */
 .abyss-mg-plain,
 .abyss-mg-block-dot,
 .abyss-mg-span-segment,
 .abyss-mg-deadline-marker {
   position: relative;
-  font-size: var(--abyss-calendar-item-font-size);
-  border-radius: var(--abyss-calendar-item-radius);
-  padding: var(--size-2-1) var(--abyss-calendar-item-pad-inline);
   overflow: hidden;
   cursor: pointer;
   display: flex;
@@ -1930,20 +1869,6 @@ button.abyss-project-dashboard-title,
 .abyss-mg-cell-items > :is(.abyss-mg-plain, .abyss-mg-block-dot, .abyss-mg-deadline-marker) {
   block-size: calc(100% - 2px);
   margin-block: 1px;
-}
-
-.abyss-mg-item-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 1.4;
-
-  /* Task 40 (Round 4): Month view's compact items share the same tag-colored fill
-     (MonthGridView.ts's applyTagFill), so their title needs the same contrast-driven override —
-     see tagFillContrast.ts's own doc comment. */
-  color: var(--abyss-tag-text-color, var(--text-normal));
 }
 
 .abyss-mg-item-time {
@@ -2169,12 +2094,98 @@ button.abyss-project-dashboard-title,
   opacity: 0.9;
 }
 
+.abyss-tag-child .abyss-group-dot {
+  width: 7px;
+  height: 7px;
+}
+
+.abyss-group-dot.is-inherited {
+  box-sizing: border-box;
+  border: 1.5px solid currentcolor;
+}
+
+/* Follow the disclosure arrow, then the center of each parent marker. */
+.abyss-tag-group-children,
+.abyss-tag-indent {
+  border-inline-start: 1px solid var(--background-modifier-border);
+}
+
 .abyss-tag-group-children {
-  padding-left: var(--size-4-2);
+  margin-inline-start: var(--size-4-5);
 }
 
 .abyss-tag-child {
+  margin-inline: 0;
+  padding-inline-start: var(--size-4-5);
   font-weight: normal;
+}
+
+body.is-mobile .abyss-tag-child .abyss-left-label {
+  font-size: 0.9em;
+  line-height: 1.42;
+}
+
+.abyss-tag-indent {
+  align-self: stretch;
+  flex: 0 0 7px;
+  margin-block: -5px -6px;
+  margin-inline: 3.5px -3.5px;
+}
+
+body.is-phone .modal-container.abyss-tag-dialog {
+  bottom: max(0px, var(--keyboard-height, 0px));
+}
+
+body.is-phone .abyss-tag-dialog .modal {
+  max-height: 100%;
+}
+
+.abyss-tag-path {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
+}
+
+.abyss-tag-dialog :is(.setting-item, .setting-item-control),
+.abyss-tag-actions {
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
+.abyss-tag-dialog :is(.setting-item-control, input) {
+  max-inline-size: 100%;
+}
+
+.abyss-tag-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: var(--size-4-4);
+}
+
+.abyss-tag-customizations {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--size-4-2);
+}
+
+.abyss-tag-customizations .setting-item-control {
+  inline-size: 100%;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: var(--size-2-3);
+}
+
+.abyss-tag-pill {
+  max-inline-size: 100%;
+  gap: var(--size-2-3);
+  padding-inline: var(--size-4-2) 0;
+  font-size: var(--font-ui-smaller);
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.abyss-tag-pill .clickable-icon {
+  flex-shrink: 0;
 }
 
 /* Settings card */
@@ -2208,7 +2219,8 @@ button.abyss-project-dashboard-title,
   padding-inline-start: var(--size-4-1);
 }
 
-.abyss-language-chip .extra-setting-button {
+.abyss-language-chip .extra-setting-button,
+.abyss-tag-pill .clickable-icon {
   --icon-size: 1em;
 
   padding: var(--size-2-3);
@@ -6414,7 +6426,6 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 }
 
 .abyss-pinned-tag {
-  font-size: var(--font-smallest);
   color: var(--text-muted);
 }
 

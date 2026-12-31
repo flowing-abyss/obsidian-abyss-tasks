@@ -2,7 +2,7 @@ import { Menu, Notice, setIcon, type App } from 'obsidian';
 import type { AppState, ListSelection } from '../../app/AppState';
 import { resolveListViewStateKey } from '../../app/listViewState';
 import { uiFragment, uiText } from '../../languages/messages';
-import { sameTag } from '../../markdown/tagSyntax';
+import { sameTag, tagComparisonKey } from '../../markdown/tagSyntax';
 import type { CalendarSettings } from '../../settings/types';
 import { RenameTagModal } from '../../tags/RenameTagModal';
 import type { TagManager } from '../../tags/TagManager';
@@ -12,6 +12,7 @@ import {
   tagNavigationGroupTags,
   type EffectiveTagGroup,
 } from '../../tags/effectiveTagGroups';
+import { tagAppearanceFor, tagAppearanceOwner } from '../../tags/tagColor';
 import { tagSettingsFailureNotice } from '../../tags/tagSettingsFailure';
 import { collectTaskNodeTags } from '../../tags/taskTagCatalog';
 import type { TaskDependencyQueryApi, TaskNodeSnapshot } from '../../tasks';
@@ -49,6 +50,41 @@ interface TagGroupRenderContext {
   readonly tags: readonly string[];
   readonly isExpanded: boolean;
   readonly isGroupActive: boolean;
+}
+
+interface TagLabel {
+  readonly tag: string;
+  readonly fallbackName: string;
+}
+
+function relativeTagPath(
+  tag: string,
+  group: EffectiveTagGroup,
+  visible: ReadonlySet<string>,
+): { fallbackName: string; depth: number } {
+  if (group.mode !== 'prefix' || group.prefix === undefined) return { fallbackName: tag, depth: 0 };
+  const parts = tag.split('/');
+  let start = group.prefix.split('/').length;
+  let depth = 0;
+  // Elide only visible ancestors. Keep missing segments and the tail beyond the indent limit.
+  for (let end = start + 1; end < parts.length && depth < 3; end++) {
+    if (!visible.has(tagComparisonKey(parts.slice(0, end).join('/')))) continue;
+    start = end;
+    depth++;
+  }
+  return { fallbackName: start < parts.length ? parts.slice(start).join('/') : tag, depth };
+}
+
+function appendTagMarker(
+  parent: HTMLElement,
+  appearance: ReturnType<typeof tagAppearanceFor>,
+): void {
+  const marker = parent.createSpan({ cls: 'abyss-group-dot', attr: { 'aria-hidden': 'true' } });
+  if (appearance.ownColor !== undefined) marker.style.background = appearance.ownColor;
+  else if (appearance.color !== undefined) {
+    marker.addClass('is-inherited');
+    marker.style.color = appearance.color;
+  }
 }
 
 function uniqueStrings(values: readonly string[]): string[] {
@@ -93,9 +129,7 @@ export class TagNavigation {
     const row = parent.createDiv({
       cls: `abyss-left-item abyss-pinned-tag${isActive ? ' is-active' : ''}`,
     });
-    row.createDiv({ cls: 'abyss-left-item-left' }, (l) => {
-      this.#host.appendListLabel(l, tag, { type: 'tag', tag });
-    });
+    this.#appendTagLabel(row, { tag, fallbackName: tag }, 0);
     if (count > 0) row.createSpan({ cls: 'abyss-left-count', text: String(count) });
 
     row.addEventListener('click', () => {
@@ -113,6 +147,23 @@ export class TagNavigation {
     this.#attachDropZone(row, tag);
   }
 
+  #appendTagLabel(row: HTMLElement, { tag, fallbackName }: TagLabel, depth: number): void {
+    const appearance = tagAppearanceFor(tag, this.#settings.tagGroups);
+    row.title = tag;
+    const left = row.createDiv({ cls: 'abyss-left-item-left' });
+    for (let level = 0; level < depth; level++) left.createSpan({ cls: 'abyss-tag-indent' });
+    appendTagMarker(left, appearance);
+    this.#host.appendListLabel(left, appearance.displayName ?? fallbackName, { type: 'tag', tag });
+  }
+
+  #hasOverride(group: EffectiveTagGroup, tag: string): boolean {
+    const key = tagComparisonKey(tag);
+    return (
+      group.tagOverrides?.[key] !== undefined &&
+      tagAppearanceOwner(key, this.#settings.tagGroups)?.id === group.id
+    );
+  }
+
   /** A flat, non-expandable tag row (used for manual single-tag groups). */
   #renderTagLeaf(
     parent: HTMLElement,
@@ -127,14 +178,17 @@ export class TagNavigation {
     const row = parent.createDiv({
       cls: `abyss-left-item abyss-tag-leaf${isActive ? ' is-active' : ''}`,
     });
-    row.createDiv({ cls: 'abyss-left-item-left' }, (l) => {
-      // Match group rows: a color dot + the group name (no leading '#').
-      if (group.color !== undefined && group.color !== '') {
-        const dot = l.createSpan({ cls: 'abyss-group-dot' });
-        dot.style.background = group.color;
-      }
-      this.#host.appendListLabel(l, group.name, { type: 'tag', tag });
-    });
+    const label = this.#hasOverride(group, tag) ? { tag, fallbackName: group.name } : undefined;
+    if (label !== undefined) this.#appendTagLabel(row, label, 0);
+    else
+      row.createDiv({ cls: 'abyss-left-item-left' }, (l) => {
+        // Match group rows: a color dot + the group name (no leading '#').
+        if (group.color !== undefined && group.color !== '') {
+          const dot = l.createSpan({ cls: 'abyss-group-dot' });
+          dot.style.background = group.color;
+        }
+        this.#host.appendListLabel(l, group.name, { type: 'tag', tag });
+      });
     if (count > 0) row.createSpan({ cls: 'abyss-left-count', text: String(count) });
 
     row.addEventListener('click', () => {
@@ -144,7 +198,7 @@ export class TagNavigation {
     row.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      this.#showTagGroupMenu(e, group, tag);
+      this.#showTagGroupMenu(e, group, tag, label);
     });
     this.#attachTagDragSource(row, tag);
     this.#attachDropZone(row, tag);
@@ -246,19 +300,20 @@ export class TagNavigation {
 
   #renderTagGroupChildren(container: HTMLElement, context: TagGroupRenderContext): void {
     const children = container.createDiv({ cls: 'abyss-tag-group-children' });
+    const visible = new Set(context.tags.map(tagComparisonKey));
     for (const tag of context.tags) {
-      this.#renderTagGroupChild(children, context.group, tag, context.countNodes);
+      this.#renderTagGroupChild(children, context, tag, visible);
     }
   }
 
   #renderTagGroupChild(
     parent: HTMLElement,
-    group: EffectiveTagGroup,
+    { group, countNodes }: TagGroupRenderContext,
     tag: string,
-    countNodes: NodeCounter,
+    visible: ReadonlySet<string>,
   ): void {
-    const prefix = group.mode === 'prefix' ? group.prefix : undefined;
-    const label = prefix !== undefined && prefix.length > 0 ? tag.replace(`#${prefix}/`, '') : tag;
+    const { fallbackName, depth } = relativeTagPath(tag, group, visible);
+    const label = { tag, fallbackName };
     const selected = this.#state.get('selectedList');
     const isActive =
       typeof selected === 'object' && selected.type === 'tag' && sameTag(selected.tag, tag);
@@ -266,9 +321,7 @@ export class TagNavigation {
     const child = parent.createDiv({
       cls: `abyss-left-item abyss-tag-child${isActive ? ' is-active' : ''}`,
     });
-    child.createDiv({ cls: 'abyss-left-item-left' }, (left) => {
-      this.#host.appendListLabel(left, label, { type: 'tag', tag });
-    });
+    this.#appendTagLabel(child, label, depth);
     if (count > 0) child.createSpan({ cls: 'abyss-left-count', text: String(count) });
     child.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -277,7 +330,7 @@ export class TagNavigation {
     });
     child.addEventListener('contextmenu', (event) => {
       event.preventDefault();
-      this.#showChildTagMenu(event, tag);
+      this.#showChildTagMenu(event, group, label);
     });
     this.#attachTagDragSource(child, tag);
     this.#attachDropZone(child, tag);
@@ -310,9 +363,13 @@ export class TagNavigation {
     showMenuAtMouseEventWithFocus(menu, e);
   }
 
-  #showChildTagMenu(e: MouseEvent, tag: string): void {
+  #showChildTagMenu(e: MouseEvent, group: EffectiveTagGroup, label: TagLabel): void {
+    const { tag } = label;
     const isPinned = this.#settings.pinnedTags.some((candidate) => sameTag(candidate, tag));
     const menu = new Menu();
+    if (group.mode === 'prefix' || this.#hasOverride(group, tag)) {
+      this.#addAppearanceItems(menu, group, label);
+    }
     menu.addItem((item) =>
       item
         .setTitle(isPinned ? uiText('unpin') : uiText('pin'))
@@ -338,14 +395,13 @@ export class TagNavigation {
     showMenuAtMouseEventWithFocus(menu, e);
   }
 
-  #showTagGroupMenu(e: MouseEvent, group: EffectiveTagGroup, flattenedTag?: string): void {
-    const menu = new Menu();
+  #addAppearanceItems(menu: Menu, group: EffectiveTagGroup, label?: TagLabel): void {
     menu.addItem((item) =>
       item
         .setTitle(uiText('renameDisplayName'))
         .setIcon('pencil')
         .onClick(() => {
-          this.#openTagGroupAppearance(group, 'name');
+          this.#openTagGroupAppearance(group, 'name', label);
         }),
     );
     menu.addItem((item) =>
@@ -353,9 +409,19 @@ export class TagNavigation {
         .setTitle(uiText('changeColor'))
         .setIcon('palette')
         .onClick(() => {
-          this.#openTagGroupAppearance(group, 'color');
+          this.#openTagGroupAppearance(group, 'color', label);
         }),
     );
+  }
+
+  #showTagGroupMenu(
+    e: MouseEvent,
+    group: EffectiveTagGroup,
+    flattenedTag?: string,
+    label?: TagLabel,
+  ): void {
+    const menu = new Menu();
+    this.#addAppearanceItems(menu, group, label);
 
     if (group.mode === 'prefix' && group.prefix !== undefined && group.prefix !== '') {
       const prefix = `#${group.prefix}`;
@@ -498,7 +564,31 @@ export class TagNavigation {
     ).open();
   }
 
-  #openTagGroupAppearance(group: EffectiveTagGroup, field: 'name' | 'color'): void {
+  #openTagGroupAppearance(
+    group: EffectiveTagGroup,
+    field: 'name' | 'color',
+    label?: TagLabel,
+  ): void {
+    if (label !== undefined) {
+      const { displayName, ownColor, inheritedColor } = tagAppearanceFor(
+        label.tag,
+        this.#settings.tagGroups,
+      );
+      new TagGroupAppearanceModal(
+        this.#app,
+        {
+          ...label,
+          name: displayName ?? '',
+          ...(ownColor !== undefined && { color: ownColor }),
+          ...(inheritedColor !== undefined && { inheritedColor }),
+        },
+        (result) => {
+          this.#applyTagAppearance(group, label.tag, result);
+        },
+        field,
+      ).open();
+      return;
+    }
     new TagGroupAppearanceModal(
       this.#app,
       { name: group.name, ...(group.color !== undefined && { color: group.color }) },
@@ -507,6 +597,28 @@ export class TagNavigation {
       },
       field,
     ).open();
+  }
+
+  #applyTagAppearance(
+    group: EffectiveTagGroup,
+    tag: string,
+    result: TagGroupAppearanceResult,
+  ): void {
+    if (result.name === undefined && result.color === undefined) return;
+    const previous = this.#settings.tagGroups;
+    const update = {
+      ...(result.name !== undefined && { displayName: result.name === '' ? null : result.name }),
+      ...(result.color !== undefined && { color: result.color }),
+    };
+    runAsyncAction(
+      this.#runTagSettingsAction(
+        this.#tagManager.updateTagAppearance(group, tag, update),
+        uiFragment('updateTagAppearance'),
+        () => this.#settings.tagGroups === previous,
+      ).then(() => {
+        this.#host.render();
+      }),
+    );
   }
 
   #applyTagGroupAppearance(group: EffectiveTagGroup, result: TagGroupAppearanceResult): void {

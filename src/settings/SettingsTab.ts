@@ -23,6 +23,7 @@ import { sameProjectPropertyName } from '../projects/projectPropertyNames';
 import { projectStatusDisplayName } from '../projects/status';
 import { type TagGroupUpdate, type TagManager } from '../tags/TagManager';
 import { type EffectiveTagGroup, resolveEffectiveTagGroups } from '../tags/effectiveTagGroups';
+import { tagAppearanceOwner } from '../tags/tagColor';
 import { tagSettingsFailureNotice } from '../tags/tagSettingsFailure';
 import { collectTaskNodeTags } from '../tags/taskTagCatalog';
 import { normalizeTaskTagInput, type TaskDependencyQueryApi } from '../tasks';
@@ -32,6 +33,7 @@ import { type ProjectValueRowControls, renderProjectValueRow } from './projectVa
 import { renderLanguageSettings } from './sections/LanguageSettings';
 import { ProviderSettingsSection } from './sections/ProviderSettingsSection';
 import { ShortcutSettings } from './sections/ShortcutSettings';
+import { renderTagAppearanceBadges } from './sections/TagAppearanceBadges';
 import { TaskStatusSettings } from './sections/TaskStatusSettings';
 import { type CardListOptions, renderSettingsCard } from './settingsCard';
 import { captureSettingsRenderContext, restoreSettingsRenderContext } from './settingsRenderState';
@@ -969,7 +971,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
 
     this.renderTagGroupMatchSetting_abyssPrivate(card, group);
 
-    new Setting(card).addButton((b) =>
+    const actions = new Setting(card).addButton((b) =>
       b
         .setButtonText(group.origin === 'configured' ? uiText('deleteGroup') : uiText('archive'))
         .setClass('mod-warning')
@@ -977,6 +979,42 @@ export class CalendarSettingsTab extends PluginSettingTab {
           this.applyTagGroupCardAction_abyssPrivate(group);
         }),
     );
+    actions.settingEl.dataset['tagGroupActions'] = group.id;
+    this.#renderTagBadges(actions.settingEl);
+  }
+
+  #renderTagBadges(actions: HTMLElement): void {
+    const { settings, tagManager } = this.plugin_abyssPrivate;
+    if (tagManager === undefined) return;
+    renderTagAppearanceBadges(actions, settings.tagGroups, (tag) => {
+      if (!this.settingsVisible_abyssPrivate || !this.containerEl.contains(actions)) return;
+      const previous = settings.tagGroups;
+      const owner = tagAppearanceOwner(tag, previous);
+      if (owner?.id !== actions.dataset['tagGroupActions']) {
+        this.#refreshTagBadges();
+        return;
+      }
+      const group = this.effectiveTagGroups_abyssPrivate().find(
+        (candidate) => candidate.id === owner?.id,
+      );
+      if (group === undefined) return;
+      runAsyncAction(
+        this.runTagSettingsAction_abyssPrivate(
+          tagManager.updateTagAppearance(group, tag, { displayName: null, color: null }),
+          uiFragment('resetTagAppearance'),
+          () => settings.tagGroups === previous,
+        ),
+      );
+    });
+  }
+
+  #refreshTagBadges(): void {
+    if (!this.settingsVisible_abyssPrivate) return;
+    for (const actions of this.containerEl.querySelectorAll<HTMLElement>(
+      '[data-tag-group-actions]',
+    )) {
+      this.#renderTagBadges(actions);
+    }
   }
 
   private renderTagGroupMatchSetting_abyssPrivate(
@@ -1108,6 +1146,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
       const previousSnapshot = previous === undefined ? undefined : structuredClone(previous);
       try {
         await tagManager.updateGroup(group, update);
+        if ('tags' in update || 'prefix' in update || 'color' in update) this.#refreshTagBadges();
       } catch (error) {
         console.error('[abyss-tasks] Could not update tag group', error);
         const current = this.plugin_abyssPrivate.settings.tagGroups.find(

@@ -153,7 +153,7 @@ export class LeftPanel {
       queries: tasks.queries,
       host: {
         render: () => {
-          this.render_abyssPrivate();
+          if (this.offs_abyssPrivate.length > 0) this.render_abyssPrivate();
         },
         appendListLabel: (parent, text, selection) => {
           this.#listLabels.append(parent, text, selection);
@@ -224,7 +224,7 @@ export class LeftPanel {
     for (const session of [...this.inlineAddSessions_abyssPrivate]) {
       this.closeInlineAdd_abyssPrivate(session);
     }
-    this.offs_abyssPrivate.forEach((f) => {
+    this.offs_abyssPrivate.splice(0).forEach((f) => {
       f();
     });
     this.el_abyssPrivate.empty();

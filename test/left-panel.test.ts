@@ -25,6 +25,7 @@ import { noInteractionOwnership } from '../src/ui/interactionOwnership';
 import {
   createAppWithFiles,
   dispatchImeKey,
+  editSettingControl,
   expectDefined,
   flushMicrotasks,
   freshContainer,
@@ -1433,6 +1434,217 @@ describe('LeftPanel top-level tag group menus', () => {
     (el.querySelector('.abyss-group-arrow') as HTMLElement).click();
     openContextMenu(expectDefined(el.querySelector('.abyss-tag-child')));
     expect(items.map((item) => item.title)).toContain('Rename tag across vault…');
+  });
+});
+
+describe('Nested tag appearance', () => {
+  const parent = {
+    id: 'tasks',
+    name: 'Tasks',
+    mode: 'prefix' as const,
+    prefix: 'task',
+    color: '#5487e8',
+  };
+
+  function appearanceDialog(
+    items: CapturedMenuItem[],
+    row: Element,
+    edit = 'Rename display name…',
+  ) {
+    items.length = 0;
+    openContextMenu(row);
+    expectDefined(items.find((item) => item.title === edit)).click();
+    const modal = expectDefined(
+      activeDocument.querySelector<HTMLElement>('.abyss-tag-group-appearance-modal:has(input)'),
+    );
+    return {
+      modal,
+      name: expectDefined(modal.querySelector<HTMLInputElement>('input[type=text]')),
+      color: expectDefined(modal.querySelector<HTMLInputElement>('input[type=color]')),
+      click(label: string) {
+        expectDefined(
+          [...modal.querySelectorAll('button')].find((button) => button.textContent === label),
+        ).click();
+      },
+    };
+  }
+
+  it('uses the observed hierarchy and explicit and inherited markers without changing tag identity', () => {
+    const { el, state } = makePanel(
+      [
+        task({
+          tags: ['#Task/Idea', '#TASK/idea/Book', '#task/idea/book/Read', '#task/Other/Read'],
+        }),
+      ],
+      {
+        tagGroups: [
+          {
+            ...parent,
+            tagOverrides: {
+              '#task/idea': { displayName: 'Ideas', color: '#118844' },
+              '#task/idea/book': { displayName: 'Reading' },
+            },
+          },
+        ],
+      },
+      ['#Task/IDEA/book'],
+    );
+    expectDefined(el.querySelector<HTMLElement>('.abyss-group-arrow')).click();
+    const rows = [...el.querySelectorAll<HTMLElement>('.abyss-tag-child')];
+    expect(rows.map((row) => row.querySelector('.abyss-left-label')?.textContent)).toEqual([
+      'Ideas',
+      'Reading',
+      'Read',
+      'Other/Read',
+    ]);
+    expect(rows.map((row) => row.querySelectorAll('.abyss-tag-indent').length)).toEqual([
+      0, 1, 2, 0,
+    ]);
+    expect(rows[0]?.querySelector<HTMLElement>('.abyss-group-dot')?.style.background).toBe(
+      'rgb(17, 136, 68)',
+    );
+    const book = expectDefined(rows[1]);
+    const pinned = expectDefined(el.querySelector<HTMLElement>('.abyss-pinned-tag'));
+    for (const row of [pinned, book]) {
+      expect(row.querySelector('.abyss-left-label')?.textContent).toBe('Reading');
+      expect(row.querySelector('.abyss-left-count')?.textContent).toBe('1');
+      expect(row.querySelector<HTMLElement>('.abyss-group-dot.is-inherited')?.style.color).toBe(
+        'rgb(17, 136, 68)',
+      );
+    }
+    expect(book.title).toBe('#TASK/idea/Book');
+    book.dispatchEvent(new Event('dragstart'));
+    expect(state.get('draggingTag')).toBe('#TASK/idea/Book');
+    book.click();
+    expect(state.get('selectedList')).toEqual({ type: 'tag', tag: '#TASK/idea/Book' });
+    expect(el.querySelector('.abyss-tag-child.is-active .abyss-left-label')?.textContent).toBe(
+      'Reading',
+    );
+  });
+
+  it('edits the display name alone, then resets its color to the nearest inherited preview', async () => {
+    renderOpenedModalsInDocument();
+    const items = captureMenu();
+    const { el, merged } = makePanel([task({ tags: ['#Task/Idea'] })], {
+      tagGroups: [{ ...parent }],
+    });
+    expectDefined(el.querySelector<HTMLElement>('.abyss-group-arrow')).click();
+    const child = () => expectDefined(el.querySelector('.abyss-tag-child'));
+    const rename = appearanceDialog(items, child());
+    expect(items.map((item) => item.title)).toEqual([
+      'Rename display name…',
+      'Change color…',
+      'Pin',
+      'Archive',
+      'Rename tag across vault…',
+    ]);
+    expect(rename.modal.textContent).toContain('#Task/Idea');
+    expect(rename.name.value).toBe('');
+    expect(rename.name.placeholder).toBe('Idea');
+    expect(rename.color.value).toBe('#5487e8');
+    expect(rename.modal.textContent).toContain('Inherited');
+    editSettingControl(rename.name, '  New ideas  ');
+    rename.click('Save');
+    await flushMicrotasks();
+    expect(merged.tagGroups[0]?.tagOverrides).toEqual({
+      '#task/idea': { displayName: 'New ideas' },
+    });
+    expect(child().querySelector('.abyss-left-label')?.textContent).toBe('New ideas');
+    const custom = appearanceDialog(items, child(), 'Change color…');
+    editSettingControl(custom.color, '#ff6600');
+    expect(custom.modal.textContent).not.toContain('Inherited');
+    custom.click('Save');
+    await flushMicrotasks();
+    expect(merged.tagGroups[0]?.tagOverrides?.['#task/idea']).toEqual({
+      displayName: 'New ideas',
+      color: '#ff6600',
+    });
+    const reset = appearanceDialog(items, child(), 'Change color…');
+    reset.click('Reset');
+    expect(reset.color.value).toBe('#5487e8');
+    expect(reset.modal.textContent).toContain('Inherited');
+    reset.click('Save');
+    await flushMicrotasks();
+    expect(merged.tagGroups[0]?.tagOverrides?.['#task/idea']).toEqual({ displayName: 'New ideas' });
+    expect(child().querySelector('.abyss-group-dot.is-inherited')).not.toBeNull();
+  });
+
+  it('submits the name on Enter only after keyboard composition ends', async () => {
+    renderOpenedModalsInDocument();
+    const items = captureMenu();
+    const { el, merged } = makePanel([task({ tags: ['#Task/Idea'] })], { tagGroups: [] });
+    expectDefined(el.querySelector<HTMLElement>('.abyss-group-arrow')).click();
+    const { name } = appearanceDialog(items, expectDefined(el.querySelector('.abyss-tag-child')));
+    editSettingControl(name, 'xiang');
+    dispatchImeKey(name, 'Enter', 'composing');
+    dispatchImeKey(name, 'Enter', 'legacy');
+    expect(merged.tagGroups).toEqual([]);
+    editSettingControl(name, '想法');
+    name.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    await flushMicrotasks();
+    expect(merged.tagGroups[0]?.tagOverrides?.['#task/idea']).toEqual({ displayName: '想法' });
+  });
+
+  it('allows clearing a moved alias separately on a standalone tag and keeps its group intact', async () => {
+    renderOpenedModalsInDocument();
+    const items = captureMenu();
+    const group = { id: 'moved', mode: 'manual' as const, name: 'Standalone', tags: ['#Moved'] };
+    const { el, merged, save } = makePanel([], {
+      tagGroups: [
+        {
+          ...group,
+          tagOverrides: { '#moved': { displayName: 'Idea', color: '#ff0000' } },
+        },
+      ],
+    });
+    const leaf = () => expectDefined(el.querySelector('.abyss-tag-leaf'));
+    expect(leaf().querySelector('.abyss-left-label')?.textContent).toBe('Idea');
+    const cancel = appearanceDialog(items, leaf());
+    editSettingControl(cancel.name, 'Ignore');
+    cancel.click('Cancel');
+    expect(save).not.toHaveBeenCalled();
+    const clear = appearanceDialog(items, leaf());
+    editSettingControl(clear.name, '  ');
+    clear.click('Save');
+    await flushMicrotasks();
+    expect(merged.tagGroups[0]).toEqual({
+      ...group,
+      tagOverrides: { '#moved': { color: '#ff0000' } },
+    });
+    expect(leaf().querySelector('.abyss-left-label')?.textContent).toBe('Standalone');
+    const reset = appearanceDialog(items, leaf(), 'Change color…');
+    reset.click('Reset');
+    reset.click('Save');
+    await flushMicrotasks();
+    expect(merged.tagGroups[0]).toEqual(group);
+  });
+
+  it('reports a rejected appearance save once without resurrecting a destroyed sidebar', async () => {
+    renderOpenedModalsInDocument();
+    const items = captureMenu();
+    const { el, panel, merged, save } = makePanel([task({ tags: ['#task/idea'] })], {
+      tagGroups: [],
+    });
+    const failure = new Error('disk full');
+    save.mockRejectedValueOnce(failure);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expectDefined(el.querySelector<HTMLElement>('.abyss-group-arrow')).click();
+    const rename = appearanceDialog(items, expectDefined(el.querySelector('.abyss-tag-child')));
+    editSettingControl(rename.name, 'Idea');
+    rename.click('Save');
+    panel.destroy();
+    await flushMicrotasks();
+    expect(merged.tagGroups).toEqual([]);
+    expect(el.childElementCount).toBe(0);
+    expect(noticeTexts()).toEqual([
+      'Could not update tag appearance. Your changes were rolled back.',
+    ]);
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      '[abyss-tasks] Could not update tag appearance',
+      failure,
+    );
   });
 });
 

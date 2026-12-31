@@ -1,5 +1,6 @@
 import { Modal, Setting, type App } from 'obsidian';
 import { uiText } from '../languages/messages';
+import { isImeOwnedEvent } from './ime';
 
 export interface TagGroupAppearanceResult {
   readonly name?: string;
@@ -9,15 +10,23 @@ export interface TagGroupAppearanceResult {
 export interface TagGroupAppearance {
   readonly name: string;
   readonly color?: string;
+  readonly tag?: string;
+  readonly fallbackName?: string;
+  readonly inheritedColor?: string;
 }
 
 type AppearanceField = 'name' | 'color';
 
-const COLOR_PICKER_FALLBACK = '#888888';
+function pickerValue(value = '#888888'): string {
+  // Native color inputs require six digits, including for a saved shorthand color.
+  return value.length === 4
+    ? `#${[...value.slice(1)].map((digit) => digit + digit).join('')}`
+    : value;
+}
 
 export class TagGroupAppearanceModal extends Modal {
-  private name_abyssPrivate: string;
   private color_abyssPrivate: string | null;
+  private cancelFocus_abyssPrivate: (() => void) | undefined;
 
   constructor(
     app: App,
@@ -26,69 +35,97 @@ export class TagGroupAppearanceModal extends Modal {
     private readonly initialField_abyssPrivate: AppearanceField = 'name',
   ) {
     super(app);
+    this.containerEl.addClass('abyss-tag-dialog');
     this.modalEl.addClass('abyss-scroll-surface', 'abyss-scroll-root');
-    this.name_abyssPrivate = current_abyssPrivate.name;
     this.color_abyssPrivate = current_abyssPrivate.color ?? null;
   }
 
   override onOpen(): void {
-    const { contentEl } = this;
+    const { contentEl, current_abyssPrivate: current } = this;
     contentEl.addClass('abyss-tag-group-appearance-modal');
-    contentEl.createEl('h3', { text: uiText('tagGroupAppearance') });
+    contentEl.createEl('h3', {
+      text: current.tag === undefined ? uiText('tagGroupAppearance') : uiText('tagAppearance'),
+    });
+    if (current.tag !== undefined) {
+      contentEl.createDiv({ cls: 'abyss-tag-path', text: current.tag });
+    }
 
     let nameInput!: HTMLInputElement;
     new Setting(contentEl).setName(uiText('displayName')).addText((text) => {
       nameInput = text.inputEl;
       nameInput.setAttribute('type', 'text');
-      text.setValue(this.name_abyssPrivate).onChange((value) => {
-        this.name_abyssPrivate = value;
-      });
-      nameInput.addEventListener('input', () => {
-        this.name_abyssPrivate = nameInput.value;
-      });
+      nameInput.setAttribute('aria-label', uiText('displayName'));
+      text.setValue(current.name).setPlaceholder(current.fallbackName ?? '');
     });
 
-    let colorInput!: HTMLInputElement;
-    new Setting(contentEl).setName(uiText('color')).addColorPicker((picker) => {
-      picker.setValue(this.color_abyssPrivate ?? COLOR_PICKER_FALLBACK).onChange((value) => {
-        this.color_abyssPrivate = value;
-      });
-      const renderedInput = contentEl.querySelector<HTMLInputElement>('input[type="color"]');
-      if (renderedInput === null) throw new Error('Obsidian did not render the color input');
-      colorInput = renderedInput;
-      colorInput.addEventListener('input', () => {
-        this.color_abyssPrivate = colorInput.value;
-      });
-    });
-
-    const buttonRow = contentEl.createDiv({ cls: 'abyss-tag-group-appearance-buttons' });
-    const resetButton = buttonRow.createEl('button', { text: uiText('reset') });
+    const colorInput = this.renderColor_abyssPrivate();
+    const buttonRow = contentEl.createDiv({ cls: 'abyss-tag-actions' });
     const cancelButton = buttonRow.createEl('button', { text: uiText('cancel') });
     const saveButton = buttonRow.createEl('button', { text: uiText('save'), cls: 'mod-cta' });
-    resetButton.addEventListener('click', () => {
-      this.color_abyssPrivate = null;
-      colorInput.value = COLOR_PICKER_FALLBACK;
+    nameInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || isImeOwnedEvent(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      saveButton.click();
     });
     cancelButton.addEventListener('click', () => {
       this.close();
     });
     saveButton.addEventListener('click', () => {
       const result: { name?: string; color?: string | null } = {};
-      const name = this.name_abyssPrivate.trim();
-      if (name !== this.current_abyssPrivate.name) result.name = name;
-      if (this.color_abyssPrivate !== (this.current_abyssPrivate.color ?? null))
+      const name = nameInput.value.trim();
+      if (name !== current.name) result.name = name;
+      if (this.color_abyssPrivate !== (current.color ?? null))
         result.color = this.color_abyssPrivate;
       this.onSubmit_abyssPrivate(result);
       this.close();
     });
 
     const target = this.initialField_abyssPrivate === 'color' ? colorInput : nameInput;
-    contentEl.ownerDocument.defaultView?.setTimeout(() => {
-      target.focus();
-    }, 0);
+    const owner = contentEl.ownerDocument.defaultView;
+    if (owner !== null) {
+      const timer = owner.setTimeout(() => {
+        if (target.isConnected) target.focus();
+      }, 0);
+      this.cancelFocus_abyssPrivate = () => {
+        owner.clearTimeout(timer);
+      };
+    }
+  }
+
+  private renderColor_abyssPrivate(): HTMLInputElement {
+    const { inheritedColor, tag } = this.current_abyssPrivate;
+    const setting = new Setting(this.contentEl).setName(uiText('color'));
+    const update = (color: string | null): void => {
+      this.color_abyssPrivate = color;
+      if (tag !== undefined) {
+        const fallback =
+          inheritedColor === undefined ? uiText('noTagColor') : uiText('inheritedTagColor');
+        setting.setDesc(color === null ? fallback : uiText('customTagColor'));
+      }
+      reset.disabled = color === null;
+    };
+    setting.addColorPicker((picker) => {
+      picker.setValue(pickerValue(this.color_abyssPrivate ?? inheritedColor)).onChange(update);
+    });
+    const input = setting.controlEl.querySelector<HTMLInputElement>('input[type="color"]');
+    if (input === null) throw new Error('Obsidian did not render the color input');
+    input.setAttribute('aria-label', uiText('color'));
+    input.addEventListener('input', () => {
+      update(input.value);
+    });
+    const reset = setting.controlEl.createEl('button', { text: uiText('reset') });
+    reset.setAttribute('aria-label', uiText('resetTagColor'));
+    reset.addEventListener('click', () => {
+      input.value = pickerValue(inheritedColor);
+      update(null);
+    });
+    update(this.color_abyssPrivate);
+    return input;
   }
 
   override onClose(): void {
+    this.cancelFocus_abyssPrivate?.();
     this.contentEl.empty();
   }
 }

@@ -1505,6 +1505,131 @@ describe('CalendarSettingsTab Hotkeys', () => {
   });
 });
 
+describe('Tag appearance badges', () => {
+  function tagCard() {
+    const group = {
+      id: 'tasks',
+      name: 'Tasks',
+      mode: 'prefix' as const,
+      prefix: 'task',
+      color: '#5487e8',
+      tagOverrides: {
+        '#task/idea': { displayName: 'Ideas', color: '#ff6600' },
+        '#task/other/read': { color: '#ffee33' },
+      },
+    };
+    const { tab, plugin } = makeTab({ tagGroups: [group] }, { tasks: [] });
+    openSection(tab, 2);
+    const badges = () => [
+      ...tab.containerEl.querySelectorAll<HTMLElement>('[data-card-id="tasks"] .multi-select-pill'),
+    ];
+    return { plugin, badges };
+  }
+
+  it('clears only the selected entry and removes the empty section after the last reset', async () => {
+    const { plugin, badges } = tagCard();
+    expect(badges().map((badge) => badge.textContent)).toEqual(['Ideas', 'other/read']);
+    const first = expectDefined(badges()[0]);
+    expect(first.title).toBe('#task/idea');
+    expect(first.querySelector<HTMLElement>('.abyss-group-dot')?.style.background).toBe(
+      'rgb(255, 102, 0)',
+    );
+    const reset = expectDefined(first.querySelector('button'));
+    expect(reset.getAttribute('aria-label')).toContain('#task/idea');
+    reset.click();
+    await flushMicrotasks();
+    expect(plugin.settings.tagGroups[0]?.tagOverrides).toEqual({
+      '#task/other/read': { color: '#ffee33' },
+    });
+    expect(badges().map((badge) => badge.title)).toEqual(['#task/other/read']);
+    expectDefined(badges()[0]?.querySelector('button')).click();
+    await flushMicrotasks();
+    expect(plugin.settings.tagGroups[0]?.tagOverrides).toBeUndefined();
+    expect(badges()).toEqual([]);
+  });
+
+  it('restores the badge and reports one error on a rejected reset', async () => {
+    vi.mocked(Notice).mockClear();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { plugin, badges } = tagCard();
+    const failure = new Error('disk unavailable');
+    plugin.saveSettings.mockRejectedValueOnce(failure);
+    expectDefined(badges()[0]?.querySelector('button')).click();
+    await flushMicrotasks();
+    expect(plugin.settings.tagGroups[0]?.tagOverrides?.['#task/idea']).toEqual({
+      displayName: 'Ideas',
+      color: '#ff6600',
+    });
+    expect(badges().map((badge) => badge.title)).toEqual(['#task/idea', '#task/other/read']);
+    expect(Notice).toHaveBeenCalledExactlyOnceWith(
+      'Could not reset tag appearance. Your changes were rolled back.',
+    );
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      '[abyss-tasks] Could not reset tag appearance',
+      failure,
+    );
+    error.mockRestore();
+  });
+
+  it('shows only active owners and never lets a stale selector reset another card’s override', async () => {
+    const { tab, plugin, captured } = makeTab(
+      {
+        tagGroups: [
+          {
+            id: 'first',
+            name: 'First',
+            mode: 'prefix',
+            prefix: 'task',
+            tagOverrides: {
+              '#task/idea': { displayName: 'First alias' },
+              '#else/idea': { displayName: 'Dormant' },
+            },
+          },
+          {
+            id: 'second',
+            name: 'Second',
+            mode: 'prefix',
+            prefix: 'task',
+            tagOverrides: {
+              '#task/idea': { displayName: 'Second alias' },
+            },
+          },
+          {
+            id: 'manual',
+            name: 'Moved',
+            mode: 'manual',
+            tags: ['#Moved'],
+            tagOverrides: {
+              '#moved': { displayName: 'Moved alias' },
+            },
+          },
+        ],
+      },
+      { tasks: [] },
+    );
+    const body = openSection(tab, 2);
+    const aliases = () =>
+      [...tab.containerEl.querySelectorAll('[data-card-id] .multi-select-pill')].map(
+        (badge) => badge.textContent,
+      );
+    expect(aliases()).toEqual(['First alias', 'Moved alias']);
+    const reset = expectDefined(
+      body.querySelector<HTMLButtonElement>('[data-card-id="first"] .multi-select-pill button'),
+    );
+    editSettingControl(expectDefined(findComp(captured, 'Prefix', 'text')).comp.inputEl, 'another');
+    await flushMicrotasks();
+    reset.click();
+    await flushMicrotasks();
+    expect(aliases()).toEqual(['Second alias', 'Moved alias']);
+    expect(plugin.settings.tagGroups[1]?.tagOverrides?.['#task/idea']?.displayName).toBe(
+      'Second alias',
+    );
+    expect(plugin.settings.tagGroups[0]?.tagOverrides?.['#task/idea']?.displayName).toBe(
+      'First alias',
+    );
+  });
+});
+
 describe('CalendarSettingsTab renderTagGroupSettings', () => {
   it('inbox source dropdown has tag/untagged options', () => {
     const { tab } = makeTab({
