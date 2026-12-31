@@ -119,7 +119,7 @@ describe('PanelNavigator', () => {
       interactionOwnership: noInteractionOwnership,
       host: { root: () => activeDocument.body, formatDate: (value) => value },
     });
-    controls.setView('canvas');
+    controls.changeView({ type: 'add', view: 'canvas', newId: 'canvas' });
     const position = { centerX: 44, centerY: -74, scale: 0.9 };
     controls.canvasCamera().save(position);
     navigator.openList('today');

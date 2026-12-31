@@ -13,6 +13,7 @@ import { normalizeTag } from '../../markdown/tagSyntax';
 import { PRIORITY_LEVELS } from '../../priority';
 import { getListViewDefaults } from '../../settings/defaults';
 import { upsertTagFilter } from '../../settings/tagFilters';
+import { activeTaskViewId, changeTaskView, type TaskViewChange } from '../../settings/taskViewTabs';
 import type { CalendarSettings, ListViewState, PropertyFilter } from '../../settings/types';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import { ACTIVE_STATUS_GROUPS, ALL_STATUS_GROUPS, TYPE_LABELS } from '../../status/statusConstants';
@@ -230,36 +231,41 @@ export class ListViewControls {
     }
     this.#options.settings.listViewStates ??= {};
     const key = this.#savedStateKey();
-    const viewport = this.#options.settings.listViewStates[key]?.canvasViewport;
-    const next = viewport === undefined ? change : { ...change, canvasViewport: viewport };
-    this.#options.settings.listViewStates[key] = next;
+    this.#options.settings.listViewStates[key] = change;
     runAsyncAction(this.#options.saveViewState(), uiText('couldNotSaveListViewState'));
     const context = this.#options.listContext?.();
-    if (context === undefined) this.#options.state.set('centerListViewState', next);
+    if (context === undefined) this.#options.state.set('centerListViewState', change);
     else context.changed();
   }
 
-  /** Capture the list before a delayed gesture save can race navigation. */
+  /** The surface can flush after another tab has mounted. Do not notify and repaint on a pan. */
   canvasCamera(): { viewport: CanvasViewport | undefined; save(position: CanvasViewport): void } {
     const key = this.#savedStateKey();
+    const id = activeTaskViewId(this.#read());
     const { settings, saveViewState } = this.#options;
+    const owner = (): ListViewState | undefined => {
+      const saved = settings.listViewStates?.[key];
+      if (saved === undefined) return undefined;
+      if (activeTaskViewId(saved) === id) return saved;
+      return saved.tabs?.items.find((tab) => tab.id === id)?.state;
+    };
     return {
-      viewport: settings.listViewStates?.[key]?.canvasViewport,
+      viewport: owner()?.canvasViewport,
       save: (canvasViewport) => {
-        const states = settings.listViewStates;
-        const current = states?.[key];
-        if (states === undefined || current === undefined) return;
-        states[key] = { ...current, canvasViewport };
+        const view = owner();
+        if (view?.view !== 'canvas') return;
+        view.canvasViewport = canvasViewport;
         runAsyncAction(saveViewState(), uiText('couldNotSaveCanvasPosition'));
       },
     };
   }
 
-  setView(view: NonNullable<ListViewState['view']>): void {
+  changeView(change: TaskViewChange): void {
     const current = this.#read();
-    if ((current.view ?? 'list') === view) return;
+    const next = changeTaskView(current, this.#savedStateKey(), change);
+    if (next === current) return;
     this.closeViewStatePopover();
-    this.#updateViewState({ ...current, view });
+    this.#updateViewState(next);
   }
 
   updateKanban(patch: Partial<TaskKanbanSettings>): void {

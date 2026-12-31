@@ -10,6 +10,7 @@ import { deferred, expectDefined, flushMicrotasks, useRealMoment } from './helpe
 import { prepareTaskPanelViewport } from './support/taskPanelViewport';
 import { createCanonicalSearchHarness } from './support/taskSearchHarness';
 import { searchUiCompleted } from './support/taskSearchUiHarness';
+import { chooseTaskView } from './support/taskViewButtons';
 
 useRealMoment();
 
@@ -45,7 +46,7 @@ async function mountList(markdown = '- [ ] needle', kanban = false) {
   const root = expectDefined(view.contentEl.querySelector<HTMLElement>('.abyss-center'));
   await searchUiCompleted(root);
   if (kanban) {
-    expectDefined(root.querySelector<HTMLButtonElement>('[aria-label="Kanban view"]')).click();
+    chooseTaskView(root, 'Kanban');
     await searchUiCompleted(root);
   }
   return {

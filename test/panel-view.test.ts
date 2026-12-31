@@ -66,6 +66,7 @@ import { taskCommandsOf } from './support/panelHarness';
 import { prepareTaskPanelViewport } from './support/taskPanelViewport';
 import { canonicalSearchForIndex, createCanonicalSearchHarness } from './support/taskSearchHarness';
 import { searchUiCompleted } from './support/taskSearchUiHarness';
+import { chooseTaskView } from './support/taskViewButtons';
 
 function workspaceState(app: App): { activeLeaf: WorkspaceLeaf | null } {
   return app.workspace;
@@ -1272,9 +1273,7 @@ describe('PanelView compact details on a begun selection', () => {
       back();
       expect(hostBack).toHaveBeenCalledOnce();
       details.click();
-      expectDefined(
-        view.contentEl.querySelector<HTMLElement>('[aria-label="Canvas view"]'),
-      ).click();
+      chooseTaskView(view.contentEl, 'Canvas');
       await settleRemoval();
       expect(view.contentEl.querySelector('.abyss-canvas')).not.toBeNull();
       panel.select('Second');

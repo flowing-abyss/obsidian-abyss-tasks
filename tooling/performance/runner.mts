@@ -92,6 +92,26 @@ async function inject(
     window.__abyssProfile=window.__abyssProfileModule.install(app,bridge,${JSON.stringify(options)});return true;`);
 }
 
+// Exercise switching existing task views on both sides of the saved-tabs migration.
+function profileViewState(): Buffer {
+  return Buffer.from(
+    JSON.stringify({
+      schemaVersion: 2,
+      views: {
+        listViewStates: {
+          'group:discovered:prefix:profile': {
+            view: 'list',
+            statusGroups: ['todo', 'in-progress'],
+            kanban: {},
+            timeline: {},
+            canvas: {},
+          },
+        },
+      },
+    }),
+  );
+}
+
 export async function prepareVault(
   tx: VaultTransaction,
   before: Pick<HostBefore, 'configDir'>,
@@ -118,10 +138,7 @@ export async function prepareVault(
     `${before.configDir}/plugins/abyss-tasks/data.json`,
     Buffer.from(JSON.stringify(settings)),
   );
-  await tx.write(
-    `${before.configDir}/plugins/abyss-tasks/state.json`,
-    Buffer.from(JSON.stringify({ schemaVersion: 2, views: {} })),
-  );
+  await tx.write(`${before.configDir}/plugins/abyss-tasks/state.json`, profileViewState());
   await evaluate(
     `await window.__abyssProfile.prepareFixture(JSON.parse(require('fs').readFileSync(${JSON.stringify(path.join(output, 'fixture-contents.json'))},'utf8')));return true;`,
   );
@@ -134,10 +151,7 @@ async function resetCycle(tx: VaultTransaction, before: HostBefore, output: stri
   await evaluate(
     `const files=JSON.parse(require('fs').readFileSync(${JSON.stringify(path.join(output, 'fixture-contents.json'))},'utf8'));await window.__abyssProfile.resetFixture(Object.fromEntries(Object.entries(files).filter(([p])=>p.endsWith('/inbox.md')||p.endsWith('/Project-000.md'))));return true;`,
   );
-  await tx.write(
-    `${before.configDir}/plugins/abyss-tasks/state.json`,
-    Buffer.from(JSON.stringify({ schemaVersion: 2, views: {} })),
-  );
+  await tx.write(`${before.configDir}/plugins/abyss-tasks/state.json`, profileViewState());
 }
 
 export async function restoreHost(tx: VaultTransaction, before: HostBefore): Promise<void> {

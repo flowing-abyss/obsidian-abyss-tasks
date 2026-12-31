@@ -1,11 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { TaskRowSelection } from '../src/panels/task-list/taskRowSelection';
 import { DEFAULT_SETTINGS, getListViewDefaults } from '../src/settings/defaults';
+import { legacyTaskViews } from '../src/settings/legacyTaskViews';
 import { StatusRegistry } from '../src/status/StatusRegistry';
 import { defaultTaskKanbanSettings } from '../src/task-lists/taskKanbanSettings';
 import { defaultTaskTimelineSettings } from '../src/task-lists/taskTimelineSettings';
 import { expectDefined, useRealMoment } from './helpers';
 import { mountCanonicalSearchUi } from './support/taskSearchUiHarness';
+import { chooseTaskView } from './support/taskViewButtons';
 
 useRealMoment();
 afterEach(() => vi.restoreAllMocks());
@@ -48,9 +50,7 @@ it('keeps compact search membership and exact descendant cards across layout cha
     );
     expect(titles.join(' ')).toContain('needle');
     expect(titles.join(' ')).not.toContain('unrelated');
-    expectDefined(
-      h.root.querySelector<HTMLButtonElement>('button[aria-label="List view"]'),
-    ).click();
+    chooseTaskView(h.root, 'List');
     await h.completed();
     expect(h.root.querySelector<HTMLInputElement>('.abyss-center-search')?.value).toBe('needle');
     expect(h.root.querySelector('.abyss-task-kanban')).toBeNull();
@@ -150,9 +150,7 @@ it.each([
       const focus = selection.focus;
       expect(selection.size).toBe(2);
       for (const next of ['Timeline', 'Kanban', 'List', 'Timeline']) {
-        expectDefined(
-          h.root.querySelector<HTMLButtonElement>(`[aria-label="${next} view"]`),
-        ).click();
+        chooseTaskView(h.root, next);
         if (next !== 'List') await h.completed();
         expect(selection.size).toBe(2);
         expect(selection.anchor).toBe(anchor);
@@ -186,7 +184,7 @@ it.each(['list', 'kanban', 'timeline'] as const)(
       await h.search.prepare(new AbortController().signal);
       if (view !== 'list') await h.completed();
       const next = view === 'list' ? 'Kanban' : 'List';
-      expectDefined(h.root.querySelector<HTMLButtonElement>(`[aria-label="${next} view"]`)).click();
+      chooseTaskView(h.root, next);
       if (next === 'Kanban') await h.completed();
       const selected = h.root.querySelectorAll('.abyss-task-card.abyss-multi-selected');
       expect(selected).toHaveLength(1);
@@ -210,6 +208,8 @@ function tagBoard() {
       timeline: { ...defaultTaskTimelineSettings(), groupBy: 'tag' },
     },
   };
+  const board = expectDefined(settings.listViewStates['inbox']);
+  board.tabs = expectDefined(legacyTaskViews(board));
   return mountCanonicalSearchUi({ 'tasks.md': '- [ ] one #a #z\n- [ ] two #a' }, settings, 'tasks');
 }
 
@@ -226,7 +226,7 @@ it('keeps the selected tag copies and focus through layout changes', async () =>
     const selection = selectedRows(h);
     const focus = selection.focus;
     for (const next of ['List', 'Timeline', 'Kanban']) {
-      expectDefined(h.root.querySelector<HTMLButtonElement>(`[aria-label="${next} view"]`)).click();
+      chooseTaskView(h.root, next);
       if (next !== 'List') await h.completed();
       expect(selection.focus).toBe(focus);
       expect(selection.size).toBe(2);

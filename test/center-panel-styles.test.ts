@@ -290,7 +290,7 @@ describe('CenterPanel task metadata styles', () => {
     expect(
       declarationsForSource(projects, 'body.is-phone .abyss-project-table-controls'),
     ).toContain('justify-self: stretch');
-    const narrow = atRuleBlock('@container abyss-panel-layout (max-width: 38rem)');
+    const narrow = atRuleBlock('@container abyss-task-list (max-width: 38rem)');
     expect(declarationsForSource(narrow, '.abyss-task-header .abyss-center-controls')).toContain(
       'flex: 1 1 auto',
     );
@@ -352,7 +352,7 @@ describe('CenterPanel task metadata styles', () => {
   });
 
   it('wraps filters and then search below the compact task buttons', () => {
-    const compact = atRuleBlock('@container abyss-panel-layout (max-width: 38rem)');
+    const compact = atRuleBlock('@container abyss-task-list (max-width: 38rem)');
     const filters = declarationsForSource(compact, '.abyss-task-collection-filters');
     expect(filters).toContain('order: 2');
     expect(filters).toContain('flex: 0 0 100%');

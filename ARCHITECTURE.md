@@ -363,9 +363,9 @@ Each arrow is red while both endpoints are open or in progress. Completing or ca
 either task turns that arrow green. A card can still be blocked by another prerequisite.
 The card and the focus command use the aggregate blocker count from the projection.
 
-Each list saves the graph coordinates at the center of the pane and
+Each Canvas tab saves the graph coordinates at the center of the pane and
 the zoom level in `canvasViewport` in `state.json`. [ListViewControls](src/panels/center/ListViewControls.ts)
-binds the save to the list that opened the surface. The surface flushes pending camera
+binds each save to the source key and tab ID that opened the surface. The surface flushes pending camera
 changes on disposal. If the saved area contains no cards, Canvas tries the last opened
 task before fitting the graph. Row hints, detached cards and link history stay local.
 The surface keeps row hints for moves within an unchanged graph. When cards or

@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, getListViewDefaults } from '../src/settings/defaults'
 import { expectDefined, useRealMoment } from './helpers';
 import { projectTimelineLogicalCenter } from './support/projectTimelineGeometry';
 import { mountCanonicalSearchUi } from './support/taskSearchUiHarness';
+import { chooseTaskView } from './support/taskViewButtons';
 import { taskViewportOwner } from './support/taskViewportOwner';
 useRealMoment();
 afterEach(() => vi.restoreAllMocks());
@@ -26,7 +27,7 @@ it('opens the fully formatted task at a distant scroll position using its normal
     'tasks',
   );
   try {
-    expectDefined(h.root.querySelector<HTMLButtonElement>('[aria-label="Timeline view"]')).click();
+    chooseTaskView(h.root, 'Timeline');
     h.query('needle');
     await h.completed();
     const scroll = expectDefined(h.root.querySelector<HTMLElement>('.abyss-task-timeline'));
@@ -72,7 +73,7 @@ it('switches Tasks to Timeline with shared search, exact descendant cards and in
     'tasks',
   );
   try {
-    expectDefined(h.root.querySelector<HTMLButtonElement>('[aria-label="Timeline view"]')).click();
+    chooseTaskView(h.root, 'Timeline');
     await h.completed();
     expect(h.root.querySelector('.abyss-task-timeline')).not.toBeNull();
     h.query('needle');
@@ -93,7 +94,7 @@ it('switches Tasks to Timeline with shared search, exact descendant cards and in
         '.abyss-task-timeline-scheduled-track:not([hidden]) .abyss-project-timeline-bar',
       ),
     ).toHaveLength(1);
-    expectDefined(h.root.querySelector<HTMLButtonElement>('[aria-label="List view"]')).click();
+    chooseTaskView(h.root, 'List');
     await h.completed();
     expect(h.root.querySelector<HTMLInputElement>('.abyss-center-search')?.value).toBe('needle');
     expect(h.state.get('centerListViewState').groupBy).toBe('priority');
@@ -121,7 +122,7 @@ it('resets horizontal focus on intentional Timeline entry while ordinary search 
         : rect;
     });
     const choose = async (view: string) => {
-      expectDefined(h.root.querySelector<HTMLButtonElement>(`[aria-label="${view} view"]`)).click();
+      chooseTaskView(h.root, view);
       await h.completed();
     };
     await choose('Timeline');
@@ -162,9 +163,7 @@ it('preserves the scrolled date after selecting the active Timeline view and mig
         : rect;
     });
     const chooseTimeline = () => {
-      expectDefined(
-        h.root.querySelector<HTMLButtonElement>('[aria-label="Timeline view"]'),
-      ).click();
+      chooseTaskView(h.root, 'Timeline');
     };
     chooseTimeline();
     await h.completed();

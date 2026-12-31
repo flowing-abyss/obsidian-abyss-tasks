@@ -82,7 +82,7 @@ it.each(['list', 'kanban', 'timeline'] as const)(
         ),
       );
     try {
-      controls.setView(view);
+      controls.changeView({ type: 'add', view, newId: `new-${view}` });
       const anchor = controls.renderViewStateButton(root);
       anchor.click();
       find('.abyss-view-state-row-main').click();
@@ -210,7 +210,7 @@ it.each(['kanban', 'timeline', 'canvas'] as const)(
       host: { root: () => root, formatDate: (v) => v },
     });
     try {
-      controls.setView(view);
+      controls.changeView({ type: 'add', view, newId: `new-${view}` });
       const button = controls.renderViewStateButton(root);
       button.click();
       expect(root.querySelector('.abyss-view-state-popover')).not.toBeNull();
@@ -268,10 +268,10 @@ describe('list view persistence ordering', () => {
       interactionOwnership: noInteractionOwnership,
       host: { root: () => activeDocument.body, formatDate: (value) => value },
     });
-    controls.setView('canvas');
+    controls.changeView({ type: 'add', view: 'canvas', newId: 'canvas' });
     const camera = controls.canvasCamera();
     expect(camera.viewport).toBeUndefined();
-    controls.setView('kanban');
+    controls.changeView({ type: 'add', view: 'kanban', newId: 'kanban' });
     state.set('selectedList', 'today');
     controls.initializeListViewState();
     const current = state.get('centerListViewState');
@@ -281,12 +281,18 @@ describe('list view persistence ordering', () => {
     expect(controls.canvasCamera().viewport).toBeUndefined();
     expect(settings.listViewStates?.['inbox']).toMatchObject({
       view: 'kanban',
-      canvasViewport: position,
+      tabs: {
+        items: [
+          { id: 'list' },
+          { id: 'canvas', state: { canvasViewport: position } },
+          { id: 'kanban' },
+        ],
+      },
     });
     expect(saveViewState).toHaveBeenCalledTimes(3);
     state.set('selectedList', 'inbox');
     controls.initializeListViewState();
-    controls.setView('canvas');
+    controls.changeView({ type: 'select', id: 'canvas' });
     expect(controls.canvasCamera().viewport).toEqual(position);
   });
   it('updates the settings entry, starts one save, then notifies state without waiting for persistence', async () => {
@@ -572,7 +578,7 @@ describe('task collection view controls', () => {
         filters: [{ type: 'tag', value: '#work' }],
       };
       state.set('centerListViewState', list);
-      controls.setView(view);
+      controls.changeView({ type: 'add', view, newId: view });
       const options = controls.renderViewStateButton(root);
       options.click();
       const row = (label: string): HTMLElement => {
@@ -651,7 +657,7 @@ describe('task collection view controls', () => {
         } else choose('Group by', 'Priority');
         choose('Sort by', view === 'kanban' ? 'Priority ↑' : 'Priority');
         expect(state.get('centerListViewState')).toMatchObject({
-          ...list,
+          filters: [],
           view,
           [view]: {
             ...(view === 'canvas' ? {} : { groupBy: 'priority' }),
@@ -663,7 +669,7 @@ describe('task collection view controls', () => {
           expect(organization).toMatchObject({
             groupBy: 'none',
             sortBy: { field: 'priority', dir: 'asc' },
-            filters: [{ type: 'tag', value: '#work' }],
+            filters: [],
           });
           expect(organization.statusGroups).toBeUndefined();
         }
@@ -690,12 +696,12 @@ describe('task collection view controls', () => {
         choose('Show', 'Done');
         expect(hiddenStatuses()).toHaveLength(1);
         controls.closeViewStatePopover();
-        controls.setView('list');
-        expect(state.get('centerListViewState')).toMatchObject({ ...list, view: 'list' });
+        controls.changeView({ type: 'select', id: 'list' });
+        expect(state.get('centerListViewState')).toMatchObject(list);
         options.click();
         choose('Dependencies', 'Blocked');
         expect(state.get('centerListViewState').dependencyFilter).toBe('blocked');
-        controls.setView(view);
+        controls.changeView({ type: 'select', id: view });
         expect(taskCollectionListState(state.get('centerListViewState')).dependencyFilter).toBe(
           { canvas: undefined, kanban: 'unblocked', timeline: 'unblocked' }[view],
         );
@@ -703,7 +709,7 @@ describe('task collection view controls', () => {
         expectDefined(root.querySelector<HTMLButtonElement>('.abyss-view-state-reset-btn')).click();
         expect(state.get('centerListViewState')).toMatchObject({
           view,
-          sortBy: list.sortBy,
+          sortBy: { field: 'date', dir: 'asc' },
           groupBy: 'date',
           filters: [],
           [view]: {
@@ -744,7 +750,7 @@ it('keeps Kanban status visibility in settings order and offers the same groupin
     host: { root: () => root, formatDate: (v) => v },
   });
   try {
-    controls.setView('kanban');
+    controls.changeView({ type: 'add', view: 'kanban', newId: 'kanban' });
     controls.renderViewStateButton(root).click();
     const row = (label: string) =>
       expectDefined(
@@ -799,4 +805,29 @@ it('keeps Kanban status visibility in settings order and offers the same groupin
     controls.closeViewStatePopover();
     root.remove();
   }
+});
+
+it('routes delayed camera writes by tab id and ignores removed canvases', () => {
+  const state = new AppState();
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  const controls = new ListViewControls({
+    state,
+    settings,
+    saveViewState: async () => {},
+    statusRegistry: makeStubStore([]).statusRegistry,
+    interactionOwnership: noInteractionOwnership,
+    host: { root: () => activeDocument.body, formatDate: (v) => v },
+  });
+  controls.changeView({ type: 'add', view: 'canvas', newId: 'one' });
+  const first = controls.canvasCamera();
+  controls.changeView({ type: 'add', view: 'canvas', newId: 'two' });
+  const position = { centerX: 22, centerY: 3, scale: 1 };
+  first.save(position);
+  expect(controls.canvasCamera().viewport).toBeUndefined();
+  controls.changeView({ type: 'select', id: 'one' });
+  expect(controls.canvasCamera().viewport).toEqual(position);
+  controls.changeView({ type: 'delete', id: 'one' });
+  first.save({ ...position, centerY: 44 });
+  expect(controls.canvasCamera().viewport).toBeUndefined();
+  expect(settings.listViewStates?.['today']?.tabs?.items.map((t) => t.id)).toEqual(['list', 'two']);
 });

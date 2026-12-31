@@ -76,6 +76,7 @@ import {
 import { prepareTaskPanelViewport } from './support/taskPanelViewport';
 import { canonicalSearchForIndex } from './support/taskSearchHarness';
 import { mountCanonicalSearchUi, searchUiCompleted } from './support/taskSearchUiHarness';
+import { chooseTaskView } from './support/taskViewButtons';
 
 import { taskViewportOwner } from './support/taskViewportOwner';
 
@@ -9032,7 +9033,7 @@ it('switches Tasks between List and status Kanban with independent priority orde
   );
   try {
     panel.mount(el);
-    expectDefined(el.querySelector<HTMLButtonElement>('[aria-label="Kanban view"]')).click();
+    chooseTaskView(el, 'Kanban');
     expect(el.querySelectorAll('.abyss-task-kanban-column')).toHaveLength(
       settings.taskStatuses.length,
     );
@@ -9045,7 +9046,7 @@ it('switches Tasks between List and status Kanban with independent priority orde
     expect(controls.querySelector('.abyss-task-collection-filters')?.nextElementSibling).toBe(
       controls.querySelector('.abyss-view-switcher'),
     );
-    expectDefined(el.querySelector<HTMLButtonElement>('[aria-label="List view"]')).click();
+    chooseTaskView(el, 'List');
     expect(el.querySelector('.abyss-task-kanban')).toBeNull();
     expect(el.textContent).not.toContain('Finished');
     expect(state.get('centerListViewState').sortBy).toEqual({ field: 'date', dir: 'asc' });

@@ -9,6 +9,7 @@ import type { ProjectManager } from '../projects/ProjectManager';
 import type { ProjectStore } from '../projects/ProjectStore';
 import { getListViewDefaults } from '../settings/defaults';
 import { renameTagGroupPrefixes } from '../settings/tagViewState';
+import { activeTaskViewId } from '../settings/taskViewTabs';
 import type { CalendarSettings, ListViewState, TaskStatusDef } from '../settings/types';
 import type { StatusRegistry } from '../status/StatusRegistry';
 import {
@@ -63,7 +64,6 @@ import {
 } from '../tasks';
 import { showDatePickerPopover } from '../ui/DatePickerPopover';
 import { TaskModal } from '../ui/TaskModal';
-import { ViewModeSwitcher } from '../ui/ViewModeSwitcher';
 import type {
   CreationRevealAuthority,
   CreationRevealRequest,
@@ -135,6 +135,7 @@ import {
 import { TaskMenus, type TaskMenuTargets } from './center/TaskMenus';
 import { TaskSearch, type TaskSearchOptions, type TaskSearchRowOptions } from './center/TaskSearch';
 import { TaskSearchReveal, type TaskListInclusion } from './center/TaskSearchReveal';
+import { TaskViewTabBar } from './center/TaskViewTabBar';
 import { taskSearchDestination } from './center/taskSearchDestination';
 import { mountTaskSearchKeyboardActivation } from './center/taskSearchKeyboardActivation';
 import { ProjectsPanel } from './projects/ProjectsPanel';
@@ -384,7 +385,7 @@ export class CenterPanel {
     readonly title: HTMLElement;
     readonly controls: HTMLElement;
     filterChips: HTMLElement[];
-    readonly viewSwitcher: ViewModeSwitcher<NonNullable<ListViewState['view']>>;
+    readonly viewSwitcher: TaskViewTabBar;
     readonly viewButton: HTMLButtonElement;
     readonly filterInput: HTMLInputElement;
     readonly filterChipsHost: HTMLElement;
@@ -1444,6 +1445,8 @@ export class CenterPanel {
       : 'list';
   }
   private taskSurfaceMatchesView_abyssPrivate(): boolean {
+    if (this.taskSurface_abyssPrivate?.viewKey !== this.taskViewportKey_abyssPrivate())
+      return false;
     const surface = this.taskSurface_abyssPrivate?.surface;
     const view = this.taskCollectionView_abyssPrivate();
     if (view === 'canvas') return surface instanceof TaskCanvasSurface;
@@ -1764,8 +1767,10 @@ export class CenterPanel {
 
   private taskViewportKey_abyssPrivate(): string | undefined {
     if (!this.isTaskCollection_abyssPrivate()) return undefined;
-    const mode = this.taskCollectionView_abyssPrivate();
-    return `${this.listViewControls_abyssPrivate.activeListKey()}:${mode}`;
+    return JSON.stringify([
+      this.listViewControls_abyssPrivate.activeListKey(),
+      activeTaskViewId(this.taskCollectionState_abyssPrivate()),
+    ]);
   }
   private taskCollectionScrollElement_abyssPrivate(host: HTMLElement): HTMLElement {
     return host;
@@ -3085,6 +3090,7 @@ export class CenterPanel {
   }
 
   onWindowMigrated(): void {
+    this.taskShell_abyssPrivate?.viewSwitcher.watchSize();
     this.cancelListActivation_abyssPrivate?.();
     this.menuIntent_abyssPrivate.abort();
     this.cancelCreationAttempts_abyssPrivate();
@@ -3121,12 +3127,7 @@ export class CenterPanel {
       shell.filterInput.placeholder = taskSearchPlaceholder();
       shell.filterInput.setAttribute('aria-label', uiText('searchTasks'));
       shell.addBar.querySelector('.abyss-add-task-label')?.setText(uiText('addTask'));
-      shell.viewSwitcher.relabelIcons(uiText('taskView'), {
-        list: uiText('listView'),
-        kanban: uiText('kanbanView'),
-        timeline: uiText('timelineView'),
-        canvas: uiText('canvasView'),
-      });
+      shell.viewSwitcher.update(this.taskCollectionState_abyssPrivate());
     }
     const surface = this.taskSurface_abyssPrivate?.surface;
     if (surface instanceof TaskCanvasSurface) surface.refreshLanguage();
@@ -3207,7 +3208,7 @@ export class CenterPanel {
     this.calendar_abyssPrivate.destroy();
     this.destroyProjectsPanel_abyssPrivate();
     this.md_abyssPrivate.unload();
-    this.onTaskFooterVisibilityChange_abyssPrivate?.(false);
+    this.clearTaskShell_abyssPrivate();
     if ('el' in this) this.el.empty();
   }
 
@@ -3524,24 +3525,17 @@ export class CenterPanel {
     const title = header.createEl('h2', { cls: 'abyss-center-title' });
     const controls = header.createDiv({ cls: 'abyss-center-controls' });
     const filterChipsHost = controls.createDiv({ cls: 'abyss-task-collection-filters' });
-    const viewSwitcher = new ViewModeSwitcher<NonNullable<ListViewState['view']>>(
+    const viewSwitcher = new TaskViewTabBar(
       controls,
-      uiText('taskView'),
-      [
-        { value: 'list', label: uiText('listView'), icon: 'list' },
-        { value: 'kanban', label: uiText('kanbanView'), icon: 'columns-3' },
-        { value: 'timeline', label: uiText('timelineView'), icon: 'gantt-chart' },
-        { value: 'canvas', label: uiText('canvasView'), icon: 'network' },
-      ],
-      {
-        onSelect: (view) => {
-          this.finishProjectTableEditorBefore(() => {
-            if (view === 'timeline' && this.taskCollectionView_abyssPrivate() !== 'timeline')
-              this.resetTimelineFocus_abyssPrivate = true;
-            this.listViewControls_abyssPrivate.setView(view);
-          });
-        },
-        family: 'abyss-task-collection',
+      this.el,
+      this.interactionOwnership_abyssPrivate,
+      (change) => {
+        this.finishProjectTableEditorBefore(() => {
+          if (this.taskShell_abyssPrivate?.header !== header || !header.isConnected) return;
+          if (this.taskCollectionView_abyssPrivate() !== 'timeline')
+            this.resetTimelineFocus_abyssPrivate = true;
+          this.listViewControls_abyssPrivate.changeView(change);
+        });
       },
     );
     const viewButton = this.listViewControls_abyssPrivate.renderViewStateButton(controls);
@@ -3577,7 +3571,7 @@ export class CenterPanel {
       shell.viewButton,
     );
     const viewState = this.taskCollectionState_abyssPrivate();
-    shell.viewSwitcher.update(viewState.view ?? 'list');
+    shell.viewSwitcher.update(viewState);
     shell.controls.toggleClass('is-canvas', viewState.view === 'canvas');
     // The open menu provides the accessible name without triggering an Obsidian tooltip.
     if (shell.viewButton.getAttribute('aria-expanded') !== 'true') {
@@ -3604,6 +3598,7 @@ export class CenterPanel {
   }
 
   private clearTaskShell_abyssPrivate(): void {
+    this.taskShell_abyssPrivate?.viewSwitcher.dispose();
     this.taskShell_abyssPrivate = null;
     this.onTaskFooterVisibilityChange_abyssPrivate?.(false);
   }

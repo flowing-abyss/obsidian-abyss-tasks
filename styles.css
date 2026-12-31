@@ -41,6 +41,7 @@
 .abyss-panel-view,
 .abyss-modal,
 .abyss-global-quick-capture {
+  --abyss-line: 1px solid var(--background-modifier-border);
   --abyss-priority-a: var(--color-red);
   --abyss-priority-b: var(--color-orange);
   --abyss-priority-c: var(--color-yellow);
@@ -320,7 +321,18 @@ body.has-native-chrome .abyss-global-quick-capture {
   .abyss-layout--statistics > .abyss-left.is-compact-open {
     box-shadow: none;
   }
+}
 
+.abyss-task-header .abyss-center-controls {
+  min-width: 0;
+}
+
+.abyss-task-header .abyss-center-search {
+  min-inline-size: 0;
+  text-overflow: ellipsis;
+}
+
+@container abyss-task-list (max-width: 38rem) {
   .abyss-task-header {
     flex-wrap: wrap;
   }
@@ -333,8 +345,7 @@ body.has-native-chrome .abyss-global-quick-capture {
   }
 
   .abyss-task-header .abyss-center-search {
-    flex: 1 1 6rem;
-    min-inline-size: 0;
+    flex: 1 1 var(--size-4-8);
     width: auto;
   }
 
@@ -364,7 +375,7 @@ body.has-native-chrome .abyss-global-quick-capture {
   align-items: center;
   padding: var(--size-4-2) 0;
   background: var(--background-secondary);
-  border-right: 1px solid var(--background-modifier-border);
+  border-right: var(--abyss-line);
   gap: var(--size-2-1);
   z-index: 1;
 }
@@ -376,7 +387,7 @@ body.has-native-chrome .abyss-global-quick-capture {
   display: flex;
   flex-direction: column;
   background: var(--background-secondary);
-  border-right: 1px solid var(--background-modifier-border);
+  border-right: var(--abyss-line);
   overflow: hidden auto;
   scrollbar-gutter: stable both-edges;
 }
@@ -415,7 +426,7 @@ button.abyss-compact-pane-button {
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--background-modifier-border);
+  border: var(--abyss-line);
   border-radius: var(--radius-s);
   background: var(--interactive-normal);
   color: var(--text-muted);
@@ -566,7 +577,7 @@ button.abyss-project-dashboard-title,
   width: 320px;
   flex-shrink: 0;
   background: var(--background-secondary-alt, var(--background-primary));
-  border-left: 1px solid var(--background-modifier-border);
+  border-left: var(--abyss-line);
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
   display: flex;
@@ -604,7 +615,7 @@ button.abyss-project-dashboard-title,
 .abyss-tg-header-row,
 .abyss-tg-allday-row {
   display: flex;
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-bottom: var(--abyss-line);
   flex-shrink: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -622,7 +633,7 @@ button.abyss-project-dashboard-title,
   font-size: 0.8em;
   font-weight: 600;
   color: var(--text-muted);
-  border-left: 1px solid var(--background-modifier-border);
+  border-left: var(--abyss-line);
 }
 
 /* Only headers that actually drill into a day (Week's header cells — see HourGrid.ts's
@@ -707,7 +718,7 @@ button.abyss-project-dashboard-title,
      never got a chance to engage. */
   min-width: 0;
   position: relative;
-  border-left: 1px solid var(--background-modifier-border);
+  border-left: var(--abyss-line);
   padding: var(--size-2-1) var(--size-4-1);
   display: flex;
   flex-direction: column;
@@ -830,7 +841,7 @@ button.abyss-project-dashboard-title,
 .abyss-tg-day-column {
   flex: 1;
   position: relative;
-  border-left: 1px solid var(--background-modifier-border);
+  border-left: var(--abyss-line);
 }
 
 .abyss-tg-hour-row {
@@ -1300,7 +1311,7 @@ button.abyss-project-dashboard-title,
 }
 
 .abyss-tg-plain {
-  border: 1px solid var(--background-modifier-border);
+  border: var(--abyss-line);
 }
 
 /* Event bodies use one restrained, opaque theme-aware tint. Their single full-strength tag cue
@@ -1569,7 +1580,7 @@ button.abyss-project-dashboard-title,
   border-radius: 5px;
   padding: var(--size-2-1) var(--size-2-3);
   font-size: 0.78em;
-  border: 1px solid var(--background-modifier-border);
+  border: var(--abyss-line);
   color: var(--text-muted);
   cursor: pointer;
 }
@@ -1778,7 +1789,7 @@ button.abyss-project-dashboard-title,
 .abyss-mg-cell {
   position: relative;
   flex: 1;
-  border: 1px solid var(--background-modifier-border);
+  border: var(--abyss-line);
   padding: var(--size-2-1) var(--size-4-1);
   overflow: hidden;
   cursor: pointer;
@@ -2121,7 +2132,7 @@ button.abyss-project-dashboard-title,
 /* Follow the disclosure arrow, then the center of each parent marker. */
 .abyss-tag-group-children,
 .abyss-tag-indent {
-  border-inline-start: 1px solid var(--background-modifier-border);
+  border-inline-start: var(--abyss-line);
 }
 
 .abyss-tag-group-children {
@@ -2412,7 +2423,7 @@ body.is-phone .abyss-settings-tab .setting-item-control > select:not([aria-hidde
   box-sizing: border-box;
   flex-shrink: 0;
   min-height: var(--abyss-center-toolbar-height);
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-bottom: var(--abyss-line);
 }
 
 .abyss-center-title {
@@ -2526,7 +2537,7 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   color: var(--text-faint);
   user-select: none;
   margin-top: var(--size-2-1);
-  border-top: 1px solid var(--background-modifier-border);
+  border-top: var(--abyss-line);
 }
 
 .abyss-group-label {
@@ -3613,6 +3624,65 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   font-weight: 500;
 }
 
+.abyss-task-collection-switcher {
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: min(50cqi, max(76px, 100cqi - 178px));
+}
+
+body.is-phone .abyss-task-collection-switcher {
+  /* Four whole tabs and the add button, leaving the two pane buttons, sort and search in place. */
+  max-width: min(
+    5 * var(--abyss-toolbar-control-size) - 8px,
+    max(72px, 100cqi - 3 * var(--abyss-toolbar-control-size) - 64px)
+  );
+}
+
+.abyss-view-tabs {
+  display: flex;
+  gap: inherit;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.abyss-task-collection-switcher button.abyss-view-mode {
+  flex: none;
+  gap: 1px;
+}
+
+.abyss-view-tabs button > :first-child {
+  display: flex;
+}
+
+.abyss-view-tabs small:empty,
+.abyss-tab-name {
+  display: none;
+}
+
+@container abyss-task-list (width > 38rem) {
+  .abyss-view-tabs [data-named] small {
+    display: none;
+  }
+
+  .abyss-view-tabs button.abyss-view-mode[data-named] {
+    inline-size: auto;
+    padding-inline: var(--size-4-2);
+    gap: var(--size-4-1);
+  }
+
+  .abyss-tab-name:not(:empty) {
+    display: block;
+    max-width: 12ch;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.abyss-task-view-menu {
+  overflow-wrap: anywhere;
+}
+
 /* Both pickers are anchored popovers of the center pane; the shared rule places them. */
 .abyss-month-picker,
 .abyss-year-picker {
@@ -3809,7 +3879,7 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   line-height: 1.4;
   padding: var(--size-4-2) var(--size-4-3);
   position: relative;
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-bottom: var(--abyss-line);
 }
 
 .abyss-right-header > :is(.abyss-status-marker, .abyss-status-control) {
@@ -5666,7 +5736,7 @@ body.abyss-modal-open .popover.hover-popover {
   container: abyss-inspector / inline-size;
   position: relative;
   background: var(--background-secondary-alt, var(--background-primary));
-  border: 1px solid var(--background-modifier-border);
+  border: var(--abyss-line);
   border-radius: var(--radius-l, 8px);
   width: min(max(480px, 34em), calc(100vw - 32px));
   max-height: min(80vh, calc(100% - var(--size-4-8)));
@@ -6075,7 +6145,7 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 .abyss-inspector-meta
   :is(.abyss-inspector-planning, .abyss-inspector-tracked, .abyss-inspector-tags) {
   margin-top: var(--size-4-2);
-  border-top: 1px solid var(--background-modifier-border);
+  border-top: var(--abyss-line);
 }
 
 .abyss-inspector-meta :is(.abyss-inspector-fold, .abyss-inspector-tracked) {
@@ -6233,7 +6303,7 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 }
 
 .abyss-right .abyss-inspector-tracked .abyss-time-badge button.abyss-time-badge-toggle {
-  border: 1px solid var(--background-modifier-border);
+  border: var(--abyss-line);
   color: var(--text-accent);
   border-radius: var(--radius-s);
   width: var(--input-height);
@@ -6253,7 +6323,7 @@ body.is-mobile .abyss-right .abyss-inspector-tools .abyss-inspector-switch butto
 .abyss-right .abyss-breadcrumb {
   position: relative;
   padding: var(--size-4-1) var(--size-4-3);
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-bottom: var(--abyss-line);
   flex-wrap: nowrap;
   gap: var(--size-4-1);
 }
@@ -6941,7 +7011,7 @@ button.abyss-view-state-option[aria-pressed] {
 .abyss-project-table-controls .abyss-view-state-btn {
   min-width: var(--abyss-toolbar-control-size);
   padding: 0;
-  border: 1px solid var(--background-modifier-border);
+  border: var(--abyss-line);
   border-radius: 6px;
   background: var(--interactive-normal);
   box-shadow: none;
@@ -6987,7 +7057,7 @@ button.abyss-compact-pane-button:focus-visible,
 
 .abyss-project-table-feedback:not(:empty) {
   padding-block: var(--size-2-3);
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-bottom: var(--abyss-line);
 }
 
 .abyss-project-table-scroll {
@@ -7020,8 +7090,8 @@ table.abyss-project-table {
 .abyss-project-table td {
   height: 34px;
   padding: 0 var(--size-4-2);
-  border-right: 1px solid var(--background-modifier-border);
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-right: var(--abyss-line);
+  border-bottom: var(--abyss-line);
   background: var(--background-primary);
   text-align: left;
   vertical-align: middle;
@@ -7969,7 +8039,7 @@ button.abyss-project-table-status-pill {
   flex: 0 0 auto;
   min-height: 38px;
   padding: 5px var(--size-4-3);
-  border-top: 1px solid var(--background-modifier-border);
+  border-top: var(--abyss-line);
   background: var(--background-secondary);
 }
 
@@ -8097,7 +8167,7 @@ button.abyss-project-table-status-pill {
   align-items: center;
   gap: 7px;
   padding: 7px var(--size-4-2);
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-bottom: var(--abyss-line);
   background: var(--background-secondary);
 }
 
@@ -8493,7 +8563,7 @@ button.abyss-project-table-status-pill {
 }
 
 .abyss-project-timeline-scale-control button + button {
-  border-left: 1px solid var(--background-modifier-border);
+  border-left: var(--abyss-line);
 }
 
 .abyss-project-timeline-scroll {
@@ -8511,6 +8581,7 @@ button.abyss-project-table-status-pill {
 /* Height controls horizontal thickness; :horizontal is ignored during native size allocation.
    Auto scrollbar properties above allow this rule under themes using standard properties.
    https://webkit.org/blog/363/styling-scrollbars/ */
+body .abyss-view-tabs::-webkit-scrollbar,
 body .abyss-project-timeline-scroll::-webkit-scrollbar {
   height: 0;
 }
@@ -8529,7 +8600,7 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
   position: sticky;
   z-index: 5;
   top: 0;
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-bottom: var(--abyss-line);
   background: var(--background-secondary);
 }
 
@@ -8540,7 +8611,7 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
   left: 0;
   box-sizing: border-box;
   min-width: 0;
-  border-right: 1px solid var(--background-modifier-border);
+  border-right: var(--abyss-line);
   background: var(--background-primary);
 }
 
@@ -8589,7 +8660,7 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
   height: 100%;
   align-items: center;
   gap: var(--size-4-1);
-  border-left: 1px solid var(--background-modifier-border);
+  border-left: var(--abyss-line);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -8658,8 +8729,8 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
   gap: 7px;
   padding: var(--size-4-1) 10px;
   border: 0;
-  border-right: 1px solid var(--background-modifier-border);
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-right: var(--abyss-line);
+  border-bottom: var(--abyss-line);
   border-radius: 0;
   background: var(--background-secondary-alt);
   box-shadow: none;
@@ -8671,7 +8742,7 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
 
 .abyss-project-timeline-row {
   min-height: 35px;
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-bottom: var(--abyss-line);
 }
 
 .abyss-project-timeline-summary {
@@ -9568,7 +9639,7 @@ button.abyss-project-dashboard-property-label {
 .abyss-project-dashboard-editor {
   width: min(22rem, 100%);
   z-index: var(--layer-popover);
-  border: 1px solid var(--background-modifier-border);
+  border: var(--abyss-line);
   border-radius: var(--radius-m);
   box-shadow: var(--shadow-s, none);
 }
@@ -9969,7 +10040,6 @@ body.is-phone .abyss-project-tasks .abyss-center-controls {
 
 body.is-phone .abyss-task-header .abyss-center-search {
   flex: 1 1 var(--size-4-8);
-  min-inline-size: 0;
   width: auto;
   padding-inline: var(--size-4-1);
 }
@@ -10180,7 +10250,7 @@ body.is-phone .abyss-layout > .abyss-right.abyss-inspector {
 }
 
 .abyss-inspector-sessions .abyss-time-row + .abyss-time-row {
-  border-top: 1px solid var(--background-modifier-border);
+  border-top: var(--abyss-line);
 }
 
 .abyss-inspector-sessions .abyss-time-day-label {
@@ -10194,7 +10264,7 @@ body.is-phone .abyss-layout > .abyss-right.abyss-inspector {
     inset-inline-end: var(--view-bottom-spacing, 0);
     padding-block-end: var(--size-4-4);
     inline-size: min(45cqi, 25rem);
-    border-inline: 1px solid var(--background-modifier-border);
+    border-inline: var(--abyss-line);
   }
 }
 
@@ -11091,7 +11161,7 @@ body.is-mobile .abyss-center-controls select[aria-label] {
 .abyss-statistics-section {
   min-inline-size: 0;
   padding-block: var(--size-4-3);
-  border-block-start: 1px solid var(--background-modifier-border);
+  border-block-start: var(--abyss-line);
 }
 
 .abyss-statistics-section-heading {
@@ -11214,7 +11284,7 @@ button.abyss-statistics-evidence-action:hover,
   max-block-size: 35%;
   min-inline-size: 0;
   overflow: hidden;
-  border-block-start: 1px solid var(--background-modifier-border);
+  border-block-start: var(--abyss-line);
 }
 
 .abyss-statistics-evidence-header h3 {
@@ -11235,7 +11305,7 @@ button.abyss-statistics-evidence-action:hover,
 
 .abyss-statistics-evidence-row {
   padding-block: var(--size-4-2);
-  border-block-end: 1px solid var(--background-modifier-border);
+  border-block-end: var(--abyss-line);
 }
 
 .abyss-statistics-details {
@@ -11264,7 +11334,7 @@ button.abyss-statistics-evidence-action:hover,
   flex-wrap: wrap;
   gap: var(--size-4-1);
   padding: var(--size-4-2) var(--size-4-3);
-  border-block-end: 1px solid var(--background-modifier-border);
+  border-block-end: var(--abyss-line);
 }
 
 .abyss-statistics-scope-tabs button {
@@ -11784,7 +11854,7 @@ button.abyss-calendar-date[aria-current='date'] .abyss-calendar-date-number {
 
 :is(.abyss-canvas, .abyss-task-kanban) .abyss-task-card {
   padding: 10px;
-  border: 1px solid var(--background-modifier-border);
+  border: var(--abyss-line);
   border-radius: 8px;
   background: var(--background-primary);
 }
@@ -11859,13 +11929,9 @@ button.abyss-calendar-date[aria-current='date'] .abyss-calendar-date-number {
   display: none;
 }
 
-@container abyss-panel-layout (max-width: 26rem) {
+@container abyss-task-list (max-width: 26rem) {
   .abyss-task-header .abyss-center-title {
     display: none;
-  }
-
-  .abyss-task-header .abyss-center-search {
-    flex-basis: 4rem;
   }
 }
 
@@ -13035,7 +13101,7 @@ button.abyss-canvas-matches,
   top: 14px;
   right: 12px;
   background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
+  border: var(--abyss-line);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -13052,7 +13118,7 @@ button.abyss-canvas-matches {
 }
 
 .abyss-canvas-camera button + button {
-  border-top: 1px solid var(--background-modifier-border);
+  border-top: var(--abyss-line);
 }
 
 button.abyss-canvas-add,
@@ -13110,7 +13176,7 @@ button.abyss-canvas-add.is-target {
 
 .abyss-canvas-tray {
   position: relative;
-  border-top: 1px solid var(--background-modifier-border);
+  border-top: var(--abyss-line);
   background: var(--background-primary);
   padding: var(--size-2-1) var(--size-4-2) var(--size-2-3);
 }
@@ -13231,7 +13297,7 @@ body.is-android .abyss-canvas-stage {
     width: min(44%, 258px);
     overflow: auto;
     border-top: 0;
-    border-left: 1px solid var(--background-modifier-border);
+    border-left: var(--abyss-line);
   }
 
   .abyss-canvas-camera {

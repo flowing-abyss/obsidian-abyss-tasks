@@ -212,10 +212,9 @@ export class PanelNavigator implements PanelNavigationActions {
       new Set(this.settings.tagGroups.map((g) => g.id)),
     );
     const current = this.state.get('centerListViewState');
-    // Panning persists independently without notifying the view and rerendering it.
+    // Tab edits already publish to settings. An older panel must never replace a newer tab set.
     const states = this.listViewStates();
-    const viewport = states[key]?.canvasViewport;
-    states[key] = viewport === undefined ? current : { ...current, canvasViewport: viewport };
+    if (states[key]?.tabs === undefined) states[key] = current;
   }
 
   private moveListStateIdentity(previous: ListSelection, next: ListSelection): void {

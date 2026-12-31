@@ -32,6 +32,7 @@ import {
 } from '../src/settings/statusViewState';
 import * as historicalTagFilters from '../src/settings/tagFilters';
 import * as historicalTagViews from '../src/settings/tagViewState';
+import { changeTaskView } from '../src/settings/taskViewTabs';
 import * as historicalReminderSettings from '../src/settings/timeTrackingReminderSettings';
 import { ViewStatePathOwner } from '../src/settings/ViewStatePathOwner';
 import * as historicalViewPaths from '../src/settings/viewStatePaths';
@@ -4220,6 +4221,54 @@ it('roundtrips tag appearances in data.json without rewriting view state or exte
 });
 
 describe('saved task tabs', () => {
+  it('keeps extension fields on the same ID through switching, reordering and a reload', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: {
+          inbox: {
+            future: 'A',
+            filters: [{ type: 'tag', value: '#alpha' }],
+            tabs: {
+              activeId: 'a',
+              extra: 1,
+              items: [
+                { id: 'a', meta: 'first' },
+                { id: 'b', meta: 'second', state: { future: 'B', filters: [], groupBy: 'tag' } },
+              ],
+            },
+          },
+        },
+      }),
+    );
+    const owner = new SettingsPersistenceCoordinator(port);
+    const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+    const states = expectDefined(settings.listViewStates);
+    const first = expectDefined(states['inbox']);
+    const second = changeTaskView(first, 'inbox', { type: 'select', id: 'b' });
+    states['inbox'] = changeTaskView(second, 'inbox', { type: 'move', id: 'b', index: 0 });
+    await owner.saveViewState(settings);
+    expect(savedTagViews(port)['inbox']).toMatchObject({
+      future: 'B',
+      groupBy: 'tag',
+      filters: [],
+      tabs: {
+        activeId: 'b',
+        extra: 1,
+        items: [
+          { id: 'b', meta: 'second' },
+          { id: 'a', meta: 'first', state: { future: 'A' } },
+        ],
+      },
+    });
+    const reloaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+    const restored = expectDefined(reloaded.settings.listViewStates?.['inbox']);
+    expect(restored.tabs?.items.map((tab) => tab.id)).toEqual(['b', 'a']);
+    expect(changeTaskView(restored, 'inbox', { type: 'select', id: 'a' }).filters).toEqual([
+      { type: 'tag', value: '#alpha' },
+    ]);
+  });
+
   it('adopts configured layouts on the next save, preserving filters, camera and the active view', async () => {
     const port = memoryPort(
       markedStatic(),

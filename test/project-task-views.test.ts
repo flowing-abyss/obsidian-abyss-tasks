@@ -10,6 +10,7 @@ import { deferred, expectDefined, flushMicrotasks, useRealMoment } from './helpe
 import { prepareTaskPanelViewport } from './support/taskPanelViewport';
 import { createCanonicalSearchHarness } from './support/taskSearchHarness';
 import { searchUiCompleted } from './support/taskSearchUiHarness';
+import { chooseTaskView } from './support/taskViewButtons';
 useRealMoment();
 afterEach(() => vi.restoreAllMocks());
 async function mount(projectHeader = '', configure?: (settings: CalendarSettings) => void) {
@@ -67,9 +68,7 @@ async function mount(projectHeader = '', configure?: (settings: CalendarSettings
     state.set('projectsPanel', { view: 'dashboard', path });
   };
   const choose = async (view: 'List' | 'Kanban' | 'Timeline' | 'Canvas') => {
-    expectDefined(
-      root.querySelector<HTMLButtonElement>(`.abyss-project-tasks [aria-label="${view} view"]`),
-    ).click();
+    chooseTaskView(root, view);
     if (view === 'Kanban' || view === 'Timeline') await searchUiCompleted(root);
   };
   return {
@@ -878,7 +877,7 @@ it('keeps project context beside the shared controls and styles completed task t
     const title = expectDefined(header.querySelector('.abyss-project-dashboard-title'));
     expect(header.querySelector('.abyss-progress-label')?.textContent).toBe('1/3');
     expect(header.querySelector('.abyss-status-pill')).not.toBeNull();
-    expect(header.querySelector('[aria-label="Timeline view"]')).not.toBeNull();
+    expect(header.querySelector('[aria-label="Add view"]')).not.toBeNull();
     const completed = expectDefined(
       [...h.root.querySelectorAll('.abyss-task-title')].find((e) => e.textContent === 'Completed'),
     );
@@ -1156,3 +1155,88 @@ it.each(['Escape', 'Back'] as const)(
     }
   },
 );
+
+it('opens one List and lets a project own two lists without leaking filters between projects', async () => {
+  const h = await mount();
+  try {
+    h.open('Projects/A.md');
+    const buttons = () => [
+      ...h.root.querySelectorAll<HTMLButtonElement>('.abyss-task-collection-mode'),
+    ];
+    expect(buttons()).toHaveLength(1);
+    const original = expectDefined(buttons()[0]);
+    const add = expectDefined(h.root.querySelector<HTMLButtonElement>('.abyss-task-view-add'));
+    add.click();
+    expectDefined(h.root.querySelector<HTMLButtonElement>('.abyss-task-view-menu button')).click();
+    expect(buttons()).toHaveLength(2);
+    expect(buttons()[0]).toBe(original);
+    expect(buttons()[1]?.getAttribute('aria-pressed')).toBe('true');
+    const copy = expectDefined(buttons()[1]);
+    const tasks = () => h.root.querySelector('.abyss-project-tasks')?.textContent;
+    const chip = () => h.root.querySelector('.abyss-filter-chip');
+    expectDefined(h.root.querySelector<HTMLElement>('.abyss-task-date-part')).click();
+    expect(chip()).not.toBeNull();
+    expect(tasks()).toContain('Alpha');
+    expect(tasks()).not.toContain('Beta');
+    original.click();
+    expect(original.getAttribute('aria-pressed')).toBe('true');
+    expect(chip()).toBeNull();
+    expect(tasks()).toContain('Beta');
+    copy.click();
+    expect(chip()).not.toBeNull();
+    expect(tasks()).not.toContain('Beta');
+    h.open('Projects/B.md');
+    expect(buttons()).toHaveLength(1);
+    expect(chip()).toBeNull();
+    expect(tasks()).toContain('Other project');
+    h.open('Projects/A.md');
+    expect(buttons()).toHaveLength(2);
+    expect(buttons()[1]?.getAttribute('aria-pressed')).toBe('true');
+    expect(chip()).not.toBeNull();
+    expect(tasks()).not.toContain('Beta');
+  } finally {
+    h.dispose();
+  }
+});
+
+it('distinguishes copies, keeps the last tab and confirms removal without deleting tasks', async () => {
+  const h = await mount();
+  try {
+    h.open('Projects/A.md');
+    const active = () =>
+      expectDefined(
+        h.root.querySelector<HTMLButtonElement>('.abyss-task-collection-mode.is-active'),
+      );
+    const menu = () => expectDefined(h.root.querySelector<HTMLElement>('.abyss-task-view-menu'));
+    const choose = (label: string) => {
+      expectDefined(
+        [...menu().querySelectorAll('button')].find((item) => item.textContent === label),
+      ).click();
+    };
+    active().click();
+    expect(menu().textContent).not.toContain('Delete view');
+    choose('Duplicate');
+    expect(active().textContent).toContain('2');
+    active().click();
+    choose('Rename view');
+    const name = expectDefined(menu().querySelector('input'));
+    name.value = 'Focus';
+    name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(active().getAttribute('aria-label')).toBe('Focus');
+    active().click();
+    choose('Move left');
+    expect(active().previousElementSibling).toBeNull();
+    active().click();
+    choose('Delete view');
+    expect(menu().querySelector('[id]')?.id).toBe(menu().getAttribute('aria-labelledby'));
+    choose('Cancel');
+    expect(active().getAttribute('aria-label')).toBe('Focus');
+    active().click();
+    choose('Delete view');
+    choose('Delete');
+    expect(h.root.querySelectorAll('.abyss-task-collection-mode')).toHaveLength(1);
+    expect(h.root.querySelector('.abyss-project-tasks')?.textContent).toContain('Alpha');
+  } finally {
+    h.dispose();
+  }
+});
