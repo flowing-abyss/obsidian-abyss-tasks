@@ -1,5 +1,27 @@
-import { tagComparisonKey } from '../markdown/tagSyntax';
+import { normalizeTag, tagComparisonKey, tagHasPrefix } from '../markdown/tagSyntax';
 import type { PropertyFilter, TagPropertyFilter } from './types';
+
+function isTagList(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((tag: unknown) => typeof tag === 'string' && normalizeTag(tag) === tag)
+  );
+}
+export function invalidTagGroupPrefixes(value: unknown): boolean {
+  return value !== undefined && !isTagList(value);
+}
+
+export function tagGroupPreference(value: unknown): { tagGroupPrefixes?: string[] } {
+  if (!isTagList(value) || value.length === 0) return {};
+  return { tagGroupPrefixes: [...value] };
+}
+
+/** A branch already includes every explicitly selected descendant. */
+export function addGroupingPrefix(tags: readonly string[], tag: string): string[] {
+  return tags.some((t) => tagHasPrefix(tag, t))
+    ? [...tags]
+    : [...tags.filter((t) => !tagHasPrefix(t, tag)), tag];
+}
 
 /** First identity slot, last authored clause; unrelated extension fields survive collisions. */
 export function normalizeTagFilters(filters: readonly PropertyFilter[]): PropertyFilter[] {

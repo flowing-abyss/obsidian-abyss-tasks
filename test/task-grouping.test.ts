@@ -91,6 +91,25 @@ describe('groupTasksByPriority', () => {
 });
 
 describe('groupTasksByTag', () => {
+  it('uses exact and slash prefixes for groups without filtering tasks or replacing their tags', () => {
+    const mixed = task({ tags: ['#project/a', '#Effort/m', '#project/A', '#other'] });
+    const direct = task({ tags: ['#Project', '#project/b/deep'] });
+    const other = task({ tags: ['#projects', '#project-a'] });
+    const bare = task({});
+    const tasks = [mixed, direct, other, bare];
+    const groups = groupTasksByTag(tasks, '#project', ['#PROJECT', '#project/a', '#effort/m']);
+    expect(groups.map((g) => [g.key, g.tasks])).toEqual([
+      ['#effort/m', [mixed]],
+      ['#project', [direct]],
+      ['#project/a', [mixed]],
+      ['#project/b/deep', [direct]],
+      ['No tag', [other, bare]],
+    ]);
+    expect(groups[groups.length - 1]?.label).toBe('Ungrouped');
+    expect(mixed.tags).toEqual(['#project/a', '#Effort/m', '#project/A', '#other']);
+    expect(groupTasksByTag(tasks, '#project', [])).toEqual(groupTasksByTag(tasks, '#project'));
+  });
+
   it('deduplicates tags and keeps the same header when the task order reverses', () => {
     const shared = task({ tags: ['#Work', '#personal', '#work', '#personal'] });
     const work = task({ tags: ['#WORK'] });

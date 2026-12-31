@@ -310,6 +310,12 @@ has a [row key](src/panels/task-list/taskListRows.ts) for selection, dragging an
 Bulk actions and column totals count the underlying task once. A matching child shown inline
 can still need a separate card in another group or column, or when the parent is hidden.
 
+List, Kanban and Timeline each keep optional `tagGroupPrefixes` beside `groupBy` in
+`state.json`. An absent or empty selection keeps the original tag grouping. Each selected
+path includes itself and its slash descendants. Matching full tags are separate groups.
+Tasks without a match stay in Ungrouped. The same rule applies before resolving child
+visibility in search. Tag renames update saved paths. Older clients show all tags.
+
 List, Kanban and Timeline save their dependency filters independently. They use the active
 blocker count from the full task index, including prerequisites outside the current list.
 Compact requests ask the index for the blocking flag at the captured generation. The

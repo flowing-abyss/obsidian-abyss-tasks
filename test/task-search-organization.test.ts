@@ -892,6 +892,22 @@ it('sorts by the tags that differ inside each group, regardless of spelling and 
   }
 });
 
+it('groups compact search and ordinary occurrences by the same allowed tag paths', async () => {
+  const input = await filteredTreeInput(
+    '- [ ] Parent #keep #project/a #effort/s\n  - [ ] Child #keep #project/b\n- [ ] Other #keep #effort/m',
+  );
+  input.view.list.groupBy = 'tag';
+  input.view.list.tagGroupPrefixes = ['#project'];
+  for (const hits of [input.hits, null]) {
+    const rows = finiteOccurrences(organizeTaskSearch({ ...input, hits }));
+    expect(rows.map((row) => [row.group?.key, row.taskKey])).toEqual([
+      ['#project/a', 'tree.md:0'],
+      ['#project/b', 'tree.md:1'],
+      ['No tag', 'tree.md:2'],
+    ]);
+  }
+});
+
 it('retains filtered descendants in their own tag groups and shares only the common group with an ancestor', async () => {
   const input = await filteredTreeInput(
     [

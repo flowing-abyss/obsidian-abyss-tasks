@@ -4010,6 +4010,71 @@ it('corrects an invalid model without replacing the selected billing provider or
   section.dispose();
 });
 
+it('round trips, renames and clears independent grouping prefixes without touching static or unknown settings', async () => {
+  const port = memoryPort(
+    markedStatic(),
+    stateEnvelope({
+      listViewStates: { today: { groupBy: 'tag', kanban: { future: 1 }, timeline: { future: 2 } } },
+    }),
+  );
+  const owner = new SettingsPersistenceCoordinator(port);
+  const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+  const today = expectDefined(settings.listViewStates?.['today']);
+  expect(today.tagGroupPrefixes).toBeUndefined();
+  today.tagGroupPrefixes = ['#Project'];
+  expectDefined(today.kanban).tagGroupPrefixes = ['#project/dev'];
+  expectDefined(today.timeline).tagGroupPrefixes = ['#effort'];
+  const initial = port.stateText;
+  await owner.saveSettings(settings);
+  expect(port.stateText).toBe(initial);
+  expect(port.staticData).not.toHaveProperty('listViewStates');
+  await owner.saveViewState(settings);
+  const reader = new SettingsPersistenceCoordinator(port);
+  const loaded = await reader.loadSettings(DEFAULT_SETTINGS);
+  expect(loaded.settings.listViewStates?.['today']).toMatchObject({
+    tagGroupPrefixes: ['#Project'],
+    kanban: { tagGroupPrefixes: ['#project/dev'] },
+    timeline: { tagGroupPrefixes: ['#effort'] },
+  });
+  await reader.renameTagViewState(loaded.settings, {
+    oldTag: '#project',
+    newTag: '#work',
+    scope: 'prefix',
+  });
+  const renamed = expectDefined(loaded.settings.listViewStates?.['today']);
+  expect(renamed.tagGroupPrefixes).toEqual(['#work']);
+  expect(renamed.kanban?.tagGroupPrefixes).toEqual(['#work/dev']);
+  delete renamed.tagGroupPrefixes;
+  delete expectDefined(renamed.kanban).tagGroupPrefixes;
+  delete expectDefined(renamed.timeline).tagGroupPrefixes;
+  await reader.saveViewState(loaded.settings);
+  const saved = savedTagViews(port)['today'];
+  expect(saved).toMatchObject({ kanban: { future: 1 }, timeline: { future: 2 } });
+  for (const layout of ['', 'kanban.', 'timeline.'])
+    expect(saved).not.toHaveProperty(`${layout}tagGroupPrefixes`);
+});
+
+it('keeps malformed grouping preferences in recovery and falls back to all tags', async () => {
+  const bad = ['#abc', false];
+  const port = memoryPort(
+    markedStatic(),
+    stateEnvelope({
+      listViewStates: {
+        today: { groupBy: 'tag', tagGroupPrefixes: bad, kanban: { tagGroupPrefixes: 'wrong' } },
+      },
+    }),
+  );
+  const owner = new SettingsPersistenceCoordinator(port);
+  const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+  const today = expectDefined(settings.listViewStates?.['today']);
+  expect(today.tagGroupPrefixes).toBeUndefined();
+  expect(today.kanban?.tagGroupPrefixes).toBeUndefined();
+  await owner.saveViewState(settings);
+  expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+    recovery: { malformedViews: { listViewStates: { today: { tagGroupPrefixes: bad } } } },
+  });
+});
+
 it('keeps blocking options independent per layout, with all tasks visible in old views', async () => {
   const port = memoryPort(
     markedStatic(),

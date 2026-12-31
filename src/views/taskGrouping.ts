@@ -226,18 +226,48 @@ function addTagTask<T extends TaskGroupValue>(
   }
 }
 
+interface TagGroupingRules {
+  readonly selectedKey: string | undefined;
+  readonly missing: 'noTag' | 'ungrouped';
+  readonly accepts: (key: string) => boolean;
+}
+function groupingTags(selectedTag?: string, prefixes?: readonly string[]): TagGroupingRules {
+  if (prefixes !== undefined && prefixes.length > 0) {
+    // The explicit choices include the current list tag when its path matches.
+    const allowed = new Set(prefixes.map(tagComparisonKey));
+    return {
+      selectedKey: undefined,
+      missing: 'ungrouped',
+      accepts: (key: string) => matchesTagPath(key, allowed),
+    };
+  }
+  return {
+    selectedKey: selectedTag === undefined ? undefined : tagComparisonKey(selectedTag),
+    missing: 'noTag',
+    accepts: (key: string) => key !== '',
+  };
+}
+
+function matchesTagPath(key: string, allowed: ReadonlySet<string>): boolean {
+  if (allowed.has(key)) return true;
+  for (let i = key.indexOf('/'); i > 0; i = key.indexOf('/', i + 1)) {
+    if (allowed.has(key.slice(0, i))) return true;
+  }
+  return false;
+}
+
 function* admitTaskTags<T extends TaskGroupValue>(
   task: T,
   buckets: Map<string, TaskGroup<T>>,
-  selectedKey: string | undefined,
+  { selectedKey, accepts }: TagGroupingRules,
   cooperative: boolean,
 ): CollectionSteps<boolean> {
   let added = false;
   let fallback: string | undefined;
   for (const tag of task.tags) {
     if (cooperative) yield 'cheap';
-    if (tag === '') continue;
     const key = tagComparisonKey(tag);
+    if (!accepts(key)) continue;
     if (key === selectedKey) fallback ??= tag;
     else {
       addTagTask(buckets, key, tag, task);
@@ -252,14 +282,15 @@ function* tagGroups<T extends TaskGroupValue>(
   tasks: readonly T[],
   cooperative: boolean,
   selectedTag?: string,
+  tagGroupPrefixes?: readonly string[],
 ): CollectionSteps<Array<TaskGroup<T>>> {
-  const selectedKey = selectedTag === undefined ? undefined : tagComparisonKey(selectedTag);
+  const rules = groupingTags(selectedTag, tagGroupPrefixes);
   const buckets = new Map<string, TaskGroup<T>>();
   try {
     for (const task of tasks) {
-      const added = yield* admitTaskTags(task, buckets, selectedKey, cooperative);
+      const added = yield* admitTaskTags(task, buckets, rules, cooperative);
       if (added === undefined) throw new Error('Tag admission ended without a result');
-      if (!added) addTagTask(buckets, 'No tag', uiText('noTag'), task);
+      if (!added) addTagTask(buckets, 'No tag', uiText(rules.missing), task);
       if (cooperative) yield 'cheap';
     }
     return yield* orderTagGroups(buckets, cooperative);
@@ -530,14 +561,16 @@ export function groupTasksByStatusSteps<T extends TaskGroupValue>(
 export function groupTasksByTag<T extends TaskGroupValue>(
   tasks: readonly T[],
   selectedTag?: string,
+  tagGroupPrefixes?: readonly string[],
 ): Array<TaskGroup<T>> {
-  return drainCollectionSteps(tagGroups(tasks, false, selectedTag));
+  return drainCollectionSteps(tagGroups(tasks, false, selectedTag, tagGroupPrefixes));
 }
 export function groupTasksByTagSteps<T extends TaskGroupValue>(
   tasks: readonly T[],
   selectedTag?: string,
+  tagGroupPrefixes?: readonly string[],
 ): CollectionSteps<Array<TaskGroup<T>>> {
-  return tagGroups(tasks, true, selectedTag);
+  return tagGroups(tasks, true, selectedTag, tagGroupPrefixes);
 }
 
 export function groupTasksByDate<T extends TaskGroupValue>(

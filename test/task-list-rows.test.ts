@@ -147,6 +147,22 @@ describe('buildTaskListRows', () => {
     expect(list.selectedNodes(ranges).map((node) => node.taskKey)).toEqual(['list.md:2']);
   });
 
+  it('restricts ordinary group headers without dropping tasks in unrelated branches', () => {
+    const rows = buildTaskListRows(
+      [at(0, { tags: ['#idea', '#work/a'] }), at(1, { tags: ['#idea'] })],
+      taskListGrouping('tag', {
+        today: TODAY,
+        tomorrow: TOMORROW,
+        statuses,
+        selection: { type: 'tag', tag: '#idea' },
+        tagGroupPrefixes: ['#work'],
+      }),
+    );
+    expect(rows.taskCount).toBe(2);
+    expect(rows.rowAt(0)).toMatchObject({ kind: 'group', label: '#work/a' });
+    expect(rows.rowAt(2)).toMatchObject({ kind: 'group', label: 'Ungrouped' });
+  });
+
   it('keeps the same work row when navigating from a project to a tag', () => {
     const shared = at(0, { tags: ['#idea', '#work'] });
     const context = { today: TODAY, tomorrow: TOMORROW, statuses };

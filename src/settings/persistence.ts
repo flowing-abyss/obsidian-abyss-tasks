@@ -36,7 +36,7 @@ import {
   type McpPreferencesStore,
 } from './mcpPreferences';
 import { migrateSettings } from './migration';
-import { normalizeTagFilters } from './tagFilters';
+import { invalidTagGroupPrefixes, normalizeTagFilters, tagGroupPreference } from './tagFilters';
 import { prepareTagViewStateRename } from './tagViewState';
 import { normalizeTimeTrackingReminderInterval } from './timeTrackingReminderSettings';
 import type {
@@ -173,6 +173,7 @@ function normalizeListViewState(value: Record<string, unknown>, key: string): Li
     : migratedStatusGroups(value['show']);
   return {
     ...normalizeTaskCollectionPreferences(value),
+    ...tagGroupPreference(value['tagGroupPrefixes']),
     ...dependencyPreference(value['dependencyFilter']),
     groupBy,
     sortBy: { field, dir },
@@ -231,6 +232,7 @@ function isMalformedListViewState(value: Record<string, unknown>): boolean {
 
 function malformedTaskCollectionPreferences(entry: Record<string, unknown>): boolean {
   return (
+    invalidTagGroupPrefixes(entry['tagGroupPrefixes']) ||
     invalidDependencyFilter(entry['dependencyFilter']) ||
     (entry['canvasViewport'] !== undefined &&
       readCanvasViewport(entry['canvasViewport']) === undefined) ||
@@ -617,8 +619,10 @@ function layoutBase(
   layout: 'kanban' | 'timeline' | 'canvas',
 ): Record<string, unknown> {
   const previous = isRecord(raw) ? detached(raw) : {};
-  if (layout !== 'canvas') delete previous['dependencyFilter'];
-  else delete previous['branchOrder'];
+  if (layout !== 'canvas') {
+    delete previous['tagGroupPrefixes'];
+    delete previous['dependencyFilter'];
+  } else delete previous['branchOrder'];
   return previous;
 }
 function mergeCanvasViewport(entry: Record<string, unknown>, value: ListViewState): void {
@@ -634,6 +638,8 @@ function mergeTaskCollectionPreferences(
   entry: Record<string, unknown>,
   value: ListViewState,
 ): void {
+  delete entry['tagGroupPrefixes'];
+  Object.assign(entry, tagGroupPreference(value.tagGroupPrefixes));
   delete entry['dependencyFilter'];
   Object.assign(entry, dependencyPreference(value.dependencyFilter));
   mergeCanvasViewport(entry, value);

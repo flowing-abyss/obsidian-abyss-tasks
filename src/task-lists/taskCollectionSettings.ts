@@ -5,13 +5,19 @@ import { normalizeTaskTimelineSettings } from './taskTimelineSettings';
 
 /** Layout organization is derived; switching never overwrites saved List preferences. */
 export function taskCollectionListState(view: ListViewState): ListViewState {
-  let presentation: Pick<ListViewState, 'groupBy' | 'sortBy' | 'dependencyFilter'>;
+  let presentation: Pick<
+    ListViewState,
+    'groupBy' | 'sortBy' | 'dependencyFilter' | 'tagGroupPrefixes'
+  >;
   if (view.view === 'canvas') {
     presentation = { groupBy: 'none', sortBy: normalizeTaskCanvasSettings(view.canvas).sortBy };
   } else if (view.view === 'kanban') presentation = normalizeTaskKanbanSettings(view.kanban);
   else if (view.view === 'timeline') presentation = normalizeTaskTimelineSettings(view.timeline);
   else return view;
   const result = { ...view, groupBy: presentation.groupBy, sortBy: presentation.sortBy };
+  delete result.tagGroupPrefixes;
+  if (presentation.tagGroupPrefixes !== undefined)
+    result.tagGroupPrefixes = presentation.tagGroupPrefixes;
   delete result.dependencyFilter;
   if (presentation.dependencyFilter !== undefined)
     result.dependencyFilter = presentation.dependencyFilter;

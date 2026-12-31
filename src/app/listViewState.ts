@@ -96,9 +96,12 @@ export function isListViewOptionsCustomized(vs: ListViewState, listKey: string):
   if (vs.view === 'canvas') return taskCanvasCustomized(vs);
   if (vs.view === 'timeline') return taskTimelineCustomized(vs);
   if (vs.view === 'kanban') return taskKanbanCustomized(vs);
-  const defaults = getListViewDefaults(listKey);
+  return listOptionsChanged(vs, getListViewDefaults(listKey));
+}
+function listOptionsChanged(vs: ListViewState, defaults: ListViewState): boolean {
   return (
     (vs.dependencyFilter ?? 'all') !== 'all' ||
+    (vs.tagGroupPrefixes?.length ?? 0) > 0 ||
     vs.groupBy !== defaults.groupBy ||
     vs.sortBy.field !== defaults.sortBy.field ||
     vs.sortBy.dir !== defaults.sortBy.dir ||

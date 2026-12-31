@@ -674,6 +674,27 @@ async function prepareScrolledCard(): Promise<HTMLElement> {
   return card;
 }
 
+async function groupOptions(measure: Measure): Promise<void> {
+  await measure('ui.tasks.group-options', async () => {
+    element('.abyss-center .abyss-view-state-btn').click();
+    const menu = element('.abyss-center .abyss-view-state-popover');
+    const header = element('.abyss-center .abyss-view-state-row-main');
+    header.click();
+    await frames();
+    const labels = [...menu.querySelectorAll('.abyss-view-state-option-label')];
+    const tag = labels.find((label) => label.textContent.trim() === 'Tag');
+    if (
+      header.getAttribute('aria-expanded') !== 'true' ||
+      tag === undefined ||
+      tag.getClientRects().length === 0
+    )
+      throw new Error('Tag grouping option missing');
+    return { expanded: true, tag: true };
+  });
+  element('.abyss-center .abyss-view-state-btn').click();
+  await frames();
+}
+
 export async function taskBoardScenarios(
   host: Host,
   measure: Measure,
@@ -692,6 +713,7 @@ export async function taskBoardScenarios(
     expected.set(key, (expected.get(key) ?? 0) + 1);
   }
   await prepareProfileTasks();
+  await groupOptions(measure);
   await taskListBulkMenu(measure, 'ui.tasks.list-bulk-menu');
   await click('.abyss-rail-btn[aria-label="Calendar"]');
   await prepareProfileTasks();

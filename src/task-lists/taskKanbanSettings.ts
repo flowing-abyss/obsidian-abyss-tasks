@@ -1,6 +1,8 @@
+import { invalidTagGroupPrefixes, tagGroupPreference } from '../settings/tagFilters';
 import type { DependencyFilter, ListViewState } from '../settings/types';
 
 export interface TaskKanbanSettings {
+  tagGroupPrefixes?: string[];
   dependencyFilter?: DependencyFilter;
   groupBy: Exclude<ListViewState['groupBy'], 'status'>;
   sortBy: ListViewState['sortBy'];
@@ -77,6 +79,7 @@ export function normalizeTaskKanbanSettings(
         : sortFallback,
       dir: sort['dir'] === 'desc' ? 'desc' : 'asc',
     },
+    ...tagGroupPreference(raw['tagGroupPrefixes']),
     ...dependencyPreference(raw['dependencyFilter']),
     hiddenStatuses: strings(raw['hiddenStatuses']),
     collapsedColumns: strings(raw['collapsedColumns']),
@@ -89,7 +92,12 @@ export function normalizeTaskKanbanSettings(
 export function isMalformedTaskKanbanSettings(value: unknown): boolean {
   if (value === undefined) return false;
   const raw = record(value);
-  if (raw !== value || invalidDependencyFilter(raw['dependencyFilter'])) return true;
+  if (
+    raw !== value ||
+    invalidTagGroupPrefixes(raw['tagGroupPrefixes']) ||
+    invalidDependencyFilter(raw['dependencyFilter'])
+  )
+    return true;
   const normalized = normalizeTaskKanbanSettings(raw);
   return Object.entries(normalized).some(([key, expected]) => {
     const actual = raw[key];

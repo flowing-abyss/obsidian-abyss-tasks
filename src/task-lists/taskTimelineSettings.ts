@@ -1,4 +1,5 @@
 import type { ProjectTimelineScale } from '../projects/projectTimelineSettings';
+import { invalidTagGroupPrefixes, tagGroupPreference } from '../settings/tagFilters';
 import type { DependencyFilter, ListViewState } from '../settings/types';
 import {
   dependencyPreference,
@@ -8,6 +9,7 @@ import {
 } from './taskKanbanSettings';
 
 export interface TaskTimelineSettings {
+  tagGroupPrefixes?: string[];
   dependencyFilter?: DependencyFilter;
   groupBy: ListViewState['groupBy'];
   sortBy: ListViewState['sortBy'];
@@ -46,6 +48,7 @@ export function normalizeTaskTimelineSettings(value: unknown): TaskTimelineSetti
   return {
     groupBy: raw['groupBy'] === 'status' ? 'status' : normalized.groupBy,
     sortBy: normalized.sortBy,
+    ...tagGroupPreference(normalized.tagGroupPrefixes),
     ...dependencyPreference(raw['dependencyFilter']),
     hiddenStatuses: normalized.hiddenStatuses,
     descriptionLines: normalized.descriptionLines,
@@ -63,6 +66,7 @@ export function isMalformedTaskTimelineSettings(value: unknown): boolean {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return true;
   const raw = value as Record<string, unknown>;
   if (
+    invalidTagGroupPrefixes(raw['tagGroupPrefixes']) ||
     invalidDependencyFilter(raw['dependencyFilter']) ||
     isMalformedTaskKanbanSettings({ sortBy: raw['sortBy'] })
   )

@@ -84,6 +84,7 @@ const originalStandardRoster = [
   'ui.calendar.day',
   'ui.calendar.week',
   'ui.calendar.month',
+  'ui.tasks.group-options',
   'ui.tasks.list-bulk-menu',
   'ui.tasks.list-scroll',
   'ui.tasks.list-scrolled-bulk-menu',

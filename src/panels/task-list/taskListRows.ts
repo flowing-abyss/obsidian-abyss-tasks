@@ -29,7 +29,11 @@ export type TaskListGrouping =
   | { readonly by: 'outgoing-link'; readonly values: TaskLinkValues }
   | { readonly by: 'none' }
   | { readonly by: 'priority' }
-  | { readonly by: 'tag'; readonly selectedTag?: string }
+  | {
+      readonly by: 'tag';
+      readonly selectedTag?: string;
+      readonly tagGroupPrefixes?: readonly string[] | undefined;
+    }
   | {
       readonly by: 'date';
       readonly today: string;
@@ -117,6 +121,7 @@ export function taskListGrouping(
     readonly tomorrow: string;
     readonly todayList?: boolean;
     readonly selection?: ListSelection;
+    readonly tagGroupPrefixes?: readonly string[] | undefined;
     readonly statuses: StatusRegistry;
     readonly outgoingLinks?: TaskLinkValues;
   },
@@ -134,8 +139,19 @@ export function taskListGrouping(
     };
   if (groupBy === 'priority') return { by: 'priority' };
   if (groupBy === 'status') return { by: 'status', statuses: context.statuses };
-  const selectedTag = selectedListTag(context.selection);
-  return selectedTag === undefined ? { by: 'tag' } : { by: 'tag', selectedTag };
+  return tagGrouping(context.selection, context.tagGroupPrefixes);
+}
+
+function tagGrouping(
+  selection: ListSelection | undefined,
+  prefixes: readonly string[] | undefined,
+): TaskListGrouping {
+  const selectedTag = selectedListTag(selection);
+  return {
+    by: 'tag',
+    ...(selectedTag !== undefined && { selectedTag }),
+    ...(prefixes !== undefined && { tagGroupPrefixes: prefixes }),
+  };
 }
 
 function taskRow<T extends TaskGroupValue>(
@@ -168,7 +184,7 @@ function taskGroups<T extends TaskGroupValue>(
     case 'status':
       return groupTasksByStatus(tasks, grouping.statuses);
     case 'tag':
-      return groupTasksByTag(tasks, grouping.selectedTag);
+      return groupTasksByTag(tasks, grouping.selectedTag, grouping.tagGroupPrefixes);
   }
 }
 

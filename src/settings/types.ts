@@ -177,6 +177,7 @@ export type TagPropertyFilter = Extract<PropertyFilter, { type: 'tag' | 'tag-exc
 
 export type DependencyFilter = 'all' | 'blocked' | 'unblocked';
 export interface ListViewState {
+  tagGroupPrefixes?: string[];
   dependencyFilter?: DependencyFilter;
   view?: 'list' | 'kanban' | 'timeline' | 'canvas';
   canvas?: TaskCanvasSettings;

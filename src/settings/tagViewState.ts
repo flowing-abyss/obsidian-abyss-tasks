@@ -5,7 +5,7 @@ import {
   tagHasPrefix,
   type TagRenameChange,
 } from '../markdown/tagSyntax';
-import { normalizeTagFilters } from './tagFilters';
+import { addGroupingPrefix, normalizeTagFilters, tagGroupPreference } from './tagFilters';
 import type { CalendarSettings, PropertyFilter } from './types';
 
 interface DerivedGroup {
@@ -125,8 +125,18 @@ function renameMapping(
   }
   return mapped;
 }
-function renamedFilters(value: unknown, change: TagRenameChange): unknown {
-  if (!record(value) || !Array.isArray(value['filters'])) return value;
+function renamedView(value: unknown, change: TagRenameChange): unknown {
+  if (!record(value)) return value;
+  for (const view of [value, value['kanban'], value['timeline']]) {
+    if (!record(view)) continue;
+    const { tagGroupPrefixes } = tagGroupPreference(view['tagGroupPrefixes']);
+    if (tagGroupPrefixes !== undefined)
+      view['tagGroupPrefixes'] = tagGroupPrefixes.reduce<string[]>(
+        (next, tag) => addGroupingPrefix(next, changedTag(tag, change)),
+        [],
+      );
+  }
+  if (!Array.isArray(value['filters'])) return value;
   return {
     ...value,
     filters: normalizeTagFilters(
@@ -147,7 +157,7 @@ function stageEntries(
 ): Record<string, unknown> {
   const target: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(source))
-    target[mapped.get(key) ?? key] = renamedFilters(structuredClone(value), change);
+    target[mapped.get(key) ?? key] = renamedView(structuredClone(value), change);
   return target;
 }
 type TagViewRenameResult =

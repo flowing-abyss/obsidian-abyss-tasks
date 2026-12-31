@@ -3668,6 +3668,7 @@ export class CenterPanel {
     const selection = this.taskCollectionSelection_abyssPrivate();
     const todayList = selection === 'today';
     const grouping = taskListGrouping(vs.groupBy, {
+      tagGroupPrefixes: vs.tagGroupPrefixes,
       selection,
       todayList,
       today,

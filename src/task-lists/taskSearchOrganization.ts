@@ -295,7 +295,11 @@ function* ownedTagRecords(
   selected: readonly TaskOrganizationRecord[],
   reveal: TaskOrganizationRecord | null,
 ): CollectionSteps<OwnedRecords> {
-  const groups = yield* groupTasksByTagSteps(selected, selectedListTag(input.selection));
+  const groups = yield* groupTasksByTagSteps(
+    selected,
+    selectedListTag(input.selection),
+    input.view.list.tagGroupPrefixes,
+  );
   if (groups === undefined) throw new Error('Tag grouping ended without a result');
   const owners = new Map<TaskOrganizationRecord, TaskOrganizationRecord>();
   const coverage = { roots, covers: tagCoverage(input), owners };
@@ -594,7 +598,11 @@ function* organizationGroups(
         input.selection === 'today',
       );
     case 'tag':
-      return yield* groupTasksByTagSteps(records, selectedListTag(input.selection));
+      return yield* groupTasksByTagSteps(
+        records,
+        selectedListTag(input.selection),
+        input.view.list.tagGroupPrefixes,
+      );
     case 'status': {
       const registry = new StatusRegistry(input.settings.taskStatuses);
       yield 'atom';
