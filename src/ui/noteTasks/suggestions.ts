@@ -5,6 +5,7 @@ import {
   StateEffect,
   StateField,
   Transaction,
+  type ChangeDesc,
   type Extension,
   type Line,
 } from '@codemirror/state';
@@ -51,14 +52,11 @@ const hint = StateField.define<Tooltip | null>({
   provide: (field) => showTooltip.from(field),
 });
 
-interface Span {
-  from: number;
-  to: number;
-}
 interface Session {
   readonly line: Line;
-  readonly touched: Span[];
-  readonly dismissed: string | undefined;
+  readonly changes?: ChangeDesc;
+  readonly inspect?: boolean;
+  readonly dismissed?: string | undefined;
 }
 
 function isTyping(tr: Transaction): boolean {
@@ -68,6 +66,28 @@ function isTyping(tr: Transaction): boolean {
     tr.isUserEvent('delete') ||
     tr.annotation(Transaction.userEvent) === 'input'
   );
+}
+
+function localEdit(changes: ChangeDesc, previous: Line, line: Line): boolean {
+  const bounds = { local: true };
+  changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    if (fromA < previous.from || toA > previous.to || fromB < line.from || toB > line.to)
+      bounds.local = false;
+  });
+  return bounds.local;
+}
+
+function editedRanges({
+  changes,
+  line,
+  inspect,
+}: Session): NoteTaskSuggestion['ranges'] | undefined {
+  if (changes === undefined || inspect === true) return undefined;
+  const touched: Array<{ from: number; to: number }> = [];
+  changes.iterChangedRanges((_, __, from, to) => {
+    if (from < to) touched.push({ from: from - line.from, to: to - line.from });
+  });
+  return touched;
 }
 
 function track(old: Session | undefined, update: ViewUpdate, line: Line): Session | undefined {
@@ -82,41 +102,11 @@ function track(old: Session | undefined, update: ViewUpdate, line: Line): Sessio
   if (!update.docChanged) return old;
   if (!update.transactions.every((tr) => !tr.docChanged || isTyping(tr))) return undefined;
 
-  return edited(old, update, previous, line);
-}
-
-// Keep disjoint intervals so an untouched date between two edits stays protected.
-function edited(
-  old: Session | undefined,
-  update: ViewUpdate,
-  previous: Line,
-  line: Line,
-): Session | undefined {
+  // Compose offsets only. A resumed draft can have several disjoint edits.
   const { changes } = update;
-  const spans: Span[] = [];
-  const bounds = { local: true };
-  changes.iterChanges((fromA, toA, fromB, toB) => {
-    if (fromA < previous.from || toA > previous.to || fromB < line.from || toB > line.to)
-      bounds.local = false;
-    if (fromB < toB) spans.push({ from: fromB, to: toB });
-  });
-  if (!bounds.local) return undefined;
-  for (const span of old?.touched ?? []) {
-    const from = changes.mapPos(span.from, 1),
-      to = changes.mapPos(span.to, -1);
-    if (from < to) spans.push({ from, to });
-  }
-  return { line, touched: merge(spans), dismissed: old?.dismissed };
-}
-
-function merge(spans: Span[]): Span[] {
-  const merged: Span[] = [];
-  for (const span of spans.sort((a, b) => a.from - b.from)) {
-    const last = merged[merged.length - 1];
-    if (last === undefined || last.to < span.from) merged.push(span);
-    else last.to = Math.max(last.to, span.to);
-  }
-  return merged;
+  if (!localEdit(changes, previous, line)) return undefined;
+  const prior = old?.changes;
+  return { ...old, line, changes: prior?.composeDesc(changes) ?? changes.desc };
 }
 
 function phrase(line: Line, result: NoteTaskSuggestion): string {
@@ -166,6 +156,12 @@ function change(view: EditorView, line: Line, text: string): void {
   });
 }
 
+function renderHint(dom: HTMLElement, result: NoteTaskSuggestion, hover: boolean): void {
+  dom.empty();
+  renderCaptureSuggestion(dom, result);
+  if (!hover) dom.createEl('kbd', { text: uiText('noteAcceptKey') });
+}
+
 function matches(a: NoteTaskSuggestion, b: NoteTaskSuggestion): boolean {
   return (
     a.preview === b.preview &&
@@ -202,14 +198,18 @@ class Suggestions {
     this.session = undefined;
   }
 
+  private get ownerWindow(): Window | null {
+    return this.view.dom.ownerDocument.defaultView;
+  }
+
   private cancelHover(): void {
-    this.view.dom.ownerDocument.defaultView?.clearTimeout(this.hoverTimer);
+    this.ownerWindow?.clearTimeout(this.hoverTimer);
     this.hoverTimer = undefined;
   }
   private cancel(): void {
     this.cancelHover();
     this.hovering = null;
-    this.view.dom.ownerDocument.defaultView?.clearTimeout(this.timer);
+    this.ownerWindow?.clearTimeout(this.timer);
     this.timer = undefined;
   }
   changed(update: ViewUpdate): void {
@@ -225,7 +225,7 @@ class Suggestions {
     const line = state.doc.lineAt(state.selection.main.head);
     if (previous !== undefined && line.from !== previous.line.from) {
       this.hide();
-      this.leave(update, previous.line);
+      if (previous.changes !== undefined) this.leave(update, previous.line);
       return;
     }
     if (this.visible?.hover !== undefined) this.hide();
@@ -250,7 +250,7 @@ class Suggestions {
       this.hide();
       return;
     }
-    const win = this.view.dom.ownerDocument.defaultView;
+    const win = this.ownerWindow;
     win?.clearTimeout(this.timer);
     this.timer = win?.setTimeout(() => {
       this.timer = undefined;
@@ -264,6 +264,17 @@ class Suggestions {
     );
   }
 
+  click(event: MouseEvent): void {
+    const row = taskRow(event.target);
+    if (event.button !== 0 || row === null || this.session?.dismissed !== undefined) return;
+    const { state } = this.view;
+    const line = state.doc.lineAt(state.selection.main.head);
+    if (readTaskLinePrefix(line.text) === null || this.view.posAtDOM(row) !== line.from) return;
+    this.cancel();
+    this.session = { ...this.session, line, inspect: true };
+    this.schedule();
+  }
+
   hover(event: MouseEvent): void {
     if (event.buttons !== 0 || !this.canHover()) return;
     const row = taskRow(event.target);
@@ -273,7 +284,7 @@ class Suggestions {
     this.hovering = row;
     if (row === null) return;
     const { clientX: x, clientY: y } = event;
-    this.hoverTimer = this.view.dom.ownerDocument.defaultView?.setTimeout(() => {
+    this.hoverTimer = this.ownerWindow?.setTimeout(() => {
       this.hoverTimer = undefined;
       if (!canEdit(this.view, this.options)) return;
       const pos = this.view.posAtCoords({ x, y });
@@ -281,14 +292,14 @@ class Suggestions {
       const line = this.view.state.doc.lineAt(pos);
       if (readTaskLinePrefix(line.text) === null) return;
       if (this.session?.line.from === line.from && this.session.dismissed !== undefined) return;
-      this.suggest({ line, touched: [line], dismissed: undefined }, pos, true);
+      this.suggest({ line }, pos, true);
     }, 320);
   }
   leaveHover(): void {
     this.cancelHover();
     this.hovering = null;
     if (this.visible?.hover !== undefined)
-      this.hoverTimer = this.view.dom.ownerDocument.defaultView?.setTimeout(() => {
+      this.hoverTimer = this.ownerWindow?.setTimeout(() => {
         this.hide();
       }, 170);
   }
@@ -309,7 +320,8 @@ class Suggestions {
   blur(): void {
     const previous = this.session;
     this.hide();
-    if (previous !== undefined && canEdit(this.view, this.options)) this.normalize(previous.line);
+    if (previous?.changes !== undefined && canEdit(this.view, this.options))
+      this.normalize(previous.line);
   }
 
   hide(): void {
@@ -318,10 +330,8 @@ class Suggestions {
     if (this.view.state.field(hint) !== null) this.view.dispatch({ effects: show.of(null) });
   }
 
-  private recognize(
-    { line, touched, dismissed }: Session,
-    hover: boolean,
-  ): NoteTaskSuggestion | undefined {
+  private recognize(session: Session, hover: boolean): NoteTaskSuggestion | undefined {
+    const { line, dismissed } = session;
     const view = this.view;
     if (
       (!hover && !view.hasFocus) ||
@@ -331,12 +341,8 @@ class Suggestions {
       !this.options.task(view, line)
     )
       return undefined;
-    const result = noteTaskSuggestion(line.text, this.options.services);
-    if (result === undefined || phrase(line, result) === dismissed) return undefined;
-    const fresh = result.ranges.every(({ from, to }) =>
-      touched.some((span) => span.from < line.from + to && span.to > line.from + from),
-    );
-    return fresh ? result : undefined;
+    const result = noteTaskSuggestion(line.text, this.options.services, editedRanges(session));
+    return result !== undefined && phrase(line, result) !== dismissed ? result : undefined;
   }
 
   private read(session: Session, hover: boolean): NoteTaskSuggestion | undefined {
@@ -358,9 +364,7 @@ class Suggestions {
     const current = this.visible;
     if (current !== undefined && !hover && current.hover === undefined) {
       if (!matches(current.result, result)) {
-        current.dom.empty();
-        renderCaptureSuggestion(current.dom, result);
-        current.dom.createEl('kbd', { text: uiText('noteAcceptKey') });
+        renderHint(current.dom, result, false);
         repositionTooltips(this.view);
       }
       current.result = result;
@@ -369,8 +373,7 @@ class Suggestions {
     const doc = this.view.dom.ownerDocument;
     const dom = doc.adoptNode(createFragment()).createDiv();
     dom.className = 'abyss-note-suggestion abyss-capture-metadata';
-    renderCaptureSuggestion(dom, result);
-    if (!hover) dom.createEl('kbd', { text: uiText('noteAcceptKey') });
+    renderHint(dom, result, hover);
     dom.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || this.visible?.dom !== dom) return;
       event.preventDefault();
@@ -415,7 +418,7 @@ class Suggestions {
       this.hide();
       return;
     }
-    this.timer = this.view.dom.ownerDocument.defaultView?.setTimeout(() => {
+    this.timer = this.ownerWindow?.setTimeout(() => {
       this.hide();
     }, 180);
   }
@@ -453,6 +456,9 @@ class Suggestions {
 export function noteSuggestionExtension(options: Options): Extension {
   const plugin = ViewPlugin.define((view) => new Suggestions(view, options), {
     eventObservers: {
+      click(event) {
+        this.click(event);
+      },
       mousemove(event) {
         this.hover(event);
       },

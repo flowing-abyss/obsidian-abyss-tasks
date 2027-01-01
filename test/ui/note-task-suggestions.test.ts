@@ -71,6 +71,87 @@ afterEach(() => {
 });
 
 describe('Markdown task input', () => {
+  it.each([
+    ['завтра', ' игра в боулинг', 'игра в боулинг 📅 2026-10-14'],
+    ['завтра ', 'игра в боулинг в 18:30', 'игра в боулинг ⏰ 18:30 📅 2026-10-14'],
+    ['tomorrow at 10:00', ' call', 'call ⏰ 10:00 📅 2026-10-14'],
+  ])(
+    'offers the date when resuming an unfinished task starting with %s',
+    (start, rest, expected) => {
+      open(`Other\n- [ ] ${start}`);
+      pause();
+      expect(hint()).toBeNull();
+      for (const letter of rest) {
+        type(letter);
+        vi.advanceTimersByTime(35);
+      }
+      pause();
+      expect(hint()?.querySelector('.abyss-task-date.is-tomorrow')).toBeTruthy();
+      expect(press()).toBe(true);
+      expect(view.state.doc.toString()).toBe(`Other\n- [ ] ${expected}`);
+      expect(press()).toBe(false);
+    },
+  );
+  it('can resume a date after leaving the line, and respects Escape on the resumed draft', () => {
+    open('Other\n- [ ] ');
+    type('завтра');
+    move(0);
+    move(view.state.doc.length);
+    type(' игра');
+    pause();
+    expect(press('Escape')).toBe(true);
+    type(' в боулинг');
+    pause();
+    expect(hint()).toBeNull();
+    expect(press()).toBe(false);
+    expect(view.state.doc.toString()).toBe('Other\n- [ ] завтра игра в боулинг');
+  });
+  it('does not silently attach an old leading date to a title edit or a new clock', () => {
+    open('- [ ] завтра игра');
+    type(' в боулинг');
+    pause();
+    expect(hint()).toBeNull();
+    type(' в 16:00');
+    pause();
+    expect(hint()).toBeNull();
+    expect(press()).toBe(false);
+  });
+  it('offers the whole task on a deliberate click without marking an untouched line dirty', () => {
+    open('- [ ] завтра игра в боулинг');
+    const clickLine = (): void => {
+      view.contentDOM
+        .querySelector('.cm-line')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      pause();
+    };
+    clickLine();
+    expect(hint()?.querySelector('.abyss-task-date.is-tomorrow')).toBeTruthy();
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe('- [ ] игра в боулинг 📅 2026-10-14');
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: `${dated} extra` } });
+    clickLine();
+    view.contentDOM.blur();
+    expect(view.state.doc.toString()).toBe(`${dated} extra`);
+  });
+  it('keeps the existing date visible while adding a time after a click', () => {
+    open('- [ ] завтра игра в боулинг');
+    view.contentDOM
+      .querySelector('.cm-line')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    pause();
+    const first = expectDefined(hint() ?? undefined);
+    type(' с друзьями');
+    pause();
+    expect(hint()).toBe(first);
+    type(' в 16:00');
+    pause();
+    expect(hint()).toBe(first);
+    expect(hint()?.textContent).toContain('16:00');
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe(
+      '- [ ] игра в боулинг с друзьями ⏰ 16:00 📅 2026-10-14',
+    );
+  });
   it('does not blink as a Russian date grows into a date and time', () => {
     open();
     type(' завтра');

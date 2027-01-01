@@ -44,7 +44,7 @@ export interface NoteTaskSuggestion extends TaskInputRange {
   readonly recurrence?: string;
   readonly line: string;
   readonly preview: string;
-  /** Each original date, clock or repeat phrase must intersect the current edit session. */
+  /** Source spans of the recognized date, clock and recurrence. */
   readonly ranges: readonly TaskInputRange[];
 }
 
@@ -235,6 +235,7 @@ function ambiguous(model: TaskLineSourceModel): boolean {
 }
 
 function validLine(line: string): TaskLineSourceModel | undefined {
+  if (!isSingleLineText(line)) return undefined;
   const model = parseTaskLineSourceModel(line);
   if (model === null || ambiguous(model) || codec.validateLine(line).length > 0) return undefined;
   // Created dates are read-only and outside the codec's editable field validation.
@@ -284,11 +285,28 @@ function applySuggestion(
   };
 }
 
+function belongsToDraft(
+  line: string,
+  start: number,
+  ranges: readonly TaskInputRange[],
+  touched: readonly TaskInputRange[] | undefined,
+): boolean {
+  if (touched === undefined) return true;
+  if (ranges.every((range) => touched.some((span) => inputRangesOverlap(span, range)))) return true;
+  // A date alone is an unfinished draft. If the user wrote the entire title
+  // after resuming, include that date. Keep old dates in existing titles inert.
+  return (
+    maskInputRanges(line, [...ranges, ...touched])
+      .slice(start)
+      .trim() === ''
+  );
+}
+
 export function noteTaskSuggestion(
   line: string,
   services: TaskInputServices,
+  touched?: readonly TaskInputRange[],
 ): NoteTaskSuggestion | undefined {
-  if (!isSingleLineText(line)) return undefined;
   const model = validLine(line);
   if (model === undefined) return undefined;
   const start = model.spans[0]?.to;
@@ -297,14 +315,15 @@ export function noteTaskSuggestion(
   const recognized = recognize(raw, services);
   if (recognized === undefined || unfinishedTail(raw, recognized.ranges)) return undefined;
   const offset = line.trimEnd().length - raw.length;
-  const result = applySuggestion(model, offset, recognized);
-  if (result === undefined) return undefined;
   const ranges = recognized.ranges
     .map(({ from, to }) => ({ from: from + offset, to: to + offset }))
     .sort((a, b) => a.from - b.from);
   const first = ranges[0],
     last = ranges[ranges.length - 1];
   if (first === undefined || last === undefined) return undefined;
+  if (!belongsToDraft(line, start, ranges, touched)) return undefined;
+  const result = applySuggestion(model, offset, recognized);
+  if (result === undefined) return undefined;
   return {
     ...result,
     referenceDate: recognized.referenceDate,

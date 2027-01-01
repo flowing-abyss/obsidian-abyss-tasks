@@ -90,7 +90,10 @@ uses the ordinary vault transaction. An open editor applies the repository resul
 isolated undo step, saves through the originating Markdown view and verifies the saved
 content before reporting success. Guarded edits never retry against a rebased target.
 
-[Suggestions](src/ui/noteTasks/suggestions.ts) track edited ranges in one line per editor.
+[Suggestions](src/ui/noteTasks/suggestions.ts) track edited ranges in one line per editor
+using CodeMirror change descriptions. A resumed draft can start with just a date or time.
+The adapter includes it when the user types the title. Clicking task text requests a preview
+of the whole line without marking it as edited.
 Quick Capture and the [Markdown adapter](src/tasks/infrastructure/markdown/noteTaskText.ts)
 share [recognition](src/tasks/application/TaskInputRecognizer.ts), input projection and
 [metadata chips](src/ui/taskCapture/CaptureMetadataRow.ts). Typing moves the existing tooltip
