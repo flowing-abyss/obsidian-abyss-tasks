@@ -172,10 +172,10 @@ describe('note command ownership', () => {
     const { actions, hit } = setup();
     const h = await publicApiHarness({ 'f.md': '' });
     const file = expectDefined(h.app.vault.getFileByPath('f.md'));
-    const content = '- [x] New task\nBody';
+    const content = '- [x] New task\nBody\n';
     if (state === 'unverified') await h.external(file.path, content);
     else if (state === 'BOM') setVaultSource(h.app, file.path, `\uFEFF${content}`);
-    else if (state === 'CRLF') setVaultSource(h.app, file.path, content.replace('\n', '\r\n'));
+    else if (state === 'CRLF') setVaultSource(h.app, file.path, content.replaceAll('\n', '\r\n'));
     else setVaultSource(h.app, file.path, state === 'external edit' ? '- [x] Another' : content);
     const sources = h.index.projectSources();
     const reconcile = vi.spyOn(sources, 'reconcile');
@@ -210,7 +210,7 @@ describe('note command ownership', () => {
         expect(execute).toHaveBeenCalledOnce();
         const lineBreak = state === 'CRLF' ? '\r\n' : '\n';
         const bom = state === 'BOM' ? '\uFEFF' : '';
-        expect(await h.read(file.path)).toBe(`${bom}- [ ] New task${lineBreak}Body`);
+        expect(await h.read(file.path)).toBe(`${bom}- [ ] New task${lineBreak}Body${lineBreak}`);
         if (state === 'unverified') expect(reconcile).not.toHaveBeenCalled();
         else expect(reconcile).toHaveBeenCalled();
       }
