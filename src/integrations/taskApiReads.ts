@@ -68,7 +68,13 @@ export function inboxPolicy(
   context: TaskApiContext,
   inbox?: boolean,
 ): ApiResultV1<
-  { mode: 'untagged' | 'tag' | 'both'; serviceTag?: string; member: boolean } | undefined
+  | {
+      mode: 'untagged' | 'tag' | 'both';
+      serviceTag?: string;
+      member: boolean;
+      excludeDatedTasks?: boolean;
+    }
+  | undefined
 > {
   if (inbox === undefined) return { ok: true, value: undefined };
   const policy = context.creationPolicy?.().inbox;
@@ -82,6 +88,7 @@ export function inboxPolicy(
         ? {}
         : { serviceTag: (policy.serviceTag ?? '').toLowerCase() }),
       member: inbox,
+      ...(policy.excludeDatedTasks === true ? { excludeDatedTasks: true } : {}),
     },
   };
 }

@@ -178,11 +178,19 @@ function* selectedInbox(
     if (matches === undefined) throw new Error('Inbox membership ended without a result');
     tagged = matches;
   }
+  const hasPlanningDate =
+    task.planning.due !== undefined ||
+    task.planning.scheduled !== undefined ||
+    task.planning.start !== undefined;
   return isTaskInboxMember({
     mode: settings.inbox.mode,
     hasInboxTag: tagged,
     depth: task.depth,
     tagCount: task.tags.length,
+    hasPlanningDate,
+    ...(settings.inbox.excludeDatedTasks === undefined
+      ? {}
+      : { excludeDatedTasks: settings.inbox.excludeDatedTasks }),
   });
 }
 function* selectedTree(

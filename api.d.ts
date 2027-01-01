@@ -298,6 +298,7 @@ export interface TaskCreationPolicyV1 {
     readonly mode: 'untagged' | 'tag' | 'both';
     readonly serviceTag?: string;
     readonly removeTagOnAssign: boolean;
+    readonly excludeDatedTasks?: boolean;
   };
 }
 /**

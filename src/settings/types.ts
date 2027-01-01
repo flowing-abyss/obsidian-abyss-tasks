@@ -46,6 +46,7 @@ interface InboxSettings {
   mode: 'tag' | 'untagged' | 'both';
   tag: string;
   removeTagOnAssign: boolean;
+  excludeDatedTasks?: boolean;
 }
 
 export interface ProjectStatus extends ProjectValuePresentation {

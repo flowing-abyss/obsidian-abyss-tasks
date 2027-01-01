@@ -64,7 +64,14 @@ function hydrateIntegrationNode(value: TaskNodeSnapshot, status: TaskStatus): Ta
 function matches(value: TaskNodeSnapshot, status: TaskStatus, query: TaskNodeReadQuery): boolean {
   return (
     (query.inboxPolicy === undefined ||
-      matchesInboxPolicy(value.node.tags, value.path.length, query.inboxPolicy)) &&
+      matchesInboxPolicy(
+        value.node.tags,
+        value.path.length,
+        query.inboxPolicy,
+        value.node.planning.due !== undefined ||
+          value.node.planning.scheduled !== undefined ||
+          value.node.planning.start !== undefined,
+      )) &&
     (query.statuses === undefined || query.statuses.includes(status)) &&
     (query.tagsAll === undefined ||
       query.tagsAll.every((tag) => value.node.tags.some((authored) => sameTag(tag, authored)))) &&

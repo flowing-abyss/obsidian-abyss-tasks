@@ -5,6 +5,7 @@ export interface TaskBehaviorSettings {
     readonly mode: 'tag' | 'untagged' | 'both';
     readonly tag: string;
     readonly removeTagOnAssign: boolean;
+    readonly excludeDatedTasks?: boolean;
   };
   readonly taskLifecycle: {
     readonly addCreatedDate: boolean;

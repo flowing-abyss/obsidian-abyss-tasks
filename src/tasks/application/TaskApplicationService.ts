@@ -781,6 +781,7 @@ export class TaskApplicationService
       readonly mode: TaskBehaviorSettings['inbox']['mode'];
       readonly serviceTag?: string;
       readonly removeTagOnAssign: boolean;
+      readonly excludeDatedTasks?: boolean;
     };
   } {
     const settings = snapshotBehaviorSettings(this.behaviorSettings_abyssPrivate);
@@ -791,6 +792,9 @@ export class TaskApplicationService
       inbox: {
         mode: settings.inbox.mode,
         removeTagOnAssign: settings.inbox.removeTagOnAssign,
+        ...(settings.inbox.excludeDatedTasks === true
+          ? { excludeDatedTasks: true as const }
+          : {}),
         ...(serviceTag === undefined ? {} : { serviceTag }),
       },
     };

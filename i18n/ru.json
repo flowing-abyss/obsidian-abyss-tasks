@@ -834,6 +834,8 @@
     "inboxTag": "Тег входящих",
     "tasksWithThisTagAppearInInbox": "Задачи с этим тегом попадают во «Входящие».",
     "enterOneInboxTag": "Укажите один тег для входящих.",
+    "excludeDatedTasksFromInbox": "Исключить задачи с датами из «Входящих»",
+    "excludeDatedTasksFromInboxDesc": "Скрывать во «Входящих» задачи с датой выполнения, планирования или начала, не изменяя текст задач.",
     "removeInboxTagWhenAssigningAnotherTag": "Удалять тег входящих при назначении другого тега",
     "whenAnotherTagIsAssignedTheInbox": "Если назначить другой тег, тег входящих удалится автоматически.",
     "reorderTags": "изменить порядок тегов",

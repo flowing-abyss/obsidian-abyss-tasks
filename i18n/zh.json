@@ -834,6 +834,8 @@
     "inboxTag": "收件箱标签",
     "tasksWithThisTagAppearInInbox": "带此标签的任务会出现在收件箱中。",
     "enterOneInboxTag": "请输入一个收件箱标签。",
+    "excludeDatedTasksFromInbox": "有日期的任务不显示在收件箱",
+    "excludeDatedTasksFromInboxDesc": "开启后，设有截止、计划或开始日期的任务不再出现在收件箱中，不修改笔记内容。",
     "removeInboxTagWhenAssigningAnotherTag": "添加其他标签时移除收件箱标签",
     "whenAnotherTagIsAssignedTheInbox": "添加其他标签时，自动移除收件箱标签。",
     "reorderTags": "调整标签顺序",

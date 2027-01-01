@@ -829,6 +829,17 @@ export class CalendarSettingsTab extends PluginSettingTab {
             }),
         );
     }
+    new Setting(containerEl)
+      .setName(uiText('excludeDatedTasksFromInbox'))
+      .setDesc(uiText('excludeDatedTasksFromInboxDesc'))
+      .addToggle((t) =>
+        t
+          .setValue(this.plugin_abyssPrivate.settings.inbox.excludeDatedTasks === true)
+          .onChange(async (v) => {
+            this.plugin_abyssPrivate.settings.inbox.excludeDatedTasks = v;
+            await this.plugin_abyssPrivate.saveSettings();
+          }),
+      );
   }
 
   private renderTagGroupSettings_abyssPrivate(containerEl: HTMLElement): void {

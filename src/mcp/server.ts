@@ -91,6 +91,7 @@ const outputs: Record<string, z.ZodType<Data>> = {
         mode: z.enum(['tag', 'untagged', 'both']),
         serviceTag: z.string().optional(),
         removeTagOnAssign: z.boolean(),
+        excludeDatedTasks: z.boolean().optional(),
       })
       .optional(),
     count: z.number(),

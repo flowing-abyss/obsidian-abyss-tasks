@@ -834,6 +834,8 @@
     "inboxTag": "Inbox tag",
     "tasksWithThisTagAppearInInbox": "Tasks with this tag appear in inbox.",
     "enterOneInboxTag": "Enter one inbox tag.",
+    "excludeDatedTasksFromInbox": "Exclude tasks with dates from inbox",
+    "excludeDatedTasksFromInboxDesc": "Hide tasks with a due, scheduled, or start date from the inbox without changing their text.",
     "removeInboxTagWhenAssigningAnotherTag": "Remove inbox tag when assigning another tag",
     "whenAnotherTagIsAssignedTheInbox": "When another tag is assigned, the inbox tag is removed automatically.",
     "reorderTags": "Reorder tags",

@@ -118,6 +118,7 @@ export const DEFAULT_SETTINGS: CalendarSettings = {
     mode: 'untagged',
     tag: '',
     removeTagOnAssign: true,
+    excludeDatedTasks: false,
   },
   pinnedTags: [],
   archivedTags: [],

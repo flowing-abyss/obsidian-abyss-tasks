@@ -26,6 +26,13 @@ import { freezeValue } from './values';
 type SearchQuery = SearchTasksV1 & {
   readonly inboxPolicy?: NonNullable<TaskNodeReadQuery['inboxPolicy']>;
 };
+function hasPlanningDate(planning: TaskReadNode['value']['node']['planning']): boolean {
+  return (
+    planning.due !== undefined ||
+    planning.scheduled !== undefined ||
+    planning.start !== undefined
+  );
+}
 interface Cursor {
   binding: string;
   offset: number;
@@ -360,7 +367,15 @@ export class TaskSearchReads {
   }
   private matches_abyssPrivate(n: TaskReadNode, q: SearchQuery): boolean {
     const policy = q.inboxPolicy;
-    if (policy !== undefined && !matchesInboxPolicy(n.value.node.tags, n.value.path.length, policy))
+    if (
+      policy !== undefined &&
+      !matchesInboxPolicy(
+        n.value.node.tags,
+        n.value.path.length,
+        policy,
+        hasPlanningDate(n.value.node.planning),
+      )
+    )
       return false;
     if (!this.scopeMatches_abyssPrivate(n, q)) return false;
     if (q.statuses !== undefined && !q.statuses.includes(n.status)) return false;

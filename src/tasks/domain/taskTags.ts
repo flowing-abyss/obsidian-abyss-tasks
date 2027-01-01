@@ -96,7 +96,10 @@ export function isTaskInboxMember(input: {
   readonly hasInboxTag: boolean;
   readonly tagCount: number;
   readonly depth: number;
+  readonly hasPlanningDate?: boolean;
+  readonly excludeDatedTasks?: boolean;
 }): boolean {
+  if (input.excludeDatedTasks === true && input.hasPlanningDate === true) return false;
   return (
     (input.mode !== 'untagged' && input.hasInboxTag) ||
     (input.mode !== 'tag' && input.depth === 0 && input.tagCount === 0)
@@ -110,7 +113,9 @@ export function matchesInboxPolicy(
     readonly mode: TaskInboxTagPolicy['mode'];
     readonly serviceTag?: string;
     readonly member: boolean;
+    readonly excludeDatedTasks?: boolean;
   },
+  hasPlanningDate?: boolean,
 ): boolean {
   const serviceTag = policy.serviceTag;
   return (
@@ -119,6 +124,10 @@ export function matchesInboxPolicy(
       hasInboxTag: serviceTag !== undefined && tags.some((tag) => sameTag(tag, serviceTag)),
       tagCount: tags.length,
       depth,
+      ...(hasPlanningDate === undefined ? {} : { hasPlanningDate }),
+      ...(policy.excludeDatedTasks === undefined
+        ? {}
+        : { excludeDatedTasks: policy.excludeDatedTasks }),
     }) === policy.member
   );
 }

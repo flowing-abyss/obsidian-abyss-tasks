@@ -59,6 +59,7 @@ export interface TaskNodeReadQuery extends TaskReadScope {
     readonly mode: 'untagged' | 'tag' | 'both';
     readonly serviceTag?: string;
     readonly member: boolean;
+    readonly excludeDatedTasks?: boolean;
   };
   readonly statuses?: readonly TaskStatus[];
   readonly tagsAll?: readonly string[];
