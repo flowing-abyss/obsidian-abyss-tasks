@@ -40,6 +40,7 @@
 
 .abyss-panel-view,
 .abyss-modal,
+.abyss-note-suggestion,
 .abyss-global-quick-capture {
   --abyss-line: 1px solid var(--background-modifier-border);
   --abyss-priority-a: var(--color-red);
@@ -2707,9 +2708,12 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   max-width: min(26em, 90%);
   border-radius: var(--radius-s);
   padding: var(--size-4-1) var(--size-4-2);
-  font-size: var(--font-ui-small);
-  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
   cursor: pointer;
+}
+
+.abyss-note-suggestion kbd {
+  margin-inline-start: var(--size-4-2);
 }
 
 /* Status marker — chip replacing the native checkbox at task render sites.

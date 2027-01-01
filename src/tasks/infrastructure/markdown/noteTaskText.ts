@@ -1,4 +1,4 @@
-import type { TaskInputServices } from '../../application/TaskInputRecognizer';
+import { recognizeTaskInput, type TaskInputServices } from '../../application/TaskInputRecognizer';
 import { parseRecurrenceRule } from '../../domain/recurrence';
 import { StatusCatalog } from '../../domain/StatusCatalog';
 import { buildInputBody } from '../../domain/taskInputBody';
@@ -18,7 +18,7 @@ import {
   type TaskLineSourceCarrier,
   type TaskLineSourceModel,
 } from '../../domain/taskLineSourceModel';
-import type { TaskPriority } from '../../domain/types';
+import type { LocalDate, TaskPlanning, TaskPriority } from '../../domain/types';
 import { isSingleLineText, localDate } from '../../domain/validation';
 import { languageRegistry, localeIds } from '../input/languageRegistry';
 import { englishRecurrenceInput } from '../input/recurrence/englishRecurrenceInput';
@@ -38,6 +38,10 @@ export function noteTaskMarker(
 }
 
 export interface NoteTaskSuggestion extends TaskInputRange {
+  readonly referenceDate: LocalDate;
+  readonly planning: Pick<TaskPlanning, 'due' | 'time'>;
+  readonly previous: { due?: string; time?: string };
+  readonly recurrence?: string;
   readonly line: string;
   readonly preview: string;
   /** Each original date, clock or repeat phrase must intersect the current edit session. */
@@ -78,6 +82,7 @@ function literalRanges(raw: string, atoms: readonly TaskInputRange[]): TaskInput
 }
 
 interface Recognized {
+  readonly referenceDate: LocalDate;
   readonly projection: TaskInputProjection;
   readonly ranges: readonly TaskInputRange[];
   readonly markdownBody: string;
@@ -86,27 +91,21 @@ interface Recognized {
 function recognize(raw: string, services: TaskInputServices): Recognized | undefined {
   const inspection = inspectTaskInput(raw);
   const protectedRanges = literalRanges(raw, inspection.protectedRanges);
-  const recurring = services.recurrence?.extract({ text: raw, protectedRanges }) ?? {
-    candidates: [],
-    protectedRanges: [],
-  };
-  const recurrences = recurring.candidates;
+  const reference = services.readReference();
+  const {
+    candidates,
+    recurrences,
+    protectedRanges: repeatProtection,
+  } = recognizeTaskInput(services, { text: raw, reference, protectedRanges });
   const repeats = recurrences.flatMap((candidate) => candidate.ranges);
   const barriers = [...protectedRanges, ...repeats];
   // The parser protects unsupported expressions too. Never accept just their date or clock.
   if (
-    recurring.protectedRanges.some(
+    repeatProtection.some(
       (range) => !barriers.some((other) => other.from <= range.from && range.to <= other.to),
     )
   )
     return undefined;
-  const reference = services.readReference();
-  const candidates = services.recognizer.recognize({
-    text: raw,
-    reference,
-    protectedRanges: barriers,
-    pairingTransparentRanges: repeats,
-  });
   if (candidates.some((point) => point.status !== 'point' || point.reason !== undefined))
     return undefined;
   const ranges = [...candidates.flatMap((point) => point.ranges), ...repeats];
@@ -119,9 +118,16 @@ function recognize(raw: string, services: TaskInputServices): Recognized | undef
     )
   )
     return undefined;
+  // Only free the specific role being rescheduled. The original token is still
+  // protected from recognition, and the codec replaces it in place on acceptance.
+  const carriers = inspection.carriers.filter(
+    ({ role }) =>
+      (role !== 'due' && role !== 'time') ||
+      !candidates.some((point) => point[role === 'due' ? 'date' : 'time'] !== undefined),
+  );
   const projection = projectTaskInput({
     state: createTaskInputState(raw),
-    inspection,
+    inspection: { ...inspection, carriers },
     reference,
     candidates,
     recurrences,
@@ -132,7 +138,7 @@ function recognize(raw: string, services: TaskInputServices): Recognized | undef
   // separators belonging to the accepted natural phrases.
   const { markdownBody } = buildInputBody(raw, ranges, ranges, protectedRanges);
   if (!visibleTitle(markdownBody)) return undefined;
-  return { projection, ranges, markdownBody };
+  return { projection, ranges, markdownBody, referenceDate: reference.localDate };
 }
 
 function visibleTitle(text: string): boolean {
@@ -167,17 +173,38 @@ function unfinishedTail(line: string, ranges: readonly TaskInputRange[]): boolea
   );
 }
 
-function editsFor(projection: TaskInputProjection): LineEdit[] {
-  const edits: LineEdit[] = [];
+type Changes = Pick<NoteTaskSuggestion, 'planning' | 'recurrence'>;
+function changesFor(projection: TaskInputProjection): Changes {
+  const roles = new Set(projection.bindings.map((binding) => binding.role));
   const { due, time, recurrence } = projection.initial;
-  const roles = new Set(projection.bindings.map(({ role }) => role));
-  if (roles.has('time') && time?.type === 'set')
-    edits.push({ type: 'set-time', value: time.value });
-  if (roles.has('recurrence') && recurrence?.type === 'set')
-    edits.push({ type: 'set-recurrence', value: recurrence.value });
-  if (roles.has('due') && due?.type === 'set')
-    edits.push({ type: 'set-date', field: 'due', value: due.value });
+  return {
+    planning: {
+      ...(roles.has('due') && due?.type === 'set' ? { due: due.value } : {}),
+      ...(roles.has('time') && time?.type === 'set' ? { time: time.value } : {}),
+    },
+    ...(roles.has('recurrence') && recurrence?.type === 'set'
+      ? { recurrence: recurrence.value }
+      : {}),
+  };
+}
+function editsFor({ planning: { due, time }, recurrence }: Changes): LineEdit[] {
+  const edits: LineEdit[] = [];
+  if (time !== undefined) edits.push({ type: 'set-time', value: time });
+  if (recurrence !== undefined) edits.push({ type: 'set-recurrence', value: recurrence });
+  if (due !== undefined) edits.push({ type: 'set-date', field: 'due', value: due });
   return edits;
+}
+function previousValues(
+  model: TaskLineSourceModel,
+  { planning }: Changes,
+): NoteTaskSuggestion['previous'] {
+  const previous: { due?: string; time?: string } = {};
+  for (const role of ['due', 'time'] as const) {
+    const old = model.planning[role];
+    if (old !== undefined && planning[role] !== undefined && old !== planning[role])
+      previous[role] = old;
+  }
+  return previous;
 }
 
 function token(model: TaskLineSourceModel, range: TaskInputRange): string {
@@ -228,8 +255,9 @@ function applySuggestion(
   model: TaskLineSourceModel,
   offset: number,
   { projection, markdownBody }: Recognized,
-): Pick<NoteTaskSuggestion, 'line' | 'preview'> | undefined {
-  const edits = editsFor(projection);
+): (Pick<NoteTaskSuggestion, 'line' | 'preview' | 'previous'> & Changes) | undefined {
+  const changes = changesFor(projection);
+  const edits = editsFor(changes);
   const edited = codec.applyLineEdits(model.original.slice(0, offset) + markdownBody, edits);
   if (edited.type !== 'changed') return undefined;
   const result = validLine(edited.content);
@@ -242,13 +270,15 @@ function applySuggestion(
     added.length !== edits.length ||
     !sameTokens(
       model,
-      model.carriers,
+      model.carriers.filter((field) => field.kind === 'recurrence' || !inserted(field)),
       result,
       result.carriers.filter((field) => !inserted(field)),
     )
   )
     return undefined;
   return {
+    ...changes,
+    previous: previousValues(model, changes),
     line: edited.content + model.original.slice(model.original.trimEnd().length),
     preview: added.map((field) => token(result, field)).join(' '),
   };
@@ -275,7 +305,13 @@ export function noteTaskSuggestion(
   const first = ranges[0],
     last = ranges[ranges.length - 1];
   if (first === undefined || last === undefined) return undefined;
-  return { ...result, from: first.from, to: last.to, ranges };
+  return {
+    ...result,
+    referenceDate: recognized.referenceDate,
+    from: first.from,
+    to: last.to,
+    ranges,
+  };
 }
 
 function recurrenceTail(rest: string): boolean {

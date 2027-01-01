@@ -129,10 +129,10 @@ describe('explicit note task suggestions', () => {
     'Call tomorrow or Friday',
     'Call every Monday except Friday',
     'Call every week and every month',
-    'Call 📅 2026-10-21 tomorrow',
-    'Call 📅 2026-10-21 tomorrow at 10:00',
+    'Call 📅 2026-10-21 tomorrow or Friday',
+    'Call 📅 2026-10-21 📅 2026-10-22 tomorrow',
     'Call 📅 2026-02-31 at 10:00',
-    'Call ⏰ 08:00 tomorrow at 10:00',
+    'Call ⏰ 08:00 tomorrow at 10:00 or 11:00',
     'Call ⏱️ 2h at 23:30',
     'Call 📅 2026-10-21 📅 2026-10-22 at 10:00',
     'Call [[tomorrow]]',
@@ -154,8 +154,28 @@ describe('explicit note task suggestions', () => {
   ])('does not partially convert protected, conflicting or ambiguous input in %s', (body) => {
     expect(noteTaskSuggestion(`- [ ] ${body}`, services)).toBeUndefined();
   });
+  it('previews replacing the existing clock when both day and time are supplied', () => {
+    expect(noteTaskSuggestion('- [ ] Call ⏰ 08:00 tomorrow at 10:00', services)).toMatchObject({
+      previous: { time: '08:00' },
+      line: '- [ ] Call ⏰ 10:00 📅 2026-10-14',
+    });
+  });
   it('does not recognize prose outside a task', () => {
     expect(noteTaskSuggestion('Call tomorrow', services)).toBeUndefined();
+  });
+  it.each([
+    ['Call 📅 2026-10-21 tomorrow', 'Call 📅 2026-10-14'],
+    ['Call 📅 2026-10-21 tomorrow at 10:00', 'Call ⏰ 10:00 📅 2026-10-14'],
+    [
+      'игра в боулинг ⏰ 18:00 📅 2026-10-21 завтра в 19:00 ^id',
+      'игра в боулинг ⏰ 19:00 📅 2026-10-14 ^id',
+    ],
+    ['Call #tag ⏰ 10:00 📅 2026-10-21 tomorrow', 'Call #tag ⏰ 10:00 📅 2026-10-14'],
+  ])('shows the previous value before rescheduling %s', (body, expected) => {
+    const result = expectDefined(noteTaskSuggestion(`- [ ] ${body}`, services));
+    expect(result.previous.due).toBe('2026-10-21');
+    expect(result.line).toBe(`- [ ] ${expected}`);
+    expect(noteTaskSuggestion(result.line, services)).toBeUndefined();
   });
 });
 

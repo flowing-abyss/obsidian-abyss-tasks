@@ -22,3 +22,29 @@ export interface TaskInputServices {
   readonly recognizer: TaskInputRecognizer;
   readonly readReference: () => TaskInputReference;
 }
+
+/** Repeats protect their own words, but a clock may pair with a day across a repeat. */
+export function recognizeTaskInput(
+  services: TaskInputServices,
+  request: TaskInputRecognizerRequest,
+): {
+  candidates: readonly TaskInputCandidate[];
+  recurrences: ReturnType<RecurrenceInputParser['extract']>['candidates'];
+  protectedRanges: readonly TaskInputRange[];
+} {
+  const { text, protectedRanges } = request;
+  const recurring = services.recurrence?.extract({ text, protectedRanges }) ?? {
+    candidates: [],
+    protectedRanges: [],
+  };
+  const candidates = services.recognizer.recognize({
+    ...request,
+    protectedRanges: [...protectedRanges, ...recurring.protectedRanges],
+    pairingTransparentRanges: recurring.candidates.flatMap((candidate) => candidate.ranges),
+  });
+  return {
+    candidates,
+    recurrences: recurring.candidates,
+    protectedRanges: recurring.protectedRanges,
+  };
+}

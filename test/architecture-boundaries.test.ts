@@ -190,6 +190,7 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
     'src/ui/taskCapture/TaskCaptureController.ts',
   ],
   TaskInputState: ['src/ui/taskCapture/TaskCaptureController.ts'],
+  recognizeTaskInput: ['src/ui/taskCapture/TaskCaptureController.ts'],
   taskInputReference: ['src/main.ts'],
   TaskInputLanguages: ['src/main.ts'],
   TaskInputServices: [

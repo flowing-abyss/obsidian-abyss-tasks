@@ -8,7 +8,7 @@ import { runAsyncAction } from '../runAsyncAction';
 import type { TagAppearanceLookup } from '../taskMetadataContent';
 import { WikiLinkSuggest } from '../WikiLinkSuggest';
 import { CaptureInteractionBoundary } from './CaptureInteractionBoundary';
-import { CaptureMetadataRow } from './CaptureMetadataRow';
+import { CaptureMetadataRow, QUICK_CAPTURE_RECOGNITION_DELAY_MS } from './CaptureMetadataRow';
 import type { CaptureSnapshot, TaskCaptureController } from './TaskCaptureController';
 export type { CommandTaskTarget as CaptureTaskTarget } from '../../ai/commandTypes';
 
@@ -59,7 +59,6 @@ export interface CaptureSurfaceOptions {
   readonly presentation?: CapturePresentation;
 }
 
-const QUICK_CAPTURE_RECOGNITION_DELAY_MS = 24;
 let nextCaptureSurfaceId = 0;
 
 export class CaptureSurface {

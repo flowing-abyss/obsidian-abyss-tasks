@@ -3,7 +3,9 @@ import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { localDate } from '../../src/tasks';
+import { RecurrenceTextInputParser } from '../../src/tasks/infrastructure/input/RecurrenceTextInputParser';
 import { finishNoteInput, noteSuggestionExtension } from '../../src/ui/noteTasks/suggestions';
+import { formatDateForCapture } from '../../src/ui/taskCapture/captureDates';
 import { expectDefined, useRealMoment } from '../helpers';
 import { recognizer, reference } from '../support/taskInputHarness';
 
@@ -25,7 +27,11 @@ function open(doc = title): void {
       noteSuggestionExtension({
         enabled: () => enabled,
         task: (_, line) => line.text.startsWith('- [ ]'),
-        services: { recognizer, readReference: () => now },
+        services: {
+          recognizer,
+          recurrence: new RecurrenceTextInputParser(),
+          readReference: () => now,
+        },
       }),
     ],
   });
@@ -65,12 +71,139 @@ afterEach(() => {
 });
 
 describe('Markdown task input', () => {
+  it('does not blink as a Russian date grows into a date and time', () => {
+    open();
+    type(' завтра');
+    pause();
+    const first = expectDefined(hint() ?? undefined);
+    for (const letter of ' в 18:30') {
+      type(letter);
+      vi.advanceTimersByTime(65);
+      expect(hint(), letter).toBe(first);
+    }
+    expect(hint()?.textContent).toContain('18:30');
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe('- [ ] Call ⏰ 18:30 📅 2026-10-14');
+  });
+  it('never applies stale values during an incomplete clock or after a competing completion', () => {
+    open();
+    type(' tomorrow');
+    pause();
+    type(' at 9:');
+    vi.advanceTimersByTime(30);
+    expect(press()).toBe(false);
+    expect(view.state.doc.toString()).toBe('- [ ] Call tomorrow at 9:');
+    type('00');
+    pause();
+    const completion = document.body.createDiv('suggestion-container');
+    type(' ');
+    vi.advanceTimersByTime(30);
+    expect(hint()).toBeNull();
+    completion.remove();
+  });
+  it('keeps one tooltip and the same chips mounted as the title grows', () => {
+    open('- [ ] ');
+    type('завтра игра');
+    pause();
+    const first = expectDefined(hint() ?? undefined);
+    const chip = first.querySelector('.abyss-capture-chip');
+    for (const letter of ' в боулинг') {
+      type(letter);
+      expect(hint()).toBe(first);
+      vi.advanceTimersByTime(35);
+      expect(hint()).toBe(first);
+      expect(hint()?.querySelector('.abyss-capture-chip')).toBe(chip);
+    }
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe('- [ ] игра в боулинг 📅 2026-10-14');
+  });
+  it('previews rescheduling and leaves the old date intact until accepted', () => {
+    open(dated);
+    type(' today');
+    pause();
+    expect(hint()?.querySelector('s')?.textContent).toBe(
+      formatDateForCapture('2026-10-14', reference.localDate),
+    );
+    expect(hint()?.textContent).toContain(formatDateForCapture('2026-10-13', reference.localDate));
+    expect(view.state.doc.toString()).toBe(`${dated} today`);
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe(`${title} 📅 2026-10-13`);
+    expect(press()).toBe(false);
+  });
+  it('offers an existing task on deliberate hover without taking Tab from another line', () => {
+    open('- [ ] завтра игра в боулинг\nOther');
+    vi.spyOn(view, 'posAtCoords').mockReturnValue(11);
+    expectDefined(view.contentDOM.querySelector('.cm-line') ?? undefined).dispatchEvent(
+      new MouseEvent('mousemove', { bubbles: true, clientX: 21, clientY: 8 }),
+    );
+    vi.advanceTimersByTime(100);
+    expect(hint()).toBeNull();
+    pause();
+    const node = expectDefined(hint() ?? undefined);
+    expect(node.querySelector('.abyss-task-date.is-tomorrow')).toBeTruthy();
+    expect(press()).toBe(false);
+    node.dispatchEvent(new MouseEvent('pointerdown', { cancelable: true }));
+    expect(view.state.doc.toString()).toBe('- [ ] игра в боулинг 📅 2026-10-14\nOther');
+  });
+  it('uses the Quick Capture row while typing the bowling example, including a leading date', () => {
+    open('- [ ] ');
+    for (const letter of 'завтра игра в боулинг') type(letter);
+    vi.advanceTimersByTime(25);
+    const body = hint()?.querySelector(
+      '.abyss-capture-metadata .abyss-capture-chip-body .abyss-task-date.is-tomorrow',
+    );
+    expect(body?.textContent).toBe(formatDateForCapture('2026-10-14', reference.localDate));
+    expect(body?.querySelector('.abyss-date-icon')).not.toBeNull();
+    expect(hint()?.textContent).not.toContain('📅');
+    pause();
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe('- [ ] игра в боулинг 📅 2026-10-14');
+    expect(press()).toBe(false);
+  });
+  it('offers the date next to the caret even with title text after the caret', () => {
+    open('- [ ] игра в боулинг');
+    move(6);
+    type('завтра ');
+    pause();
+    expect(hint()?.querySelector('.abyss-task-date.is-tomorrow')).toBeTruthy();
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe('- [ ] игра в боулинг 📅 2026-10-14');
+  });
+  it('shows date, time and repeat in capture order with shared separators', () => {
+    open();
+    type(' tomorrow every day at 10:00');
+    pause();
+    const row = hint()?.closest('.abyss-capture-metadata');
+    const chips = Array.from(row?.querySelectorAll('.abyss-capture-chip-body') ?? []);
+    expect(chips).toHaveLength(3);
+    expect(chips[0]?.textContent).toBe(formatDateForCapture('2026-10-14', reference.localDate));
+    expect(chips[1]?.textContent).toBe('10:00');
+    expect(chips[2]?.querySelector('[data-icon="repeat-2"]')).toBeTruthy();
+    expect(row?.querySelectorAll('.abyss-capture-separator:not([hidden])')).toHaveLength(2);
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe('- [ ] Call ⏰ 10:00 🔁 every day 📅 2026-10-14');
+  });
+  it('restores a pending suggestion on refocus, but never resurrects an escaped one', () => {
+    open();
+    type(' tomorrow');
+    pause();
+    view.contentDOM.blur();
+    expect(hint()).toBeNull();
+    view.focus();
+    pause();
+    expect(hint()).not.toBeNull();
+    expect(press('Escape')).toBe(true);
+    view.contentDOM.blur();
+    view.focus();
+    pause();
+    expect(press()).toBe(false);
+  });
   it('only takes Tab after a hint appears and restores the entire input and caret on Undo', () => {
     open();
     type(' tomorrow');
     expect(press()).toBe(false);
     pause();
-    expect(hint()?.textContent).toContain('2026-10-14');
+    expect(hint()?.textContent).toContain(formatDateForCapture('2026-10-14', reference.localDate));
     expect(hint()?.querySelector('kbd')?.textContent).toBe('Tab');
     expect(press('Tab', { shiftKey: true })).toBe(false);
     expect(press()).toBe(true);
@@ -146,7 +279,7 @@ describe('Markdown task input', () => {
     type('today');
     move(view.state.doc.length);
     pause();
-    expect(hint()?.textContent).toContain('2026-10-13');
+    expect(hint()?.textContent).toContain(formatDateForCapture('2026-10-13', reference.localDate));
   });
   it('keeps Escape dismissed until the phrase changes', () => {
     open();

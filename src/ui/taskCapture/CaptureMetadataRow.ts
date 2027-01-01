@@ -21,6 +21,7 @@ import {
   renderTaskTagContent,
   type TagAppearanceLookup,
 } from '../taskMetadataContent';
+import { formatDateForCapture, getDateClassForCapture } from './captureDates';
 import type { CaptureInteractionBoundary } from './CaptureInteractionBoundary';
 import type { CaptureMetadataSnapshot, TaskCaptureController } from './TaskCaptureController';
 
@@ -45,6 +46,116 @@ interface Chip {
   activate?: (event: MouseEvent) => void;
   dismiss?: TaskInputAction;
   edit?: () => void;
+}
+
+export const QUICK_CAPTURE_RECOGNITION_DELAY_MS = 24;
+
+function createCaptureChip(host: HTMLElement, removable: boolean, actionable: boolean): Chip {
+  const element = host.createSpan({ cls: 'abyss-capture-chip' });
+  const separator = element.createSpan({
+    cls: 'abyss-capture-separator',
+    text: '·',
+    attr: { 'aria-hidden': 'true' },
+  });
+  const body = element.createEl(removable || actionable ? 'button' : 'span', {
+    cls: `abyss-capture-chip-body${removable ? ' is-removable' : ''}`,
+  });
+  if (removable || actionable) body.setAttribute('type', 'button');
+  const chip: Chip = { element, body, separator, signature: '' };
+
+  return chip;
+}
+
+type Planning = Pick<TaskPlanning, DateRole | 'time'>;
+type Field = { key: string; label: string; tone: string } & (
+  | { icon: 'calendar'; role: DateRole; value: LocalDate }
+  | { icon: 'clock'; role: 'time'; value: string }
+  | { icon: 'repeat-2'; role: 'recurrence'; value: string }
+);
+
+function capturePlanningFields(
+  planning: Planning,
+  rule: string | undefined,
+  reference: string | undefined,
+  options: Pick<MetadataRowOptions, 'formatDate' | 'getDateClass'>,
+): Field[] {
+  const fields: Field[] = [];
+  const interval = taskOccupiedDates(planning).kind === 'interval';
+  const tone = (value: string | undefined): string =>
+    value === undefined || interval ? '' : (options.getDateClass?.(value, reference) ?? '');
+  for (const role of ['due', 'scheduled', 'start'] as const) {
+    const value = planning[role];
+    if (value !== undefined)
+      fields.push({
+        key: `date:${role}`,
+        role,
+        icon: 'calendar',
+        value,
+        label: options.formatDate?.(value, reference) ?? value,
+        tone: tone(value),
+      });
+  }
+  if (planning.time !== undefined)
+    fields.push({
+      key: 'time',
+      role: 'time',
+      icon: 'clock',
+      value: planning.time,
+      label: planning.time,
+      tone: tone(planning.due ?? planning.scheduled ?? planning.start),
+    });
+  if (rule !== undefined)
+    fields.push({
+      key: 'recurrence',
+      role: 'recurrence',
+      icon: 'repeat-2',
+      value: rule,
+      label: recurrenceLabel(rule),
+      tone: '',
+    });
+  return fields;
+}
+
+function renderCaptureField(body: HTMLElement, field: Field, previous?: string): void {
+  const content = body.createSpan({ cls: `abyss-task-date ${field.tone}`.trim() });
+  const icon = content.createSpan({ cls: 'abyss-date-icon' });
+  if (field.icon === 'repeat-2') icon.setAttribute('data-icon', field.icon);
+  setIcon(icon, field.icon);
+  if (previous !== undefined) {
+    content.createEl('s', { text: previous });
+    content.append(' → ');
+  }
+  content.createSpan({ text: field.label });
+}
+
+/** Same fields and chip DOM, with one accept action for the whole Markdown edit. */
+export function renderCaptureSuggestion(
+  host: HTMLElement,
+  input: {
+    readonly planning: Planning;
+    readonly recurrence?: string;
+    readonly referenceDate: string;
+    readonly previous: { due?: string; time?: string };
+  },
+): void {
+  const fields = capturePlanningFields(input.planning, input.recurrence, input.referenceDate, {
+    formatDate: formatDateForCapture,
+    getDateClass: getDateClassForCapture,
+  });
+  for (const [index, field] of fields.entries()) {
+    const chip = createCaptureChip(host, false, false);
+    chip.separator.hidden = index === 0;
+    const previous =
+      field.role === 'due' || field.role === 'time' ? input.previous[field.role] : undefined;
+    renderCaptureField(
+      chip.body,
+      field,
+      previous !== undefined && field.role === 'due'
+        ? formatDateForCapture(previous, input.referenceDate)
+        : previous,
+    );
+    chip.body.title = field.value;
+  }
 }
 
 function captureMetadata(
@@ -84,7 +195,6 @@ export class CaptureMetadataRow {
     const keys = new Set<string>();
     this.renderDestination(keys, disabled, metadata);
     this.renderPlanning(keys, disabled, metadata);
-    this.renderRecurrence(keys, disabled, metadata);
     this.renderTags(keys, disabled, metadata);
     this.renderActions(keys, disabled, metadata);
     for (const [key, chip] of this.chips)
@@ -154,27 +264,6 @@ export class CaptureMetadataRow {
   destinationDescription(): string {
     return this.chips.get('destination')?.body.textContent ?? '';
   }
-  private renderRecurrence(
-    keys: Set<string>,
-    disabled: boolean,
-    metadata: CaptureMetadataSnapshot,
-  ): void {
-    const rule = captureMetadata(metadata)?.recurrence;
-    if (rule === undefined) return;
-    const label = recurrenceLabel(rule);
-    const chip = this.use(keys, disabled, 'recurrence', { removable: true });
-    this.content(chip, label, () => {
-      const content = chip.body.createSpan({ cls: 'abyss-task-date' });
-      setIcon(
-        content.createSpan({ cls: 'abyss-date-icon', attr: { 'data-icon': 'repeat-2' } }),
-        'repeat-2',
-      );
-      content.createSpan({ text: label });
-    });
-    chip.body.setAttribute('aria-label', uiText('removeRepeatValue', { label }));
-    chip.body.setAttribute('title', uiText('removeRepeatValue', { label }));
-    chip.dismiss = { type: 'dismiss', role: 'recurrence' };
-  }
   private renderTags(
     keys: Set<string>,
     disabled: boolean,
@@ -209,43 +298,36 @@ export class CaptureMetadataRow {
     disabled: boolean,
     metadata: CaptureMetadataSnapshot,
   ): void {
-    const planning = this.planning(metadata);
-    const interval = taskOccupiedDates(planning).kind === 'interval';
-    const referenceDate = captureReferenceDate(metadata);
-    for (const role of ['due', 'scheduled', 'start'] as const) {
-      const value = planning[role];
-      if (value === undefined) continue;
-      const chip = this.use(keys, disabled, `date:${role}`, { removable: true, actionable: true });
-      const description = this.dateDescription(metadata, role, value);
+    const fields = capturePlanningFields(
+      this.planning(metadata),
+      captureMetadata(metadata)?.recurrence,
+      captureReferenceDate(metadata),
+      this.options,
+    );
+    for (const field of fields) {
+      const { role, value } = field;
+      const chip = this.use(keys, disabled, field.key, {
+        removable: true,
+        actionable: field.icon === 'calendar',
+      });
+      this.content(chip, `${field.label}:${field.tone}`, () => {
+        renderCaptureField(chip.body, field);
+      });
+      let description: string;
+      if (field.icon === 'calendar') {
+        description = this.dateDescription(metadata, field.role, field.value);
+        chip.edit = () => {
+          this.openDate(chip.body, field.role, field.value);
+        };
+      } else
+        description =
+          role === 'time'
+            ? uiText('removeTimeValue', { value })
+            : uiText('removeRepeatValue', { label: field.label });
       chip.body.setAttribute('aria-label', description);
       chip.body.setAttribute('title', description);
-      const label = this.dateLabel(value, referenceDate);
-      const dateClass = this.dateClass(value, referenceDate, interval);
-      this.content(chip, `${label}:${dateClass}`, () => {
-        const content = chip.body.createSpan({ cls: `abyss-task-date ${dateClass}`.trim() });
-        setIcon(content.createSpan({ cls: 'abyss-date-icon' }), 'calendar');
-        content.createSpan({ text: label });
-      });
-      chip.edit = () => {
-        this.openDate(chip.body, role, value);
-      };
       chip.dismiss = { type: 'dismiss', role };
     }
-    const timeClass = this.dateClass(
-      planning.due ?? planning.scheduled ?? planning.start,
-      referenceDate,
-      interval,
-    );
-    this.renderTime(keys, disabled, planning.time, timeClass);
-  }
-  private dateClass(
-    value: LocalDate | undefined,
-    referenceDate: string | undefined,
-    interval: boolean,
-  ): string {
-    return value === undefined || interval
-      ? ''
-      : (this.options.getDateClass?.(value, referenceDate) ?? '');
   }
   private planning(metadata: CaptureMetadataSnapshot): Pick<TaskPlanning, DateRole | 'time'> {
     const value = captureMetadata(metadata);
@@ -308,25 +390,6 @@ export class CaptureMetadataRow {
   private dateLabel(value: string, referenceDate?: string): string {
     return this.options.formatDate?.(value, referenceDate) ?? value;
   }
-  private renderTime(
-    keys: Set<string>,
-    disabled: boolean,
-    value: string | undefined,
-    dateClass: string,
-  ): void {
-    if (value !== undefined) {
-      const time = value;
-      const chip = this.use(keys, disabled, 'time', { removable: true });
-      this.content(chip, `${value}:${dateClass}`, () => {
-        const content = chip.body.createSpan({ cls: `abyss-task-date ${dateClass}`.trim() });
-        setIcon(content.createSpan({ cls: 'abyss-date-icon' }), 'clock');
-        content.createSpan({ text: time });
-      });
-      chip.body.setAttribute('aria-label', uiText('removeTimeValue', { value }));
-      chip.body.setAttribute('title', uiText('removeTimeValue', { value }));
-      chip.dismiss = { type: 'dismiss', role: 'time' };
-    }
-  }
   private renderActions(
     keys: Set<string>,
     disabled: boolean,
@@ -379,28 +442,19 @@ export class CaptureMetadataRow {
     return chip;
   }
   private createChip(key: string, removable: boolean, actionable: boolean): Chip {
-    const element = this.element.createSpan({ cls: 'abyss-capture-chip' });
-    const separator = element.createSpan({
-      cls: 'abyss-capture-separator',
-      text: '·',
-      attr: { 'aria-hidden': 'true' },
-    });
-    const body = element.createEl(removable || actionable ? 'button' : 'span', {
-      cls: `abyss-capture-chip-body${removable ? ' is-removable' : ''}`,
-    });
-    if (removable || actionable) body.setAttribute('type', 'button');
-    const chip: Chip = { element, body, separator, signature: '' };
+    const chip = createCaptureChip(this.element, removable, actionable);
+    const { body } = chip;
     this.chips.set(key, chip);
     body.addEventListener('click', (event) => {
       if (!this.ready(body)) return;
       const current = this.chips.get(key);
       if (removable) {
         if (current?.dismiss !== undefined) this.act(current.dismiss);
-      } else current?.activate?.(event as MouseEvent);
+      } else current?.activate?.(event);
     });
     if (removable) {
       body.addEventListener('mousedown', (event) => {
-        this.preserveInputFocus(event as MouseEvent);
+        this.preserveInputFocus(event);
       });
     }
     if (removable && actionable) {

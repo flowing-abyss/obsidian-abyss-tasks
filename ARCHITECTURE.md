@@ -91,9 +91,13 @@ isolated undo step, saves through the originating Markdown view and verifies the
 content before reporting success. Guarded edits never retry against a rebased target.
 
 [Suggestions](src/ui/noteTasks/suggestions.ts) track edited ranges in one line per editor.
-The [Markdown adapter](src/tasks/infrastructure/markdown/noteTaskText.ts) uses Quick Capture's
-recognizers, projection and codec. Accepting a hint and moving explicit fields behind trailing
-prose are editor changes. The index observes them through normal note saves. The static
+Quick Capture and the [Markdown adapter](src/tasks/infrastructure/markdown/noteTaskText.ts)
+share [recognition](src/tasks/application/TaskInputRecognizer.ts), input projection and
+[metadata chips](src/ui/taskCapture/CaptureMetadataRow.ts). Typing moves the existing tooltip
+with the caret. Hover inspects just the pointed line and never owns Tab. A replacement shows
+the current date or time alongside its proposed value. Acceptance rechecks the proposal against
+the editor before applying the codec result. Moving explicit fields behind trailing prose
+is a separate editor change. The index observes normal note saves. The static
 `noteTaskSuggestions` and `noteTaskCheckboxes` preferences default off for existing settings
 without these keys. A fresh installation enables both.
 

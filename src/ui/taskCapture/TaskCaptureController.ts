@@ -6,6 +6,7 @@ import {
   inspectTaskInput,
   projectTaskInput,
   projectTaskInputContext,
+  recognizeTaskInput,
   taskInputPreflightBody,
   taskInputPreflightInitial,
   type TaskCommandResult,
@@ -625,17 +626,13 @@ export class TaskCaptureController {
     let recurrences: readonly TaskInputRecurrenceCandidate[] = [];
     if (this.enabled_abyssPrivate && allowed) {
       try {
-        const recurring = smart.recurrence?.extract({
-          text: state.raw,
-          protectedRanges: inspection.protectedRanges,
-        }) ?? { candidates: [], protectedRanges: [] };
-        candidates = smart.recognizer.recognize({
+        const recognized = recognizeTaskInput(smart, {
           text: state.raw,
           reference,
-          protectedRanges: [...inspection.protectedRanges, ...recurring.protectedRanges],
-          pairingTransparentRanges: recurring.candidates.flatMap((candidate) => candidate.ranges),
+          protectedRanges: inspection.protectedRanges,
         });
-        recurrences = recurring.candidates;
+        candidates = recognized.candidates;
+        recurrences = recognized.recurrences;
       } catch {
         candidates = [];
         recurrences = [];
