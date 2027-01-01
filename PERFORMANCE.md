@@ -75,8 +75,9 @@ pnpm run profile --fixture single-note --command-mode
 Use `--note-editor` with `single-note` to compare opening and editing a short note and a
 dense note, plus scrolling the dense note. The harness verifies the original saved text
 after removing its edits. Typing measures four editor insertions and rendering. The pause
-for recognition is outside the timing span. Check hint acceptance, dismissal, native Tab,
-checkbox actions and undo separately in the dev vault.
+for recognition is outside the timing span. The first status change measures the time from
+choosing To-do on a freshly saved task until the editor displays the change. Check hint
+acceptance, dismissal, native Tab, blocked checkboxes and undo separately in the dev vault.
 
 Use `standard` or `wide-tree` for startup and API runs. The `sparse` fixture requires `--startup`.
 With `--startup`, `startup.enable` measures the call to Obsidian's `enablePlugin`, including

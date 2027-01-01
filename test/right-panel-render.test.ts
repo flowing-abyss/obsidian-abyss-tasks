@@ -1,4 +1,4 @@
-import { MarkdownRenderer, MarkdownView, Platform, TFile, type App } from 'obsidian';
+import { MarkdownRenderer, MarkdownView, TFile, type App } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppState } from '../src/app/AppState';
 import { RightPanel } from '../src/panels/RightPanel';
@@ -25,12 +25,14 @@ import { ObsidianTaskRepository } from '../src/tasks/infrastructure/obsidian/Obs
 import { InteractionRegistry, type InteractionOwnershipPort } from '../src/ui/interactionOwnership';
 import * as taskText from '../src/ui/renderTaskText';
 import { rootTaskRef, taskNodeLine } from '../src/ui/taskSelection';
+import { createCssReader } from './cssHelpers';
 import {
   createAppWithFiles,
   deferred,
   expectDefined,
   flushMicrotasks,
   freshContainer,
+  loadPluginStyles,
   loseFocusOnRemoval,
   methodOf,
   queryApiForTasks,
@@ -58,12 +60,7 @@ afterEach(() => {
   }
 });
 
-async function stylesCss(): Promise<string> {
-  if (!Platform.isDesktop) throw new Error('CSS fixture requires the desktop test runtime');
-  const fileSystem = await import('node:fs');
-  const nodePath = await import('node:path');
-  return fileSystem.readFileSync(nodePath.resolve(import.meta.dirname, '..', 'styles.css'), 'utf8');
-}
+const panelStyles = createCssReader(await loadPluginStyles());
 
 function appendElement<K extends keyof HTMLElementTagNameMap>(
   ownerDocument: Document,
@@ -1472,19 +1469,12 @@ describe('RightPanel.renderTask', () => {
     },
   );
 
-  // Round 4 Task 41: the priority chip's color rule (styles.css) reads
-  // `--abyss-priority-*`, which is only defined under `.abyss-panel-view` (see
-  // PanelView.ts). TaskModal mounts RightPanel at document.body OUTSIDE that
-  // class, so without a hardcoded fallback the chip rendered colorless in the
-  // task detail modal even though the correct data-priority attribute was
-  // always present. Guard the fallback so this can't silently regress.
-  it('priority chip color rule in styles.css falls back to a global color var (works outside .abyss-panel-view)', async () => {
-    const css = await stylesCss();
-    const rule =
-      /:is\(\.abyss-priority-chip,\s*\.abyss-priority-option-flag\)\[data-priority='A'\]\s*\{([^}]*)\}/u.exec(
-        css,
-      )?.[1] ?? '';
-    expect(rule).toMatch(/var\(--abyss-priority-a,\s*var\(--color-red\)\)/);
+  it('keeps the priority chip and menu flag colored outside the panel', () => {
+    for (const control of ['.abyss-priority-chip', '.abyss-priority-option-flag']) {
+      expect(panelStyles.declarationText(`${control}[data-priority='A']`)).toContain(
+        'color: var(--abyss-priority-a, var(--color-red))',
+      );
+    }
   });
 
   it('tag chips render for each #tag in rawText', async () => {
@@ -1633,13 +1623,7 @@ describe('RightPanel.renderSubTask', () => {
     expect(content).toContain('  - [x] sub one');
   });
 
-  // Same bug class as the priority chip fix (Round 4 Task 41): the subtask row's
-  // status marker (styles.css `.abyss-status-marker[data-priority='X']`) also reads
-  // bare `--abyss-priority-*`, which is only defined under `.abyss-panel-view`. Subtask
-  // rows render here in RightPanel, which TaskModal mounts at document.body
-  // OUTSIDE that class — so without a hardcoded fallback the marker's
-  // priority-colored border/color was lost in the task detail modal. Guard the
-  // fallback so this can't silently regress.
+  // The modal mounts outside .abyss-panel-view and cannot rely on its palette.
   it.each([
     ['A', 'red'],
     ['B', 'orange'],
@@ -1647,24 +1631,15 @@ describe('RightPanel.renderSubTask', () => {
     ['E', 'blue'],
     ['F', 'purple'],
   ] as const)(
-    "status marker priority='%s' rule in styles.css falls back to var(--color-%s) (works outside .abyss-panel-view)",
-    async (priority, colorName) => {
-      const css = await stylesCss();
-      const rule =
-        new RegExp(
-          `\\.abyss-status-marker\\[data-priority='${priority}'\\]\\s*\\{([^}]*)\\}`,
-          'u',
-        ).exec(css)?.[1] ?? '';
-      const priorityVar = priority.toLowerCase();
-      expect(rule).toMatch(
-        new RegExp(
-          `border-color:\\s*var\\(--abyss-priority-${priorityVar},\\s*var\\(--color-${colorName}\\)\\)`,
-        ),
+    'uses the %s priority fallback for both the icon and the border (%s)',
+    (priority, colorName) => {
+      expect(
+        panelStyles.declarationText(`.abyss-status-marker[data-priority='${priority}']`),
+      ).toContain(
+        `color: var(--abyss-priority-${priority.toLowerCase()}, var(--color-${colorName}))`,
       );
-      expect(rule).toMatch(
-        new RegExp(
-          `color:\\s*var\\(--abyss-priority-${priorityVar},\\s*var\\(--color-${colorName}\\)\\)`,
-        ),
+      expect(panelStyles.declarationText('.abyss-status-marker[data-priority]')).toContain(
+        'border-color: currentcolor',
       );
     },
   );
@@ -3831,9 +3806,8 @@ it('offers exact list navigation only with a capability and retains accepted act
   h.el.remove();
 });
 
-it('uses normal rendered description whitespace with compact semantic blocks', async () => {
-  const css = await stylesCss();
-  expect(/\.abyss-right-desc-view\s*\{([^}]+)\}/u.exec(css)?.[1]).toContain('white-space: normal');
+it('uses normal rendered description whitespace with compact semantic blocks', () => {
+  expect(panelStyles.declarationText('.abyss-right-desc-view')).toContain('white-space: normal');
 });
 
 it('preserves semantic multiline description blocks and the complete editor source', async () => {

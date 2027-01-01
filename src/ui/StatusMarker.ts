@@ -2,6 +2,7 @@ import { setIcon, setTooltip } from 'obsidian';
 import { uiText } from '../languages/messages';
 import type { StatusRegistry } from '../status/StatusRegistry';
 import type { TaskOccurrenceCompletion, TaskPriority } from '../tasks';
+import { labelWithElement } from './guardedDomWrites';
 
 interface Opts {
   // Structural type: only statusSymbol/priority are read, so Task/SubTask
@@ -10,6 +11,7 @@ interface Opts {
   task: { statusSymbol: string; priority?: TaskPriority };
   registry: StatusRegistry;
   interactive?: boolean | 'menu';
+  tooltip?: boolean;
   completionBlocked?: boolean;
   completion?: TaskOccurrenceCompletion;
   completionHint?: string;
@@ -68,21 +70,26 @@ const blockedHint = (): string => uiText('completePrerequisiteTasksOrRemoveTheDe
 
 function setControlSemantics(
   control: HTMLElement,
-  label: string,
-  isDone: boolean,
+  state: { label: string; isDone: boolean },
   hints: readonly string[],
+  accessibleName?: HTMLElement,
 ): void {
   const suffix = hints.length > 0 ? `. ${hints.join(' ')}` : '';
-  const name = uiText('taskStatusValueValue', { label, suffix });
+  const name = uiText('taskStatusValueValue', { label: state.label, suffix });
   control.setAttrs({
     role: 'checkbox',
-    'aria-checked': String(isDone),
-    'aria-label': name,
+    'aria-checked': String(state.isDone),
     tabindex: '0',
   });
   if (hints.length > 0) control.setAttribute('aria-disabled', 'true');
   else control.removeAttribute('aria-disabled');
-  setTooltip(control, name);
+  if (accessibleName !== undefined) {
+    accessibleName.setText(name);
+    labelWithElement(control, accessibleName);
+  } else {
+    control.setAttribute('aria-label', name);
+    setTooltip(control, name);
+  }
 }
 
 function wrapStatusMarker(marker: HTMLElement): HTMLElement | undefined {
@@ -90,7 +97,14 @@ function wrapStatusMarker(marker: HTMLElement): HTMLElement | undefined {
   if (wrapper === undefined) return undefined;
   marker.before(wrapper);
   wrapper.append(marker);
-  for (const attr of ['role', 'aria-checked', 'aria-label', 'aria-disabled', 'tabindex'])
+  for (const attr of [
+    'role',
+    'aria-checked',
+    'aria-label',
+    'aria-labelledby',
+    'aria-disabled',
+    'tabindex',
+  ])
     marker.removeAttribute(attr);
   marker.setAttribute('aria-hidden', 'true');
   return wrapper;
@@ -114,21 +128,22 @@ function makeMarkerInteractive(
   presentation: { label: string; isDone: boolean },
   opts: Opts,
 ): void {
-  let { label, isDone } = presentation;
+  let state = presentation;
   const { onLeftClick, onContextMenu } = opts;
   let blocked = false;
   let continuation = false;
   let completionHint = '';
   let wrapper: HTMLElement | undefined;
+  // Obsidian shows aria-label on hover. Keep the referenced name outside the
+  // icon so refreshing it or moving it into a blocked wrapper preserves the name.
+  const name = opts.tooltip === false ? marker.parentElement?.createSpan() : undefined;
+  if (name !== undefined) name.hidden = true;
   const control = (): HTMLElement => wrapper ?? marker;
   const semantics = (element: HTMLElement): void => {
-    setControlSemantics(element, label, isDone, [
-      ...(blocked ? [blockedHint()] : []),
-      ...(continuation ? [completionHint] : []),
-    ]);
-  };
-  const onClick = (event: MouseEvent): void => {
-    activateMarker(event, opts, blocked, continuation);
+    const hints = [];
+    if (blocked) hints.push(blockedHint());
+    if (continuation) hints.push(completionHint);
+    setControlSemantics(element, state, hints, name);
   };
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -144,7 +159,9 @@ function makeMarkerInteractive(
     wrapper?.focus({ preventScroll: true });
   };
   const bind = (control: HTMLElement): void => {
-    control.onclick = onClick;
+    control.onclick = (event) => {
+      activateMarker(event, opts, blocked, continuation);
+    };
     bindContextMenu(control, onContextMenu);
     control.onkeydown = onKeyDown;
     control.onpointerdown = onPointer;
@@ -170,8 +187,7 @@ function makeMarkerInteractive(
     if (focused) control().focus({ preventScroll: true });
   };
   semanticUpdates.set(marker, (nextLabel, nextDone) => {
-    label = nextLabel;
-    isDone = nextDone;
+    state = { label: nextLabel, isDone: nextDone };
     semantics(control());
   });
   semantics(marker);

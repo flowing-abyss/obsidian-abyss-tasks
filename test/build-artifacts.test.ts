@@ -131,6 +131,14 @@ const privateOwners = new Set([
   // Only CenterPanel owns the capture sessions. It calls methods and never copies their state.
   'CaptureSessions',
   'TaskCaptureController',
+  // These note and capture owners expose methods and DOM handles. Their private
+  // fields and callbacks are never enumerated, serialized or called by name.
+  'Checkbox',
+  'NoteViewport',
+  'NoteEditors',
+  'NoteActions',
+  'NoteSection',
+  'CaptureMetadataRow',
   'CaptureSurface',
   'CaptureTargetResolver',
   // Only the saved preferences cross the panel boundary. DOM, callbacks and column owners stay local.

@@ -1219,10 +1219,14 @@ export class TaskIndex
           {},
           { projectVerified: true, structureVerified: false },
         );
-      } else {
-        source.projectVerified = true;
-        this.integrationReadState_abyssPrivate.advanceProjectObservation();
+        return;
       }
+      source.projectVerified = true;
+      this.integrationReadState_abyssPrivate.advanceProjectObservation();
+      // A visible note can be waiting for proof even when its task list
+      // did not change. Bulk coverage alone must not refresh every file.
+      if (this.projectReadFiles_abyssPrivate.has(observation.file))
+        this.queueReconciled_abyssPrivate(observation.path);
     } catch {
       // Keep the source incomplete. The next project read can retry.
     } finally {

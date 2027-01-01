@@ -9,7 +9,11 @@ import type {
   TaskOccurrenceResult,
 } from '../domain/commands';
 import { dependencySubtaskChild } from '../domain/dependencySubtaskProof';
-import { taskNodeRootRef as rootRef, taskNodeChain } from '../domain/taskCommandTargets';
+import {
+  taskNodeRootRef as rootRef,
+  taskNodeAtSourcePath,
+  taskNodeChain,
+} from '../domain/taskCommandTargets';
 import {
   buildTaskDependencyGraph,
   enumerateTaskNodes,
@@ -956,12 +960,20 @@ export class TaskDependencyService {
 
   blockersForCompletion(
     currentRoot: TaskSnapshot,
-    target: TaskNodeRef,
+    requested: TaskNodeRef,
+    fallback: TaskNodeRef = requested,
   ): readonly ActiveBlockingRelation[] {
-    const indexed = this.context.queries.listNodes();
+    // Identity is local to this file. Only dependency edges can cross files.
+    const indexed = this.context.queries.listNodes({ filePath: currentRoot.ref.filePath });
+    const target =
+      sameTaskNodeRef(requested, fallback) ||
+      indexed.some((node) => sameTaskNodeRef(node.target, requested))
+        ? requested
+        : fallback;
     const predecessor = completionPredecessor(this.context, currentRoot, target, indexed);
     const currentTarget = reconcileTaskNodeRef(predecessor, currentRoot, target);
     if (currentTarget === undefined) throw new DependencyCompletionConflict();
+    if (taskNodeAtSourcePath(currentRoot, currentTarget)?.dependsOn.length === 0) return [];
     const exact = indexed.some((node) => sameTaskNodeRef(node.target, currentTarget));
     const projection = exact
       ? this.context.queries.dependencies(currentTarget)

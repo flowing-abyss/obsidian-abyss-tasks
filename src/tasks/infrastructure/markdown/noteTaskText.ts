@@ -3,10 +3,10 @@ import { parseRecurrenceRule } from '../../domain/recurrence';
 import { StatusCatalog } from '../../domain/StatusCatalog';
 import { buildInputBody } from '../../domain/taskInputBody';
 import {
-  htmlElementBarriers,
+  formattedRanges,
   inputRangesOverlap,
-  inputTextBarriers,
   maskInputRanges,
+  noteLiteralRanges,
   validInputRange,
 } from '../../domain/taskInputGuards';
 import { inspectTaskInput } from '../../domain/taskInputInspection';
@@ -21,13 +21,10 @@ import {
 import type { LocalDate, TaskPlanning, TaskPriority } from '../../domain/types';
 import { isSingleLineText, localDate } from '../../domain/validation';
 import { languageRegistry, localeIds } from '../input/languageRegistry';
-import { englishRecurrenceInput } from '../input/recurrence/englishRecurrenceInput';
-import { RecurrenceTextInputParser } from '../input/RecurrenceTextInputParser';
 import { TaskMarkdownCodec, type LineEdit } from './TaskMarkdownCodec';
 
 // These edits never read or write status semantics.
 const codec = new TaskMarkdownCodec(new StatusCatalog([]));
-const canonicalRecurrence = new RecurrenceTextInputParser([englishRecurrenceInput]);
 
 export function noteTaskMarker(
   line: string,
@@ -48,39 +45,6 @@ export interface NoteTaskSuggestion extends TaskInputRange {
   readonly ranges: readonly TaskInputRange[];
 }
 
-function noteLiterals(text: string, raw: string): TaskInputRange[] {
-  const ranges: TaskInputRange[] = [];
-  for (const match of text.matchAll(/\([^()\n]*/gu)) {
-    if (match[0].includes('::'))
-      ranges.push({ from: match.index, to: match.index + match[0].length });
-  }
-  for (const match of raw.matchAll(/\S+/gu)) {
-    const word = match[0];
-    if (word.includes('@') || word.includes('://') || word.includes(']('))
-      ranges.push({ from: match.index, to: match.index + word.length });
-  }
-  return ranges;
-}
-
-/** Unfinished links, plugin fields and Obsidian comments are also opaque in a live draft. */
-function literalRanges(raw: string, atoms: readonly TaskInputRange[]): TaskInputRange[] {
-  const ranges = inputTextBarriers(raw, atoms);
-  ranges.push(...htmlElementBarriers(raw, atoms));
-  const text = maskInputRanges(raw, ranges);
-  ranges.push(...noteLiterals(text, raw));
-  let cursor = 0;
-  for (const match of text.matchAll(/%%|\[/gu)) {
-    if (match.index < cursor) continue;
-    const close = match[0] === '[' ? ']' : '%%';
-    const end = text.indexOf(close, match.index + match[0].length);
-    cursor = end < 0 ? text.length : end + close.length;
-    // Complete links are already masked by the codec.
-    if (close === ']' && text[cursor] === '(') cursor = text.length;
-    ranges.push({ from: match.index, to: cursor });
-  }
-  return ranges;
-}
-
 interface Recognized {
   readonly referenceDate: LocalDate;
   readonly projection: TaskInputProjection;
@@ -90,7 +54,7 @@ interface Recognized {
 
 function recognize(raw: string, services: TaskInputServices): Recognized | undefined {
   const inspection = inspectTaskInput(raw);
-  const protectedRanges = literalRanges(raw, inspection.protectedRanges);
+  const protectedRanges = noteLiteralRanges(raw, inspection.protectedRanges, false);
   const reference = services.readReference();
   const {
     candidates,
@@ -109,11 +73,14 @@ function recognize(raw: string, services: TaskInputServices): Recognized | undef
   if (candidates.some((point) => point.status !== 'point' || point.reason !== undefined))
     return undefined;
   const ranges = [...candidates.flatMap((point) => point.ranges), ...repeats];
+  if (ranges.length === 0) return undefined;
+  // Do not turn a formatted date with an unformatted clock into a clock alone.
+  const formatting = formattedRanges(maskInputRanges(raw, protectedRanges));
   if (
-    ranges.length === 0 ||
     ranges.some(
       (range) =>
         !validInputRange(raw, range) ||
+        formatting.some((other) => inputRangesOverlap(range, other)) ||
         protectedRanges.some((other) => inputRangesOverlap(range, other)),
     )
   )
@@ -142,7 +109,7 @@ function recognize(raw: string, services: TaskInputServices): Recognized | undef
 }
 
 function visibleTitle(text: string): boolean {
-  const comments = literalRanges(text, []).filter(
+  const comments = noteLiteralRanges(text, []).filter(
     ({ from }) => text.startsWith('<!--', from) || text.startsWith('%%', from),
   );
   const title = maskInputRanges(text, comments).trim();
@@ -319,33 +286,6 @@ export function noteTaskSuggestion(
   };
 }
 
-function recurrenceTail(rest: string): boolean {
-  const next = rest.trimStart().toLowerCase();
-  const head = /^\p{L}+/u.exec(next)?.[0];
-  if (
-    head === undefined ||
-    englishRecurrenceInput.weekdayAbbreviations?.includes(head) === true ||
-    ['unless', 'to', 'except', 'plus'].includes(head)
-  )
-    return false;
-  return /^\s/u.test(rest) && !englishRecurrenceInput.isContinuation(next);
-}
-
-/** The line reader includes prose up to the next marker in a repeat value. Recover only a
- * complete, canonical prefix whose remainder cannot continue the recurrence grammar. */
-function recurrenceField(field: TaskLineSourceCarrier): TaskLineSourceCarrier | undefined {
-  const text = field.value;
-  if (typeof text !== 'string') return undefined;
-  if (parseRecurrenceRule(text).type === 'valid') return field;
-  const { candidates } = canonicalRecurrence.extract({ text, protectedRanges: [] });
-  const prefix = candidates[0]?.ranges[0];
-  if (prefix?.from !== 0 || parseRecurrenceRule(text.slice(0, prefix.to)).type !== 'valid')
-    return undefined;
-  const rest = text.slice(prefix.to);
-  if (!recurrenceTail(rest)) return undefined;
-  return { ...field, to: field.to - rest.length };
-}
-
 function isField({ kind }: TaskLineSourceCarrier): boolean {
   return kind !== 'title' && kind !== 'tag' && kind !== 'block-id';
 }
@@ -364,13 +304,15 @@ function standalone(line: string, field: TaskLineSourceCarrier, end: number): bo
 function movableFields(model: TaskLineSourceModel, end: number): TaskLineSourceCarrier[] {
   const line = model.original;
   const atoms = model.carriers.filter(({ kind }) => kind === 'title');
-  const literals = literalRanges(line, atoms);
+  const literals = noteLiteralRanges(line, atoms);
   if (/\s\^\S/u.test(maskInputRanges(line.slice(0, end), literals))) return [];
   const fields: TaskLineSourceCarrier[] = [];
-  for (const original of model.carriers.filter(isField)) {
-    const field = original.kind === 'recurrence' ? recurrenceField(original) : original;
+  for (const field of model.carriers.filter(isField)) {
+    // A valid prefix of an unsupported rule can mean something quite different.
+    // Never turn "every day except ..." into an active daily recurrence on blur.
     if (
-      field === undefined ||
+      (field.kind === 'recurrence' &&
+        (typeof field.value !== 'string' || parseRecurrenceRule(field.value).type !== 'valid')) ||
       !standalone(line, field, end) ||
       literals.some((range) => inputRangesOverlap(field, range))
     )

@@ -80,12 +80,29 @@ because older builds can drop these entries when reordering groups.
 [Note editors](src/ui/noteTasks/editor.ts) decorate only visible Markdown task markers in
 Live Preview. Visible dependencies share the index's yielding graph preparation. A
 completion command still validates dependencies at submission. [Reading sections](src/ui/noteTasks/reading.ts) own and restore the checkbox
-for each verified section offset. Both pass a file and an exact source snapshot to
-[note actions](src/ui/noteTasks/actions.ts). The inspector opens at the selected child.
-Status, completion and priority use the application commands below.
+for each verified section offset. Both surfaces use the [same checkbox](src/ui/noteTasks/checkbox.ts)
+and pass the file and exact source snapshot to [note actions](src/ui/noteTasks/actions.ts).
+The inspector opens at the selected child.
+The checkbox menu opens from the visible marker, without saving or waiting for the index.
+Only a choice materializes the editor text and resolves the matching indexed task.
+If the snapshot is missing, the action awaits the index's verification of that file
+directly. A verified, unchanged source requested by a reader also triggers a file
+reconciliation so reading sections can replace the native input. If the editor saved
+before the metadata event, the index checks the saved bytes against the editor text
+before accepting the source. The action rechecks the file, document and target.
+Status, completion and priority use the application commands below. Each disabled editor
+feature is removed from the registered extension list. Read-only editors keep native controls.
+Completion directives inside comments, fields and formatted literals are ignored by the
+[task line reader](src/tasks/domain/taskLineSourceModel.ts).
 
-The optional, internal `noteEdit` guard expires when the originating document changes.
-The repository checks the guard in its file queue, including for recurrence. Reading view
+Before flushing a local draft, the editor compares the saved file with the immutable text
+from before input, including list creation and indent commands that may precede typing.
+A list command alone or a missing index entry never triggers a save.
+The optional, internal `noteEdit` guard expires when the document changes, the user
+leaves the editor or another action supersedes it. Opening a menu alone keeps the
+current action alive. The repository checks the guard in its file queue, including for
+recurrence. A stale target before the transform cancels the gesture silently. A failed
+save or readback after dispatch still reaches the user. Reading view
 uses the ordinary vault transaction. An open editor applies the repository result in one
 isolated undo step, saves through the originating Markdown view and verifies the saved
 content before reporting success. Guarded edits never retry against a rebased target.
@@ -97,10 +114,12 @@ available. It discards superseded updates and checks the current line before eve
 Quick Capture and the [Markdown adapter](src/tasks/infrastructure/markdown/noteTaskText.ts)
 share [recognition](src/tasks/application/TaskInputRecognizer.ts), input projection and
 [metadata chips](src/ui/taskCapture/CaptureMetadataRow.ts). Typing moves the existing tooltip
-with the caret. Hover inspects just the pointed line and never owns Tab. A replacement shows
+with the caret. An editor-local key handler runs before list keymaps. It handles plain Tab
+only when it accepts a visible, current proposal. Escape dismisses the proposal and leaves the
+next Tab to the editor. Hover inspects just the pointed line and never owns Tab. A replacement shows
 the current date or time alongside its proposed value. Acceptance rechecks the proposal against
 the editor before applying the codec result. Moving explicit fields behind trailing prose
-is a separate editor change. The index observes normal note saves. The static
+is a separate editor change. Ambiguous recurrence tails stay untouched. The index observes normal note saves. The static
 `noteTaskSuggestions` and `noteTaskCheckboxes` preferences default off for existing settings
 without these keys. A fresh installation enables both.
 

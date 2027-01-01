@@ -1574,31 +1574,6 @@ button.abyss-project-dashboard-title,
   cursor: pointer;
 }
 
-.abyss-tg-deadline-marker[data-priority='A'] {
-  border-color: var(--abyss-priority-a);
-  color: var(--abyss-priority-a);
-}
-
-.abyss-tg-deadline-marker[data-priority='B'] {
-  border-color: var(--abyss-priority-b);
-  color: var(--abyss-priority-b);
-}
-
-.abyss-tg-deadline-marker[data-priority='C'] {
-  border-color: var(--abyss-priority-c);
-  color: var(--abyss-priority-c);
-}
-
-.abyss-tg-deadline-marker[data-priority='E'] {
-  border-color: var(--abyss-priority-e);
-  color: var(--abyss-priority-e);
-}
-
-.abyss-tg-deadline-marker[data-priority='F'] {
-  border-color: var(--abyss-priority-f);
-  color: var(--abyss-priority-f);
-}
-
 /* Scale calendar checkboxes and icons with the font of their row. */
 :is(
     .abyss-tg-block-head,
@@ -2692,15 +2667,60 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   outline-offset: -1px;
 }
 
-.abyss-note-line .task-list-label,
-.abyss-note-line .cm-formatting-task ~ .abyss-note-checkbox {
+/* Match the native input's font metrics for em offsets. Reading view places
+   unordered task markers in the list gutter, outside the wrapped text. */
+.abyss-note-checkbox {
+  display: inline-block;
+  position: relative;
+  font-size: 10pt;
+  width: var(--checkbox-size, 15px);
+  height: var(--checkbox-size, 15px);
+  margin-inline-end: 0.6em;
+  top: 0.2em;
+}
+
+ul > li.task-list-item > .abyss-note-checkbox,
+ul > li.task-list-item > p > .abyss-note-checkbox {
+  margin-inline-start: calc(-1.5 * var(--checkbox-size, 15px));
+}
+
+/* Live Preview measures its own label for hanging indents. Retain its space
+   and cover only that input. When editing raw Markdown there is no label. */
+.abyss-note-line > .task-list-label {
+  visibility: hidden;
+}
+
+.abyss-note-line > .abyss-note-checkbox {
   display: none;
 }
 
-.abyss-note-checkbox {
-  display: inline-flex;
+/* Leave the host label visible if widget order changes. */
+.abyss-note-line > .abyss-note-checkbox ~ .task-list-label {
+  visibility: visible;
+}
+
+.abyss-note-line > .task-list-label ~ .abyss-note-checkbox {
+  display: inline-block;
   vertical-align: middle;
-  margin-inline-end: var(--size-4-1);
+  margin-inline: calc(-1 * var(--checkbox-size, 15px) - 0.25em) 0.25em;
+  top: -0.1em;
+}
+
+.abyss-note-checkbox .abyss-status-control,
+.abyss-note-checkbox .abyss-status-marker {
+  position: absolute;
+  inset: 0;
+}
+
+.abyss-note-checkbox .abyss-status-marker {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+}
+
+.abyss-note-checkbox .abyss-status-marker svg {
+  width: calc(0.7 * var(--checkbox-size, 15px));
+  height: calc(0.7 * var(--checkbox-size, 15px));
 }
 
 .cm-tooltip.abyss-note-suggestion {
@@ -2806,38 +2826,54 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   stroke: currentcolor;
 }
 
-/* Priority — colors BOTH the chip border and the inner icon (via currentColor),
-   so the whole marker reads as one priority hue. Footprint stays 19px (border,
-   not an outer halo). No-priority markers keep the neutral color from the base
-   rule.
+/* Markers omit data-priority for neutral tasks. The border follows the icon.
+   Note, menu and modal surfaces also work outside the panel's palette. */
+:is(.abyss-status-marker, .abyss-tg-deadline-marker)[data-priority] {
+  border-color: currentcolor;
+}
 
-   Falls back to the underlying global color vars (same bug/fix as
-   .abyss-priority-chip above — Round 4 Task 41) because subtask rows using this
-   marker render via RightPanel, which TaskModal also mounts at document.body
-   OUTSIDE `.abyss-panel-view` — there --abyss-priority-* is undefined, so without a
-   fallback the marker's priority border/color was lost entirely. */
-.abyss-status-marker[data-priority='A'] {
-  border-color: var(--abyss-priority-a, var(--color-red));
+:is(
+  .abyss-status-marker,
+  .abyss-tg-deadline-marker,
+  .abyss-priority-chip,
+  .abyss-priority-option-flag
+)[data-priority='A'] {
   color: var(--abyss-priority-a, var(--color-red));
 }
 
-.abyss-status-marker[data-priority='B'] {
-  border-color: var(--abyss-priority-b, var(--color-orange));
+:is(
+  .abyss-status-marker,
+  .abyss-tg-deadline-marker,
+  .abyss-priority-chip,
+  .abyss-priority-option-flag
+)[data-priority='B'] {
   color: var(--abyss-priority-b, var(--color-orange));
 }
 
-.abyss-status-marker[data-priority='C'] {
-  border-color: var(--abyss-priority-c, var(--color-yellow));
+:is(
+  .abyss-status-marker,
+  .abyss-tg-deadline-marker,
+  .abyss-priority-chip,
+  .abyss-priority-option-flag
+)[data-priority='C'] {
   color: var(--abyss-priority-c, var(--color-yellow));
 }
 
-.abyss-status-marker[data-priority='E'] {
-  border-color: var(--abyss-priority-e, var(--color-blue));
+:is(
+  .abyss-status-marker,
+  .abyss-tg-deadline-marker,
+  .abyss-priority-chip,
+  .abyss-priority-option-flag
+)[data-priority='E'] {
   color: var(--abyss-priority-e, var(--color-blue));
 }
 
-.abyss-status-marker[data-priority='F'] {
-  border-color: var(--abyss-priority-f, var(--color-purple));
+:is(
+  .abyss-status-marker,
+  .abyss-tg-deadline-marker,
+  .abyss-priority-chip,
+  .abyss-priority-option-flag
+)[data-priority='F'] {
   color: var(--abyss-priority-f, var(--color-purple));
 }
 
@@ -4789,32 +4825,6 @@ body.is-mobile .abyss-comment-input {
 .abyss-status-popover-check svg {
   width: 0.8rem;
   height: 0.8rem;
-}
-
-/* Priority chip in right panel. Falls back to the underlying global color vars
-   (same aliasing --abyss-priority-* does inside .abyss-panel-view — see the comment on
-   .abyss-status-popover above) because RightPanel is also mounted by TaskModal at
-   document.body, OUTSIDE `.abyss-panel-view` (see TaskModal.ts) — there the
-   panel-scoped --abyss-priority-* custom properties are undefined, so without a
-   fallback the chip rendered with no color at all (Round 4 Task 41). */
-:is(.abyss-priority-chip, .abyss-priority-option-flag)[data-priority='A'] {
-  color: var(--abyss-priority-a, var(--color-red));
-}
-
-:is(.abyss-priority-chip, .abyss-priority-option-flag)[data-priority='B'] {
-  color: var(--abyss-priority-b, var(--color-orange));
-}
-
-:is(.abyss-priority-chip, .abyss-priority-option-flag)[data-priority='C'] {
-  color: var(--abyss-priority-c, var(--color-yellow));
-}
-
-:is(.abyss-priority-chip, .abyss-priority-option-flag)[data-priority='E'] {
-  color: var(--abyss-priority-e, var(--color-blue));
-}
-
-:is(.abyss-priority-chip, .abyss-priority-option-flag)[data-priority='F'] {
-  color: var(--abyss-priority-f, var(--color-purple));
 }
 
 /* Right panel body */

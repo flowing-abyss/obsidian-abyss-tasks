@@ -348,14 +348,7 @@ export default class TaskCalendarPlugin extends Plugin {
           frontmatter: cache?.frontmatter ?? {},
         });
       },
-      source: (file) => {
-        const source = sources.get(file.path);
-        return source.type === 'ok' &&
-          source.value !== undefined &&
-          sources.matchesFile(source.value, file)
-          ? source.value
-          : undefined;
-      },
+      sources,
       modal: () =>
         new TaskModal({
           app: this.app,
@@ -1226,6 +1219,7 @@ export default class TaskCalendarPlugin extends Plugin {
     this.compileTaskSourcePolicy();
     const { excludeSource, excludePath } = this.taskSourceExclusion();
     await this.taskIndex.refreshSourceExclusion(excludeSource, excludePath);
+    this.refreshNoteTasks?.();
   }
 
   private initializeTaskStatisticsPolicy(): void {

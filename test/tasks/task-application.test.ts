@@ -2446,8 +2446,10 @@ it('carries the note guard into the repository and refuses a relocated task even
     current,
     evidence: 'byte-identical-relocation',
   });
+  const source = exactQueries(previous);
+  const list = vi.spyOn(source, 'listNodes');
   const application = new TaskApplicationService(
-    exactQueries(previous),
+    source,
     {
       supportsRevisionPreconditions: true,
       edit,
@@ -2465,6 +2467,7 @@ it('carries the note guard into the repository and refuses a relocated task even
   await expect(
     application.execute({ type: 'toggle-completion', target }, { noteEdit }),
   ).resolves.toEqual({ type: 'conflict', current });
+  expect(list).toHaveBeenCalledExactlyOnceWith({ filePath: previous.ref.filePath });
   expect(edit).toHaveBeenCalledOnce();
   expect(edit.mock.calls[0]?.[0]).toMatchObject({ noteEdit, baseTarget: target });
 });

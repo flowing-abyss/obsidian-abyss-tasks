@@ -34,9 +34,9 @@ function fakeMenuWithIconSlots(iconSlots: HTMLElement[]): Menu {
 }
 
 describe('status and priority consumer delegation', () => {
-  it('moves focus into the status menu when it opens', () => {
-    const handle = showStatusMenuAt(new MouseEvent('contextmenu', { clientX: 10, clientY: 10 }), {
-      task: task(),
+  it('starts keyboard navigation at the current priority when the status menu opens', () => {
+    const handle = showStatusMenuAt(new MouseEvent('contextmenu'), {
+      task: task({ priority: 'B' }),
       registry: testStatusRegistry(),
       onPickStatus: () => {},
       onPickPriority: () => {},
@@ -44,11 +44,11 @@ describe('status and priority consumer delegation', () => {
     const popover = expectDefined(
       activeDocument.querySelector<HTMLElement>('.abyss-status-popover'),
     );
-    const firstFlag = expectDefined(
-      popover.querySelector<HTMLButtonElement>('.abyss-status-popover-flag'),
+    const currentFlag = expectDefined(
+      popover.querySelector<HTMLButtonElement>('[data-abyss-priority="B"][aria-checked="true"]'),
     );
 
-    expect(activeDocument.activeElement).toBe(firstFlag);
+    expect(activeDocument.activeElement).toBe(currentFlag);
     expect(popover.contains(activeDocument.activeElement)).toBe(true);
 
     handle.close();

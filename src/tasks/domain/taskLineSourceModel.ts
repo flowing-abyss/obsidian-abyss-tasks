@@ -1,5 +1,6 @@
 import { normalizeTag, TAG_CHARACTER_SOURCE } from '../../markdown/tagSyntax';
 import { matchesUnlessPreceded } from './precedingCodePoint';
+import { inputRangesOverlap, noteLiteralRanges } from './taskInputGuards';
 import { inlineCodeRanges, parseLinkRanges, type SourceRange } from './taskLineAtomicRanges';
 import { htmlTagRanges } from './taskLineHtmlRanges';
 import type { OnCompletion, TaskPriority } from './types';
@@ -700,8 +701,18 @@ function collectCandidates(context: TaskLineParseContext): Candidate[] {
 function acceptedCandidates(context: TaskLineParseContext): Candidate[] {
   const accepted: Candidate[] = [];
   let acceptedTo = context.prefixEnd;
+  let literals: readonly SourceRange[] | undefined;
   for (const candidate of collectCandidates(context)) {
     if (candidate.from < acceptedTo || candidate.to > context.contentEnd) continue;
+    // A directive quoted as text must never delete the task or its subtree.
+    if (candidate.kind === 'on-completion') {
+      literals ??= noteLiteralRanges(context.body, context.atomicBodyRanges);
+      const token = {
+        from: candidate.from - context.prefixEnd,
+        to: candidate.to - context.prefixEnd,
+      };
+      if (literals.some((range) => inputRangesOverlap(token, range))) continue;
+    }
     accepted.push(candidate);
     acceptedTo = candidate.to;
   }

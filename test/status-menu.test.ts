@@ -29,6 +29,24 @@ function forecastFixture(): {
 }
 
 describe('status menu interaction ownership', () => {
+  it('keeps focus off the flags on right click without changing the selected priority', () => {
+    const options = {
+      task: task({ priority: 'D' }),
+      registry: testStatusRegistry(),
+      onPickStatus: vi.fn(),
+      onPickPriority: vi.fn(),
+    };
+    const pointer = showStatusMenuAt(new MouseEvent('contextmenu', { button: 2 }), options);
+    try {
+      expect(activeDocument.activeElement).toBe(pointer.element);
+      expect(pointer.element.querySelector('.is-active')?.getAttribute('data-abyss-priority')).toBe(
+        'D',
+      );
+      expect(options.onPickPriority).not.toHaveBeenCalled();
+    } finally {
+      pointer.close();
+    }
+  });
   it('names menu containers without giving them hover tooltips', () => {
     const menu = showStatusMenuAt(new MouseEvent('contextmenu'), {
       task: task(),

@@ -1,7 +1,11 @@
 import { TFile, type App } from 'obsidian';
 import { sameNoteFileStamp, type NoteFileStamp } from '../../../markdown/noteFileStamp';
 import { compileNotePathPattern } from '../../../markdown/notePathPattern';
-import { readVaultText, reconcileOwnedNote } from '../../../markdown/readVaultText';
+import {
+  NoteSourceChangedError,
+  readVaultText,
+  reconcileOwnedNote,
+} from '../../../markdown/readVaultText';
 import { rebaseMarkdownSourceReferences } from '../../../markdown/sourceReferences';
 import type { TaskQueryApi } from '../../application/TaskApplicationApi';
 import type { TaskDiagnosticSink } from '../../application/TaskDependencyService';
@@ -171,6 +175,19 @@ function rootLinesBySource(
     populations.set(block.source, lines);
   }
   return populations;
+}
+
+// The transform sets the result before dispatch. A failed readback is still an I/O failure.
+function expiredNoteEdit(
+  edit: NoteTaskEdit | undefined,
+  transaction: EditTransaction | RecurrenceTransaction,
+  error: unknown,
+): boolean {
+  return (
+    edit !== undefined &&
+    transaction.result === undefined &&
+    error instanceof NoteSourceChangedError
+  );
 }
 
 function notFound(
@@ -2362,7 +2379,9 @@ export class ObsidianTaskRepository implements TaskRepository {
         undefined,
         { noteEdit: revisionRequest?.noteEdit },
       );
-    } catch {
+    } catch (error) {
+      if (expiredNoteEdit(revisionRequest?.noteEdit, transaction, error))
+        return { type: 'uncertain', target: request.target };
       await this.rejectMutation_abyssPrivate(file, rootRef, transaction);
       return this.processError_abyssPrivate(rootRef.filePath);
     }
@@ -3295,7 +3314,8 @@ export class ObsidianTaskRepository implements TaskRepository {
         },
         { noteEdit },
       );
-    } catch {
+    } catch (error) {
+      if (expiredNoteEdit(noteEdit, transaction, error)) return { type: 'uncertain', target };
       await reject(file, transaction);
       return this.processError_abyssPrivate(path);
     }
@@ -4268,11 +4288,10 @@ export class ObsidianTaskRepository implements TaskRepository {
     const path = file.path;
     const work = async (): Promise<void> => {
       if (beforeProcess !== undefined) await beforeProcess();
-      if (!this.isCurrentFile_abyssPrivate(file, path))
-        throw new Error('Task file identity changed');
+      if (!this.isCurrentFile_abyssPrivate(file, path)) throw new NoteSourceChangedError();
       const checked = (content: string): string => {
         if (noteEdit !== undefined && !noteEdit.current(file, content))
-          throw new Error('Task note changed');
+          throw new NoteSourceChangedError();
         return transform(content);
       };
       if (noteEdit?.write === undefined) await this.app_abyssPrivate.vault.process(file, checked);

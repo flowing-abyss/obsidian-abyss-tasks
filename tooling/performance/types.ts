@@ -137,6 +137,7 @@ export function scenarioIds(
       'startup.index',
       'editor.short.open',
       'editor.short.type',
+      'editor.short.status',
       'editor.dense.open',
       'editor.dense.type',
       'editor.dense.scroll',

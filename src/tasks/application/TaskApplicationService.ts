@@ -1349,16 +1349,9 @@ export class TaskApplicationService
         this.statusCatalog_abyssPrivate.statusForSymbol(status),
       );
       try {
-        const indexed = this.queries
-          .listNodes()
-          .some((node) => sameTaskNodeRef(node.target, target));
         const blockers = this.dependencies_abyssPrivate.withCompletionBasis(
           { previous, current },
-          () =>
-            this.dependencies_abyssPrivate.blockersForCompletion(
-              current,
-              indexed ? target : predecessor,
-            ),
+          () => this.dependencies_abyssPrivate.blockersForCompletion(current, target, predecessor),
         );
         return blockers.length === 0 ? undefined : { type: 'blocked', target, blockers };
       } catch (error) {

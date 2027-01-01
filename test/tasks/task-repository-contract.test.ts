@@ -558,6 +558,13 @@ describe('ObsidianTaskRepository planning contract', () => {
       reconciliation: { observed: baseRoot },
       baseOwnedDescendants: '',
     };
+    await expect(
+      h.repository.completeRecurrence({
+        ...recurrenceRequest,
+        noteEdit: { current: () => false },
+      }),
+    ).resolves.toEqual({ type: 'uncertain', target });
+    expect(await read(h.app, 'tasks.md')).toBe(source);
     await expect(h.repository.completeRecurrence(recurrenceRequest)).resolves.toMatchObject({
       type: 'committed',
       changed: true,
@@ -848,6 +855,63 @@ describe('ObsidianTaskRepository planning contract', () => {
 });
 
 describe('editor-backed note actions', () => {
+  it.each([
+    '%% 🏁 delete %%',
+    '<!-- 🏁 delete -->',
+    '[owner:: 🏁 delete ]',
+    '(owner:: 🏁 delete )',
+    '==never 🏁 delete here==',
+  ])(
+    'keeps the entire subtree when a literal mentions a completion directive in %s',
+    async (literal) => {
+      const source = `- [ ] Call ${literal}\n  - [ ] Child\n- [ ] Next\n`;
+      const h = await harness({ 'tasks.md': source });
+      const baseRoot = expectDefined(h.snapshotsFromContent('tasks.md', source)[0]);
+      const target = { type: 'task' as const, ref: baseRoot.ref };
+      const result = await h.repository.edit({
+        command: {
+          type: 'set-status',
+          symbol: 'x',
+          target,
+          stamp: localDate('2026-08-01'),
+          addCompletionDate: false,
+        },
+        baseRoot,
+        baseTarget: target,
+        reconciliation: { observed: baseRoot },
+        noteEdit: { current: (_, content) => content === source },
+      });
+      expect(result.type).toBe('committed');
+      expect(await read(h.app, 'tasks.md')).toBe(source.replace('[ ] Call', '[x] Call'));
+    },
+  );
+
+  it.each(['before', 'after'] as const)(
+    'distinguishes a racing file change %s dispatch',
+    async (phase) => {
+      const source = '- [ ] task\n';
+      const h = await harness({ 'tasks.md': source });
+      const baseRoot = expectDefined(h.snapshotsFromContent('tasks.md', source)[0]);
+      const file = expectDefined(h.app.vault.getFileByPath('tasks.md') ?? undefined);
+      const readFile = h.app.vault.read.bind(h.app.vault);
+      const write = vi.fn(async (next: string) => h.app.vault.modify(file, next));
+      vi.spyOn(h.app.vault, 'read').mockImplementation(async (current) => {
+        const text = await readFile(current);
+        if (current === file && write.mock.calls.length === (phase === 'before' ? 0 : 1))
+          current.stat.mtime++;
+        return text;
+      });
+      const result = await h.repository.edit({
+        command: patch(baseRoot.ref, 'due', '2027-01-03'),
+        baseRoot,
+        baseTarget: { type: 'task', ref: baseRoot.ref },
+        reconciliation: { observed: baseRoot },
+        noteEdit: { current: () => true, write },
+      });
+      expect(write).toHaveBeenCalledTimes(phase === 'before' ? 0 : 1);
+      expect(result.type).toBe(phase === 'before' ? 'uncertain' : 'io-error');
+    },
+  );
   it.each([true, false])(
     'writes only to the same editor revision (current %s)',
     async (current) => {
@@ -870,7 +934,7 @@ describe('editor-backed note actions', () => {
       });
       expect(process).not.toHaveBeenCalled();
       expect(write).toHaveBeenCalledTimes(current ? 1 : 0);
-      expect(result.type === 'committed').toBe(current);
+      expect(result.type).toBe(current ? 'committed' : 'uncertain');
       expect(await read(h.app, 'tasks.md')).toBe(current ? '- [ ] task 📅 2027-01-03\n' : source);
     },
   );

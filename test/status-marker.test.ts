@@ -23,6 +23,30 @@ function styles(): string {
 }
 
 describe('renderStatusMarker', () => {
+  it('names note checkboxes without a hover tooltip, including blocked tasks', () => {
+    const parent = activeDocument.body.createSpan();
+    try {
+      const marker = renderStatusMarker(parent, {
+        task: { statusSymbol: 'x' },
+        registry: reg,
+        tooltip: false,
+        onLeftClick: vi.fn(),
+        onContextMenu: vi.fn(),
+      });
+      for (const blocked of [false, true, false]) {
+        setStatusMarkerCompletionBlocked(marker, blocked);
+        const control = expectDefined(parent.querySelector('[role=checkbox]'));
+        expect(parent.querySelector('[aria-label], [title]')).toBeNull();
+        expect(control.getAttribute('aria-checked')).toBe('true');
+        const id = expectDefined(control.getAttribute('aria-labelledby'));
+        const name = expectDefined(parent.ownerDocument.getElementById(id));
+        expect(name.textContent).toContain('Task status: Done');
+        expect(name.textContent.includes('Complete prerequisite tasks')).toBe(blocked);
+      }
+    } finally {
+      parent.remove();
+    }
+  });
   it('preserves owner-document focus when a mounted marker becomes blocked', () => {
     const frame = activeDocument.body.createEl('iframe');
     const ownerDocument = expectDefined(frame.contentDocument);

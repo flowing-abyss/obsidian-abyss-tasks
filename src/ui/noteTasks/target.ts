@@ -1,5 +1,6 @@
 import { isolateHistory } from '@codemirror/commands';
-import type { EditorView } from '@codemirror/view';
+import type { EditorState, Text } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { MarkdownView, type App, type TFile } from 'obsidian';
 import {
   taskNodeSourceLine,
@@ -14,12 +15,12 @@ export interface NoteSource {
 }
 
 export interface NoteHit {
-  readonly win: Window;
+  readonly owner?: MarkdownView;
   readonly file: TFile;
   readonly line: number;
   readonly content: string;
   readonly current: () => boolean;
-  readonly save?: () => Promise<void>;
+  readonly save?: (valid: () => boolean) => Promise<void>;
   readonly write?: (next: string) => Promise<void>;
 }
 
@@ -69,29 +70,49 @@ class EditorNote {
   }
 }
 
+export function editableNote(state: EditorState): boolean {
+  return !state.readOnly && state.facet(EditorView.editable);
+}
+
 export function editorHit(
   view: EditorView,
   host: MarkdownView,
   file: TFile,
-  line: number,
+  { line, draftBase }: { line: number; draftBase?: Text | undefined },
 ): NoteHit {
   const owner = new EditorNote(host);
   const doc = view.state.doc;
   const path = file.path;
   const current = (): boolean =>
-    view.dom.isConnected && host.file === file && file.path === path && view.state.doc === doc;
-  const content = doc.toString();
+    view.dom.isConnected &&
+    editableNote(view.state) &&
+    host.getMode() === 'source' &&
+    host.file === file &&
+    file.path === path &&
+    view.state.doc === doc;
+  // Opening a checkbox menu needs only the marker. Materialize the immutable
+  // snapshot once if the user actually chooses an action.
+  let text: string | undefined;
+  const content = (): string => (text ??= doc.toString());
   return {
+    owner: host,
     file,
     line,
-    content,
+    get content() {
+      return content();
+    },
     current,
-    win: view.dom.win,
-    save: async () => owner.save(),
+    save: async (valid) => {
+      // A stale index alone is not proof of an unsaved local edit. Only flush
+      // when the original document still matches the file after the read.
+      if (draftBase === undefined) return;
+      const saved = await host.app.vault.read(file);
+      if (plainText(saved) === draftBase.toString() && current() && valid()) await owner.save();
+    },
     write: async (next) => {
       if (!current()) throw new Error('Editor changed before applying task');
       view.dispatch({
-        changes: editorChange(content, plainText(next)),
+        changes: editorChange(content(), plainText(next)),
         annotations: isolateHistory.of('full'),
         userEvent: 'input.abyss.checkbox',
       });
@@ -105,13 +126,13 @@ export function plainText(text: string): string {
 }
 
 export function buffersMatch(app: App, hit: NoteHit): boolean {
-  return app.workspace
-    .getLeavesOfType('markdown')
-    .every(
-      ({ view }) =>
-        !(view instanceof MarkdownView) ||
-        view.file !== hit.file ||
-        view.getMode() !== 'source' ||
-        plainText(view.editor.getValue()) === hit.content,
-    );
+  return app.workspace.getLeavesOfType('markdown').every(
+    ({ view }) =>
+      !(view instanceof MarkdownView) ||
+      // The owner already checks its immutable CodeMirror document by identity.
+      view === hit.owner ||
+      view.file !== hit.file ||
+      view.getMode() !== 'source' ||
+      plainText(view.editor.getValue()) === hit.content,
+  );
 }

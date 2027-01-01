@@ -36,6 +36,48 @@ export async function editorScenarios(
   }
 }
 
+async function firstStatusChange(
+  view: MarkdownView,
+  measure: Measure,
+  original: string,
+): Promise<void> {
+  const { editor, containerEl } = view;
+  const doc = containerEl.ownerDocument;
+  const win = doc.defaultView;
+  if (win === null) throw new Error('Missing editor window');
+  const task = 'First status change';
+  try {
+    editor.setValue(`${original}- [x] ${task}`);
+    editor.setCursor(1, 8);
+    await view.save();
+    const marker = await waitFor(
+      () =>
+        containerEl.querySelector<HTMLElement>('.cm-content .abyss-note-checkbox [role=checkbox]'),
+      'new task checkbox',
+    );
+    await frames();
+    marker.dispatchEvent(
+      new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }),
+    );
+    const todo = await waitFor(
+      () =>
+        doc
+          .querySelector('.abyss-status-popover [data-status-type="todo"]')
+          ?.closest<HTMLElement>('.abyss-status-popover-row'),
+      'open task status',
+    );
+    await measure('editor.short.status', async () => {
+      todo.click();
+      await waitFor(() => editor.getLine(1) === `- [ ] ${task}`, 'first task status change');
+      await frames();
+      return { edits: 1 };
+    });
+  } finally {
+    editor.setValue(original);
+    await view.save();
+  }
+}
+
 async function scrollDense(view: MarkdownView, measure: Measure): Promise<void> {
   await measure('editor.dense.scroll', async () => {
     const scroller = await waitFor(
@@ -78,4 +120,5 @@ async function typeInNote(
   editor.replaceRange('', start, editor.getCursor());
   await frames();
   if (editor.getValue() !== original) throw new Error('Editor restoration mismatch');
+  if (size === 'short') await firstStatusChange(view, measure, original);
 }

@@ -12,7 +12,6 @@ import {
 } from '@codemirror/state';
 import {
   EditorView,
-  keymap,
   repositionTooltips,
   showTooltip,
   ViewPlugin,
@@ -28,12 +27,13 @@ import {
   type TaskInputServices,
 } from '../../tasks';
 import { isRealmHTMLElement } from '../domRealm';
+import { isImeOwnedEvent } from '../ime';
 import { isPresentedNativeSurface } from '../nativeInteractionBlocker';
 import {
   QUICK_CAPTURE_RECOGNITION_DELAY_MS,
   renderCaptureSuggestion,
 } from '../taskCapture/CaptureMetadataRow';
-import { editorChange } from './target';
+import { editableNote, editorChange } from './target';
 
 interface Options {
   readonly services: TaskInputServices;
@@ -123,7 +123,7 @@ function current(view: EditorView, line: Line): boolean {
 }
 
 function canEdit(view: EditorView, options: Options): boolean {
-  return !view.state.readOnly && view.state.facet(EditorView.editable) && options.enabled(view);
+  return editableNote(view.state) && options.enabled(view);
 }
 
 function change(view: EditorView, line: Line, text: string): void {
@@ -533,11 +533,25 @@ export function noteSuggestionExtension(options: Options): Extension {
     hint,
     plugin,
     EditorView.updateListener.of((update) => update.view.plugin(plugin)?.changed(update)),
+    // Earlier list keymaps can consume Tab even when there is nothing to indent.
+    // Let CodeMirror run its normal bindings unless we acted on a visible hint.
     Prec.highest(
-      keymap.of([
-        { key: 'Tab', run: (view) => view.plugin(plugin)?.accept() ?? false },
-        { key: 'Escape', run: (view) => view.plugin(plugin)?.dismiss() ?? false },
-      ]),
+      EditorView.domEventHandlers({
+        keydown(event, view) {
+          if (event.key !== 'Tab' && event.key !== 'Escape') return false;
+          if (
+            event.shiftKey ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            isImeOwnedEvent(event)
+          )
+            return false;
+          const suggestions = view.plugin(plugin);
+          if (suggestions === null) return false;
+          return event.key === 'Tab' ? suggestions.accept() : suggestions.dismiss();
+        },
+      }),
     ),
   ];
 }

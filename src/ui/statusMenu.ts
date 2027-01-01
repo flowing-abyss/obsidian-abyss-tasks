@@ -2,7 +2,7 @@ import { Component, setIcon, type Menu } from 'obsidian';
 import { priorityLabel, uiText } from '../languages/messages';
 import { PRIORITY_LEVELS } from '../priority';
 import type { StatusRegistry } from '../status/StatusRegistry';
-import type { SubtaskSnapshot, TaskPriority, TaskSnapshot } from '../tasks';
+import type { TaskPriority, TaskSnapshot } from '../tasks';
 import { anchoredPlacement } from './anchoredPlacement';
 import { isRealmHTMLElement } from './domRealm';
 import { createControlName } from './guardedDomWrites';
@@ -10,7 +10,7 @@ import { noInteractionOwnership, type InteractionOwnershipPort } from './interac
 import { renderStatusMarker } from './StatusMarker';
 
 export interface StatusMenuOpts {
-  task: TaskSnapshot | SubtaskSnapshot;
+  task: Pick<TaskSnapshot, 'statusSymbol' | 'priority'>;
   registry: StatusRegistry;
   onPickStatus: (char: string) => void;
   onPickPriority?: ((p: TaskPriority) => void) | undefined;
@@ -225,7 +225,7 @@ function eventDocumentAndTrigger(event: MouseEvent): {
 
 function renderPriorityRow(
   popover: HTMLElement,
-  task: TaskSnapshot | SubtaskSnapshot,
+  task: StatusMenuOpts['task'],
   onPickPriority: (priority: TaskPriority) => void,
   close: () => void,
 ): HTMLElement {
@@ -256,7 +256,7 @@ function renderPriorityRow(
 
 interface StatusRowOptions {
   readonly list: HTMLElement;
-  readonly task: TaskSnapshot | SubtaskSnapshot;
+  readonly task: StatusMenuOpts['task'];
   readonly registry: StatusRegistry;
   readonly definition: ReturnType<StatusRegistry['grouped']>[number]['statuses'][number];
   readonly onPickStatus: (symbol: string) => void;
@@ -362,9 +362,11 @@ export function showStatusMenuAt(ev: MouseEvent, opts: StatusMenuOpts): StatusMe
   renderStatusList(popover, opts, lifecycle.close);
   if (opts.onPickPriority === undefined && trigger !== null) positionStatusList(popover, trigger);
   else positionPopoverAt(popover, ev);
-  popover
-    .querySelector<HTMLElement>('button, [role="menuitemradio"]')
-    ?.focus({ preventScroll: true });
+  // A pointer-opened menu owns focus without highlighting an arbitrary flag.
+  popover.tabIndex = -1;
+  const initial =
+    ev.button === 2 ? null : popover.querySelector<HTMLElement>('[aria-checked="true"]');
+  (initial ?? popover).focus({ preventScroll: true });
   lifecycle.armDismissal();
   return {
     element: popover,

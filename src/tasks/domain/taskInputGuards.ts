@@ -136,3 +136,69 @@ export function htmlElementBarriers(
   for (const opening of stack) result.push({ from: opening.from, to: text.length });
   return result;
 }
+
+function wordCharacter(text: string, index: number): boolean {
+  return /[\p{L}\p{N}]/u.test(text.charAt(index));
+}
+
+/** Keep emphasis, highlights and math intact when a note contains recognized words.
+ * Skip escaped markers, list bullets and underscores inside words. */
+export function formattedRanges(text: string): TaskInputRange[] {
+  const ranges: TaskInputRange[] = [];
+  const open = new Map<string, number>();
+  for (const { 0: marker, index } of text.matchAll(/\\.|\*+|_+|~~|==|\$+/gu)) {
+    if (marker.startsWith('\\')) continue;
+    const end = index + marker.length;
+    if (marker.startsWith('_') && wordCharacter(text, index - 1) && wordCharacter(text, end))
+      continue;
+    const from = open.get(marker);
+    if (from !== undefined) {
+      ranges.push({ from, to: end });
+      open.delete(marker);
+    } else if (/\S/u.test(text.charAt(end))) open.set(marker, index);
+  }
+  for (const from of open.values()) ranges.push({ from, to: text.length });
+  return ranges;
+}
+
+function noteLiterals(text: string, raw: string): TaskInputRange[] {
+  const ranges: TaskInputRange[] = [];
+  for (const match of text.matchAll(/\([^()\n]*/gu)) {
+    if (match[0].includes('::'))
+      ranges.push({ from: match.index, to: match.index + match[0].length });
+  }
+  for (const match of raw.matchAll(/\S+/gu)) {
+    const word = match[0];
+    if (word.includes('@') || word.includes('://') || word.includes(']('))
+      ranges.push({ from: match.index, to: match.index + word.length });
+  }
+  return ranges;
+}
+
+/** Unfinished links and Obsidian comments are also opaque in a live draft. */
+function protectDraftLiterals(text: string, ranges: TaskInputRange[]): void {
+  let cursor = 0;
+  for (const match of text.matchAll(/%%|\[/gu)) {
+    if (match.index < cursor) continue;
+    const close = match[0] === '[' ? ']' : '%%';
+    const end = text.indexOf(close, match.index + match[0].length);
+    cursor = end < 0 ? text.length : end + close.length;
+    // Complete links are already masked by the codec.
+    if (close === ']' && text[cursor] === '(') cursor = text.length;
+    ranges.push({ from: match.index, to: cursor });
+  }
+}
+
+export function noteLiteralRanges(
+  raw: string,
+  atoms: readonly TaskInputRange[],
+  includeFormatting = true,
+): TaskInputRange[] {
+  const ranges = inputTextBarriers(raw, atoms);
+  ranges.push(...htmlElementBarriers(raw, atoms));
+  const text = maskInputRanges(raw, ranges);
+  ranges.push(...noteLiterals(text, raw));
+  if (includeFormatting) ranges.push(...formattedRanges(text));
+  protectDraftLiterals(text, ranges);
+  return ranges;
+}

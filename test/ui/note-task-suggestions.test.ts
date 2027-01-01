@@ -5,8 +5,8 @@ import {
   startCompletion,
 } from '@codemirror/autocomplete';
 import { history, redo, undo } from '@codemirror/commands';
-import { EditorSelection, EditorState, type Extension } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorSelection, EditorState, Prec, type Extension } from '@codemirror/state';
+import { EditorView, keymap } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { localDate } from '../../src/tasks';
 import { RecurrenceTextInputParser } from '../../src/tasks/infrastructure/input/RecurrenceTextInputParser';
@@ -51,10 +51,18 @@ function type(text: string): void {
 function move(anchor: number, head = anchor): void {
   view.dispatch({ selection: { anchor, head } });
 }
-function press(key = 'Tab', options: KeyboardEventInit = {}): boolean {
-  return !view.contentDOM.dispatchEvent(
-    new KeyboardEvent('keydown', { key, ...options, cancelable: true, bubbles: true }),
-  );
+function press(key: 'Tab' | 'Escape' = 'Tab', options: KeyboardEventInit = {}): boolean {
+  const event = new KeyboardEvent('keydown', {
+    key,
+    code: key,
+    ...options,
+    cancelable: true,
+    bubbles: true,
+  });
+  // CodeMirror uses these codes for temporary Tab focus mode after Escape.
+  if (!('keyCode' in options))
+    Object.defineProperty(event, 'keyCode', { value: key === 'Tab' ? 9 : 27 });
+  return !view.contentDOM.dispatchEvent(event);
 }
 function hint(): HTMLElement | null {
   return view.dom.querySelector('.abyss-note-suggestion');
@@ -89,6 +97,52 @@ function mockVisible(element: HTMLElement): void {
 }
 
 describe('Markdown task input', () => {
+  it('accepts a visible proposal before an earlier highest-priority list binding on the first item', () => {
+    const listTab = vi.fn(() => true);
+    open('- [ ] ', Prec.highest(keymap.of([{ key: 'Tab', run: listTab }])));
+    type('завтра боулинг');
+    pause();
+    expect(hint()?.querySelector('kbd')?.textContent).toBe('Tab');
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe('- [ ] боулинг 📅 2026-10-14');
+    expect(hint()).toBeNull();
+    expect(listTab).not.toHaveBeenCalled();
+    expect(press()).toBe(true);
+    expect(listTab).toHaveBeenCalledTimes(1);
+  });
+  it('hands Tab directly to the list binding after Escape, including an immediate keypress', () => {
+    const listTab = vi.fn((editor: EditorView) => {
+      editor.dispatch({ changes: { from: editor.state.doc.line(2).from, insert: '\t' } });
+      return true;
+    });
+    open('- [ ] Parent\n- [ ] ', Prec.highest(keymap.of([{ key: 'Tab', run: listTab }])));
+    type('завтра боулинг');
+    pause();
+    expect(press('Escape')).toBe(true);
+    expect(hint()).toBeNull();
+    expect(press()).toBe(true);
+    expect(listTab).toHaveBeenCalledTimes(1);
+    expect(view.state.doc.toString()).toBe('- [ ] Parent\n\t- [ ] завтра боулинг');
+    pause();
+    expect(hint()).toBeNull();
+  });
+  it('keeps modified keys and IME key events out of the suggestion handler', () => {
+    open();
+    type(' tomorrow');
+    pause();
+    for (const modifier of [
+      { shiftKey: true },
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+      { keyCode: 229 },
+    ]) {
+      expect(press('Tab', modifier)).toBe(false);
+      expect(press('Escape', modifier)).toBe(false);
+    }
+    expect(hint()).not.toBeNull();
+    expect(view.state.doc.toString()).toBe(`${title} tomorrow`);
+  });
   it.each(['завтра боулинг', 'завтра в боулинг'])(
     'reads the complete task on paste: %s',
     (body) => {

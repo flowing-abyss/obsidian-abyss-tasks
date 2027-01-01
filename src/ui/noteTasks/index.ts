@@ -9,7 +9,7 @@ export function registerNoteTasks(plugin: Plugin, options: NoteOptions): () => v
   });
   const editors = new NoteEditors(actions);
   const sections = new Set<NoteSection>();
-  plugin.registerEditorExtension(editors.extension());
+  plugin.registerEditorExtension(editors.extensions);
   plugin.registerEvent(
     plugin.app.workspace.on('active-leaf-change', () => {
       actions.cancel();
@@ -17,7 +17,7 @@ export function registerNoteTasks(plugin: Plugin, options: NoteOptions): () => v
   );
   plugin.registerEvent(
     plugin.app.workspace.on('editor-menu', (menu, editor) => {
-      actions.cancel();
+      actions.closeMenu();
       for (const viewport of editors.views) viewport.menu(menu, editor);
     }),
   );
@@ -42,7 +42,8 @@ export function registerNoteTasks(plugin: Plugin, options: NoteOptions): () => v
   let disposed = false;
   const refresh = (settings: boolean): void => {
     if (disposed) return;
-    editors.refresh(settings);
+    if (settings && editors.configure()) plugin.app.workspace.updateOptions();
+    editors.refresh(settings, paths);
     for (const section of sections) {
       if (settings) section.render();
       else section.refresh(paths);
@@ -60,7 +61,8 @@ export function registerNoteTasks(plugin: Plugin, options: NoteOptions): () => v
     });
   };
   const unsubscribe = options.tasks.queries.subscribe((event) => {
-    schedule(event.type === 'changed' ? event.files : []);
+    if (event.type === 'renamed') schedule([event.oldPath, event.newPath]);
+    else schedule(event.type === 'changed' ? event.files : []);
   });
   const reconciled = options.tasks.queries.subscribeReconciled(schedule);
   plugin.register(() => {

@@ -171,43 +171,57 @@ function captureReferenceDate(metadata: CaptureMetadataSnapshot): string | undef
   return metadata.context?.type === 'ready' ? metadata.context.referenceDate : undefined;
 }
 
+function canReturnFocus(menuSurface: HTMLElement): boolean {
+  const { ownerDocument } = menuSurface;
+  const active = ownerDocument.activeElement;
+  return (
+    active === null ||
+    active === ownerDocument.body ||
+    active === ownerDocument.documentElement ||
+    (menuSurface.isConnected && menuSurface.contains(active))
+  );
+}
+
 export class CaptureMetadataRow {
   readonly element: HTMLElement;
-  private readonly chips = new Map<string, Chip>();
-  private picker: DatePickerPopoverHandle | undefined;
-  private menu: Menu | undefined;
-  private destroyed = false;
-  private invalidDraft = false;
-  private readonly feedback: HTMLElement;
+  private readonly chips_abyssPrivate = new Map<string, Chip>();
+  private picker_abyssPrivate: DatePickerPopoverHandle | undefined;
+  private menu_abyssPrivate: Menu | undefined;
+  private destroyed_abyssPrivate = false;
+  private invalidDraft_abyssPrivate = false;
+  private readonly feedback_abyssPrivate: HTMLElement;
 
   constructor(
     host: HTMLElement,
-    private readonly options: MetadataRowOptions,
+    private readonly options_abyssPrivate: MetadataRowOptions,
   ) {
     this.element = host.createDiv({ cls: 'abyss-capture-metadata' });
-    this.feedback = host.createDiv({ cls: 'abyss-capture-error', attr: { role: 'status' } });
-    this.feedback.hidden = true;
+    this.feedback_abyssPrivate = host.createDiv({
+      cls: 'abyss-capture-error',
+      attr: { role: 'status' },
+    });
+    this.feedback_abyssPrivate.hidden = true;
   }
 
   render(metadata: CaptureMetadataSnapshot, disabled: boolean): void {
-    if (this.destroyed) return;
-    this.renderFeedback();
+    if (this.destroyed_abyssPrivate) return;
+    this.renderFeedback_abyssPrivate();
     const keys = new Set<string>();
-    this.renderDestination(keys, disabled, metadata);
-    this.renderPlanning(keys, disabled, metadata);
-    this.renderTags(keys, disabled, metadata);
-    this.renderActions(keys, disabled, metadata);
-    for (const [key, chip] of this.chips)
+    this.renderDestination_abyssPrivate(keys, disabled, metadata);
+    this.renderPlanning_abyssPrivate(keys, disabled, metadata);
+    this.renderTags_abyssPrivate(keys, disabled, metadata);
+    this.renderActions_abyssPrivate(keys, disabled, metadata);
+    for (const [key, chip] of this.chips_abyssPrivate)
       if (!keys.has(key)) {
         chip.element.remove();
-        this.chips.delete(key);
+        this.chips_abyssPrivate.delete(key);
       }
-    this.reconcileOrder(keys);
+    this.reconcileOrder_abyssPrivate(keys);
   }
 
-  private reconcileOrder(keys: Set<string>): void {
+  private reconcileOrder_abyssPrivate(keys: Set<string>): void {
     const ordered = [...keys].flatMap((key, index) => {
-      const chip = this.chips.get(key);
+      const chip = this.chips_abyssPrivate.get(key);
       if (chip === undefined) return [];
       chip.separator.hidden = index === 0;
       return [chip.element];
@@ -229,29 +243,33 @@ export class CaptureMetadataRow {
     }
   }
 
-  private renderDestination(
+  private renderDestination_abyssPrivate(
     keys: Set<string>,
     disabled: boolean,
     metadata: CaptureMetadataSnapshot,
   ): void {
     const destination = metadata.destination;
-    if (destination !== undefined && this.showDestination(destination)) {
-      const chip = this.use(keys, disabled, 'destination');
-      this.content(chip, `${destination.filePath}:${String(destination.inbox)}`, () => {
-        renderSourceNoteContent(
-          chip.body,
-          destination.filePath,
-          destination.inbox ? 'inbox' : 'file-text',
-          destination.inbox ? uiText('inbox') : undefined,
-        );
-      });
+    if (destination !== undefined && this.showDestination_abyssPrivate(destination)) {
+      const chip = this.use_abyssPrivate(keys, disabled, 'destination');
+      this.content_abyssPrivate(
+        chip,
+        `${destination.filePath}:${String(destination.inbox)}`,
+        () => {
+          renderSourceNoteContent(
+            chip.body,
+            destination.filePath,
+            destination.inbox ? 'inbox' : 'file-text',
+            destination.inbox ? uiText('inbox') : undefined,
+          );
+        },
+      );
     }
   }
-  private showDestination(
+  private showDestination_abyssPrivate(
     destination: NonNullable<CaptureMetadataSnapshot['destination']>,
   ): boolean {
     if (destination.inbox) return true;
-    const context = this.options.controller.target.context;
+    const context = this.options_abyssPrivate.controller.target.context;
     if (context.type === 'project-dashboard' || context.type === 'project-table') return true;
     if (
       context.type === 'list' &&
@@ -259,12 +277,12 @@ export class CaptureMetadataRow {
       context.selection.type === 'project'
     )
       return true;
-    return this.options.shouldShowSourceNote?.(destination.filePath) ?? true;
+    return this.options_abyssPrivate.shouldShowSourceNote?.(destination.filePath) ?? true;
   }
   destinationDescription(): string {
-    return this.chips.get('destination')?.body.textContent ?? '';
+    return this.chips_abyssPrivate.get('destination')?.body.textContent ?? '';
   }
-  private renderTags(
+  private renderTags_abyssPrivate(
     keys: Set<string>,
     disabled: boolean,
     metadata: CaptureMetadataSnapshot,
@@ -274,8 +292,10 @@ export class CaptureMetadataRow {
       for (const tag of value.tags) {
         const represented = metadata.destination?.representedInboxTag;
         if (represented !== undefined && sameTag(tag, represented)) continue;
-        const chip = this.use(keys, disabled, `tag:${tag.toLowerCase()}`, { removable: true });
-        this.renderTag(chip, tag);
+        const chip = this.use_abyssPrivate(keys, disabled, `tag:${tag.toLowerCase()}`, {
+          removable: true,
+        });
+        this.renderTag_abyssPrivate(chip, tag);
         chip.body.setAttribute('aria-label', uiText('removeValue', { displayed: tag }));
         chip.body.setAttribute('title', uiText('removeValue', { displayed: tag }));
         chip.dismiss = { type: 'remove-tag', tag };
@@ -283,41 +303,45 @@ export class CaptureMetadataRow {
     }
   }
   refreshTagAppearance(): void {
-    for (const chip of this.chips.values()) {
-      if (chip.dismiss?.type === 'remove-tag') this.renderTag(chip, chip.dismiss.tag);
+    for (const chip of this.chips_abyssPrivate.values()) {
+      if (chip.dismiss?.type === 'remove-tag') this.renderTag_abyssPrivate(chip, chip.dismiss.tag);
     }
   }
-  private renderTag(chip: Chip, tag: string): void {
-    const appearance = this.options.getTagAppearance?.(tag);
-    this.content(chip, JSON.stringify([tag, appearance?.color, appearance?.displayName]), () => {
-      renderTaskTagContent(chip.body, tag, appearance);
-    });
+  private renderTag_abyssPrivate(chip: Chip, tag: string): void {
+    const appearance = this.options_abyssPrivate.getTagAppearance?.(tag);
+    this.content_abyssPrivate(
+      chip,
+      JSON.stringify([tag, appearance?.color, appearance?.displayName]),
+      () => {
+        renderTaskTagContent(chip.body, tag, appearance);
+      },
+    );
   }
-  private renderPlanning(
+  private renderPlanning_abyssPrivate(
     keys: Set<string>,
     disabled: boolean,
     metadata: CaptureMetadataSnapshot,
   ): void {
     const fields = capturePlanningFields(
-      this.planning(metadata),
+      this.planning_abyssPrivate(metadata),
       captureMetadata(metadata)?.recurrence,
       captureReferenceDate(metadata),
-      this.options,
+      this.options_abyssPrivate,
     );
     for (const field of fields) {
       const { role, value } = field;
-      const chip = this.use(keys, disabled, field.key, {
+      const chip = this.use_abyssPrivate(keys, disabled, field.key, {
         removable: true,
         actionable: field.icon === 'calendar',
       });
-      this.content(chip, `${field.label}:${field.tone}`, () => {
+      this.content_abyssPrivate(chip, `${field.label}:${field.tone}`, () => {
         renderCaptureField(chip.body, field);
       });
       let description: string;
       if (field.icon === 'calendar') {
-        description = this.dateDescription(metadata, field.role, field.value);
+        description = this.dateDescription_abyssPrivate(metadata, field.role, field.value);
         chip.edit = () => {
-          this.openDate(chip.body, field.role, field.value);
+          this.openDate_abyssPrivate(chip.body, field.role, field.value);
         };
       } else
         description =
@@ -329,39 +353,43 @@ export class CaptureMetadataRow {
       chip.dismiss = { type: 'dismiss', role };
     }
   }
-  private planning(metadata: CaptureMetadataSnapshot): Pick<TaskPlanning, DateRole | 'time'> {
+  private planning_abyssPrivate(
+    metadata: CaptureMetadataSnapshot,
+  ): Pick<TaskPlanning, DateRole | 'time'> {
     const value = captureMetadata(metadata);
     if (value !== undefined) return value.planning;
-    if (!this.showLegacyPlanning(metadata)) return {};
+    if (!this.showLegacyPlanning_abyssPrivate(metadata)) return {};
     const planning: Pick<TaskPlanning, DateRole | 'time'> = {};
-    const initial = this.planningInitial(metadata);
+    const initial = this.planningInitial_abyssPrivate(metadata);
     for (const role of ['due', 'scheduled', 'start', 'time'] as const) {
       const patch = initial?.[role];
       if (patch?.type === 'set') Object.assign(planning, { [role]: patch.value });
     }
     return planning;
   }
-  private showLegacyPlanning(metadata: CaptureMetadataSnapshot): boolean {
+  private showLegacyPlanning_abyssPrivate(metadata: CaptureMetadataSnapshot): boolean {
     if (
       metadata.context !== undefined &&
       (metadata.context.type !== 'unavailable' || metadata.context.cause !== 'preview-capability')
     )
       return false;
-    if (this.options.controller.snapshot().draft.trim().length > 0) return false;
+    if (this.options_abyssPrivate.controller.snapshot().draft.trim().length > 0) return false;
     return (
       metadata.preview.type === 'invalid' &&
       metadata.preview.issues.every((issue) => issue.code === 'invalid-title')
     );
   }
-  private planningInitial(metadata: CaptureMetadataSnapshot): TaskCreateRequest['initial'] {
+  private planningInitial_abyssPrivate(
+    metadata: CaptureMetadataSnapshot,
+  ): TaskCreateRequest['initial'] {
     // Before the first edit, real context dates can render without freezing the draft clock.
     return metadata.projection === undefined &&
       metadata.referenceDate === undefined &&
-      this.options.controller.target.session.type === 'ready'
-      ? this.options.controller.target.initial
+      this.options_abyssPrivate.controller.target.session.type === 'ready'
+      ? this.options_abyssPrivate.controller.target.initial
       : metadata.projection?.initial;
   }
-  private dateDescription(
+  private dateDescription_abyssPrivate(
     metadata: CaptureMetadataSnapshot,
     role: DateRole,
     value: LocalDate,
@@ -387,48 +415,51 @@ export class CaptureMetadataRow {
       phrase,
     });
   }
-  private dateLabel(value: string, referenceDate?: string): string {
-    return this.options.formatDate?.(value, referenceDate) ?? value;
+  private dateLabel_abyssPrivate(value: string, referenceDate?: string): string {
+    return this.options_abyssPrivate.formatDate?.(value, referenceDate) ?? value;
   }
-  private renderActions(
+  private renderActions_abyssPrivate(
     keys: Set<string>,
     disabled: boolean,
     metadata: CaptureMetadataSnapshot,
   ): void {
     if (metadata.projection?.ambiguity === true) {
-      const chip = this.use(keys, disabled, 'ambiguity', { actionable: true });
-      this.content(chip, uiText('chooseDate'), () => {
+      const chip = this.use_abyssPrivate(keys, disabled, 'ambiguity', { actionable: true });
+      this.content_abyssPrivate(chip, uiText('chooseDate'), () => {
         chip.body.setText(uiText('chooseDate'));
       });
       chip.activate = (event) => {
-        this.openChoices(event, chip.body);
+        this.openChoices_abyssPrivate(event, chip.body);
       };
       chip.body.setAttribute('aria-label', uiText('chooseDate'));
     }
     if (metadata.canRestore) {
-      const chip = this.use(keys, disabled, 'restore', { actionable: true });
+      const chip = this.use_abyssPrivate(keys, disabled, 'restore', { actionable: true });
       chip.body.setAttribute('aria-label', uiText('restore'));
-      this.content(chip, uiText('restore'), () => {
+      this.content_abyssPrivate(chip, uiText('restore'), () => {
         chip.body.setText(uiText('restore'));
       });
       chip.body.onmousedown = (event) => {
-        this.preserveInputFocus(event);
+        this.preserveInputFocus_abyssPrivate(event);
       };
       chip.activate = () => {
-        this.act({ type: 'restore' });
+        this.act_abyssPrivate({ type: 'restore' });
       };
     }
     if (metadata.needsCheckedRetry) {
-      const chip = this.use(keys, disabled, 'retry', { actionable: true });
-      this.content(chip, uiText('checkedTheNoteRetry'), () => {
+      const chip = this.use_abyssPrivate(keys, disabled, 'retry', { actionable: true });
+      this.content_abyssPrivate(chip, uiText('checkedTheNoteRetry'), () => {
         chip.body.setText(uiText('checkedTheNoteRetry'));
       });
       chip.activate = () => {
-        runAsyncAction(this.options.controller.confirmCheckedRetry(), uiText('couldNotAddTask'));
+        runAsyncAction(
+          this.options_abyssPrivate.controller.confirmCheckedRetry(),
+          uiText('couldNotAddTask'),
+        );
       };
     }
   }
-  private use(
+  private use_abyssPrivate(
     keys: Set<string>,
     disabled: boolean,
     key: string,
@@ -436,25 +467,25 @@ export class CaptureMetadataRow {
   ): Chip {
     keys.add(key);
     const { removable = false, actionable = false } = options;
-    let chip = this.chips.get(key);
-    chip ??= this.createChip(key, removable, actionable);
+    let chip = this.chips_abyssPrivate.get(key);
+    chip ??= this.createChip_abyssPrivate(key, removable, actionable);
     if (removable || actionable) chip.body.toggleAttribute('disabled', disabled);
     return chip;
   }
-  private createChip(key: string, removable: boolean, actionable: boolean): Chip {
+  private createChip_abyssPrivate(key: string, removable: boolean, actionable: boolean): Chip {
     const chip = createCaptureChip(this.element, removable, actionable);
     const { body } = chip;
-    this.chips.set(key, chip);
+    this.chips_abyssPrivate.set(key, chip);
     body.addEventListener('click', (event) => {
-      if (!this.ready(body)) return;
-      const current = this.chips.get(key);
+      if (!this.ready_abyssPrivate(body)) return;
+      const current = this.chips_abyssPrivate.get(key);
       if (removable) {
-        if (current?.dismiss !== undefined) this.act(current.dismiss);
+        if (current?.dismiss !== undefined) this.act_abyssPrivate(current.dismiss);
       } else current?.activate?.(event);
     });
     if (removable) {
       body.addEventListener('mousedown', (event) => {
-        this.preserveInputFocus(event);
+        this.preserveInputFocus_abyssPrivate(event);
       });
     }
     if (removable && actionable) {
@@ -465,7 +496,7 @@ export class CaptureMetadataRow {
         }
         event.preventDefault();
         event.stopPropagation();
-        if (this.ready(body)) this.chips.get(key)?.edit?.();
+        if (this.ready_abyssPrivate(body)) this.chips_abyssPrivate.get(key)?.edit?.();
       };
       body.addEventListener('contextmenu', edit);
       body.addEventListener('keydown', edit);
@@ -473,64 +504,68 @@ export class CaptureMetadataRow {
     return chip;
   }
   destroy(): void {
-    this.destroyed = true;
-    this.picker?.(false);
-    this.menu?.hide();
+    this.destroyed_abyssPrivate = true;
+    this.picker_abyssPrivate?.(false);
+    this.menu_abyssPrivate?.hide();
     this.element.remove();
-    this.feedback.remove();
-    this.chips.clear();
+    this.feedback_abyssPrivate.remove();
+    this.chips_abyssPrivate.clear();
   }
-  private live(): boolean {
-    const snapshot = this.options.controller.snapshot();
+  private live_abyssPrivate(): boolean {
+    const snapshot = this.options_abyssPrivate.controller.snapshot();
     return (
-      !this.destroyed && this.options.isLive() && !snapshot.readonly && snapshot.phase !== 'closed'
+      !this.destroyed_abyssPrivate &&
+      this.options_abyssPrivate.isLive() &&
+      !snapshot.readonly &&
+      snapshot.phase !== 'closed'
     );
   }
-  private ready(body: HTMLElement): boolean {
+  private ready_abyssPrivate(body: HTMLElement): boolean {
     return (
-      this.live() &&
+      this.live_abyssPrivate() &&
       !body.hasAttribute('disabled') &&
       body.isConnected &&
-      this.options.flushInput() === 'ready' &&
-      this.live() &&
+      this.options_abyssPrivate.flushInput() === 'ready' &&
+      this.live_abyssPrivate() &&
       body.isConnected
     );
   }
-  private content(chip: Chip, signature: string, render: () => void): void {
+  private content_abyssPrivate(chip: Chip, signature: string, render: () => void): void {
     if (chip.signature === signature) return;
     chip.signature = signature;
     chip.body.empty();
     render();
   }
-  private preserveInputFocus(event: MouseEvent): void {
-    if (this.element.ownerDocument.activeElement === this.options.input) event.preventDefault();
+  private preserveInputFocus_abyssPrivate(event: MouseEvent): void {
+    if (this.element.ownerDocument.activeElement === this.options_abyssPrivate.input)
+      event.preventDefault();
   }
-  private act(action: TaskInputAction): void {
-    if (!this.live() || this.options.flushInput() === 'blocked') return;
+  private act_abyssPrivate(action: TaskInputAction): void {
+    if (!this.live_abyssPrivate() || this.options_abyssPrivate.flushInput() === 'blocked') return;
     const active = this.element.ownerDocument.activeElement;
-    const owned = this.options.boundary.owns(active);
-    this.options.controller.applyMetadataAction(action);
+    const owned = this.options_abyssPrivate.boundary.owns(active);
+    this.options_abyssPrivate.controller.applyMetadataAction(action);
     if (
       owned &&
       active !== null &&
       (!active.isConnected || active.closest('[hidden]') !== null) &&
-      this.live()
+      this.live_abyssPrivate()
     ) {
-      const restore = this.chips.get('restore')?.body;
-      (restore ?? this.options.input).focus({ preventScroll: true });
+      const restore = this.chips_abyssPrivate.get('restore')?.body;
+      (restore ?? this.options_abyssPrivate.input).focus({ preventScroll: true });
     }
   }
-  private renderFeedback(): void {
-    const message = this.invalidDraft
+  private renderFeedback_abyssPrivate(): void {
+    const message = this.invalidDraft_abyssPrivate
       ? uiText('enterACompleteDateOrClearThe')
-      : this.options.controller.snapshot().metadata?.recognitionError;
-    this.feedback.setText(message ?? '');
-    this.feedback.hidden = message === undefined;
+      : this.options_abyssPrivate.controller.snapshot().metadata?.recognitionError;
+    this.feedback_abyssPrivate.setText(message ?? '');
+    this.feedback_abyssPrivate.hidden = message === undefined;
   }
-  private openDate(anchor: HTMLElement, role: DateRole, initialValue?: string): void {
-    if (!this.live() || this.options.flushInput() === 'blocked') return;
-    this.picker?.(false);
-    this.feedback.hidden = true;
+  private openDate_abyssPrivate(anchor: HTMLElement, role: DateRole, initialValue?: string): void {
+    if (!this.live_abyssPrivate() || this.options_abyssPrivate.flushInput() === 'blocked') return;
+    this.picker_abyssPrivate?.(false);
+    this.feedback_abyssPrivate.hidden = true;
     let release = (): void => {};
     const handle = showDatePickerPopover({
       owner: this.element,
@@ -542,35 +577,35 @@ export class CaptureMetadataRow {
             this.element),
       anchor,
       ...(initialValue === undefined ? {} : { initialValue }),
-      ...(this.options.interactionOwnership === undefined
+      ...(this.options_abyssPrivate.interactionOwnership === undefined
         ? {}
-        : { interactionOwnership: this.options.interactionOwnership }),
+        : { interactionOwnership: this.options_abyssPrivate.interactionOwnership }),
       onPick: (value) => {
-        if (!this.live()) return;
-        this.act(
+        if (!this.live_abyssPrivate()) return;
+        this.act_abyssPrivate(
           value === ''
             ? { type: 'dismiss', role }
             : { type: 'select-date', role, value: localDate(value) },
         );
       },
       onInvalidDraft: () => {
-        this.invalidDraft = true;
-        this.renderFeedback();
+        this.invalidDraft_abyssPrivate = true;
+        this.renderFeedback_abyssPrivate();
       },
       onClose: () => {
         release();
-        if (this.picker === handle) {
-          this.picker = undefined;
+        if (this.picker_abyssPrivate === handle) {
+          this.picker_abyssPrivate = undefined;
         }
-        this.invalidDraft = false;
-        this.renderFeedback();
+        this.invalidDraft_abyssPrivate = false;
+        this.renderFeedback_abyssPrivate();
       },
     });
-    this.picker = handle;
-    release = this.options.boundary.register(handle.element, {
+    this.picker_abyssPrivate = handle;
+    release = this.options_abyssPrivate.boundary.register(handle.element, {
       flush: (trigger) => {
         const result = handle.flush();
-        if (result === 'blocked' && trigger === 'enter' && this.live())
+        if (result === 'blocked' && trigger === 'enter' && this.live_abyssPrivate())
           handle.element.querySelector<HTMLInputElement>('input[type="date"]')?.focus();
         return result;
       },
@@ -579,39 +614,36 @@ export class CaptureMetadataRow {
       },
     });
   }
-  private openChoices(event: MouseEvent, anchor: HTMLElement): void {
-    if (this.options.flushInput() === 'blocked') return;
-    this.menu?.hide();
+  private openChoices_abyssPrivate(event: MouseEvent, anchor: HTMLElement): void {
+    if (this.options_abyssPrivate.flushInput() === 'blocked') return;
+    this.menu_abyssPrivate?.hide();
     const menu = new Menu();
-    this.menu = menu;
-    const token = this.options.interactionOwnership?.acquire({ blocksShortcuts: true });
+    this.menu_abyssPrivate = menu;
+    const token = this.options_abyssPrivate.interactionOwnership?.acquire({
+      blocksShortcuts: true,
+    });
     let release = (): void => {};
     const ownerDocument = this.element.ownerDocument;
     let surface: HTMLElement | undefined;
     const current = (): boolean =>
-      this.live() &&
+      this.live_abyssPrivate() &&
       this.element.isConnected &&
       this.element.ownerDocument === ownerDocument &&
-      this.options.input.ownerDocument === ownerDocument &&
+      this.options_abyssPrivate.input.ownerDocument === ownerDocument &&
       anchor.ownerDocument === ownerDocument &&
       (surface === undefined || surface.ownerDocument === ownerDocument) &&
-      (this.menu === menu || this.menu === undefined);
-    const canReturnFocus = (menuSurface: HTMLElement): boolean => {
-      const active = ownerDocument.activeElement;
-      return (
-        active === null ||
-        active === ownerDocument.body ||
-        active === ownerDocument.documentElement ||
-        (menuSurface.isConnected && menuSurface.contains(active))
-      );
-    };
+      (this.menu_abyssPrivate === menu || this.menu_abyssPrivate === undefined);
     const completeChoice = (action: TaskInputAction): void => {
       if (!current()) return;
-      this.act(action);
+      this.act_abyssPrivate(action);
       // The host may hide before or after this callback; rendering alone leaves its item focused.
       menu.hide();
       if (!current() || surface === undefined || !canReturnFocus(surface)) return;
-      const target = [anchor, this.chips.get('restore')?.body, this.options.input].find(
+      const target = [
+        anchor,
+        this.chips_abyssPrivate.get('restore')?.body,
+        this.options_abyssPrivate.input,
+      ].find(
         (element) =>
           element !== undefined &&
           element.isConnected &&
@@ -621,20 +653,20 @@ export class CaptureMetadataRow {
       );
       target?.focus({ preventScroll: true });
     };
-    const metadata = this.options.controller.snapshot().metadata;
+    const metadata = this.options_abyssPrivate.controller.snapshot().metadata;
     const projection = metadata?.projection;
     for (const candidate of projection?.candidates ?? []) {
       const value = candidate.date;
       if (candidate.status !== 'point' || value === undefined) continue;
       menu.addItem((item) =>
-        item.setTitle(this.dateLabel(value, metadata?.referenceDate)).onClick(() => {
+        item.setTitle(this.dateLabel_abyssPrivate(value, metadata?.referenceDate)).onClick(() => {
           completeChoice({ type: 'select-date', role: 'due', value, candidate });
         }),
       );
     }
     menu.addItem((item) =>
       item.setTitle(uiText('chooseDateLabel')).onClick(() => {
-        this.openDate(anchor, 'due');
+        this.openDate_abyssPrivate(anchor, 'due');
       }),
     );
     menu.addItem((item) =>
@@ -645,7 +677,7 @@ export class CaptureMetadataRow {
     menu.onHide(() => {
       release();
       token?.release();
-      if (this.menu === menu) this.menu = undefined;
+      if (this.menu_abyssPrivate === menu) this.menu_abyssPrivate = undefined;
     });
     showMenuAtMouseEventWithFocus(menu, event, (menuSurface) => {
       surface = menuSurface;
@@ -654,9 +686,9 @@ export class CaptureMetadataRow {
         key.preventDefault();
         key.stopPropagation();
         menu.hide();
-        if (this.live() && anchor.isConnected) anchor.focus({ preventScroll: true });
+        if (this.live_abyssPrivate() && anchor.isConnected) anchor.focus({ preventScroll: true });
       });
-      release = this.options.boundary.register(surface, { cancel: () => menu.hide() });
+      release = this.options_abyssPrivate.boundary.register(surface, { cancel: () => menu.hide() });
     });
   }
 }
