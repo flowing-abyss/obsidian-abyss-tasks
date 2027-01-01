@@ -32,6 +32,7 @@ import {
   subtaskRestorationIssues,
   type CreateDependencySubtaskRequest,
   type DependencyEditRequest,
+  type NoteTaskEdit,
   type RecurrenceCompletionRequest,
   type RecurrenceCompletionRevisionRequest,
   type ReverseDependencyRequest,
@@ -1156,12 +1157,17 @@ export class ObsidianTaskRepository implements TaskRepository {
             phase.install(state);
           });
         },
-        peer === undefined
-          ? undefined
-          : async () => {
-              if ((await readVaultText(this.app_abyssPrivate.vault, peer.file)) !== peer.content)
-                throw new Error('Move peer changed');
-            },
+        {
+          beforeProcess:
+            peer === undefined
+              ? undefined
+              : async () => {
+                  if (
+                    (await readVaultText(this.app_abyssPrivate.vault, peer.file)) !== peer.content
+                  )
+                    throw new Error('Move peer changed');
+                },
+        },
       );
     } catch {
       phase.reason = 'io';
@@ -2350,8 +2356,11 @@ export class ObsidianTaskRepository implements TaskRepository {
       committedContent: undefined,
     };
     try {
-      await this.processFile_abyssPrivate(file, (content) =>
-        this.completeRecurrenceContent_abyssPrivate(input, transaction, content),
+      await this.processFile_abyssPrivate(
+        file,
+        (content) => this.completeRecurrenceContent_abyssPrivate(input, transaction, content),
+        undefined,
+        { noteEdit: revisionRequest?.noteEdit },
       );
     } catch {
       await this.rejectMutation_abyssPrivate(file, rootRef, transaction);
@@ -3245,9 +3254,13 @@ export class ObsidianTaskRepository implements TaskRepository {
       mutationTarget(input.command),
       transform,
       (file, transaction) => this.rejectMutation_abyssPrivate(file, input.rootRef, transaction),
-      input.command.type === 'delete'
-        ? this.options_abyssPrivate.configuredTaskNotePath?.()
-        : undefined,
+      {
+        cleanupPolicy:
+          input.command.type === 'delete'
+            ? this.options_abyssPrivate.configuredTaskNotePath?.()
+            : undefined,
+        noteEdit: input.prepared?.noteEdit,
+      },
     );
   }
 
@@ -3255,7 +3268,10 @@ export class ObsidianTaskRepository implements TaskRepository {
     target: TaskMutationTarget,
     transform: (transaction: EditTransaction, content: string) => string,
     reject: (file: TFile, transaction: EditTransaction) => Promise<void>,
-    cleanupPolicy?: string,
+    {
+      cleanupPolicy,
+      noteEdit,
+    }: { cleanupPolicy?: string | undefined; noteEdit?: NoteTaskEdit | undefined } = {},
   ): Promise<TaskRepositoryResult> {
     const path = rootRefOf(target).filePath;
     const file = this.app_abyssPrivate.vault.getAbstractFileByPath(path);
@@ -3277,6 +3293,7 @@ export class ObsidianTaskRepository implements TaskRepository {
             this.confirmStrictTransaction_abyssPrivate(transaction);
           }
         },
+        { noteEdit },
       );
     } catch {
       await reject(file, transaction);
@@ -4240,14 +4257,34 @@ export class ObsidianTaskRepository implements TaskRepository {
     file: TFile,
     transform: (content: string) => string,
     afterProcess?: () => Promise<void>,
-    beforeProcess?: () => Promise<void>,
+    {
+      beforeProcess,
+      noteEdit,
+    }: {
+      beforeProcess?: (() => Promise<void>) | undefined;
+      noteEdit?: NoteTaskEdit | undefined;
+    } = {},
   ): Promise<void> {
     const path = file.path;
     const work = async (): Promise<void> => {
       if (beforeProcess !== undefined) await beforeProcess();
       if (!this.isCurrentFile_abyssPrivate(file, path))
         throw new Error('Task file identity changed');
-      await this.app_abyssPrivate.vault.process(file, transform);
+      const checked = (content: string): string => {
+        if (noteEdit !== undefined && !noteEdit.current(file, content))
+          throw new Error('Task note changed');
+        return transform(content);
+      };
+      if (noteEdit?.write === undefined) await this.app_abyssPrivate.vault.process(file, checked);
+      else {
+        const previous = await readVaultText(this.app_abyssPrivate.vault, file);
+        const next = checked(previous);
+        if (next !== previous) {
+          await noteEdit.write(next);
+          if ((await readVaultText(this.app_abyssPrivate.vault, file)) !== next)
+            throw new Error('Editor save could not be verified');
+        }
+      }
       await afterProcess?.();
     };
     await runTaskFileMutation(this.app_abyssPrivate, path, work);

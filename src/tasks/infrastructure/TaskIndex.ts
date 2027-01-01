@@ -2075,6 +2075,12 @@ export class TaskIndex
     );
   }
 
+  /** Reading from a decoration must never drain an unfinished graph on the editor thread. */
+  prepareVisibleDependencies(signal: AbortSignal): Promise<void> | undefined {
+    if (this.dependencyGraph_abyssPrivate !== undefined) return undefined;
+    return this.prepareDependencies(this.searchGeneration_abyssPrivate, signal);
+  }
+
   /** Inward readiness operation; callers must recheck generation before using synchronous reads. */
   async prepareDependencies(expectedGeneration: number, signal: AbortSignal): Promise<void> {
     await this.awaitSearchReady_abyssPrivate(signal);

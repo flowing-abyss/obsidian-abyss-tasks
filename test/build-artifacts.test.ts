@@ -1,3 +1,8 @@
+import * as autocomplete from '@codemirror/autocomplete';
+import * as commands from '@codemirror/commands';
+import * as language from '@codemirror/language';
+import * as state from '@codemirror/state';
+import * as view from '@codemirror/view';
 import { tokenizer, tokTypes } from 'acorn';
 import * as obsidian from 'obsidian';
 import { Platform } from 'obsidian';
@@ -285,12 +290,23 @@ function loadArtifact(code: string): typeof TaskCalendarPlugin {
   const execute = compileFunction(code, ['module', 'exports', 'require']) as (
     module: LoadedModule,
     exports: LoadedModule['exports'],
-    require: (id: string) => typeof obsidian,
+    require: (id: string) => unknown,
   ) => void;
+  const hostModules = new Map<string, unknown>([
+    ['obsidian', obsidian],
+    ['@codemirror/autocomplete', autocomplete],
+    ['@codemirror/commands', commands],
+    ['@codemirror/language', language],
+    ['@codemirror/state', state],
+    ['@codemirror/view', view],
+  ]);
+  const used = new Set<string>();
   execute(module, module.exports, (id) => {
-    if (id !== 'obsidian') throw new Error(`Unexpected runtime dependency: ${id}`);
-    return obsidian;
+    if (!hostModules.has(id)) throw new Error(`Unexpected runtime dependency: ${id}`);
+    used.add(id);
+    return hostModules.get(id);
   });
+  expect(used).toEqual(new Set(hostModules.keys()));
   return module.exports.default;
 }
 

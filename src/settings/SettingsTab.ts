@@ -499,6 +499,27 @@ export class CalendarSettingsTab extends PluginSettingTab {
       });
   }
 
+  private renderNoteSettings_abyssPrivate(containerEl: HTMLElement): void {
+    for (const [key, description] of [
+      ['noteTaskCheckboxes', 'noteTaskCheckboxesDescription'],
+      ['noteTaskSuggestions', 'noteTaskSuggestionsDescription'],
+    ] as const) {
+      new Setting(containerEl)
+        .setName(uiText(key))
+        .setDesc(uiText(description))
+        .addToggle((toggle) =>
+          toggle.setValue(this.plugin_abyssPrivate.settings[key]).onChange((value) => {
+            this.plugin_abyssPrivate.settings[key] = value;
+            saveSettingsDraft({
+              owner: this.plugin_abyssPrivate,
+              action: uiFragment('saveNoteTaskSettings'),
+              save: () => this.plugin_abyssPrivate.saveSettings(),
+            });
+          }),
+        );
+    }
+  }
+
   private renderTaskCreationSettings_abyssPrivate(containerEl: HTMLElement): void {
     const taskPrefixDescription = (): string => {
       const taggedPrefixInUntaggedInbox =
@@ -551,6 +572,7 @@ export class CalendarSettingsTab extends PluginSettingTab {
           }),
       );
 
+    this.renderNoteSettings_abyssPrivate(containerEl);
     new Setting(containerEl)
       .setName(uiText('sourceNoteDisplay'))
       .setDesc(uiText('showWhichNoteATaskComesFrom'))

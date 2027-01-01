@@ -646,6 +646,14 @@ function applyListAndInspectorPreferences(settings: CalendarSettings, views: Sav
   else settings.inspector = views.inspector;
 }
 
+function notePreferences(settings: CalendarSettings, rawStatic: Record<string, unknown>): void {
+  // Existing vaults may already use a plugin that owns Markdown checkbox clicks.
+  for (const key of ['noteTaskCheckboxes', 'noteTaskSuggestions'] as const) {
+    const saved = rawStatic[key];
+    settings[key] = typeof saved === 'boolean' ? saved : Object.keys(rawStatic).length === 0;
+  }
+}
+
 function composeSettings(
   rawStatic: Record<string, unknown>,
   decoded: DecodedViews,
@@ -670,6 +678,7 @@ function composeSettings(
     typeof staticData['parseDatesInQuickCapture'] === 'boolean'
       ? staticData['parseDatesInQuickCapture']
       : true;
+  notePreferences(settings, rawStatic);
   applyListAndInspectorPreferences(settings, decoded.views);
   settings.projects.table = decoded.views.projects.table;
   if (decoded.views.projects.kanban === undefined) delete settings.projects.kanban;

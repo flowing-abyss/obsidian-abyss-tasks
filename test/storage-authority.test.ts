@@ -24,6 +24,7 @@ const prelude =
   "import { App, Plugin, Vault as NoteVault, TFile } from 'obsidian';\ndeclare const app: App, plugin: Plugin, file: TFile;\n";
 const denied = [
   ["await app.vault.adapter.write('a.md', 'text');", 'DataAdapter.write'],
+  ["declare const view: import('obsidian').MarkdownView; await view.save();", 'TextFileView.save'],
   ["await app.vault.adapter.append('a.md', 'text');", 'DataAdapter.append'],
   ["await app.vault.adapter.process('a.md', text => text);", 'DataAdapter.process'],
   ["await app.vault.adapter.remove('a.md');", 'DataAdapter.remove'],
@@ -98,6 +99,7 @@ void ordinaryObject;
 `;
 // These source-shaped fixtures independently enumerate the audited operation owners.
 const allowed = [
+  ['src/ui/noteTasks/target.ts', 'EditorNote', 'save', 'TextFileView.save'],
   ['src/mcp/settings.ts', 'McpService', 'storeHistory', 'App.saveLocalStorage'],
   ['src/mcp/settings.ts', 'McpService', 'retireLegacy', 'App.saveLocalStorage'],
   ['src/mcp/settings.ts', 'McpService', 'issue', 'SecretStorage.setSecret'],
@@ -225,6 +227,7 @@ for (const [file, className] of allowed) {
     .filter(([candidate]) => candidate === file)
     .map(([, , method, api]) => {
       const statements = {
+        'TextFileView.save': "await (null as unknown as import('obsidian').MarkdownView).save();",
         'App.saveLocalStorage': "app.saveLocalStorage('abyss-tasks-mcp', {});",
         'SecretStorage.setSecret':
           "app.secretStorage.setSecret('abyss-tasks-openai-api-key', 'synthetic');",
@@ -389,7 +392,7 @@ describe('resolved Obsidian storage authority', () => {
           'src/languages/ObsidianLocaleStorage.ts',
         ]),
       ].flatMap(accesses);
-      expect(found).toHaveLength(36);
+      expect(found).toHaveLength(37);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,
@@ -550,7 +553,7 @@ describe('resolved Obsidian storage authority', () => {
           .map((source) => source.fileName),
       ).toEqual([]);
       const found = collectStorageAccesses(sourceProgram, sourceFiles);
-      expect(found).toHaveLength(36);
+      expect(found).toHaveLength(37);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,

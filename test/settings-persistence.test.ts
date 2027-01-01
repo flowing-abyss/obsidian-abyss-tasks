@@ -4440,3 +4440,31 @@ describe('saved task tabs', () => {
     });
   });
 });
+
+describe('note interactions', () => {
+  it('starts on for a new vault and leaves existing checkboxes alone until enabled', async () => {
+    const fresh = new SettingsPersistenceCoordinator(memoryPort(undefined, undefined));
+    expect((await fresh.loadSettings(DEFAULT_SETTINGS)).settings).toMatchObject({
+      noteTaskCheckboxes: true,
+      noteTaskSuggestions: true,
+    });
+    const previous = markedStatic({ futureStatic: 42 });
+    delete previous['noteTaskCheckboxes'];
+    delete previous['noteTaskSuggestions'];
+    const port = memoryPort(previous, stateEnvelope({}));
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(settings).toMatchObject({ noteTaskCheckboxes: false, noteTaskSuggestions: false });
+    const original = structuredClone(port.staticData);
+    settings.noteTaskCheckboxes = true;
+    await coordinator.saveViewState(settings);
+    expect(port.staticData).toEqual(original);
+    expect(port.stateText).not.toContain('noteTask');
+    await coordinator.saveSettings(settings);
+    expect(port.staticData).toMatchObject({
+      noteTaskCheckboxes: true,
+      noteTaskSuggestions: false,
+      futureStatic: 42,
+    });
+  });
+});

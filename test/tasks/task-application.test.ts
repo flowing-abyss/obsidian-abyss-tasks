@@ -2435,3 +2435,36 @@ it('keeps defensive strict repository rejection in the legacy invalid-target sha
     await application.execute({ type: 'set-status', target: { type: 'task', ref }, symbol: '/' }),
   ).toEqual({ type: 'invalid', issues: [{ code: 'invalid-target', field: 'target' }] });
 });
+
+it('carries the note guard into the repository and refuses a relocated task even if its text is identical', async () => {
+  const previous = snapshot();
+  const current = { ...previous, ref: { ...previous.ref, line: previous.ref.line + 2 } };
+  const noteEdit = { current: () => true };
+  const edit = vi.fn<TaskRepository['edit']>().mockResolvedValue({
+    type: 'rebased',
+    previous,
+    current,
+    evidence: 'byte-identical-relocation',
+  });
+  const application = new TaskApplicationService(
+    exactQueries(previous),
+    {
+      supportsRevisionPreconditions: true,
+      edit,
+      hierarchy: vi.fn(),
+      editBatch: vi.fn(),
+      createDependencySubtask: vi.fn(),
+      completeRecurrence: vi.fn(),
+      create: vi.fn(),
+      move: vi.fn(),
+    },
+    statuses,
+    clock,
+  );
+  const target = { type: 'task' as const, ref: previous.ref };
+  await expect(
+    application.execute({ type: 'toggle-completion', target }, { noteEdit }),
+  ).resolves.toEqual({ type: 'conflict', current });
+  expect(edit).toHaveBeenCalledOnce();
+  expect(edit.mock.calls[0]?.[0]).toMatchObject({ noteEdit, baseTarget: target });
+});

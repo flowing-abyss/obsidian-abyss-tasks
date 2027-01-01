@@ -1322,7 +1322,13 @@ export class TaskApplicationService
     );
     if (invalidCurrent !== undefined) return invalidCurrent;
     this.notifyPreparedPatch_abyssPrivate(prepared.repositoryRequest, options);
-    const result = await this.dispatch_abyssPrivate(prepared.repositoryRequest);
+    const result = await this.dispatch_abyssPrivate(
+      options?.noteEdit === undefined
+        ? prepared.repositoryRequest
+        : { ...prepared.repositoryRequest, noteEdit: options.noteEdit },
+    );
+    if (options?.noteEdit !== undefined && result.type === 'rebased')
+      return this.terminalRepositoryResult_abyssPrivate(result);
     if (strict !== undefined && result.type === 'strict-rejected') strict.rejection = result.reason;
     return await this.finishPrepared_abyssPrivate(prepared, result, options);
   }

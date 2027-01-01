@@ -155,7 +155,9 @@ import {
 } from './tasks/infrastructure/TaskIndex';
 import { TaskRefAuthority } from './tasks/infrastructure/TaskRefAuthority';
 import type { CommandSurfaceMemory } from './ui/commandMode/CommandModeSurface';
+import { registerNoteTasks } from './ui/noteTasks';
 import { createRuleRunMessage } from './ui/ruleRunNotice';
+import { TaskModal } from './ui/TaskModal';
 import { ReminderAudio } from './ui/timeTracking/ReminderAudio';
 import { TimeTrackingReminder } from './ui/timeTracking/TimeTrackingReminder';
 import { createTrackingReminderMessage } from './ui/timeTracking/trackingReminderNotice';
@@ -217,6 +219,7 @@ export default class TaskCalendarPlugin extends Plugin {
   }
   private statusCatalog!: StatusCatalog;
   private statusRegistry!: StatusRegistry;
+  private refreshNoteTasks: (() => void) | undefined = undefined;
   private projectManager!: ProjectManager;
   private projectProperties!: ProjectPropertyCatalog;
   private settingsPersistence!: SettingsPersistenceCoordinator;
@@ -303,6 +306,7 @@ export default class TaskCalendarPlugin extends Plugin {
     const commentTimeContext: CommentTimeContextProvider = systemCommentTimeContext;
     if (this.phase === 'unloaded') return;
     this.phase = 'active';
+    this.initializeNoteTasks();
     this.registerPanel(commentTimeContext);
     this.registerCommands();
     const mcp = desktopMcp(this.app, () => checked(this.getApi(1, { consumerId: 'abyss-mcp' })), {
@@ -318,6 +322,54 @@ export default class TaskCalendarPlugin extends Plugin {
     this.settingsTab = new CalendarSettingsTab(this.app, this);
     this.addSettingTab(this.settingsTab);
     this.initializeIndexWhenReady();
+  }
+
+  private initializeNoteTasks(): void {
+    const sources = this.taskIndex.projectSources();
+    // A scroll or a single character can cause several viewport updates. Reuse
+    // the tag list for the current host metadata snapshot across those updates.
+    const tagsByMetadata = new WeakMap<object, string[]>();
+    this.refreshNoteTasks = registerNoteTasks(this, {
+      app: this.app,
+      settings: this.settings,
+      registry: this.statusRegistry,
+      tasks: this.tasks,
+      services: this.taskInputServices,
+      prepare: (signal) => this.taskIndex.prepareVisibleDependencies(signal),
+      ready: () => this.taskIndex.integrationReads().coverage().type === 'ok',
+      excluded: (file) => {
+        if (this.taskSourcePathPolicy(file.path)) return true;
+        const cache = this.app.metadataCache.getFileCache(file);
+        const tags = cache === null ? [] : (tagsByMetadata.get(cache) ?? getAllTags(cache) ?? []);
+        if (cache !== null) tagsByMetadata.set(cache, tags);
+        return this.isTaskSourceExcluded({
+          filePath: file.path,
+          tags,
+          frontmatter: cache?.frontmatter ?? {},
+        });
+      },
+      source: (file) => {
+        const source = sources.get(file.path);
+        return source.type === 'ok' &&
+          source.value !== undefined &&
+          sources.matchesFile(source.value, file)
+          ? source.value
+          : undefined;
+      },
+      modal: () =>
+        new TaskModal({
+          app: this.app,
+          statusRegistry: this.statusRegistry,
+          settings: this.settings,
+          queries: this.queries,
+          tasks: this.tasks,
+          search: this.taskSearch,
+          recurrenceInput: this.taskInputServices.recurrence,
+          activeTaskContext: this.activeTaskContext,
+          commentTimeContext: systemCommentTimeContext,
+          onSaveViewState: () => this.saveViewStateWithNotice(),
+        }),
+    });
   }
 
   private initializeSearch(scheduler: TaskSearchScheduler): void {
@@ -1141,6 +1193,7 @@ export default class TaskCalendarPlugin extends Plugin {
     beginSettingsSave(this.settings);
     await this.settingsPersistence.saveSettings(this.settings);
     this.timeTrackingReminder?.setInterval(this.settings.timeTrackingReminderMinutes);
+    this.refreshNoteTasks?.();
     this.refreshProjectSettings();
   }
 
@@ -1310,6 +1363,7 @@ export default class TaskCalendarPlugin extends Plugin {
   rebuildTaskStatusSemantics(): void {
     this.statusCatalog.replace(toStatusRules(this.settings.taskStatuses));
     this.statusRegistry.replace(this.settings.taskStatuses);
+    this.refreshNoteTasks?.();
     this.taskIndex.setStatusCatalog(this.statusCatalog);
     this.rulesRuntime?.semanticsChanged();
     this.updateTaskApiSemantics();

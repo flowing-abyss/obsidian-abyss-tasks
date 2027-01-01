@@ -516,3 +516,18 @@ describe('disposal at suspended construction phases', () => {
     },
   );
 });
+
+it('yields the first dependency graph requested by visible note markers, then answers synchronously', async () => {
+  const { index, clock } = await setup(many);
+  const dependent = expectDefined(index.listNodes()[1]).target;
+  const build = vi.spyOn(dependencies, 'assembleTaskDependencyGraphSteps');
+  const preparing = index.prepareVisibleDependencies(signal());
+  expect(preparing).toBeInstanceOf(Promise);
+  await ticks();
+  expect(build).not.toHaveBeenCalled();
+  await finish(clock);
+  await preparing;
+  expect(index.prepareVisibleDependencies(signal())).toBeUndefined();
+  expect(index.dependencySummary(dependent).activeBlockedByCount).toBe(1);
+  expect(build).toHaveBeenCalledOnce();
+});

@@ -214,7 +214,14 @@ export type {
   TaskCreatePreview,
   TaskInputReference,
 } from './domain/taskInputTypes';
+export { readTaskLinePrefix } from './domain/taskLineSourceModel';
 export type { TaskInputLanguages } from './infrastructure/input/languageRegistry';
+export {
+  normalizeNoteTaskLine,
+  noteTaskMarker,
+  noteTaskSuggestion,
+  type NoteTaskSuggestion,
+} from './infrastructure/markdown/noteTaskText';
 
 export type { TaskInputRecurrenceCandidate } from './domain/recurrenceInputTypes';
 

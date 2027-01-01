@@ -21,6 +21,13 @@ export interface StorageAuthorization {
 // transactions. This adds the raw settings port and resolves the actual APIs.
 export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
   {
+    file: 'src/ui/noteTasks/target.ts',
+    owner: 'EditorNote.save',
+    api: 'TextFileView.save',
+    reason:
+      'Flushes the originating Markdown view before source resolution or after one verified repository edit, preserving editor undo.',
+  },
+  {
     file: 'src/languages/ObsidianLocaleStorage.ts',
     owner: 'ObsidianLocaleStorage.ensureDirectory',
     api: 'DataAdapter.mkdir',
@@ -266,6 +273,7 @@ export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
 ];
 
 const SINKS = new Set([
+  'TextFileView.save',
   'App.saveLocalStorage',
   'SecretStorage.setSecret',
   'SecretStorage.getSecret',

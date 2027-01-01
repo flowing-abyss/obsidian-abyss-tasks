@@ -1,0 +1,383 @@
+import type { TaskInputServices } from '../../application/TaskInputRecognizer';
+import { parseRecurrenceRule } from '../../domain/recurrence';
+import { StatusCatalog } from '../../domain/StatusCatalog';
+import { buildInputBody } from '../../domain/taskInputBody';
+import {
+  htmlElementBarriers,
+  inputRangesOverlap,
+  inputTextBarriers,
+  maskInputRanges,
+  validInputRange,
+} from '../../domain/taskInputGuards';
+import { inspectTaskInput } from '../../domain/taskInputInspection';
+import { projectTaskInput, type TaskInputProjection } from '../../domain/taskInputProjection';
+import { createTaskInputState } from '../../domain/taskInputState';
+import type { TaskInputRange } from '../../domain/taskInputTypes';
+import {
+  parseTaskLineSourceModel,
+  type TaskLineSourceCarrier,
+  type TaskLineSourceModel,
+} from '../../domain/taskLineSourceModel';
+import type { TaskPriority } from '../../domain/types';
+import { isSingleLineText, localDate } from '../../domain/validation';
+import { languageRegistry, localeIds } from '../input/languageRegistry';
+import { englishRecurrenceInput } from '../input/recurrence/englishRecurrenceInput';
+import { RecurrenceTextInputParser } from '../input/RecurrenceTextInputParser';
+import { TaskMarkdownCodec, type LineEdit } from './TaskMarkdownCodec';
+
+// These edits never read or write status semantics.
+const codec = new TaskMarkdownCodec(new StatusCatalog([]));
+const canonicalRecurrence = new RecurrenceTextInputParser([englishRecurrenceInput]);
+
+export function noteTaskMarker(
+  line: string,
+): { statusSymbol: string; priority: TaskPriority } | undefined {
+  const parsed = parseTaskLineSourceModel(line);
+  if (parsed === null) return undefined;
+  return { statusSymbol: parsed.statusSymbol, priority: parsed.priority };
+}
+
+export interface NoteTaskSuggestion extends TaskInputRange {
+  readonly line: string;
+  readonly preview: string;
+  /** Each original date, clock or repeat phrase must intersect the current edit session. */
+  readonly ranges: readonly TaskInputRange[];
+}
+
+function noteLiterals(text: string, raw: string): TaskInputRange[] {
+  const ranges: TaskInputRange[] = [];
+  for (const match of text.matchAll(/\([^()\n]*/gu)) {
+    if (match[0].includes('::'))
+      ranges.push({ from: match.index, to: match.index + match[0].length });
+  }
+  for (const match of raw.matchAll(/\S+/gu)) {
+    const word = match[0];
+    if (word.includes('@') || word.includes('://') || word.includes(']('))
+      ranges.push({ from: match.index, to: match.index + word.length });
+  }
+  return ranges;
+}
+
+/** Unfinished links, plugin fields and Obsidian comments are also opaque in a live draft. */
+function literalRanges(raw: string, atoms: readonly TaskInputRange[]): TaskInputRange[] {
+  const ranges = inputTextBarriers(raw, atoms);
+  ranges.push(...htmlElementBarriers(raw, atoms));
+  const text = maskInputRanges(raw, ranges);
+  ranges.push(...noteLiterals(text, raw));
+  let cursor = 0;
+  for (const match of text.matchAll(/%%|\[/gu)) {
+    if (match.index < cursor) continue;
+    const close = match[0] === '[' ? ']' : '%%';
+    const end = text.indexOf(close, match.index + match[0].length);
+    cursor = end < 0 ? text.length : end + close.length;
+    // Complete links are already masked by the codec.
+    if (close === ']' && text[cursor] === '(') cursor = text.length;
+    ranges.push({ from: match.index, to: cursor });
+  }
+  return ranges;
+}
+
+interface Recognized {
+  readonly projection: TaskInputProjection;
+  readonly ranges: readonly TaskInputRange[];
+  readonly markdownBody: string;
+}
+
+function recognize(raw: string, services: TaskInputServices): Recognized | undefined {
+  const inspection = inspectTaskInput(raw);
+  const protectedRanges = literalRanges(raw, inspection.protectedRanges);
+  const recurring = services.recurrence?.extract({ text: raw, protectedRanges }) ?? {
+    candidates: [],
+    protectedRanges: [],
+  };
+  const recurrences = recurring.candidates;
+  const repeats = recurrences.flatMap((candidate) => candidate.ranges);
+  const barriers = [...protectedRanges, ...repeats];
+  // The parser protects unsupported expressions too. Never accept just their date or clock.
+  if (
+    recurring.protectedRanges.some(
+      (range) => !barriers.some((other) => other.from <= range.from && range.to <= other.to),
+    )
+  )
+    return undefined;
+  const reference = services.readReference();
+  const candidates = services.recognizer.recognize({
+    text: raw,
+    reference,
+    protectedRanges: barriers,
+    pairingTransparentRanges: repeats,
+  });
+  if (candidates.some((point) => point.status !== 'point' || point.reason !== undefined))
+    return undefined;
+  const ranges = [...candidates.flatMap((point) => point.ranges), ...repeats];
+  if (
+    ranges.length === 0 ||
+    ranges.some(
+      (range) =>
+        !validInputRange(raw, range) ||
+        protectedRanges.some((other) => inputRangesOverlap(range, other)),
+    )
+  )
+    return undefined;
+  const projection = projectTaskInput({
+    state: createTaskInputState(raw),
+    inspection,
+    reference,
+    candidates,
+    recurrences,
+    sourcePlanning: {},
+  });
+  if (!fullyBound(projection)) return undefined;
+  // Capture owns delimiters around existing tags and fields. In a note only consume
+  // separators belonging to the accepted natural phrases.
+  const { markdownBody } = buildInputBody(raw, ranges, ranges, protectedRanges);
+  if (!visibleTitle(markdownBody)) return undefined;
+  return { projection, ranges, markdownBody };
+}
+
+function visibleTitle(text: string): boolean {
+  const comments = literalRanges(text, []).filter(
+    ({ from }) => text.startsWith('<!--', from) || text.startsWith('%%', from),
+  );
+  const title = maskInputRanges(text, comments).trim();
+  return title !== '' && !/(?:\*{4}|_{4}|~{4}|={4})/u.test(title);
+}
+
+function fullyBound(projection: TaskInputProjection): boolean {
+  if (projection.ambiguity || !projection.hasAuthoredTitle) return false;
+  const roles = new Set(projection.bindings.map(({ role }) => role));
+  if (projection.recurrences.length > 0 && !roles.has('recurrence')) return false;
+  return projection.candidates.every(
+    (point) =>
+      (point.date === undefined || roles.has('due')) &&
+      (point.time === undefined || roles.has('time')),
+  );
+}
+
+function unfinishedTail(line: string, ranges: readonly TaskInputRange[]): boolean {
+  const end = ranges.reduce((to, range) => Math.max(to, range.to), 0);
+  const tail = line.slice(end).trim().toLowerCase();
+  return (
+    /^(?:(?:or|или)(?:\s|$)|或)/u.test(tail) ||
+    localeIds.some((id) =>
+      languageRegistry[id].recurrence.clockCues.some(
+        (cue) => tail === cue || tail.startsWith(`${cue} `),
+      ),
+    )
+  );
+}
+
+function editsFor(projection: TaskInputProjection): LineEdit[] {
+  const edits: LineEdit[] = [];
+  const { due, time, recurrence } = projection.initial;
+  const roles = new Set(projection.bindings.map(({ role }) => role));
+  if (roles.has('time') && time?.type === 'set')
+    edits.push({ type: 'set-time', value: time.value });
+  if (roles.has('recurrence') && recurrence?.type === 'set')
+    edits.push({ type: 'set-recurrence', value: recurrence.value });
+  if (roles.has('due') && due?.type === 'set')
+    edits.push({ type: 'set-date', field: 'due', value: due.value });
+  return edits;
+}
+
+function token(model: TaskLineSourceModel, range: TaskInputRange): string {
+  return model.original.slice(range.from, range.to);
+}
+
+function sameTokens(
+  model: TaskLineSourceModel,
+  original: readonly TaskLineSourceCarrier[],
+  result: TaskLineSourceModel,
+  retained: readonly TaskLineSourceCarrier[],
+): boolean {
+  return (
+    original.length === retained.length &&
+    original.every((carrier, index) => {
+      const other = retained[index];
+      return other?.kind === carrier.kind && token(model, carrier) === token(result, other);
+    })
+  );
+}
+
+function ambiguous(model: TaskLineSourceModel): boolean {
+  return model.carriers.some(
+    ({ kind }) =>
+      kind === 'malformed-known' ||
+      (kind !== 'title' && kind !== 'tag' && model.occurrences.get(kind)?.length !== 1),
+  );
+}
+
+function validLine(line: string): TaskLineSourceModel | undefined {
+  const model = parseTaskLineSourceModel(line);
+  if (model === null || ambiguous(model) || codec.validateLine(line).length > 0) return undefined;
+  // Created dates are read-only and outside the codec's editable field validation.
+  if (model.planning.created !== undefined) {
+    try {
+      localDate(model.planning.created);
+    } catch {
+      return undefined;
+    }
+  }
+  if (/\s\^\S/u.test(line.slice(0, textEnd(model)))) return undefined;
+  if (model.carriers.some(isField) && movableFields(model, textEnd(model)).length === 0)
+    return undefined;
+  return model;
+}
+
+function applySuggestion(
+  model: TaskLineSourceModel,
+  offset: number,
+  { projection, markdownBody }: Recognized,
+): Pick<NoteTaskSuggestion, 'line' | 'preview'> | undefined {
+  const edits = editsFor(projection);
+  const edited = codec.applyLineEdits(model.original.slice(0, offset) + markdownBody, edits);
+  if (edited.type !== 'changed') return undefined;
+  const result = validLine(edited.content);
+  if (result === undefined) return undefined;
+  const inserted = (field: TaskLineSourceCarrier): boolean =>
+    projection.bindings.some(({ role }) => role === field.kind);
+  const added = result.carriers.filter(inserted);
+  // A time edit can also shorten an existing duration. Only offer the exact visible change.
+  if (
+    added.length !== edits.length ||
+    !sameTokens(
+      model,
+      model.carriers,
+      result,
+      result.carriers.filter((field) => !inserted(field)),
+    )
+  )
+    return undefined;
+  return {
+    line: edited.content + model.original.slice(model.original.trimEnd().length),
+    preview: added.map((field) => token(result, field)).join(' '),
+  };
+}
+
+export function noteTaskSuggestion(
+  line: string,
+  services: TaskInputServices,
+): NoteTaskSuggestion | undefined {
+  if (!isSingleLineText(line)) return undefined;
+  const model = validLine(line);
+  if (model === undefined) return undefined;
+  const start = model.spans[0]?.to;
+  if (start === undefined) return undefined;
+  const raw = line.slice(start).trim();
+  const recognized = recognize(raw, services);
+  if (recognized === undefined || unfinishedTail(raw, recognized.ranges)) return undefined;
+  const offset = line.trimEnd().length - raw.length;
+  const result = applySuggestion(model, offset, recognized);
+  if (result === undefined) return undefined;
+  const ranges = recognized.ranges
+    .map(({ from, to }) => ({ from: from + offset, to: to + offset }))
+    .sort((a, b) => a.from - b.from);
+  const first = ranges[0],
+    last = ranges[ranges.length - 1];
+  if (first === undefined || last === undefined) return undefined;
+  return { ...result, from: first.from, to: last.to, ranges };
+}
+
+function recurrenceTail(rest: string): boolean {
+  const next = rest.trimStart().toLowerCase();
+  const head = /^\p{L}+/u.exec(next)?.[0];
+  if (
+    head === undefined ||
+    englishRecurrenceInput.weekdayAbbreviations?.includes(head) === true ||
+    ['unless', 'to', 'except', 'plus'].includes(head)
+  )
+    return false;
+  return /^\s/u.test(rest) && !englishRecurrenceInput.isContinuation(next);
+}
+
+/** The line reader includes prose up to the next marker in a repeat value. Recover only a
+ * complete, canonical prefix whose remainder cannot continue the recurrence grammar. */
+function recurrenceField(field: TaskLineSourceCarrier): TaskLineSourceCarrier | undefined {
+  const text = field.value;
+  if (typeof text !== 'string') return undefined;
+  if (parseRecurrenceRule(text).type === 'valid') return field;
+  const { candidates } = canonicalRecurrence.extract({ text, protectedRanges: [] });
+  const prefix = candidates[0]?.ranges[0];
+  if (prefix?.from !== 0 || parseRecurrenceRule(text.slice(0, prefix.to)).type !== 'valid')
+    return undefined;
+  const rest = text.slice(prefix.to);
+  if (!recurrenceTail(rest)) return undefined;
+  return { ...field, to: field.to - rest.length };
+}
+
+function isField({ kind }: TaskLineSourceCarrier): boolean {
+  return kind !== 'title' && kind !== 'tag' && kind !== 'block-id';
+}
+
+function textEnd(model: TaskLineSourceModel): number {
+  const block = model.occurrences.get('block-id')?.[0];
+  return model.original.slice(0, block?.from ?? model.contentEnd).trimEnd().length;
+}
+
+function standalone(line: string, field: TaskLineSourceCarrier, end: number): boolean {
+  return (
+    /\s/u.test(line[field.from - 1] ?? '') && (field.to === end || /\s/u.test(line[field.to] ?? ''))
+  );
+}
+
+function movableFields(model: TaskLineSourceModel, end: number): TaskLineSourceCarrier[] {
+  const line = model.original;
+  const atoms = model.carriers.filter(({ kind }) => kind === 'title');
+  const literals = literalRanges(line, atoms);
+  if (/\s\^\S/u.test(maskInputRanges(line.slice(0, end), literals))) return [];
+  const fields: TaskLineSourceCarrier[] = [];
+  for (const original of model.carriers.filter(isField)) {
+    const field = original.kind === 'recurrence' ? recurrenceField(original) : original;
+    if (
+      field === undefined ||
+      !standalone(line, field, end) ||
+      literals.some((range) => inputRangesOverlap(field, range))
+    )
+      return [];
+    fields.push(field);
+  }
+  return fields;
+}
+
+/** Move each field together with its own leading whitespace, keeping the title runs intact. */
+function moveFields(
+  model: TaskLineSourceModel,
+  fields: readonly TaskLineSourceCarrier[],
+  end: number,
+): string {
+  const line = model.original;
+  let title = '',
+    metadata = '',
+    cursor = 0;
+  for (const field of fields) {
+    const gap = line.slice(cursor, field.from);
+    const text = gap.trimEnd();
+    title += text;
+    metadata += gap.slice(text.length) + token(model, field);
+    cursor = field.to;
+  }
+  return title + line.slice(cursor, end) + metadata + line.slice(end);
+}
+
+export function normalizeNoteTaskLine(line: string): string {
+  if (!isSingleLineText(line)) return line;
+  const model = parseTaskLineSourceModel(line);
+  if (model === null || ambiguous(model) || !model.carriers.some(isField)) return line;
+  const end = textEnd(model);
+  const fields = movableFields(model, end);
+  if (fields.length === 0) return line;
+  const candidate = moveFields(model, fields, end);
+  if (candidate === line) return line;
+  const result = validLine(candidate);
+  if (result === undefined || !sameTokens(model, fields, result, result.carriers.filter(isField)))
+    return line;
+  const retained = (carrier: TaskLineSourceCarrier): boolean => !isField(carrier);
+  return sameTokens(
+    model,
+    model.carriers.filter(retained),
+    result,
+    result.carriers.filter(retained),
+  )
+    ? candidate
+    : line;
+}

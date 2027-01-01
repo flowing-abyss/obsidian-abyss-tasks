@@ -200,7 +200,15 @@ export interface RevisionPrecondition {
   readonly reconciliation: RootReconciliationBasis;
 }
 
+// A transient guard for an action initiated on a particular note revision.
+// The editor owns its undo history. Reading view keeps the normal vault writer.
+export interface NoteTaskEdit {
+  readonly current: (identity: object, content: string) => boolean;
+  readonly write?: (next: string) => Promise<void>;
+}
+
 export interface TaskEditRequest extends RevisionPrecondition {
+  readonly noteEdit?: NoteTaskEdit;
   readonly command: TaskEditCommand;
 }
 
@@ -264,6 +272,7 @@ export interface TaskMoveRequest extends RevisionPrecondition {
 }
 
 export interface RecurrenceCompletionRevisionRequest extends RevisionPrecondition {
+  readonly noteEdit?: NoteTaskEdit;
   readonly command: RecurrenceCompletionRequest;
   readonly baseOwnedDescendants: string;
 }

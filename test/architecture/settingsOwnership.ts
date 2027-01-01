@@ -13,6 +13,8 @@ export const CALENDAR_SETTINGS_OWNERS = {
   taskPrefix: 'static',
   applyTaskPrefixToSubtasks: 'static',
   parseDatesInQuickCapture: 'static',
+  noteTaskCheckboxes: 'static',
+  noteTaskSuggestions: 'static',
   taskFilePath: 'static',
   taskArchivePath: 'static',
   taskIgnoreQuery: 'static',

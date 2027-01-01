@@ -23,6 +23,7 @@ import type {
   TaskSnapshot,
   TaskStatus,
 } from '../domain/types';
+import type { NoteTaskEdit } from './TaskRepository';
 import type { TaskReadProjectionApi } from './TaskSearchApi';
 import type { TaskDependencyEdit, TaskDependencyEditResult } from './taskDependencyEdits';
 
@@ -78,6 +79,7 @@ export interface TaskApplicationApi {
   execute(
     command: TaskCommand,
     options?: {
+      readonly noteEdit?: NoteTaskEdit;
       readonly onPreparedPatch?: (command: Extract<TaskCommand, { type: 'patch' }>) => void;
     },
   ): Promise<TaskCommandResult>;

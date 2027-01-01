@@ -740,7 +740,10 @@ function vagueDay(
   const tail = /^\s+(?:утром|вечером|днём|ночью|morning|evening|afternoon|night)(?:\s|$)/iu.exec(
     context.text.slice(range.to),
   );
+  // Explicit clocks have already been separated. A clock absorbed by the day
+  // parser here would be deleted without producing a corresponding time field.
   const vague =
+    result.start.isCertain('hour') ||
     tail !== null ||
     languageRegistry[result.locale].vaguePeriod?.test(context.text.slice(range.from, range.to)) ===
       true ||

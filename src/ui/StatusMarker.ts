@@ -14,6 +14,7 @@ interface Opts {
   completion?: TaskOccurrenceCompletion;
   completionHint?: string;
   onLeftClick: () => void;
+  onBlockedClick?: () => void;
   onContextMenu: (ev: MouseEvent) => void;
 }
 
@@ -95,12 +96,26 @@ function wrapStatusMarker(marker: HTMLElement): HTMLElement | undefined {
   return wrapper;
 }
 
-function makeMarkerInteractive(
-  ...args: [HTMLElement, string, boolean, () => void, (event: MouseEvent) => void]
+function activateMarker(
+  event: MouseEvent,
+  opts: Opts,
+  blocked: boolean,
+  continuation: boolean,
 ): void {
-  const [marker, initialLabel, initialDone, onLeftClick, onContextMenu] = args;
-  let label = initialLabel;
-  let isDone = initialDone;
+  event.preventDefault();
+  event.stopPropagation();
+  if (continuation) return;
+  if (blocked) opts.onBlockedClick?.();
+  else opts.onLeftClick();
+}
+
+function makeMarkerInteractive(
+  marker: HTMLElement,
+  presentation: { label: string; isDone: boolean },
+  opts: Opts,
+): void {
+  let { label, isDone } = presentation;
+  const { onLeftClick, onContextMenu } = opts;
   let blocked = false;
   let continuation = false;
   let completionHint = '';
@@ -113,9 +128,7 @@ function makeMarkerInteractive(
     ]);
   };
   const onClick = (event: MouseEvent): void => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (!blocked && !continuation) onLeftClick();
+    activateMarker(event, opts, blocked, continuation);
   };
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -268,7 +281,7 @@ export function renderDraftStatusMarker(
 }
 
 export function renderStatusMarker(parent: HTMLElement, opts: Opts): HTMLElement {
-  const { task, registry, interactive = true, onLeftClick, onContextMenu } = opts;
+  const { task, registry, interactive = true, onContextMenu } = opts;
   const presentation = markerPresentation(task, registry);
   const el = parent.createSpan({ cls: 'abyss-status-marker' });
   if (interactive !== true) el.addClass('abyss-status-marker--inert');
@@ -276,7 +289,7 @@ export function renderStatusMarker(parent: HTMLElement, opts: Opts): HTMLElement
   renderMarkerIcon(el, task.statusSymbol, presentation.icon, presentation.defined);
 
   if (interactive === true) {
-    makeMarkerInteractive(el, presentation.label, presentation.isDone, onLeftClick, onContextMenu);
+    makeMarkerInteractive(el, presentation, opts);
     setStatusMarkerCompletionBlocked(el, opts.completionBlocked === true);
     setStatusMarkerOccurrenceCompletion(
       el,

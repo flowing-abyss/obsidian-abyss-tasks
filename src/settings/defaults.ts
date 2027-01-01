@@ -110,6 +110,8 @@ export const DEFAULT_SETTINGS: CalendarSettings = {
   taskPrefix: '',
   applyTaskPrefixToSubtasks: false,
   parseDatesInQuickCapture: true,
+  noteTaskCheckboxes: true,
+  noteTaskSuggestions: true,
   taskFilePath: 'tasks/active.md',
   taskArchivePath: 'tasks/archive.md',
   taskIgnoreQuery: '',

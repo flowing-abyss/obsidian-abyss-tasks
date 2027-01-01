@@ -846,3 +846,32 @@ describe('ObsidianTaskRepository planning contract', () => {
     });
   });
 });
+
+describe('editor-backed note actions', () => {
+  it.each([true, false])(
+    'writes only to the same editor revision (current %s)',
+    async (current) => {
+      const source = '- [ ] task\n';
+      const h = await harness({ 'tasks.md': source });
+      const baseRoot = expectDefined(h.snapshotsFromContent('tasks.md', source)[0]);
+      const file = h.app.vault.getAbstractFileByPath('tasks.md');
+      if (!(file instanceof TFile)) throw new Error('missing file');
+      const write = vi.fn(async (next: string) => h.app.vault.modify(file, next));
+      const process = vi.spyOn(h.app.vault, 'process');
+      const result = await h.repository.edit({
+        command: patch(baseRoot.ref, 'due', '2027-01-03'),
+        baseRoot,
+        baseTarget: { type: 'task', ref: baseRoot.ref },
+        reconciliation: { observed: baseRoot },
+        noteEdit: {
+          current: (identity, content) => current && file === identity && source === content,
+          write,
+        },
+      });
+      expect(process).not.toHaveBeenCalled();
+      expect(write).toHaveBeenCalledTimes(current ? 1 : 0);
+      expect(result.type === 'committed').toBe(current);
+      expect(await read(h.app, 'tasks.md')).toBe(current ? '- [ ] task 📅 2027-01-03\n' : source);
+    },
+  );
+});

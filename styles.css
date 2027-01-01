@@ -438,16 +438,6 @@ button.abyss-compact-pane-button {
   display: inline-flex;
 }
 
-button.abyss-compact-pane-button:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
-button.abyss-compact-pane-button[aria-expanded='true'] {
-  border-color: var(--interactive-accent);
-  color: var(--interactive-accent);
-}
-
 /* Shared controls, labels and rows */
 
 .abyss-chip-remove,
@@ -2701,6 +2691,27 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
   outline-offset: -1px;
 }
 
+.abyss-note-line .task-list-label,
+.abyss-note-line .cm-formatting-task ~ .abyss-note-checkbox {
+  display: none;
+}
+
+.abyss-note-checkbox {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-end: var(--size-4-1);
+}
+
+.cm-tooltip.abyss-note-suggestion {
+  width: max-content;
+  max-width: min(26em, 90%);
+  border-radius: var(--radius-s);
+  padding: var(--size-4-1) var(--size-4-2);
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
 /* Status marker — chip replacing the native checkbox at task render sites.
    Visual contract: PRIORITY = border color (only use of color), STATUS
    GROUP (type) = container shape, CUSTOM STATUS = neutral-tone icon inside.
@@ -3587,9 +3598,21 @@ body.is-mobile .abyss-panel-view .abyss-center-search:focus {
 .abyss-filter-chip-x:hover,
 .abyss-view-state-btn:hover,
 .abyss-left-add:hover,
+button.abyss-compact-pane-button:hover,
+.abyss-recurrence-presets button:hover,
+button.abyss-statistics-metric:hover,
+.abyss-statistics-legend button:hover,
+.abyss-statistics-chart-caption button:hover,
+button.abyss-statistics-evidence-action:hover,
+.abyss-statistics-scope-tabs button[aria-pressed='true'],
 .abyss-project-value-picker button.abyss-project-value-picker-action:hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
+}
+
+button.abyss-compact-pane-button[aria-expanded='true'] {
+  border-color: var(--interactive-accent);
+  color: var(--interactive-accent);
 }
 
 :is(.abyss-cal-view-switcher, .abyss-view-switcher) {
@@ -3721,13 +3744,6 @@ body.is-phone .abyss-task-collection-switcher {
   font-size: var(--font-ui-small);
   color: var(--text-normal);
   transition: background 0.1s;
-}
-
-.abyss-mg-add-btn:hover,
-.abyss-month-picker button.abyss-month-picker-btn.is-active,
-.abyss-year-picker button.abyss-year-picker-btn.is-active {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
 }
 
 .abyss-cal-body {
@@ -4000,6 +4016,7 @@ body.is-phone .abyss-task-collection-switcher {
   background: var(--background-secondary);
 }
 
+.cm-tooltip.abyss-note-suggestion,
 .abyss-calendar-capture-feedback,
 .abyss-month-picker,
 .abyss-year-picker,
@@ -4235,10 +4252,6 @@ body.is-mobile .abyss-comment-input {
   height: 100%;
 }
 
-.abyss-recurrence-badge[data-recurrence-validity='invalid'] {
-  color: var(--text-warning, var(--color-orange));
-}
-
 .abyss-recurrence-badge[data-recurrence-forecast='true'] {
   outline: 1px dotted var(--text-faint);
   outline-offset: 1px;
@@ -4320,11 +4333,6 @@ body.is-mobile .abyss-comment-input {
   color: var(--text-muted);
   box-shadow: none;
   font-size: inherit;
-}
-
-.abyss-recurrence-presets button:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
 }
 
 .abyss-recurrence-presets button[aria-pressed='true'] {
@@ -5942,9 +5950,7 @@ body.abyss-modal-open .popover.hover-popover {
 
 .abyss-right > .is-inactive-pane,
 .abyss-right .is-filtered-out,
-.abyss-right .abyss-inspector-fields[hidden],
-.abyss-right .abyss-inspector-tools[hidden],
-.abyss-right .abyss-inspector-path[hidden],
+.abyss-right :is(.abyss-inspector-fields, .abyss-inspector-tools, .abyss-inspector-path)[hidden],
 .abyss-right > [role='tabpanel'] > .abyss-right-section-header {
   display: none;
 }
@@ -7181,6 +7187,7 @@ table.abyss-project-table {
 :is(.abyss-project-timeline-track, .abyss-project-timeline-bar):focus-visible,
 .abyss-project-timeline-axis button:focus-visible,
 .abyss-project-value-row.abyss-drag-over,
+button.abyss-statistics-row-button:focus-visible,
 .abyss-settings-card.abyss-drag-over {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
@@ -9851,11 +9858,6 @@ button.abyss-project-dashboard-property-label {
   cursor: pointer;
 }
 
-.abyss-status-icon-field button.abyss-status-icon-result.is-selected {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-}
-
 .abyss-status-icon-empty {
   padding: var(--size-4-1) var(--size-2-1);
 }
@@ -10835,7 +10837,9 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
 
 .abyss-recurrence-delete-warning,
 .abyss-dep-row.is-unavailable .abyss-dep-remove,
-:is(.abyss-time-badge, .abyss-time-row, .abyss-rail-tracking).is-stale {
+:is(.abyss-time-badge, .abyss-time-row, .abyss-rail-tracking).is-stale,
+button.abyss-rule-issue-button,
+.abyss-recurrence-badge[data-recurrence-validity='invalid'] {
   color: var(--text-warning, var(--color-orange));
 }
 
@@ -11223,15 +11227,6 @@ button.abyss-statistics-evidence-action {
   cursor: pointer;
 }
 
-button.abyss-statistics-metric:hover,
-.abyss-statistics-legend button:hover,
-.abyss-statistics-chart-caption button:hover,
-button.abyss-statistics-evidence-action:hover,
-.abyss-statistics-scope-tabs button[aria-pressed='true'] {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
 .abyss-statistics-metric-value {
   font-size: calc(var(--font-ui-medium) * 1.25);
   font-variant-numeric: tabular-nums;
@@ -11522,11 +11517,6 @@ button.abyss-statistics-row-button {
   margin-inline-start: auto;
   text-align: start;
   padding-inline-start: var(--size-4-2);
-}
-
-button.abyss-statistics-row-button:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: -2px;
 }
 
 .abyss-statistics-allocation-plot {
@@ -12829,10 +12819,6 @@ article.abyss-rule-row button.abyss-rule-open {
   max-width: min(28ch, var(--abyss-pop-width, 100%));
 }
 
-button.abyss-rule-issue-button {
-  color: var(--text-warning, var(--color-orange));
-}
-
 .abyss-rule-choice-icon {
   margin-inline-end: var(--size-4-1);
   vertical-align: middle;
@@ -13178,6 +13164,10 @@ button.abyss-canvas-add:is(:hover, :focus-visible, .is-target) {
   background: var(--background-secondary);
 }
 
+.abyss-status-icon-field button.abyss-status-icon-result.is-selected,
+.abyss-mg-add-btn:hover,
+.abyss-month-picker button.abyss-month-picker-btn.is-active,
+.abyss-year-picker button.abyss-year-picker-btn.is-active,
 button.abyss-calendar-date[aria-pressed='true'],
 button.abyss-canvas-add.is-target {
   background: var(--interactive-accent);

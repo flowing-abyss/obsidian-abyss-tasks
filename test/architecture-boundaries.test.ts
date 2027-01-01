@@ -198,6 +198,15 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
     'src/ui/taskCapture/TaskCaptureController.ts',
   ],
 
+  noteTaskMarker: ['src/ui/noteTasks/editor.ts'],
+  readTaskLinePrefix: [
+    'src/ui/noteTasks/editor.ts',
+    'src/ui/noteTasks/reading.ts',
+    'src/ui/noteTasks/suggestions.ts',
+  ],
+  normalizeNoteTaskLine: ['src/ui/noteTasks/suggestions.ts'],
+  noteTaskSuggestion: ['src/ui/noteTasks/suggestions.ts'],
+  NoteTaskSuggestion: ['src/ui/noteTasks/suggestions.ts'],
   normalizeCommentText: ['src/ui/ownedTaskSelection.ts'],
   TaskSearchEligibilityRequest: ['src/ui/TaskDependencySearchProvider.ts'],
   TaskSearchEligibilityBatch: ['src/ui/TaskDependencySearchProvider.ts'],

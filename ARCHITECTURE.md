@@ -75,6 +75,28 @@ because older builds can drop these entries when reordering groups.
 
 ## Task changes
 
+### Task gestures in a Markdown note
+
+[Note editors](src/ui/noteTasks/editor.ts) decorate only visible Markdown task markers in
+Live Preview. Visible dependencies share the index's yielding graph preparation. A
+completion command still validates dependencies at submission. [Reading sections](src/ui/noteTasks/reading.ts) own and restore the checkbox
+for each verified section offset. Both pass a file and an exact source snapshot to
+[note actions](src/ui/noteTasks/actions.ts). The inspector opens at the selected child.
+Status, completion and priority use the application commands below.
+
+The optional, internal `noteEdit` guard expires when the originating document changes.
+The repository checks the guard in its file queue, including for recurrence. Reading view
+uses the ordinary vault transaction. An open editor applies the repository result in one
+isolated undo step, saves through the originating Markdown view and verifies the saved
+content before reporting success. Guarded edits never retry against a rebased target.
+
+[Suggestions](src/ui/noteTasks/suggestions.ts) track edited ranges in one line per editor.
+The [Markdown adapter](src/tasks/infrastructure/markdown/noteTaskText.ts) uses Quick Capture's
+recognizers, projection and codec. Accepting a hint and moving explicit fields behind trailing
+prose are editor changes. The index observes them through normal note saves. The static
+`noteTaskSuggestions` and `noteTaskCheckboxes` preferences default off for existing settings
+without these keys. A fresh installation enables both.
+
 ### Edit a task after the note has changed
 
 1. [TaskIndex](src/tasks/infrastructure/TaskIndex.ts) parses permitted source through the

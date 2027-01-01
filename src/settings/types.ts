@@ -105,6 +105,8 @@ export interface CalendarSettings {
   taskPrefix: string;
   applyTaskPrefixToSubtasks: boolean;
   parseDatesInQuickCapture: boolean;
+  noteTaskCheckboxes: boolean;
+  noteTaskSuggestions: boolean;
   taskFilePath: string;
   taskArchivePath: string;
   taskIgnoreQuery: string;
