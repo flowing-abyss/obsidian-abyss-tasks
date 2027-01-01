@@ -1,13 +1,14 @@
 import { completionStatus } from '@codemirror/autocomplete';
 import { isolateHistory } from '@codemirror/commands';
+import { syntaxTree } from '@codemirror/language';
 import {
   Prec,
   StateEffect,
   StateField,
-  Transaction,
   type ChangeDesc,
   type Extension,
   type Line,
+  type Transaction,
 } from '@codemirror/state';
 import {
   EditorView,
@@ -27,6 +28,7 @@ import {
   type TaskInputServices,
 } from '../../tasks';
 import { isRealmHTMLElement } from '../domRealm';
+import { isPresentedNativeSurface } from '../nativeInteractionBlocker';
 import {
   QUICK_CAPTURE_RECOGNITION_DELAY_MS,
   renderCaptureSuggestion,
@@ -52,20 +54,16 @@ const hint = StateField.define<Tooltip | null>({
   provide: (field) => showTooltip.from(field),
 });
 
+// A preview always describes the current line. Only direct edits allow
+// normalization on leave. Clicking a task is sufficient to preview it.
 interface Session {
   readonly line: Line;
-  readonly changes?: ChangeDesc;
-  readonly inspect?: boolean;
+  readonly dirty?: boolean;
   readonly dismissed?: string | undefined;
 }
 
 function isTyping(tr: Transaction): boolean {
-  return (
-    tr.isUserEvent('input.type') ||
-    tr.isUserEvent('input.paste') ||
-    tr.isUserEvent('delete') ||
-    tr.annotation(Transaction.userEvent) === 'input'
-  );
+  return tr.isUserEvent('input') || tr.isUserEvent('delete');
 }
 
 function localEdit(changes: ChangeDesc, previous: Line, line: Line): boolean {
@@ -77,40 +75,28 @@ function localEdit(changes: ChangeDesc, previous: Line, line: Line): boolean {
   return bounds.local;
 }
 
-function editedRanges({
-  changes,
-  line,
-  inspect,
-}: Session): NoteTaskSuggestion['ranges'] | undefined {
-  if (changes === undefined || inspect === true) return undefined;
-  const touched: Array<{ from: number; to: number }> = [];
-  changes.iterChangedRanges((_, __, from, to) => {
-    if (from < to) touched.push({ from: from - line.from, to: to - line.from });
-  });
-  return touched;
-}
-
 function track(old: Session | undefined, update: ViewUpdate, line: Line): Session | undefined {
-  const { startState, state } = update;
-  const previous = startState.doc.lineAt(startState.selection.main.head);
-  if (
-    previous.from !== line.from ||
-    state.selection.ranges.length !== 1 ||
-    startState.selection.ranges.length !== 1
-  )
+  const { startState, state, transactions } = update;
+  if (state.selection.ranges.length !== 1 || startState.selection.ranges.length !== 1)
     return undefined;
   if (!update.docChanged) return old;
-  if (!update.transactions.every((tr) => !tr.docChanged || isTyping(tr))) return undefined;
-
-  // Compose offsets only. A resumed draft can have several disjoint edits.
-  const { changes } = update;
-  if (!localEdit(changes, previous, line)) return undefined;
-  const prior = old?.changes;
-  return { ...old, line, changes: prior?.composeDesc(changes) ?? changes.desc };
+  if (
+    transactions.some(
+      (tr) => tr.isUserEvent('undo') || tr.isUserEvent('redo') || tr.isUserEvent('input.abyss'),
+    )
+  )
+    return undefined;
+  const previous = startState.doc.lineAt(startState.selection.main.head);
+  if (!localEdit(update.changes, previous, line)) return undefined;
+  return {
+    line,
+    dirty: old?.dirty === true || transactions.some(isTyping),
+    dismissed: old?.dismissed,
+  };
 }
 
 function phrase(line: Line, result: NoteTaskSuggestion): string {
-  return line.text.slice(result.from, result.to);
+  return result.ranges.map(({ from, to }) => line.text.slice(from, to)).join(' ');
 }
 
 function taskRow(target: EventTarget | null): Element | null {
@@ -122,25 +108,18 @@ function taskRow(target: EventTarget | null): Element | null {
   return target.closest('.cm-line');
 }
 
-function onScreen(dom: HTMLElement): boolean {
-  const win = dom.ownerDocument.defaultView;
-  if (!dom.isConnected || win === null) return false;
-  const box = dom.getBoundingClientRect();
-  return (
-    box.width > 0 &&
-    box.height > 0 &&
-    box.top < win.innerHeight &&
-    box.left < win.innerWidth &&
-    box.right > 0 &&
-    box.bottom > 0
-  );
+function nativePopup(view: EditorView): HTMLElement | undefined {
+  for (const el of view.dom.ownerDocument.querySelectorAll<HTMLElement>('.suggestion-container')) {
+    const owner = el.closest('.cm-editor');
+    if ((owner === null || owner === view.dom) && isPresentedNativeSurface(el)) return el;
+  }
+  return undefined;
 }
 
-function competing(view: EditorView): boolean {
-  return (
-    completionStatus(view.state) !== null ||
-    view.dom.ownerDocument.querySelector('.suggestion-container, .cm-tooltip-autocomplete') !== null
-  );
+function current(view: EditorView, line: Line): boolean {
+  if (line.to > view.state.doc.length) return false;
+  const live = view.state.doc.lineAt(line.from);
+  return live.from === line.from && live.text === line.text;
 }
 
 function canEdit(view: EditorView, options: Options): boolean {
@@ -178,68 +157,85 @@ export function finishNoteInput(view: EditorView): void {
 }
 
 class Suggestions {
-  private session: Session | undefined;
-  private timer: number | undefined;
-  private visible: { result: NoteTaskSuggestion; dom: HTMLElement; hover?: Session } | undefined;
-  private hoverTimer: number | undefined;
-  private hovering: Element | null = null;
-  private reported = false;
+  private session_abyssPrivate: Session | undefined;
+  private timer_abyssPrivate: number | undefined;
+  private visible_abyssPrivate:
+    { result: NoteTaskSuggestion; dom: HTMLElement; hover?: Session } | undefined;
+  private hoverTimer_abyssPrivate: number | undefined;
+  private hovering_abyssPrivate: Element | null = null;
+  private reported_abyssPrivate = false;
+  private observer_abyssPrivate: MutationObserver | undefined;
+  private awaitingSyntax_abyssPrivate = false;
   constructor(
-    private readonly view: EditorView,
-    private readonly options: Options,
+    private readonly view_abyssPrivate: EditorView,
+    private readonly options_abyssPrivate: Options,
   ) {
-    sessions.set(view, this);
+    sessions.set(view_abyssPrivate, this);
   }
 
   destroy(): void {
-    sessions.delete(this.view);
-    this.cancel();
-    this.visible = undefined;
-    this.session = undefined;
+    sessions.delete(this.view_abyssPrivate);
+    this.cancel_abyssPrivate();
+    this.visible_abyssPrivate = undefined;
+    this.session_abyssPrivate = undefined;
   }
 
-  private get ownerWindow(): Window | null {
-    return this.view.dom.ownerDocument.defaultView;
+  private get ownerWindow_abyssPrivate(): Window | null {
+    return this.view_abyssPrivate.dom.ownerDocument.defaultView;
   }
 
-  private cancelHover(): void {
-    this.ownerWindow?.clearTimeout(this.hoverTimer);
-    this.hoverTimer = undefined;
+  private cancelHover_abyssPrivate(): void {
+    this.ownerWindow_abyssPrivate?.clearTimeout(this.hoverTimer_abyssPrivate);
+    this.hoverTimer_abyssPrivate = undefined;
   }
-  private cancel(): void {
-    this.cancelHover();
-    this.hovering = null;
-    this.ownerWindow?.clearTimeout(this.timer);
-    this.timer = undefined;
+  private cancel_abyssPrivate(): void {
+    this.observer_abyssPrivate?.disconnect();
+    this.observer_abyssPrivate = undefined;
+    this.awaitingSyntax_abyssPrivate = false;
+    this.cancelHover_abyssPrivate();
+    this.hovering_abyssPrivate = null;
+    this.ownerWindow_abyssPrivate?.clearTimeout(this.timer_abyssPrivate);
+    this.timer_abyssPrivate = undefined;
   }
+  private availabilityChanged_abyssPrivate({ startState, state }: ViewUpdate): boolean {
+    return (
+      (completionStatus(startState) === 'active') !== (completionStatus(state) === 'active') ||
+      (this.awaitingSyntax_abyssPrivate && syntaxTree(startState) !== syntaxTree(state))
+    );
+  }
+
   changed(update: ViewUpdate): void {
-    if (!update.docChanged && !update.selectionSet) return;
-    this.cancel();
-    const previous = this.session;
-    this.session = undefined;
-    if (!canEdit(this.view, this.options)) {
-      this.hide();
+    const { state } = update;
+    // A listener before us can already have committed a newer transaction.
+    if (state !== this.view_abyssPrivate.state) return;
+    if (!update.docChanged && !update.selectionSet) {
+      if (this.session_abyssPrivate !== undefined && this.availabilityChanged_abyssPrivate(update))
+        this.schedule();
       return;
     }
+    this.updateLine_abyssPrivate(update);
+  }
+
+  private updateLine_abyssPrivate(update: ViewUpdate): void {
     const { state } = update;
+    this.cancel_abyssPrivate();
+    const previous = this.session_abyssPrivate;
     const line = state.doc.lineAt(state.selection.main.head);
+    this.session_abyssPrivate = undefined;
     if (previous !== undefined && line.from !== previous.line.from) {
       this.hide();
-      if (previous.changes !== undefined) this.leave(update, previous.line);
+      if (previous.dirty === true) this.leave_abyssPrivate(update, previous.line);
       return;
     }
-    if (this.visible?.hover !== undefined) this.hide();
-    if (readTaskLinePrefix(line.text) === null) {
-      this.hide();
-      return;
-    }
-    this.session = track(previous, update, line);
+    if (this.visible_abyssPrivate?.hover !== undefined) this.hide();
+    if (readTaskLinePrefix(line.text) !== null)
+      this.session_abyssPrivate = track(previous, update, line);
     this.schedule();
   }
 
   schedule(): void {
-    const session = this.session;
-    const { selection } = this.view.state;
+    const session = this.session_abyssPrivate;
+    const { selection } = this.view_abyssPrivate.state;
     if (
       session === undefined ||
       !selection.main.empty ||
@@ -250,146 +246,169 @@ class Suggestions {
       this.hide();
       return;
     }
-    const win = this.ownerWindow;
-    win?.clearTimeout(this.timer);
-    this.timer = win?.setTimeout(() => {
-      this.timer = undefined;
-      if (this.session === session)
-        this.suggest(session, this.view.state.selection.main.head, false);
+    const win = this.ownerWindow_abyssPrivate;
+    win?.clearTimeout(this.timer_abyssPrivate);
+    this.timer_abyssPrivate = win?.setTimeout(() => {
+      this.timer_abyssPrivate = undefined;
+      if (this.session_abyssPrivate === session)
+        this.suggest_abyssPrivate(session, this.view_abyssPrivate.state.selection.main.head, false);
     }, QUICK_CAPTURE_RECOGNITION_DELAY_MS);
   }
-  private canHover(): boolean {
+  private canHover_abyssPrivate(): boolean {
     return (
-      this.timer === undefined && (this.visible === undefined || this.visible.hover !== undefined)
+      this.timer_abyssPrivate === undefined &&
+      (this.visible_abyssPrivate === undefined || this.visible_abyssPrivate.hover !== undefined)
     );
   }
 
   click(event: MouseEvent): void {
     const row = taskRow(event.target);
-    if (event.button !== 0 || row === null || this.session?.dismissed !== undefined) return;
-    const { state } = this.view;
+    if (event.button !== 0 || row === null || this.session_abyssPrivate?.dismissed !== undefined)
+      return;
+    const { state } = this.view_abyssPrivate;
     const line = state.doc.lineAt(state.selection.main.head);
-    if (readTaskLinePrefix(line.text) === null || this.view.posAtDOM(row) !== line.from) return;
-    this.cancel();
-    this.session = { ...this.session, line, inspect: true };
+    if (
+      readTaskLinePrefix(line.text) === null ||
+      this.view_abyssPrivate.posAtDOM(row) !== line.from
+    )
+      return;
+    this.cancel_abyssPrivate();
+    this.session_abyssPrivate = { ...this.session_abyssPrivate, line };
     this.schedule();
   }
 
   hover(event: MouseEvent): void {
-    if (event.buttons !== 0 || !this.canHover()) return;
+    if (event.buttons !== 0 || !this.canHover_abyssPrivate()) return;
     const row = taskRow(event.target);
-    if (this.hovering === row && this.hoverTimer === undefined) return;
-    if (this.visible?.hover !== undefined) this.hide();
-    this.cancelHover();
-    this.hovering = row;
+    if (this.hovering_abyssPrivate === row && this.hoverTimer_abyssPrivate === undefined) return;
+    if (this.visible_abyssPrivate?.hover !== undefined) this.hide();
+    this.cancelHover_abyssPrivate();
+    this.hovering_abyssPrivate = row;
     if (row === null) return;
     const { clientX: x, clientY: y } = event;
-    this.hoverTimer = this.ownerWindow?.setTimeout(() => {
-      this.hoverTimer = undefined;
-      if (!canEdit(this.view, this.options)) return;
-      const pos = this.view.posAtCoords({ x, y });
-      if (pos === null || !this.view.state.selection.main.empty) return;
-      const line = this.view.state.doc.lineAt(pos);
+    this.hoverTimer_abyssPrivate = this.ownerWindow_abyssPrivate?.setTimeout(() => {
+      this.hoverTimer_abyssPrivate = undefined;
+      if (!canEdit(this.view_abyssPrivate, this.options_abyssPrivate)) return;
+      const pos = this.view_abyssPrivate.posAtCoords({ x, y });
+      if (pos === null || !this.view_abyssPrivate.state.selection.main.empty) return;
+      const line = this.view_abyssPrivate.state.doc.lineAt(pos);
       if (readTaskLinePrefix(line.text) === null) return;
-      if (this.session?.line.from === line.from && this.session.dismissed !== undefined) return;
-      this.suggest({ line }, pos, true);
+      if (
+        this.session_abyssPrivate?.line.from === line.from &&
+        this.session_abyssPrivate.dismissed !== undefined
+      )
+        return;
+      this.suggest_abyssPrivate({ line }, pos, true);
     }, 320);
   }
   leaveHover(): void {
-    this.cancelHover();
-    this.hovering = null;
-    if (this.visible?.hover !== undefined)
-      this.hoverTimer = this.ownerWindow?.setTimeout(() => {
+    this.cancelHover_abyssPrivate();
+    this.hovering_abyssPrivate = null;
+    if (this.visible_abyssPrivate?.hover !== undefined)
+      this.hoverTimer_abyssPrivate = this.ownerWindow_abyssPrivate?.setTimeout(() => {
         this.hide();
       }, 170);
   }
 
-  private leave(update: ViewUpdate, line: Line): void {
+  private leave_abyssPrivate(update: ViewUpdate, line: Line): void {
     if (update.docChanged && !update.transactions.every(isTyping)) return;
-    if (line.to > this.view.state.doc.length) return;
-    const current = this.view.state.doc.lineAt(line.from);
-    if (current.from === line.from && current.text === line.text) this.normalize(current);
+    this.normalize_abyssPrivate(line);
   }
 
-  private normalize(line: Line): void {
-    if (!this.options.task(this.view, line)) return;
+  private normalize_abyssPrivate(line: Line): void {
+    if (
+      !current(this.view_abyssPrivate, line) ||
+      !canEdit(this.view_abyssPrivate, this.options_abyssPrivate) ||
+      !this.options_abyssPrivate.task(this.view_abyssPrivate, line)
+    )
+      return;
     const next = normalizeNoteTaskLine(line.text);
-    if (next !== line.text) change(this.view, line, next);
+    if (next !== line.text) change(this.view_abyssPrivate, line, next);
   }
 
   blur(): void {
-    const previous = this.session;
+    const previous = this.session_abyssPrivate;
     this.hide();
-    if (previous?.changes !== undefined && canEdit(this.view, this.options))
-      this.normalize(previous.line);
+    if (previous?.dirty === true) this.normalize_abyssPrivate(previous.line);
   }
 
   hide(): void {
-    this.cancel();
-    this.visible = undefined;
-    if (this.view.state.field(hint) !== null) this.view.dispatch({ effects: show.of(null) });
+    this.cancel_abyssPrivate();
+    this.visible_abyssPrivate = undefined;
+    if (this.view_abyssPrivate.state.field(hint) !== null)
+      this.view_abyssPrivate.dispatch({ effects: show.of(null) });
   }
 
-  private recognize(session: Session, hover: boolean): NoteTaskSuggestion | undefined {
+  private blocked_abyssPrivate(): boolean {
+    return (
+      completionStatus(this.view_abyssPrivate.state) === 'active' ||
+      nativePopup(this.view_abyssPrivate) !== undefined
+    );
+  }
+
+  private recognize_abyssPrivate(session: Session, hover: boolean): NoteTaskSuggestion | undefined {
     const { line, dismissed } = session;
-    const view = this.view;
+    const view = this.view_abyssPrivate;
     if (
       (!hover && !view.hasFocus) ||
       view.compositionStarted ||
-      !canEdit(view, this.options) ||
-      competing(view) ||
-      !this.options.task(view, line)
+      !current(view, line) ||
+      !canEdit(view, this.options_abyssPrivate) ||
+      this.blocked_abyssPrivate()
     )
       return undefined;
-    const result = noteTaskSuggestion(line.text, this.options.services, editedRanges(session));
+    this.awaitingSyntax_abyssPrivate = !this.options_abyssPrivate.task(view, line);
+    if (this.awaitingSyntax_abyssPrivate) return undefined;
+    const result = noteTaskSuggestion(line.text, this.options_abyssPrivate.services);
     return result !== undefined && phrase(line, result) !== dismissed ? result : undefined;
   }
 
-  private read(session: Session, hover: boolean): NoteTaskSuggestion | undefined {
+  private read_abyssPrivate(session: Session, hover: boolean): NoteTaskSuggestion | undefined {
     try {
-      return this.recognize(session, hover);
+      return this.recognize_abyssPrivate(session, hover);
     } catch {
-      if (!this.reported) console.error('[abyss-tasks] Markdown task recognition failed');
-      this.reported = true;
+      if (!this.reported_abyssPrivate)
+        console.error('[abyss-tasks] Markdown task recognition failed');
+      this.reported_abyssPrivate = true;
       return undefined;
     }
   }
 
-  private suggest(session: Session, pos: number, hover: boolean): void {
-    const result = this.read(session, hover);
+  private suggest_abyssPrivate(session: Session, pos: number, hover: boolean): void {
+    const result = this.read_abyssPrivate(session, hover);
     if (result === undefined) {
-      this.clearIncomplete();
+      this.clearIncomplete_abyssPrivate();
       return;
     }
-    const current = this.visible;
+    const current = this.visible_abyssPrivate;
     if (current !== undefined && !hover && current.hover === undefined) {
       if (!matches(current.result, result)) {
         renderHint(current.dom, result, false);
-        repositionTooltips(this.view);
+        repositionTooltips(this.view_abyssPrivate);
       }
       current.result = result;
       return;
     }
-    const doc = this.view.dom.ownerDocument;
+    const doc = this.view_abyssPrivate.dom.ownerDocument;
     const dom = doc.adoptNode(createFragment()).createDiv();
     dom.className = 'abyss-note-suggestion abyss-capture-metadata';
     renderHint(dom, result, hover);
     dom.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || this.visible?.dom !== dom) return;
+      if (event.button !== 0 || this.visible_abyssPrivate?.dom !== dom) return;
       event.preventDefault();
       event.stopPropagation();
       this.accept(true);
     });
     if (hover) {
       dom.onmouseenter = () => {
-        this.cancelHover();
+        this.cancelHover_abyssPrivate();
       };
       dom.onmouseleave = () => {
         this.leaveHover();
       };
     }
-    this.visible = { dom, result, ...(hover ? { hover: session } : {}) };
-    this.view.dispatch({
+    this.visible_abyssPrivate = { dom, result, ...(hover ? { hover: session } : {}) };
+    this.view_abyssPrivate.dispatch({
       effects: show.of({
         pos,
         above: false,
@@ -410,45 +429,73 @@ class Suggestions {
     });
   }
 
-  private clearIncomplete(): void {
-    // Keep the last reading across intermediate tokens such as “в 18:”.
-    // Tab always re-reads the current line, even during this grace period.
-    if (this.visible === undefined) return;
-    if (competing(this.view) || !this.view.hasFocus || this.view.compositionStarted) {
+  private clearIncomplete_abyssPrivate(): void {
+    if (
+      !this.view_abyssPrivate.hasFocus ||
+      this.view_abyssPrivate.compositionStarted ||
+      completionStatus(this.view_abyssPrivate.state) === 'active'
+    ) {
       this.hide();
       return;
     }
-    this.timer = this.ownerWindow?.setTimeout(() => {
+    const popup = nativePopup(this.view_abyssPrivate);
+    if (popup !== undefined) {
       this.hide();
-    }, 180);
+      const win = popup.ownerDocument.defaultView;
+      if (this.session_abyssPrivate === undefined || popup.parentNode === null || win === null)
+        return;
+      // Obsidian may close its own suggestion without a CodeMirror update.
+      this.observer_abyssPrivate = new win.MutationObserver(() => {
+        if (popup.isConnected && isPresentedNativeSurface(popup)) return;
+        this.observer_abyssPrivate?.disconnect();
+        this.schedule();
+      });
+      this.observer_abyssPrivate.observe(popup.parentNode, { childList: true });
+      this.observer_abyssPrivate.observe(popup, { attributes: true });
+      return;
+    }
+    if (this.visible_abyssPrivate !== undefined)
+      this.timer_abyssPrivate = this.ownerWindow_abyssPrivate?.setTimeout(() => {
+        this.hide();
+      }, 180);
   }
 
   dismiss(): boolean {
-    if (this.visible?.hover !== undefined) {
-      const row = this.hovering;
+    if (
+      this.visible_abyssPrivate === undefined ||
+      !isPresentedNativeSurface(this.visible_abyssPrivate.dom) ||
+      this.blocked_abyssPrivate()
+    )
+      return false;
+    if (this.visible_abyssPrivate.hover !== undefined) {
+      const row = this.hovering_abyssPrivate;
       this.hide();
-      this.hovering = row;
+      this.hovering_abyssPrivate = row;
       return true;
     }
-    if (this.visible === undefined || this.session === undefined || competing(this.view))
-      return false;
-    this.session = { ...this.session, dismissed: phrase(this.session.line, this.visible.result) };
+    if (this.session_abyssPrivate === undefined) return false;
+    this.session_abyssPrivate = {
+      ...this.session_abyssPrivate,
+      dismissed: phrase(this.session_abyssPrivate.line, this.visible_abyssPrivate.result),
+    };
     this.hide();
     return true;
   }
 
   accept(pointer = false): boolean {
-    const visible = this.visible;
+    const visible = this.visible_abyssPrivate;
     if (visible === undefined) return false;
-    const session = visible.hover ?? this.session;
+    const session = visible.hover ?? this.session_abyssPrivate;
     const hover = visible.hover !== undefined;
     if (session === undefined || (hover && !pointer)) return false;
-    const current = onScreen(visible.dom) ? this.read(session, hover) : undefined;
+    const current = isPresentedNativeSurface(visible.dom)
+      ? this.read_abyssPrivate(session, hover)
+      : undefined;
     if (current === undefined || !matches(current, visible.result)) {
       this.hide();
       return false;
     }
-    change(this.view, session.line, current.line);
+    change(this.view_abyssPrivate, session.line, current.line);
     return true;
   }
 }

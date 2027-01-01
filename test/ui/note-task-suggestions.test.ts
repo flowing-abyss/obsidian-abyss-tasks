@@ -1,5 +1,11 @@
+import {
+  autocompletion,
+  closeCompletion,
+  completionStatus,
+  startCompletion,
+} from '@codemirror/autocomplete';
 import { history, redo, undo } from '@codemirror/commands';
-import { EditorSelection, EditorState } from '@codemirror/state';
+import { EditorSelection, EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { localDate } from '../../src/tasks';
@@ -16,13 +22,14 @@ const dated = `${title} 📅 2026-10-14`;
 let view: EditorView;
 let enabled = true;
 let now = reference;
-function open(doc = title): void {
+function open(doc = title, extra: Extension = []): void {
   view = new EditorView({
     parent: document.body,
     doc,
     selection: { anchor: doc.length },
     extensions: [
       history(),
+      extra,
       EditorState.allowMultipleSelections.of(true),
       noteSuggestionExtension({
         enabled: () => enabled,
@@ -56,8 +63,7 @@ function pause(): void {
   vi.advanceTimersByTime(350);
   // jsdom does not lay out CM's floating tooltips.
   const tooltip = hint();
-  if (tooltip !== null)
-    vi.spyOn(tooltip, 'getBoundingClientRect').mockReturnValue(new DOMRect(30, 40, 120, 30));
+  if (tooltip !== null) mockVisible(tooltip);
 }
 beforeEach(() => {
   vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
@@ -70,7 +76,129 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function nativePopup(): HTMLElement {
+  const element = document.body.createDiv('suggestion-container');
+  mockVisible(element);
+  return element;
+}
+
+function mockVisible(element: HTMLElement): void {
+  const box = new DOMRect(30, 40, 120, 30);
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(box);
+  vi.spyOn(element, 'getClientRects').mockReturnValue(Object.assign([box], { item: () => box }));
+}
+
 describe('Markdown task input', () => {
+  it.each(['завтра боулинг', 'завтра в боулинг'])(
+    'reads the complete task on paste: %s',
+    (body) => {
+      open('Other\n');
+      view.dispatch({ ...view.state.replaceSelection(`- [ ] ${body}`), userEvent: 'input.paste' });
+      pause();
+      expect(hint()?.querySelector('.abyss-task-date.is-tomorrow')).toBeTruthy();
+      expect(press()).toBe(true);
+      expect(view.state.doc.line(2).text).toBe(`- [ ] ${body.slice(7)} 📅 2026-10-14`);
+    },
+  );
+  it('handles a partially typed task after a host replacement, without tracking insert spans', () => {
+    open('- [ ] завтра бо');
+    view.dispatch({ ...view.state.replaceSelection('улинг') });
+    pause();
+    expect(hint()?.querySelector('kbd')).toBeTruthy();
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe('- [ ] боулинг 📅 2026-10-14');
+  });
+  it('handles input completion and IME even when input is split into transactions', () => {
+    open('- [ ] завтра в');
+    view.dispatch({ ...view.state.replaceSelection(' боу'), userEvent: 'input.complete' });
+    pause();
+    expect(hint()).toBeTruthy();
+    view.dispatch({ ...view.state.replaceSelection('линг'), userEvent: 'input.type.compose' });
+    pause();
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe('- [ ] в боулинг 📅 2026-10-14');
+  });
+  it('does not drop the only update while an empty CodeMirror source is pending', async () => {
+    open('- [ ] ', autocompletion({ override: [() => null] }));
+    type('завтра боулинг');
+    expect(completionStatus(view.state)).toBe('pending');
+    await vi.advanceTimersByTimeAsync(450);
+    expect(completionStatus(view.state)).toBeNull();
+    pause();
+    expect(hint()?.querySelector('kbd')).toBeTruthy();
+    expect(press()).toBe(true);
+  });
+  it('lets an open CM completion own the keyboard and resumes after it closes', async () => {
+    open(
+      '- [ ] ',
+      autocompletion({
+        activateOnTyping: false,
+        override: [(ctx) => ({ from: ctx.pos, options: [{ label: 'x' }] })],
+      }),
+    );
+    type('завтра боулинг');
+    startCompletion(view);
+    await vi.advanceTimersByTimeAsync(450);
+    expect(completionStatus(view.state)).toBe('active');
+    expect(hint()).toBeNull();
+    closeCompletion(view);
+    pause();
+    expect(hint()?.querySelector('kbd')).toBeTruthy();
+  });
+  it('ignores a hidden host popup and recovers when a real one closes without another edit', async () => {
+    open();
+    const popup = nativePopup();
+    try {
+      popup.hidden = true;
+      type(' tomorrow');
+      pause();
+      expect(hint()).toBeTruthy();
+      popup.hidden = false;
+      type(' ');
+      pause();
+      expect(hint()).toBeNull();
+      popup.remove();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(hint()).toBeTruthy();
+    } finally {
+      popup.remove();
+    }
+  });
+  it('does not let an obscured hint steal Tab or Escape', () => {
+    open();
+    type(' tomorrow');
+    pause();
+    expectDefined(hint() ?? undefined).style.visibility = 'hidden';
+    expect(press('Escape')).toBe(false);
+    expect(press()).toBe(false);
+    expect(view.state.doc.toString()).toBe('- [ ] Call tomorrow');
+  });
+  it('dismisses the recognized words even when the title between them changes', () => {
+    open('- [ ] ');
+    type('завтра боулинг в 15:00');
+    pause();
+    expect(press('Escape')).toBe(true);
+    move(13);
+    type('ещё ');
+    pause();
+    expect(hint()).toBeNull();
+  });
+  it('preserves a nested update before accepting or leaving the line', () => {
+    let append = true;
+    open(
+      title,
+      EditorView.updateListener.of(({ docChanged, view: editor }) => {
+        if (!append || !docChanged) return;
+        append = false;
+        editor.dispatch({ changes: { from: 6, insert: 'New ' } });
+      }),
+    );
+    type(' tomorrow');
+    pause();
+    press();
+    expect(view.state.doc.toString()).toContain('New Call');
+  });
+
   it.each([
     ['завтра', ' игра в боулинг', 'игра в боулинг 📅 2026-10-14'],
     ['завтра ', 'игра в боулинг в 18:30', 'игра в боулинг ⏰ 18:30 📅 2026-10-14'],
@@ -106,15 +234,18 @@ describe('Markdown task input', () => {
     expect(press()).toBe(false);
     expect(view.state.doc.toString()).toBe('Other\n- [ ] завтра игра в боулинг');
   });
-  it('does not silently attach an old leading date to a title edit or a new clock', () => {
+  it('previews the complete existing line but never silently attaches an old date', () => {
     open('- [ ] завтра игра');
     type(' в боулинг');
     pause();
-    expect(hint()).toBeNull();
+    expect(hint()?.querySelector('.abyss-task-date.is-tomorrow')).toBeTruthy();
     type(' в 16:00');
     pause();
-    expect(hint()).toBeNull();
+    expect(hint()?.textContent).toContain('16:00');
+    expect(press('Escape')).toBe(true);
     expect(press()).toBe(false);
+    view.contentDOM.blur();
+    expect(view.state.doc.toString()).toBe('- [ ] завтра игра в боулинг в 16:00');
   });
   it('offers the whole task on a deliberate click without marking an untouched line dirty', () => {
     open('- [ ] завтра игра в боулинг');
@@ -176,7 +307,7 @@ describe('Markdown task input', () => {
     expect(view.state.doc.toString()).toBe('- [ ] Call tomorrow at 9:');
     type('00');
     pause();
-    const completion = document.body.createDiv('suggestion-container');
+    const completion = nativePopup();
     type(' ');
     vi.advanceTimersByTime(30);
     expect(hint()).toBeNull();
@@ -316,7 +447,7 @@ describe('Markdown task input', () => {
     pause();
     expect(hint()).toBeNull();
   });
-  it('forgets all touched ranges on undo and redo', () => {
+  it('clears the preview on undo and redo and reads the whole line on the next input', () => {
     open();
     type(' tomorrow');
     pause();
@@ -327,7 +458,9 @@ describe('Markdown task input', () => {
     expect(hint()).toBeNull();
     type(' at 10:00');
     pause();
-    expect(hint()).toBeNull();
+    expect(hint()?.textContent).toContain('10:00');
+    expect(press()).toBe(true);
+    expect(view.state.doc.toString()).toBe('- [ ] Call ⏰ 10:00 📅 2026-10-14');
   });
   it('leaves normal paragraphs alone', () => {
     open('Call 📅 2026-10-14');
@@ -346,16 +479,17 @@ describe('Markdown task input', () => {
     );
     expect(view.state.doc.toString()).toBe(dated);
   });
-  it('does not reinterpret an old relative date after editing the name or adding a new time', () => {
+  it('replaces an existing relative date in the preview when the phrase changes', () => {
     open(`${title} tomorrow`);
     move(7);
     type('a');
     move(view.state.doc.length);
     pause();
-    expect(hint()).toBeNull();
+    expect(hint()?.querySelector('.abyss-task-date.is-tomorrow')).toBeTruthy();
     type(' at 10:00');
     pause();
-    expect(hint()).toBeNull();
+    expect(hint()?.textContent).toContain('10:00');
+    expect(view.state.doc.toString()).toBe('- [ ] Caall tomorrow at 10:00');
     move(12, 20);
     type('today');
     move(view.state.doc.length);
@@ -379,7 +513,7 @@ describe('Markdown task input', () => {
     open();
     type(' tomorrow');
     pause();
-    const competing = document.body.createDiv('suggestion-container');
+    const competing = nativePopup();
     expect(press()).toBe(false);
     competing.remove();
     type(' ');

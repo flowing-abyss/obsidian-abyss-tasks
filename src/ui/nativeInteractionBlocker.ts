@@ -49,7 +49,10 @@ function surfaceHierarchyIsVisible(surface: HTMLElement, ownerWindow: Window | n
   return true;
 }
 
-function isPresentedNativeSurface(surface: HTMLElement, ownerWindow: Window | null): boolean {
+export function isPresentedNativeSurface(
+  surface: HTMLElement,
+  ownerWindow = surface.ownerDocument.defaultView,
+): boolean {
   if (!surface.isConnected || !surfaceHierarchyIsVisible(surface, ownerWindow)) return false;
 
   const bounds = surface.getBoundingClientRect();

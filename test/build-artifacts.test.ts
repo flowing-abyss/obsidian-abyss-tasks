@@ -79,6 +79,8 @@ const privateOwners = new Set([
   'ViewOptionsPositioner',
   'LinkEditModal',
   'NoteSuggest',
+  // CodeMirror calls the public plugin hooks. The suggestion session and timers stay local.
+  'Suggestions',
   'VaultFileSuggestionSource',
   'ObsidianProjectProperties',
   'ProjectPropertySuggest',
