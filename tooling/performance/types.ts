@@ -1,6 +1,6 @@
 export type FixtureKind =
   'standard' | 'wide-tree' | 'single-note' | 'canvas' | 'sparse' | 'inspector';
-export type CommandProfile = 'none' | 'stress' | 'feature';
+export type CommandProfile = 'none' | 'stress' | 'feature' | 'editor';
 
 export interface Sample {
   scenario: string;
@@ -132,6 +132,15 @@ export function scenarioIds(
   api = false,
   command: CommandProfile = 'none',
 ): string[] {
+  if (command === 'editor')
+    return [
+      'startup.index',
+      'editor.short.open',
+      'editor.short.type',
+      'editor.dense.open',
+      'editor.dense.type',
+      'editor.dense.scroll',
+    ];
   if (command === 'stress')
     return ['startup.index', 'command.dense-edit', 'command.dense-line-shift'];
   if (command === 'feature')
@@ -155,6 +164,9 @@ export function scenarioIds(
     ];
   if (api) return ['startup.index', 'api.scan', 'api.status'];
   if (startup) return ['startup.enable', 'startup.index'];
+  return fixtureScenarios(kind);
+}
+function fixtureScenarios(kind: FixtureKind): string[] {
   if (kind === 'inspector')
     return [
       'startup.index',
@@ -223,7 +235,7 @@ export function fixtureScenarioProblem(
 function commandSelection(identity: ProfileRun['identity']): CommandProfile | undefined {
   const command = identity['commandProfile'] ?? 'none';
   if (command === 'none') return identity['fixtureKind'] === 'single-note' ? undefined : command;
-  if (command !== 'stress' && command !== 'feature') return undefined;
+  if (command !== 'stress' && command !== 'feature' && command !== 'editor') return undefined;
   if (
     identity['fixtureKind'] !== 'single-note' ||
     identity['startupOnly'] !== false ||

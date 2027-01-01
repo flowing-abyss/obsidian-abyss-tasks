@@ -188,6 +188,8 @@ export function createFixture(anchor: string, kind: FixtureKind = 'standard'): F
     archiveRoots: 300,
     projects: 100,
     settings: {
+      noteTaskCheckboxes: true,
+      noteTaskSuggestions: true,
       taskIgnoreQuery: `NOT "${FIXTURE_FOLDER}/"`,
       taskFilePath: `${FIXTURE_FOLDER}/inbox.md`,
       taskArchivePath: `${FIXTURE_FOLDER}/archive.md`,

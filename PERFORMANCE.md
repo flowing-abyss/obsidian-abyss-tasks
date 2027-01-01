@@ -57,6 +57,7 @@ pnpm run profile --api
 pnpm run profile --fixture inspector --runs 30 --out docs/performance/entries-before
 pnpm run profile --fixture inspector --runs 30 --out docs/performance/entries-after --baseline docs/performance/entries-before
 pnpm run profile --fixture canvas --runs 20 --out docs/performance/canvas-before
+pnpm run profile --fixture single-note --note-editor --runs 16
 pnpm run profile --fixture single-note --command-stress
 pnpm run profile --fixture single-note --command-mode
 ```
@@ -70,6 +71,12 @@ pnpm run profile --fixture single-note --command-mode
 | `--api`            | Run startup, a public API scan and a status write with replay. Requires `getApi(1)` and excludes `--startup`.     |
 | `--command-stress` | Time native edits supported by the older product.                                                                 |
 | `--command-mode`   | Measure public task and note operations, paging and search without starting a chat, model or microphone.          |
+
+Use `--note-editor` with `single-note` to compare opening and editing a short note and a
+dense note, plus scrolling the dense note. The harness verifies the original saved text
+after removing its edits. Typing measures four editor insertions and rendering. The pause
+for recognition is outside the timing span. Check hint acceptance, dismissal, native Tab,
+checkbox actions and undo separately in the dev vault.
 
 Use `standard` or `wide-tree` for startup and API runs. The `sparse` fixture requires `--startup`.
 With `--startup`, `startup.enable` measures the call to Obsidian's `enablePlugin`, including

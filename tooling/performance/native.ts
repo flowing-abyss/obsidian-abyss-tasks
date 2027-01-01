@@ -36,6 +36,7 @@ import type { Host, NativeBridge, NativeOptions } from './native-types.ts';
 import { AbyssProfiler, bounded, PendingWork } from './profiler.ts';
 import { FIXTURE_FOLDER, type Sample } from './types.ts';
 
+import { editorScenarios } from './native-editor.ts';
 export { settings } from './options.ts';
 type FixtureHost = Pick<Host, 'vault' | 'metadataCache'>;
 type ResetObserver = (diagnostic: Record<string, unknown>) => void;
@@ -493,18 +494,14 @@ export function install(host: Host, bridge: NativeBridge, options: NativeOptions
     if (options.fixtureKind === 'inspector') await inspectorScenarios(host, measure);
     else if (options.fixtureKind === 'canvas')
       await canvasScenarios(host, measure, resources.get('cdp'));
+    else if (options.command === 'editor') await editorScenarios(host, options, measure);
     else if (options.command === 'stress') await commandStressScenarios(host, options, measure);
     else if (options.command === 'feature') {
       await featureScenarios(host, options, measure, { bridge, diagnostic, iteration, hidden });
     } else if (options.api === true) await apiScenarios(host, options, measure);
     else if (!options.startup)
       await suite(host, options, measure, { cdp: resources.get('cdp'), bridge, iteration });
-    const cdp = resources.get('cdp');
-    if (cdp !== undefined) {
-      await cdp.stop();
-      await cdp.close();
-      resources.delete('cdp');
-    }
+    await finishDiagnostic(resources);
     return samples;
   };
   return {
@@ -667,5 +664,14 @@ async function reportResetFailure(
       [failure.error, diagnosticError],
       'Fixture readiness and diagnosis failed',
     );
+  }
+}
+
+async function finishDiagnostic(resources: Map<string, NativeCdp>): Promise<void> {
+  const cdp = resources.get('cdp');
+  if (cdp !== undefined) {
+    await cdp.stop();
+    await cdp.close();
+    resources.delete('cdp');
   }
 }

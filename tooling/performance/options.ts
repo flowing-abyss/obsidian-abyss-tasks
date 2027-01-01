@@ -38,6 +38,7 @@ function applyOption(options: Options, args: string[], index: number): number {
   const arg = args[index];
   const command = new Map([
     ['--command-mode', 'feature'],
+    ['--note-editor', 'editor'],
     ['--command-stress', 'stress'],
   ] as const).get(arg as '--command-mode');
   if (command !== undefined) {
@@ -143,6 +144,7 @@ export function parseCliResult(stdout: string): unknown {
 
 export function settings(patch: Record<string, unknown>): unknown {
   return {
+    ...editorDefaults,
     ...DEFAULT_SETTINGS,
     ...patch,
     projects: {
@@ -152,6 +154,11 @@ export function settings(patch: Record<string, unknown>): unknown {
     },
   };
 }
+
+const editorDefaults: Record<string, boolean> = {
+  noteTaskCheckboxes: true,
+  noteTaskSuggestions: true,
+};
 
 function setCommand(options: Options, command: CommandProfile): void {
   if (options.command !== 'none')

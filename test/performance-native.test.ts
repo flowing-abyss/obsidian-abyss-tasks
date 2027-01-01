@@ -136,6 +136,20 @@ const loadClock = async () => {
 const performance = await loadClock();
 
 describe('native profile boundaries', () => {
+  it('isolates live note editing from other single-note workloads', () => {
+    const options = parseOptions(['--fixture', 'single-note', '--note-editor']);
+    expect(options.command).toBe('editor');
+    expect(scenarioIds(options.fixture, false, false, options.command)).toEqual([
+      'startup.index',
+      'editor.short.open',
+      'editor.short.type',
+      'editor.dense.open',
+      'editor.dense.type',
+      'editor.dense.scroll',
+    ]);
+    expect(() => parseOptions(['--note-editor'])).toThrow();
+    expect(() => parseOptions(['--fixture', 'single-note', '--note-editor', '--api'])).toThrow();
+  });
   it('selects finite common and feature stress workloads without changing ordinary rosters', () => {
     expect(parseOptions(['--fixture', 'single-note', '--command-stress'])).toMatchObject({
       fixture: 'single-note',
