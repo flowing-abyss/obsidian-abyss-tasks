@@ -198,16 +198,36 @@ function explicitModelProviders(file) {
   return { contents, loader: 'js' };
 }
 
-// The plugin uses chat, responses, tools and transcription. Registering the
-// experimental clients would keep their implementations in every bundle.
-function omitExperimentalOpenAIClients(source) {
+// The plugin uses chat, responses, tools and transcription. The SDK registers
+// the other clients on the provider even when the plugin never calls them.
+function omitUnusedOpenAIClients(source) {
   const { pkg } = installedPackage('@ai-sdk/openai', openaiEntry);
   const batch = /^\tconst createBatch = \(\) => new OpenAIBatch\(\{\n(?:\t\t.+\n)+\t\}\);$/m;
   const registrations =
     /^\tprovider\.experimental_batch = createBatch;\n\tprovider\.experimental_realtime = createOpenAIRealtimeFactory\(\{\n(?:\t\t.+\n)+\t\}\);$/m;
-  if (pkg.version !== '4.0.140' || !batch.test(source) || !registrations.test(source))
-    throw new Error('Review the experimental OpenAI clients after upgrading the SDK.');
-  return source.replace(batch, '').replace(registrations, '');
+  const factories =
+    /^\tconst create(?:CompletionModel|EmbeddingModel|ImageModel|SpeechTranslationModel|SpeechModel|Files|Skills) = [^;]+;$/gm;
+  const clients =
+    /^\tprovider\.(?:completion|decisionModel|evaluationModel|extractionModel|embedding|embeddingModel|textEmbedding|textEmbeddingModel|image|imageModel|speechTranslation|translation|speechTranslationModel|speech|speechModel|files|skills) = [^;]+;$/gm;
+  // Computed serialization keys keep otherwise unused classes alive. These
+  // declarations have no static initialization beyond the imported symbols.
+  const classes =
+    /^var (DecisionOpenAIModel|OpenAI(?:CompletionLanguageModel|EmbeddingModel|ImageModel|SpeechTranslationModel|SpeechModel|Files|Skills)) = (class [\s\S]*?^});$/gm;
+  if (
+    pkg.version !== '4.0.140' ||
+    !batch.test(source) ||
+    !registrations.test(source) ||
+    source.match(factories)?.length !== 7 ||
+    source.match(clients)?.length !== 17 ||
+    source.match(classes)?.length !== 8
+  )
+    throw new Error('Review the OpenAI clients after upgrading the SDK.');
+  return source
+    .replace(batch, '')
+    .replace(registrations, '')
+    .replace(factories, '')
+    .replace(clients, '')
+    .replace(classes, 'var $1 = /* @__PURE__ */ (() => $2)();');
 }
 
 const providerImports = {
@@ -222,7 +242,7 @@ const providerImports = {
         /^import \{ z(?: as (z\d+))? \} from "zod\/v4";$/gm,
         (_, binding = 'z') => `import * as ${binding} from "zod/v4";`,
       );
-      const contents = file === openaiEntry ? omitExperimentalOpenAIClients(source) : source;
+      const contents = file === openaiEntry ? omitUnusedOpenAIClients(source) : source;
       return { contents, loader: 'js' };
     });
   },
@@ -304,7 +324,7 @@ function dependencyNotice(name, entry, licenseFile) {
       : name === '@ai-sdk/gateway'
         ? '\nModified by Abyss Tasks: implicit gateway registration removed, unused schema and tool factories marked pure.'
         : name === '@ai-sdk/openai'
-          ? '\nModified by Abyss Tasks: unused experimental batch and realtime clients removed.'
+          ? '\nModified by Abyss Tasks: unused experimental batch and realtime clients removed.\nModified by Abyss Tasks: unused completion, decision, extraction, embedding, image, speech, translation, files and skills clients omitted.'
           : '';
   return {
     attribution: `Package: ${name}@${pkg.version}\nLicense: ${pkg.license}${zodImportNotice}${modification}`,

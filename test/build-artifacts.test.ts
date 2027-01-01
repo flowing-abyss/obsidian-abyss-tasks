@@ -382,6 +382,8 @@ describe('production JavaScript artifact', () => {
     // Anthropic still uses /messages/batches.
     expect(code).not.toContain('"/batches"');
     expect(code).not.toContain('/realtime/client_secrets');
+    expect(code).not.toContain('"/audio/speech"');
+    expect(code).not.toContain('"/audio/translations"');
     expect(code).toContain('/chat/completions');
     expect(code).toContain('/responses');
     expect(code).toContain('openai.web_search');
